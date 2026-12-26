@@ -34,7 +34,14 @@ namespace Kratos
  * @ingroup StructuralMechanicsApplication
  * @brief Extrudes 1D Timoshenko beam elements with Integrated*BeamConstitutiveLaw along their
  *        beam axis into a full 3D ModelPart (Prism3D6 / Hexahedra3D8) preserving section SubModelParts,
- *        and transfers 3D nodal DISPLACEMENT and elemental 3D stresses/strains for post-processing.
+ *        and transfers complete 3D beam post-processing fields:
+ *        - Nodal DISPLACEMENT (Rodrigues kinematics) and ROTATION
+ *        - Elemental & nodal-averaged 3D CAUCHY_STRESS_VECTOR, PK2_STRESS_VECTOR,
+ *          GREEN_LAGRANGE_STRAIN_VECTOR (in global or local frame), PRINCIPAL_CAUCHY_STRESS_VECTOR,
+ *          and VON_MISES_STRESS
+ *        - Elemental generalized beam forces (AXIAL_FORCE, BENDING_MOMENT_X/Y/Z, SHEAR_FORCE_Y/Z),
+ *          generalized strains (AXIAL_STRAIN, BENDING_STRAIN_X/Y/Z, SHEAR_STRAIN_Y/Z), and LOCAL_AXIS_1/2
+ *        - Configurable additional 3D constitutive scalar and vector variables (e.g. damage, plastic strain)
  */
 class KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) ExtrudeBeamSectionProcess
     : public Process
@@ -108,6 +115,7 @@ private:
     {
         double XiMid = 0.0;
         IndexType NearestBeamIP = 0;
+        BoundedMatrix<double, 3, 3> MidFrame = IdentityMatrix(3);
         // Extruded 3D element IDs corresponding 1-to-1 with SectionMeshData::mElements
         std::vector<IndexType> ElementIds;
     };
@@ -135,6 +143,12 @@ private:
     std::string mBeamModelPartName;
     std::string mExtrudedModelPartName;
     IndexType mSubdivisionsPerElement = 1;
+    bool mRotateToGlobalFrame = true;
+    bool mProjectToNodes = true;
+    bool mExportGeneralizedForces = true;
+    bool mExportLocalAxes = true;
+    std::vector<std::string> mAdditionalScalarVariableNames;
+    std::vector<std::string> mAdditionalVectorVariableNames;
     bool mIsExtruded = false;
     std::vector<ExtrudedBeamRecord> mRecords;
 
@@ -146,6 +160,8 @@ private:
 
     void UpdateExtrudedResults();
 
+    void ProjectElementalResultsToNodes(ModelPart& rExtrudedModelPart) const;
+
     static BoundedMatrix<double, 3, 3> ComputeBeamFrameAtXi(
         const Element::GeometryType& rGeometry,
         const double Xi
@@ -154,6 +170,14 @@ private:
     static BoundedMatrix<double, 3, 3> RodriguesRotationMatrix(
         const array_1d<double, 3>& rRotationVector
     );
+
+    static Vector RotateVoigtTensorToGlobal(
+        const array_1d<double, 6>& rLocalVoigt,
+        const BoundedMatrix<double, 3, 3>& rLocalToGlobalT,
+        const bool IsStrain
+    );
+
+    static Vector ComputePrincipalStresses3D(const array_1d<double, 6>& rVoigtStress);
 
     ///@}
 };

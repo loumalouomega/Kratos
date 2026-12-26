@@ -10,6 +10,7 @@
 //
 
 // System includes
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <unordered_map>
@@ -17,6 +18,7 @@
 // External includes
 
 // Project includes
+#include "includes/kratos_components.h"
 #include "includes/variables.h"
 #include "utilities/math_utils.h"
 
@@ -45,6 +47,19 @@ ExtrudeBeamSectionProcess::ExtrudeBeamSectionProcess(
     mBeamModelPartName = mParameters["beam_model_part_name"].GetString();
     mExtrudedModelPartName = mParameters["extruded_model_part_name"].GetString();
     mSubdivisionsPerElement = static_cast<IndexType>(mParameters["subdivisions_per_element"].GetInt());
+    mRotateToGlobalFrame = mParameters["rotate_to_global_frame"].GetBool();
+    mProjectToNodes = mParameters["project_to_nodes"].GetBool();
+    mExportGeneralizedForces = mParameters["export_generalized_forces"].GetBool();
+    mExportLocalAxes = mParameters["export_local_axes"].GetBool();
+
+    const Parameters scalar_vars = mParameters["additional_scalar_variables"];
+    for (IndexType i = 0; i < scalar_vars.size(); ++i) {
+        mAdditionalScalarVariableNames.push_back(scalar_vars[i].GetString());
+    }
+    const Parameters vector_vars = mParameters["additional_vector_variables"];
+    for (IndexType i = 0; i < vector_vars.size(); ++i) {
+        mAdditionalVectorVariableNames.push_back(vector_vars[i].GetString());
+    }
 
     KRATOS_ERROR_IF(mSubdivisionsPerElement == 0)
         << "ExtrudeBeamSectionProcess: subdivisions_per_element must be >= 1." << std::endl;
@@ -58,9 +73,15 @@ ExtrudeBeamSectionProcess::ExtrudeBeamSectionProcess(
 const Parameters ExtrudeBeamSectionProcess::GetDefaultParameters() const
 {
     return Parameters(R"({
-        "beam_model_part_name"     : "",
-        "extruded_model_part_name" : "ExtrudedBeamModelPart",
-        "subdivisions_per_element" : 1
+        "beam_model_part_name"        : "",
+        "extruded_model_part_name"    : "ExtrudedBeamModelPart",
+        "subdivisions_per_element"    : 1,
+        "rotate_to_global_frame"      : true,
+        "project_to_nodes"            : true,
+        "export_generalized_forces"   : true,
+        "export_local_axes"           : true,
+        "additional_scalar_variables" : [],
+        "additional_vector_variables" : []
     })");
 }
 
@@ -90,10 +111,14 @@ void ExtrudeBeamSectionProcess::ExecuteInitialize()
     if (!mrModel.HasModelPart(mExtrudedModelPartName)) {
         ModelPart& r_extruded = mrModel.CreateModelPart(mExtrudedModelPartName);
         r_extruded.AddNodalSolutionStepVariable(DISPLACEMENT);
+        r_extruded.AddNodalSolutionStepVariable(ROTATION);
     } else {
         ModelPart& r_extruded = mrModel.GetModelPart(mExtrudedModelPartName);
         if (!r_extruded.HasNodalSolutionStepVariable(DISPLACEMENT)) {
             r_extruded.AddNodalSolutionStepVariable(DISPLACEMENT);
+        }
+        if (!r_extruded.HasNodalSolutionStepVariable(ROTATION)) {
+            r_extruded.AddNodalSolutionStepVariable(ROTATION);
         }
     }
 
@@ -173,7 +198,6 @@ BoundedMatrix<double, 3, 3> ExtrudeBeamSectionProcess::ComputeBeamFrameAtXi(
     KRATOS_ERROR_IF(t_norm < 1.0e-15) << "ExtrudeBeamSectionProcess: Degenerate beam tangent." << std::endl;
     t /= t_norm;
 
-    // Pick a reference up-vector not parallel to t
     array_1d<double, 3> ref_vec = ZeroVector(3);
     if (std::abs(t[2]) < 0.99) {
         ref_vec[2] = 1.0;
@@ -206,7 +230,6 @@ BoundedMatrix<double, 3, 3> ExtrudeBeamSectionProcess::RodriguesRotationMatrix(
     const double theta = norm_2(rRotationVector);
     BoundedMatrix<double, 3, 3> R = IdentityMatrix(3);
     if (theta < 1.0e-14) {
-        // First-order exact linearization: I + [theta]_x
         R(0, 1) = -rRotationVector[2];
         R(0, 2) =  rRotationVector[1];
         R(1, 0) =  rRotationVector[2];
@@ -236,6 +259,69 @@ BoundedMatrix<double, 3, 3> ExtrudeBeamSectionProcess::RodriguesRotationMatrix(
 /***********************************************************************************/
 /***********************************************************************************/
 
+Vector ExtrudeBeamSectionProcess::RotateVoigtTensorToGlobal(
+    const array_1d<double, 6>& rLocalVoigt,
+    const BoundedMatrix<double, 3, 3>& rGlobalToLocalT,
+    const bool IsStrain
+)
+{
+    // Rows of rGlobalToLocalT are local unit vectors [e_x; e_y; e_z] in global coords.
+    // Hence Q = T^T maps local -> global: Tensor_global = Q * Tensor_local * Q^T = T^T * Tensor_local * T.
+    const double shear_in = IsStrain ? 0.5 : 1.0;
+    const double shear_out = IsStrain ? 2.0 : 1.0;
+
+    BoundedMatrix<double, 3, 3> T_loc;
+    T_loc(0, 0) = rLocalVoigt[0];
+    T_loc(1, 1) = rLocalVoigt[1];
+    T_loc(2, 2) = rLocalVoigt[2];
+    T_loc(0, 1) = T_loc(1, 0) = shear_in * rLocalVoigt[3];
+    T_loc(1, 2) = T_loc(2, 1) = shear_in * rLocalVoigt[4];
+    T_loc(0, 2) = T_loc(2, 0) = shear_in * rLocalVoigt[5];
+
+    BoundedMatrix<double, 3, 3> aux, T_glob;
+    noalias(aux) = prod(T_loc, rGlobalToLocalT);
+    noalias(T_glob) = prod(trans(rGlobalToLocalT), aux);
+
+    Vector result(6);
+    result[0] = T_glob(0, 0);
+    result[1] = T_glob(1, 1);
+    result[2] = T_glob(2, 2);
+    result[3] = shear_out * T_glob(0, 1);
+    result[4] = shear_out * T_glob(1, 2);
+    result[5] = shear_out * T_glob(0, 2);
+    return result;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Vector ExtrudeBeamSectionProcess::ComputePrincipalStresses3D(const array_1d<double, 6>& rVoigtStress)
+{
+    BoundedMatrix<double, 3, 3> S;
+    S(0, 0) = rVoigtStress[0];
+    S(1, 1) = rVoigtStress[1];
+    S(2, 2) = rVoigtStress[2];
+    S(0, 1) = S(1, 0) = rVoigtStress[3];
+    S(1, 2) = S(2, 1) = rVoigtStress[4];
+    S(0, 2) = S(2, 0) = rVoigtStress[5];
+
+    BoundedMatrix<double, 3, 3> eigen_vectors;
+    BoundedMatrix<double, 3, 3> eigen_values;
+    MathUtils<double>::GaussSeidelEigenSystem(S, eigen_vectors, eigen_values, 1.0e-12, 50);
+
+    std::array<double, 3> vals = {eigen_values(0, 0), eigen_values(1, 1), eigen_values(2, 2)};
+    std::sort(vals.begin(), vals.end(), std::greater<double>());
+
+    Vector principals(3);
+    principals[0] = vals[0];
+    principals[1] = vals[1];
+    principals[2] = vals[2];
+    return principals;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 void ExtrudeBeamSectionProcess::BuildExtrudedMesh()
 {
     KRATOS_TRY
@@ -250,6 +336,9 @@ void ExtrudeBeamSectionProcess::BuildExtrudedMesh()
     ModelPart& r_extruded_mp = mrModel.GetModelPart(mExtrudedModelPartName);
     if (!r_extruded_mp.HasNodalSolutionStepVariable(DISPLACEMENT)) {
         r_extruded_mp.AddNodalSolutionStepVariable(DISPLACEMENT);
+    }
+    if (!r_extruded_mp.HasNodalSolutionStepVariable(ROTATION)) {
+        r_extruded_mp.AddNodalSolutionStepVariable(ROTATION);
     }
     r_extruded_mp.SetBufferSize(std::max<SizeType>(r_extruded_mp.GetBufferSize(), 2));
     r_extruded_mp.GetProcessInfo()[DOMAIN_SIZE] = 3;
@@ -353,6 +442,7 @@ void ExtrudeBeamSectionProcess::BuildExtrudedMesh()
         for (IndexType seg = 0; seg < mSubdivisionsPerElement; ++seg) {
             auto& r_seg = record.Segments[seg];
             r_seg.XiMid = 0.5 * (record.SliceXi[seg] + record.SliceXi[seg + 1]);
+            r_seg.MidFrame = ComputeBeamFrameAtXi(r_geom, r_seg.XiMid);
 
             // Find nearest beam integration point to XiMid
             IndexType best_ip = 0;
@@ -377,7 +467,6 @@ void ExtrudeBeamSectionProcess::BuildExtrudedMesh()
                 std::string elem_type_name;
                 std::vector<IndexType> conn;
                 if (n_sec_nodes == 3 || n_sec_nodes == 6) {
-                    // Triangle2D3 / Triangle2D6 -> Prism3D6 (Element3D6N)
                     elem_type_name = "Element3D6N";
                     conn = {
                         r_slice_0[r_sec_elem.NodeIndices[0]],
@@ -388,7 +477,6 @@ void ExtrudeBeamSectionProcess::BuildExtrudedMesh()
                         r_slice_1[r_sec_elem.NodeIndices[2]]
                     };
                 } else if (n_sec_nodes == 4 || n_sec_nodes == 8 || n_sec_nodes == 9) {
-                    // Quadrilateral2D4 / 8 / 9 -> Hexahedra3D8 (Element3D8N)
                     elem_type_name = "Element3D8N";
                     conn = {
                         r_slice_0[r_sec_elem.NodeIndices[0]],
@@ -453,7 +541,7 @@ void ExtrudeBeamSectionProcess::UpdateExtrudedResults()
         auto& r_beam_elem = r_beam_mp.GetElement(r_rec.BeamElementId);
         const auto& r_geom = r_beam_elem.GetGeometry();
 
-        // 1. Update 3D nodal DISPLACEMENT on each slice from beam axis displacement & rotation
+        // 1. Update 3D nodal DISPLACEMENT and ROTATION on each slice
         for (IndexType s = 0; s < r_rec.SliceXi.size(); ++s) {
             Geometry<Node>::CoordinatesArrayType local_coords(3, 0.0);
             local_coords[0] = r_rec.SliceXi[s];
@@ -480,16 +568,19 @@ void ExtrudeBeamSectionProcess::UpdateExtrudedResults()
                 const array_1d<double, 3> u_3d = u_axis + prod(R_minus_I, r_sec);
                 auto& r_ext_node = r_extruded_mp.GetNode(r_rec.SliceNodeIds[s][k]);
                 noalias(r_ext_node.FastGetSolutionStepValue(DISPLACEMENT)) = u_3d;
+                noalias(r_ext_node.FastGetSolutionStepValue(ROTATION)) = rot_axis;
             }
         }
 
-        // 2. Transfer 3D stresses, strains, and von Mises stress from BeamCrossSection to extruded 3D elements
+        // 2. Transfer 3D stresses, strains, invariants, generalized beam forces, and extra CL variables
         std::vector<ConstitutiveLaw::Pointer> cls;
         r_beam_elem.CalculateOnIntegrationPoints(CONSTITUTIVE_LAW, cls, r_process_info);
 
         std::vector<array_1d<double, 6>> sec_stresses;
         std::vector<array_1d<double, 6>> sec_strains;
         std::vector<double> sec_vm;
+        std::vector<double> sec_extra_scalar;
+        std::vector<Vector> sec_extra_vector;
 
         for (const auto& r_seg : r_rec.Segments) {
             if (r_seg.NearestBeamIP >= cls.size() || cls[r_seg.NearestBeamIP] == nullptr) {
@@ -505,19 +596,161 @@ void ExtrudeBeamSectionProcess::UpdateExtrudedResults()
             r_section.CalculateElementStrains(sec_strains);
             r_section.CalculateElementScalarVariable(VON_MISES_STRESS, sec_vm);
 
+            const auto& r_gen_stress = r_section.GetLastGeneralizedStress();
+            const auto& r_gen_strain = r_section.GetLastGeneralizedStrain();
+            const array_1d<double, 3> axis_1 = row(r_seg.MidFrame, 0);
+            const array_1d<double, 3> axis_2 = row(r_seg.MidFrame, 1);
+
             for (IndexType e = 0; e < r_seg.ElementIds.size(); ++e) {
                 auto& r_ext_elem = r_extruded_mp.GetElement(r_seg.ElementIds[e]);
+
                 Vector stress_vec(6);
                 Vector strain_vec(6);
-                for (IndexType c = 0; c < 6; ++c) {
-                    stress_vec[c] = sec_stresses[e][c];
-                    strain_vec[c] = sec_strains[e][c];
+                if (mRotateToGlobalFrame) {
+                    noalias(stress_vec) = RotateVoigtTensorToGlobal(sec_stresses[e], r_seg.MidFrame, false);
+                    noalias(strain_vec) = RotateVoigtTensorToGlobal(sec_strains[e], r_seg.MidFrame, true);
+                } else {
+                    for (IndexType c = 0; c < 6; ++c) {
+                        stress_vec[c] = sec_stresses[e][c];
+                        strain_vec[c] = sec_strains[e][c];
+                    }
                 }
+
                 r_ext_elem.SetValue(CAUCHY_STRESS_VECTOR, stress_vec);
+                r_ext_elem.SetValue(PK2_STRESS_VECTOR, stress_vec);
                 r_ext_elem.SetValue(GREEN_LAGRANGE_STRAIN_VECTOR, strain_vec);
+                r_ext_elem.SetValue(PRINCIPAL_CAUCHY_STRESS_VECTOR, ComputePrincipalStresses3D(sec_stresses[e]));
                 r_ext_elem.SetValue(VON_MISES_STRESS, sec_vm[e]);
+
+                if (mExportGeneralizedForces) {
+                    r_ext_elem.SetValue(AXIAL_FORCE, r_gen_stress[0]);
+                    r_ext_elem.SetValue(BENDING_MOMENT_X, r_gen_stress[1]);
+                    r_ext_elem.SetValue(BENDING_MOMENT_Y, r_gen_stress[2]);
+                    r_ext_elem.SetValue(BENDING_MOMENT_Z, r_gen_stress[3]);
+                    r_ext_elem.SetValue(SHEAR_FORCE_Y, r_gen_stress[4]);
+                    r_ext_elem.SetValue(SHEAR_FORCE_Z, r_gen_stress[5]);
+
+                    r_ext_elem.SetValue(AXIAL_STRAIN, r_gen_strain[0]);
+                    r_ext_elem.SetValue(BENDING_STRAIN_X, r_gen_strain[1]);
+                    r_ext_elem.SetValue(BENDING_STRAIN_Y, r_gen_strain[2]);
+                    r_ext_elem.SetValue(BENDING_STRAIN_Z, r_gen_strain[3]);
+                    r_ext_elem.SetValue(SHEAR_STRAIN_Y, r_gen_strain[4]);
+                    r_ext_elem.SetValue(SHEAR_STRAIN_Z, r_gen_strain[5]);
+                }
+
+                if (mExportLocalAxes) {
+                    r_ext_elem.SetValue(LOCAL_AXIS_1, axis_1);
+                    r_ext_elem.SetValue(LOCAL_AXIS_2, axis_2);
+                }
+            }
+
+            // Additional user-requested scalar constitutive variables
+            for (const auto& r_var_name : mAdditionalScalarVariableNames) {
+                if (KratosComponents<Variable<double>>::Has(r_var_name)) {
+                    const auto& r_var = KratosComponents<Variable<double>>::Get(r_var_name);
+                    r_section.CalculateElementScalarVariable(r_var, sec_extra_scalar);
+                    for (IndexType e = 0; e < r_seg.ElementIds.size(); ++e) {
+                        r_extruded_mp.GetElement(r_seg.ElementIds[e]).SetValue(r_var, sec_extra_scalar[e]);
+                    }
+                }
+            }
+
+            // Additional user-requested vector constitutive variables
+            for (const auto& r_var_name : mAdditionalVectorVariableNames) {
+                if (KratosComponents<Variable<Vector>>::Has(r_var_name)) {
+                    const auto& r_var = KratosComponents<Variable<Vector>>::Get(r_var_name);
+                    r_section.CalculateElementVectorVariable(r_var, sec_extra_vector);
+                    for (IndexType e = 0; e < r_seg.ElementIds.size(); ++e) {
+                        if (sec_extra_vector[e].size() > 0) {
+                            r_extruded_mp.GetElement(r_seg.ElementIds[e]).SetValue(r_var, sec_extra_vector[e]);
+                        }
+                    }
+                }
             }
         }
+    }
+
+    if (mProjectToNodes) {
+        ProjectElementalResultsToNodes(r_extruded_mp);
+    }
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void ExtrudeBeamSectionProcess::ProjectElementalResultsToNodes(ModelPart& rExtrudedModelPart) const
+{
+    KRATOS_TRY
+
+    const SizeType num_nodes = rExtrudedModelPart.NumberOfNodes();
+    if (num_nodes == 0) {
+        return;
+    }
+
+    std::unordered_map<IndexType, IndexType> node_id_to_idx;
+    node_id_to_idx.reserve(num_nodes);
+    IndexType idx = 0;
+    for (const auto& r_node : rExtrudedModelPart.Nodes()) {
+        node_id_to_idx[r_node.Id()] = idx++;
+    }
+
+    std::vector<double> nodal_weights(num_nodes, 0.0);
+    std::vector<Vector> nodal_stress(num_nodes, ZeroVector(6));
+    std::vector<Vector> nodal_strain(num_nodes, ZeroVector(6));
+    std::vector<Vector> nodal_principal(num_nodes, ZeroVector(3));
+    std::vector<double> nodal_vm(num_nodes, 0.0);
+
+    // Extra scalar accumulators
+    std::vector<const Variable<double>*> extra_scalar_vars;
+    for (const auto& r_name : mAdditionalScalarVariableNames) {
+        if (KratosComponents<Variable<double>>::Has(r_name)) {
+            extra_scalar_vars.push_back(&(KratosComponents<Variable<double>>::Get(r_name)));
+        }
+    }
+    std::vector<std::vector<double>> nodal_extra_scalars(
+        extra_scalar_vars.size(), std::vector<double>(num_nodes, 0.0));
+
+    for (const auto& r_elem : rExtrudedModelPart.Elements()) {
+        const auto& r_geom = r_elem.GetGeometry();
+        const double vol = std::max(std::abs(r_geom.Volume()), 1.0e-16);
+        const Vector& r_s = r_elem.GetValue(CAUCHY_STRESS_VECTOR);
+        const Vector& r_e = r_elem.GetValue(GREEN_LAGRANGE_STRAIN_VECTOR);
+        const Vector& r_p = r_elem.GetValue(PRINCIPAL_CAUCHY_STRESS_VECTOR);
+        const double vm = r_elem.GetValue(VON_MISES_STRESS);
+
+        for (IndexType n = 0; n < r_geom.size(); ++n) {
+            const IndexType ni = node_id_to_idx.at(r_geom[n].Id());
+            nodal_weights[ni] += vol;
+            noalias(nodal_stress[ni]) += vol * r_s;
+            noalias(nodal_strain[ni]) += vol * r_e;
+            noalias(nodal_principal[ni]) += vol * r_p;
+            nodal_vm[ni] += vol * vm;
+
+            for (IndexType v = 0; v < extra_scalar_vars.size(); ++v) {
+                if (r_elem.Has(*(extra_scalar_vars[v]))) {
+                    nodal_extra_scalars[v][ni] += vol * r_elem.GetValue(*(extra_scalar_vars[v]));
+                }
+            }
+        }
+    }
+
+    idx = 0;
+    for (auto& r_node : rExtrudedModelPart.Nodes()) {
+        const double w = nodal_weights[idx];
+        if (w > 0.0) {
+            const double inv_w = 1.0 / w;
+            r_node.SetValue(CAUCHY_STRESS_VECTOR, nodal_stress[idx] * inv_w);
+            r_node.SetValue(PK2_STRESS_VECTOR, nodal_stress[idx] * inv_w);
+            r_node.SetValue(GREEN_LAGRANGE_STRAIN_VECTOR, nodal_strain[idx] * inv_w);
+            r_node.SetValue(PRINCIPAL_CAUCHY_STRESS_VECTOR, nodal_principal[idx] * inv_w);
+            r_node.SetValue(VON_MISES_STRESS, nodal_vm[idx] * inv_w);
+            for (IndexType v = 0; v < extra_scalar_vars.size(); ++v) {
+                r_node.SetValue(*(extra_scalar_vars[v]), nodal_extra_scalars[v][idx] * inv_w);
+            }
+        }
+        ++idx;
     }
 
     KRATOS_CATCH("")

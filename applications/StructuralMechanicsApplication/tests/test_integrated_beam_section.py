@@ -257,11 +257,48 @@ class TestIntegratedBeamSection(KratosUnittest.TestCase):
         # 4 beam elements * (2 + 1) slices * 4 section nodes = 48 nodes
         self.assertEqual(ext_mp.NumberOfNodes(), 48)
 
-        # Verify extruded 3D stresses are non-zero and physically consistent
-        first_elem_stress = ext_mp.GetElement(1).GetValue(KM.CAUCHY_STRESS_VECTOR)
+        # Verify extruded 3D stresses, strains, invariants, generalized forces, local axes, and nodal projections
+        ext_elem = ext_mp.GetElement(1)
+        first_elem_stress = ext_elem.GetValue(KM.CAUCHY_STRESS_VECTOR)
+        first_elem_strain = ext_elem.GetValue(KM.GREEN_LAGRANGE_STRAIN_VECTOR)
+        first_elem_principals = ext_elem.GetValue(SMA.PRINCIPAL_CAUCHY_STRESS_VECTOR)
         self.assertEqual(len(first_elem_stress), 6)
+        self.assertEqual(len(first_elem_strain), 6)
+        self.assertEqual(len(first_elem_principals), 3)
         self.assertAlmostEqual(first_elem_stress[0], P_x / A, delta=1e-2 * abs(P_x / A))
-        self.assertGreater(ext_mp.GetElement(1).GetValue(SMA.VON_MISES_STRESS), 0.0)
+        self.assertGreaterEqual(first_elem_principals[0], first_elem_principals[1])
+        self.assertGreaterEqual(first_elem_principals[1], first_elem_principals[2])
+        self.assertGreater(ext_elem.GetValue(SMA.VON_MISES_STRESS), 0.0)
+        self.assertAlmostEqual(ext_elem.GetValue(SMA.AXIAL_FORCE), P_x, delta=1e-2 * abs(P_x))
+        self.assertAlmostEqual(ext_elem.GetValue(SMA.SHEAR_FORCE_Y), P_y, delta=1e-2 * abs(P_y))
+        self.assertAlmostEqual(ext_elem.GetValue(KM.LOCAL_AXIS_1)[0], 1.0, places=6)
+
+        # Verify nodal projection (VON_MISES_STRESS & CAUCHY_STRESS_VECTOR on extruded nodes)
+        ext_node = ext_mp.GetNode(1)
+        self.assertGreater(ext_node.GetValue(SMA.VON_MISES_STRESS), 0.0)
+        self.assertEqual(len(ext_node.GetValue(KM.CAUCHY_STRESS_VECTOR)), 6)
+
+        # Verify VtkOutputProcess writes a valid VTU file from the extruded 3D ModelPart
+        vtk_dir = os.path.join(self.tmp_dir, "vtk_out")
+        vtk_params = KM.Parameters(f"""{{
+            "model_part_name": "ExtrudedBeam",
+            "output_path": "{vtk_dir}",
+            "file_format": "ascii",
+            "nodal_solution_step_data_variables": ["DISPLACEMENT", "ROTATION"],
+            "nodal_data_value_variables": ["VON_MISES_STRESS", "CAUCHY_STRESS_VECTOR"],
+            "element_data_value_variables": [
+                "CAUCHY_STRESS_VECTOR",
+                "GREEN_LAGRANGE_STRAIN_VECTOR",
+                "PRINCIPAL_CAUCHY_STRESS_VECTOR",
+                "VON_MISES_STRESS",
+                "AXIAL_FORCE",
+                "BENDING_MOMENT_Z",
+                "SHEAR_FORCE_Y"
+            ]
+        }}""")
+        vtk_io = KM.VtkOutput(ext_mp, vtk_params)
+        vtk_io.PrintOutput()
+        self.assertTrue(any(fn.endswith(".vtk") for fn in os.listdir(vtk_dir)))
 
     def test_2d_composite_beam_and_extrusion_submodelparts(self):
         sec_path = os.path.join(self.tmp_dir, "comp_section")

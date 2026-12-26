@@ -265,6 +265,16 @@ public:
         return mFiberStrains;
     }
 
+    const array_1d<double, 6>& GetLastGeneralizedStress() const
+    {
+        return mLastGeneralizedStress;
+    }
+
+    const array_1d<double, 6>& GetLastGeneralizedStrain() const
+    {
+        return mLastGeneralizedStrain;
+    }
+
     bool RequiresInitializeMaterialResponse() const;
     bool RequiresFinalizeMaterialResponse() const;
 
@@ -279,11 +289,19 @@ public:
     void CalculateElementStrains(std::vector<array_1d<double, 6>>& rElementStrains) const;
 
     /**
-     * @brief Computes area-weighted average scalar variable (e.g. VON_MISES_STRESS) per 2D section element.
+     * @brief Computes area-weighted average scalar variable (e.g. VON_MISES_STRESS, DAMAGE) per 2D section element.
      */
     void CalculateElementScalarVariable(
         const Variable<double>& rVariable,
         std::vector<double>& rElementValues
+    ) const;
+
+    /**
+     * @brief Computes area-weighted average vector variable (e.g. PLASTIC_STRAIN_VECTOR) per 2D section element.
+     */
+    void CalculateElementVectorVariable(
+        const Variable<Vector>& rVariable,
+        std::vector<Vector>& rElementValues
     ) const;
 
     /**
@@ -319,6 +337,8 @@ private:
     std::vector<array_1d<double, 3>> mCommittedLateralStrains;
     std::vector<array_1d<double, 6>> mFiberStresses;
     std::vector<array_1d<double, 6>> mFiberStrains;
+    array_1d<double, 6> mLastGeneralizedStress = ZeroVector(6);
+    array_1d<double, 6> mLastGeneralizedStrain = ZeroVector(6);
 
     BoundedMatrix<double, 6, 6> mInitialElasticStiffness = ZeroMatrix(6, 6);
 

@@ -120,6 +120,8 @@ BeamCrossSection::BeamCrossSection(const BeamCrossSection& rOther)
       mCommittedLateralStrains(rOther.mCommittedLateralStrains),
       mFiberStresses(rOther.mFiberStresses),
       mFiberStrains(rOther.mFiberStrains),
+      mLastGeneralizedStress(rOther.mLastGeneralizedStress),
+      mLastGeneralizedStrain(rOther.mLastGeneralizedStrain),
       mInitialElasticStiffness(rOther.mInitialElasticStiffness),
       mTorsionCorrectionFactor(rOther.mTorsionCorrectionFactor),
       mShearCorrectionFactorY(rOther.mShearCorrectionFactorY),
@@ -834,6 +836,9 @@ void BeamCrossSection::CalculateSectionResponse(
         }
     }
 
+    // Store unscaled generalized strain for post-processing
+    mLastGeneralizedStrain = gen_strain;
+
     // Apply sqrt of correction factors symmetrically to strains/stresses/tangent
     const std::array<double, 6> factors = {
         1.0,
@@ -867,9 +872,7 @@ void BeamCrossSection::CalculateSectionResponse(
 
         CondenseFiber3D(i, active_strain, r_element_geometry, r_process_info, compute_tangent, active_stress, C_red);
 
-        if (compute_stress) {
-            noalias(gen_stress) += r_fp.AreaWeight * prod(trans(H), active_stress);
-        }
+        noalias(gen_stress) += r_fp.AreaWeight * prod(trans(H), active_stress);
         if (compute_tangent) {
             noalias(HtCred) = prod(trans(H), C_red);
             noalias(gen_tangent) += r_fp.AreaWeight * prod(HtCred, H);
@@ -877,11 +880,11 @@ void BeamCrossSection::CalculateSectionResponse(
     }
 
     // Apply correction factors to generalized stress and tangent
-    if (compute_stress) {
-        for (IndexType i = 0; i < 6; ++i) {
-            gen_stress[i] *= factors[i];
-        }
+    for (IndexType i = 0; i < 6; ++i) {
+        gen_stress[i] *= factors[i];
     }
+    mLastGeneralizedStress = gen_stress;
+
     if (compute_tangent) {
         for (IndexType i = 0; i < 6; ++i) {
             for (IndexType j = 0; j < 6; ++j) {
@@ -1187,6 +1190,42 @@ void BeamCrossSection::CalculateElementScalarVariable(
 
     for (IndexType e = 0; e < num_elems; ++e) {
         if (elem_areas[e] > 0.0) {
+            rElementValues[e] /= elem_areas[e];
+        }
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void BeamCrossSection::CalculateElementVectorVariable(
+    const Variable<Vector>& rVariable,
+    std::vector<Vector>& rElementValues
+) const
+{
+    const auto& r_data = GetMeshData();
+    const SizeType num_elems = r_data.mElements.size();
+    rElementValues.assign(num_elems, Vector());
+    std::vector<double> elem_areas(num_elems, 0.0);
+
+    for (IndexType i = 0; i < r_data.mFibers.size(); ++i) {
+        const auto& r_fp = r_data.mFibers[i];
+        const IndexType e = r_fp.SectionElementIndex;
+        Vector val;
+        if (mConstitutiveLaws[i] != nullptr && mConstitutiveLaws[i]->Has(rVariable)) {
+            mConstitutiveLaws[i]->GetValue(rVariable, val);
+        }
+        if (val.size() > 0) {
+            if (rElementValues[e].size() != val.size()) {
+                rElementValues[e] = ZeroVector(val.size());
+            }
+            noalias(rElementValues[e]) += r_fp.AreaWeight * val;
+            elem_areas[e] += r_fp.AreaWeight;
+        }
+    }
+
+    for (IndexType e = 0; e < num_elems; ++e) {
+        if (elem_areas[e] > 0.0 && rElementValues[e].size() > 0) {
             rElementValues[e] /= elem_areas[e];
         }
     }
