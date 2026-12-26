@@ -28,6 +28,7 @@
 #include "custom_constitutive/user_provided_linear_elastic_law.h"
 #include "custom_constitutive/timoshenko_beam_elastic_constitutive_law.h"
 #include "custom_constitutive/timoshenko_plane_strain_beam_elastic_constitutive_law.h"
+#include "custom_constitutive/integrated_beam_constitutive_law.h"
 #include "custom_constitutive/reissner_mindlin_shell_elastic_constitutive_law.h"
 #include "custom_constitutive/thermal_truss_constitutive_law.h"
 #include "custom_constitutive/linear_nodal_spring_constitutive_law.h"
@@ -81,6 +82,17 @@ void  AddCustomConstitutiveLawsToPython(pybind11::module& m)
 
     py::class_< TimoshenkoBeamPlaneStrainElasticConstitutiveLaw, typename TimoshenkoBeamPlaneStrainElasticConstitutiveLaw::Pointer, ConstitutiveLaw >
     (m, "TimoshenkoBeamPlaneStrainElasticConstitutiveLaw").def(py::init<>() )
+    ;
+
+    py::class_< Integrated3DBeamConstitutiveLaw, typename Integrated3DBeamConstitutiveLaw::Pointer, BeamConstitutiveLaw >
+    (m, "Integrated3DBeamConstitutiveLaw")
+        .def(py::init<>())
+        .def("GetCrossSection", [](Integrated3DBeamConstitutiveLaw& rSelf) { return rSelf.pGetCrossSection(); })
+    ;
+
+    py::class_< Integrated2DBeamConstitutiveLaw, typename Integrated2DBeamConstitutiveLaw::Pointer, Integrated3DBeamConstitutiveLaw >
+    (m, "Integrated2DBeamConstitutiveLaw")
+        .def(py::init<>())
     ;
 
     py::class_< ReissnerMindlinShellElasticConstitutiveLaw, typename ReissnerMindlinShellElasticConstitutiveLaw::Pointer, ConstitutiveLaw >

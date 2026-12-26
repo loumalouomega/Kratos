@@ -579,6 +579,14 @@ void KratosStructuralMechanicsApplication::Register() {
     KRATOS_REGISTER_VARIABLE(IMPOSED_Z_STRAIN_VALUE)
     KRATOS_REGISTER_VARIABLE(IMPOSED_Z_STRAIN_OPTION)
 
+    // Beam cross-section integration variables
+    KRATOS_REGISTER_VARIABLE(BEAM_SECTION_MESH_FILE)
+    KRATOS_REGISTER_VARIABLE(BEAM_SECTION_INTEGRATION_ORDER)
+    KRATOS_REGISTER_VARIABLE(BEAM_SECTION_TORSION_CORRECTION_FACTOR)
+    KRATOS_REGISTER_VARIABLE(BEAM_SECTION_SHEAR_CORRECTION_FACTOR_Y)
+    KRATOS_REGISTER_VARIABLE(BEAM_SECTION_SHEAR_CORRECTION_FACTOR_Z)
+    KRATOS_REGISTER_VARIABLE(BEAM_SECTION_CENTER_AT_CENTROID)
+
     //Register the truss element
     KRATOS_REGISTER_ELEMENT("TrussElement3D2N", mTrussElement3D2N)
     KRATOS_REGISTER_ELEMENT("TrussLinearElement3D2N", mTrussLinearElement3D2N)
@@ -864,6 +872,8 @@ void KratosStructuralMechanicsApplication::Register() {
     KRATOS_REGISTER_CONSTITUTIVE_LAW("TimoshenkoBeamElasticConstitutiveLaw", mTimoshenkoBeamElasticConstitutiveLaw);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("TimoshenkoBeamPlaneStrainElasticConstitutiveLaw", mTimoshenkoBeamPlaneStrainElasticConstitutiveLaw);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("TimoshenkoBeamElasticConstitutiveLaw3D", mTimoshenkoBeamElasticConstitutiveLaw3D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("Integrated3DBeamConstitutiveLaw", mIntegrated3DBeamConstitutiveLaw);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("Integrated2DBeamConstitutiveLaw", mIntegrated2DBeamConstitutiveLaw);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("ReissnerMindlinShellElasticConstitutiveLaw", mReissnerMindlinShellElasticConstitutiveLaw);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("ThermalTrussConstitutiveLaw", mThermalTrussConstitutiveLaw);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("LinearNodalSpringConstitutiveLaw", mLinearNodalSpringConstitutiveLaw);

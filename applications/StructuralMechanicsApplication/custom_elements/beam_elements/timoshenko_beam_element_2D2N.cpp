@@ -480,7 +480,7 @@ void LinearTimoshenkoBeamElement2D2N::CalculateLocalSystem(
     r_cl_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, true);
 
     const double length = CalculateLength();
-    const double Phi    = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length);
+    const double Phi    = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length, mConstitutiveLawVector[0]);
     const double J      = 0.5 * length;
     const double area   = GetCrossArea();
 
@@ -610,7 +610,7 @@ void LinearTimoshenkoBeamElement2D2N::CalculateLeftHandSide(
     r_cl_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, true);
 
     const double length = CalculateLength();
-    const double Phi    = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length);
+    const double Phi    = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length, mConstitutiveLawVector[0]);
     const double J      = 0.5 * length;
 
     // Let's initialize the cl values
@@ -752,7 +752,7 @@ void LinearTimoshenkoBeamElement2D2N::CalculateInternalAndExternalForcesVector(
     r_cl_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, false);
 
     const double length = CalculateLength();
-    const double Phi    = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length);
+    const double Phi    = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length, mConstitutiveLawVector[0]);
     const double J      = 0.5 * length;
     const double area   = GetCrossArea();
 
@@ -909,7 +909,7 @@ void LinearTimoshenkoBeamElement2D2N::CalculateOnIntegrationPoints(
 
         ConstitutiveLaw::Parameters cl_values(r_geometry, r_props, rProcessInfo);
         const double length = CalculateLength();
-        const double Phi    = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length);
+        const double Phi    = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length, mConstitutiveLawVector[0]);
         VectorType strain_vector(strain_size), stress_vector(strain_size);
         StructuralMechanicsElementUtilities::InitializeConstitutiveLawValuesForStressCalculation(cl_values, strain_vector, stress_vector);
 
@@ -932,7 +932,7 @@ void LinearTimoshenkoBeamElement2D2N::CalculateOnIntegrationPoints(
 
         ConstitutiveLaw::Parameters cl_values(r_geometry, r_props, rProcessInfo);
         const double length = CalculateLength();
-        const double Phi    = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length);
+        const double Phi    = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length, mConstitutiveLawVector[0]);
         VectorType strain_vector(strain_size), stress_vector(strain_size);
         StructuralMechanicsElementUtilities::InitializeConstitutiveLawValuesForStressCalculation(cl_values, strain_vector, stress_vector);
         VectorType nodal_values(mat_size);
@@ -954,7 +954,7 @@ void LinearTimoshenkoBeamElement2D2N::CalculateOnIntegrationPoints(
 
         ConstitutiveLaw::Parameters cl_values(r_geometry, r_props, rProcessInfo);
         const double length = CalculateLength();
-        const double Phi    = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length);
+        const double Phi    = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length, mConstitutiveLawVector[0]);
         VectorType strain_vector(strain_size), stress_vector(strain_size);
         StructuralMechanicsElementUtilities::InitializeConstitutiveLawValuesForStressCalculation(cl_values, strain_vector, stress_vector);
         VectorType nodal_values(mat_size);
@@ -973,7 +973,7 @@ void LinearTimoshenkoBeamElement2D2N::CalculateOnIntegrationPoints(
     } else if (rVariable == AXIAL_STRAIN || rVariable == SHEAR_STRAIN || rVariable == BENDING_STRAIN) {
 
         const double length = CalculateLength();
-        const double Phi    = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length);
+        const double Phi    = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length, mConstitutiveLawVector[0]);
 
         // Let's initialize the cl values
         VectorType strain_vector(strain_size);
@@ -1017,7 +1017,7 @@ void LinearTimoshenkoBeamElement2D2N::CalculateOnIntegrationPoints(
         const auto &r_props = GetProperties();
         ConstitutiveLaw::Parameters cl_values(GetGeometry(), r_props, rProcessInfo);
         const double length = CalculateLength();
-        const double phi    = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length);
+        const double phi    = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length, mConstitutiveLawVector[0]);
 
         VectorType strain_vector(strain_size), stress_vector(strain_size);
         StructuralMechanicsElementUtilities::InitializeConstitutiveLawValuesForStressCalculation(cl_values, strain_vector, stress_vector);
@@ -1096,7 +1096,9 @@ double LinearTimoshenkoBeamElement2D2N::GetCrossArea()
 {
     const SizeType strain_size = mConstitutiveLawVector[0]->GetStrainSize();
     const auto& r_props = GetProperties();
-    return (strain_size == 3) ? r_props[CROSS_AREA] : r_props[THICKNESS];
+    return (strain_size == 3)
+        ? StructuralMechanicsElementUtilities::GetBeamCrossArea(r_props, mConstitutiveLawVector[0])
+        : r_props[THICKNESS];
 }
 
 /***********************************************************************************/
@@ -1111,7 +1113,7 @@ void LinearTimoshenkoBeamElement2D2N::FinalizeSolutionStep(const ProcessInfo& rC
     const auto& r_geometry = GetGeometry();
     const auto& r_properties = GetProperties();
     const auto  length = CalculateLength();
-    const auto  phi= StructuralMechanicsElementUtilities::CalculatePhi(r_properties, length);
+    const auto  phi = StructuralMechanicsElementUtilities::CalculatePhi(r_properties, length, mConstitutiveLawVector[0]);
     const auto& r_integration_points = IntegrationPoints(GetIntegrationMethod());
     const auto  strain_size = mConstitutiveLawVector[0]->GetStrainSize();
 
@@ -1233,7 +1235,7 @@ void LinearTimoshenkoBeamElement2D2N::CalculateMassMatrix(Matrix& rMassMatrix,
     const auto& r_integration_points = IntegrationPoints(GetMassMatrixIntegrationMethod()); // We need 4 integration points to integrate the mass matrix exactly
 
     const double length = CalculateLength();
-    const double Phi    = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length);
+    const double Phi    = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length, mConstitutiveLawVector[0]);
     const double J      = 0.5 * length;
     const double area   = GetCrossArea();
     const double inertia = r_props[I33];

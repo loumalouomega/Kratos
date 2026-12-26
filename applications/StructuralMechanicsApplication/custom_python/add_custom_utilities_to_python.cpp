@@ -23,6 +23,7 @@
 #include "custom_utilities/project_vector_on_surface_utility.h"
 #include "custom_utilities/perturb_geometry_sparse_utility.h"
 #include "custom_utilities/perturb_geometry_subgrid_utility.h"
+#include "custom_utilities/beam_cross_section.h"
 
 namespace Kratos::Python {
 
@@ -60,6 +61,22 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def(py::init<ModelPart&, LinearSolverPointerTypeDense, Parameters>())
         .def("CreateRandomFieldVectors", &PerturbGeometrySubgridUtility::CreateRandomFieldVectors)
         .def("ApplyRandomFieldVectorsToGeometry", &PerturbGeometrySubgridUtility::ApplyRandomFieldVectorsToGeometry)
+        ;
+
+    py::class_<BeamCrossSection, BeamCrossSection::Pointer>(m, "BeamCrossSection")
+        .def(py::init<>())
+        .def("IsInitialized", &BeamCrossSection::IsInitialized)
+        .def("NumberOfFibers", &BeamCrossSection::NumberOfFibers)
+        .def("GetCrossArea", &BeamCrossSection::GetCrossArea)
+        .def("GetMassPerUnitLength", &BeamCrossSection::GetMassPerUnitLength)
+        .def("GetEffectiveDensity", &BeamCrossSection::GetEffectiveDensity)
+        .def("GetIy", &BeamCrossSection::GetIy)
+        .def("GetIz", &BeamCrossSection::GetIz)
+        .def("GetIyz", &BeamCrossSection::GetIyz)
+        .def("GetRotaryInertiaY", &BeamCrossSection::GetRotaryInertiaY)
+        .def("GetRotaryInertiaZ", &BeamCrossSection::GetRotaryInertiaZ)
+        .def("GetInitialElasticStiffness", &BeamCrossSection::GetInitialElasticStiffness)
+        .def_static("ClearCache", &BeamCrossSection::ClearCache)
         ;
 }
 

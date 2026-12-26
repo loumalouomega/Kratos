@@ -294,12 +294,12 @@ void NonLinearTimoshenkoBeamElement3D2N::CalculateGeneralizedResponse(
     if (rValues.GetOptions().Is(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR)) {
         auto &r_D = rValues.GetConstitutiveMatrix();
         Matrix temp_D = r_D; // we make a copy
-        r_D(0, 0) = temp_D(4, 4);
-        r_D(1, 1) = temp_D(5, 5);
-        r_D(2, 2) = temp_D(0, 0);
-        r_D(3, 3) = temp_D(2, 2);
-        r_D(4, 4) = temp_D(3, 3);
-        r_D(5, 5) = temp_D(1, 1);
+        constexpr IndexType perm[6] = {4, 5, 0, 2, 3, 1};
+        for (IndexType i = 0; i < 6; ++i) {
+            for (IndexType j = 0; j < 6; ++j) {
+                r_D(i, j) = temp_D(perm[i], perm[j]);
+            }
+        }
     }
 }
 
@@ -527,7 +527,7 @@ void NonLinearTimoshenkoBeamElement3D2N::CalculateAll(
 
             // Let's add the body forces
             auto body_forces = StructuralMechanicsElementUtilities::GetBodyForce(*this, r_integration_points, IP);
-            const double area = GetProperties()[CROSS_AREA];
+            const double area = StructuralMechanicsElementUtilities::GetBeamCrossArea(GetProperties(), mConstitutiveLawVector[0]);
             const double weight_area = weight * area;
             rRHS[0] += N1 * body_forces[0] * weight_area;
             rRHS[1] += N1 * body_forces[1] * weight_area;
@@ -745,6 +745,49 @@ void NonLinearTimoshenkoBeamElement3D2N::FinalizeSolutionStep(
 {
     noalias(mOldRotationOperators[0]) = mRotationOperators[0];
     noalias(mOldRotationOperators[1]) = mRotationOperators[1];
+
+    if (!mConstitutiveLawVector.empty() && mConstitutiveLawVector[0]->RequiresFinalizeMaterialResponse()) {
+        const auto& r_geometry = GetGeometry();
+        const auto& r_props = GetProperties();
+        const SizeType strain_size = mConstitutiveLawVector[0]->GetStrainSize();
+        const double L0 = CalculateReferenceLength();
+        const double dN1 = -1.0 / L0;
+        const double dN2 = -dN1;
+
+        Vector strain_vector(strain_size, 0.0);
+        Vector stress_vector(strain_size, 0.0);
+        Matrix constitutive_matrix(strain_size, strain_size, 0.0);
+
+        ConstitutiveLaw::Parameters cl_values(r_geometry, r_props, rCurrentProcessInfo);
+        cl_values.SetStrainVector(strain_vector);
+        cl_values.SetStressVector(stress_vector);
+        cl_values.SetConstitutiveMatrix(constitutive_matrix);
+
+        const auto& r_integration_points = r_geometry.IntegrationPoints(mThisIntegrationMethod);
+        for (IndexType IP = 0; IP < r_integration_points.size(); ++IP) {
+            const double xi = r_integration_points[IP].X();
+            const double N1 = 0.5 * (1.0 - xi);
+            const double N2 = 0.5 * (1.0 + xi);
+            noalias(strain_vector) = CalculateStrainVector(N1, N2, dN1, dN2);
+            mConstitutiveLawVector[IP]->FinalizeMaterialResponseCauchy(cl_values);
+        }
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void NonLinearTimoshenkoBeamElement3D2N::CalculateOnIntegrationPoints(
+    const Variable<ConstitutiveLaw::Pointer>& rVariable,
+    std::vector<ConstitutiveLaw::Pointer>& rValues,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    if (rVariable == CONSTITUTIVE_LAW) {
+        rValues.resize(mConstitutiveLawVector.size());
+        for (IndexType i = 0; i < mConstitutiveLawVector.size(); ++i) {
+            rValues[i] = mConstitutiveLawVector[i];
+        }
+    }
 }
 
 /***********************************************************************************/

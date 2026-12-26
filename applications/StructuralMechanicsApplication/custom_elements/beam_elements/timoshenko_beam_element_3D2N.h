@@ -187,12 +187,17 @@ public:
     }
 
     /**
-     * @brief Returns the CROSS_AREA (the 2D plane strain variant does not apply in 3D)
+     * @brief Returns the CROSS_AREA (with fallback to integrated cross-section constitutive law)
      */
     double GetCrossArea() override
     {
-        return GetProperties()[CROSS_AREA];
+        return StructuralMechanicsElementUtilities::GetBeamCrossArea(GetProperties(), mConstitutiveLawVector[0]);
     }
+
+    /**
+     * @brief Finalizes the solution step for all 3D beam integration points
+     */
+    void FinalizeSolutionStep(const ProcessInfo& rCurrentProcessInfo) override;
 
     /**
      * @brief Modifies a vector to include the components of a local size vector to the global size

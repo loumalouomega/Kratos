@@ -136,6 +136,7 @@
 #include "custom_constitutive/timoshenko_beam_elastic_constitutive_law.h"
 #include "custom_constitutive/timoshenko_beam_elastic_constitutive_law_3d.h"
 #include "custom_constitutive/timoshenko_plane_strain_beam_elastic_constitutive_law.h"
+#include "custom_constitutive/integrated_beam_constitutive_law.h"
 #include "custom_constitutive/reissner_mindlin_shell_elastic_constitutive_law.h"
 
 
@@ -567,6 +568,8 @@ private:
     const TimoshenkoBeamElasticConstitutiveLaw mTimoshenkoBeamElasticConstitutiveLaw;
     const TimoshenkoBeamElasticConstitutiveLaw3D mTimoshenkoBeamElasticConstitutiveLaw3D;
     const TimoshenkoBeamPlaneStrainElasticConstitutiveLaw mTimoshenkoBeamPlaneStrainElasticConstitutiveLaw;
+    const Integrated3DBeamConstitutiveLaw mIntegrated3DBeamConstitutiveLaw;
+    const Integrated2DBeamConstitutiveLaw mIntegrated2DBeamConstitutiveLaw;
     const ReissnerMindlinShellElasticConstitutiveLaw mReissnerMindlinShellElasticConstitutiveLaw;
     const ThermalTrussConstitutiveLaw mThermalTrussConstitutiveLaw;
     const LinearNodalSpringConstitutiveLaw mLinearNodalSpringConstitutiveLaw;

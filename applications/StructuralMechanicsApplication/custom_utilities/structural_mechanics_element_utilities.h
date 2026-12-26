@@ -355,6 +355,20 @@ double GetReferenceRotationAngle2D3NBeam(const GeometryType &rGeometry);
  */
 KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) double CalculatePhi(const Properties& rProperties, const double L, const SizeType Plane = 0);
 
+KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) double CalculatePhi(
+    const Properties& rProperties,
+    const double L,
+    const ConstitutiveLaw::Pointer& pConstitutiveLaw,
+    const SizeType Plane = 0);
+
+KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) double GetBeamCrossArea(
+    const Properties& rProperties,
+    const ConstitutiveLaw::Pointer& pConstitutiveLaw);
+
+KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) double GetBeamDensity(
+    const Properties& rProperties,
+    const ConstitutiveLaw::Pointer& pConstitutiveLaw);
+
 void InitializeConstitutiveLawValuesForStressCalculation(ConstitutiveLaw::Parameters& rValues,
     Vector& rStrainVector, Vector& rStressVector, Matrix& rConstitutiveMatrix);
 

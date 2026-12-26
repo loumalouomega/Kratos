@@ -533,6 +533,83 @@ double CalculatePhi(const Properties& rProperties, const double L, const SizeTyp
 /***********************************************************************************/
 /***********************************************************************************/
 
+double CalculatePhi(
+    const Properties& rProperties,
+    const double L,
+    const ConstitutiveLaw::Pointer& pConstitutiveLaw,
+    const SizeType Plane)
+{
+    const bool has_direct_props = rProperties.Has(YOUNG_MODULUS) &&
+        ((Plane == 0 && rProperties.Has(I33) && rProperties.Has(AREA_EFFECTIVE_Y)) ||
+         (Plane != 0 && rProperties.Has(I22) && rProperties.Has(AREA_EFFECTIVE_Z)));
+
+    if (has_direct_props) {
+        return CalculatePhi(rProperties, L, Plane);
+    }
+
+    if (pConstitutiveLaw != nullptr && pConstitutiveLaw->Has(CONSTITUTIVE_MATRIX)) {
+        Matrix D0;
+        pConstitutiveLaw->GetValue(CONSTITUTIVE_MATRIX, D0);
+        double EI = 0.0;
+        double GAs = 0.0;
+        if (D0.size1() == 6 && D0.size2() == 6) {
+            if (Plane == 0) {
+                EI = D0(3, 3);
+                GAs = D0(4, 4);
+            } else {
+                EI = D0(2, 2);
+                GAs = D0(5, 5);
+            }
+        } else if (D0.size1() == 3 && D0.size2() == 3) {
+            EI = D0(1, 1);
+            GAs = D0(2, 2);
+        }
+        if (GAs <= 0.0) {
+            return 0.0;
+        }
+        return 12.0 * EI / (GAs * L * L);
+    }
+
+    return CalculatePhi(rProperties, L, Plane);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+double GetBeamCrossArea(
+    const Properties& rProperties,
+    const ConstitutiveLaw::Pointer& pConstitutiveLaw)
+{
+    if (rProperties.Has(CROSS_AREA)) {
+        return rProperties[CROSS_AREA];
+    }
+    if (pConstitutiveLaw != nullptr && pConstitutiveLaw->Has(CROSS_AREA)) {
+        double area = 0.0;
+        return pConstitutiveLaw->GetValue(CROSS_AREA, area);
+    }
+    return rProperties[CROSS_AREA];
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+double GetBeamDensity(
+    const Properties& rProperties,
+    const ConstitutiveLaw::Pointer& pConstitutiveLaw)
+{
+    if (rProperties.Has(DENSITY)) {
+        return rProperties[DENSITY];
+    }
+    if (pConstitutiveLaw != nullptr && pConstitutiveLaw->Has(DENSITY)) {
+        double density = 0.0;
+        return pConstitutiveLaw->GetValue(DENSITY, density);
+    }
+    return 0.0;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 void InitializeConstitutiveLawValuesForStressCalculation(ConstitutiveLaw::Parameters& rValues,
     Vector& rStrainVector, Vector& rStressVector, Matrix& rConstitutiveMatrix)
 {

@@ -311,6 +311,11 @@ public:
      */
     void CalculateDampingMatrix(Matrix& CalculateDampingMatrix, const ProcessInfo& rCurrentProcessInfo) override;
 
+    void CalculateOnIntegrationPoints(
+        const Variable<ConstitutiveLaw::Pointer>& rVariable,
+        std::vector<ConstitutiveLaw::Pointer>& rValues,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
 
     /**
      * @brief Calculates a double Variable on the Element (e.g., strain components)

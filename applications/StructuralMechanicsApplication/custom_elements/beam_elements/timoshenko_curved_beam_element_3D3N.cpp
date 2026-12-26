@@ -936,7 +936,7 @@ void LinearTimoshenkoCurvedBeamElement3D3N::load(Serializer& rSerializer)
 
 double LinearTimoshenkoCurvedBeamElement3D3N::GetCrossArea()
 {
-    return GetProperties()[CROSS_AREA];
+    return StructuralMechanicsElementUtilities::GetBeamCrossArea(GetProperties(), mConstitutiveLawVector[0]);
 }
 
 /***********************************************************************************/

@@ -35,6 +35,7 @@
 #include "custom_processes/set_cylindrical_local_axes_process.h"
 #include "custom_processes/set_spherical_local_axes_process.h"
 #include "custom_processes/set_automated_initial_variable_process.h"
+#include "custom_processes/extrude_beam_section_process.h"
 
 namespace Kratos::Python {
 
@@ -115,7 +116,11 @@ void  AddCustomProcessesToPython(pybind11::module& m)
         .def(py::init<ModelPart&, Parameters>());
         
     py::class_<SetAutomatedInitialVariableProcess, SetAutomatedInitialVariableProcess::Pointer, Process>(m,"SetAutomatedInitialVariableProcess")
-    .def(py::init<ModelPart&, Parameters>());
+        .def(py::init<ModelPart&, Parameters>());
+
+    py::class_<ExtrudeBeamSectionProcess, ExtrudeBeamSectionProcess::Pointer, Process>(m, "ExtrudeBeamSectionProcess")
+        .def(py::init<Model&, Parameters>())
+        ;
 }
 
 }  // namespace Kratos::Python

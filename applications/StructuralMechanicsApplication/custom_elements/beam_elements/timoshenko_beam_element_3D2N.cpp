@@ -331,8 +331,8 @@ void LinearTimoshenkoBeamElement3D2N::CalculateGeneralizedStrainsVector(
         rStrain.resize(6, false);
 
     const auto& r_props = GetProperties();
-    const double Phi_rot_z  = StructuralMechanicsElementUtilities::CalculatePhi(r_props, Length);
-    const double Phi_rot_y  = StructuralMechanicsElementUtilities::CalculatePhi(r_props, Length, 1);
+    const double Phi_rot_z  = StructuralMechanicsElementUtilities::CalculatePhi(r_props, Length, mConstitutiveLawVector[0]);
+    const double Phi_rot_y  = StructuralMechanicsElementUtilities::CalculatePhi(r_props, Length, mConstitutiveLawVector[0], 1);
 
     rStrain[0] = CalculateAxialStrain(Length, 0.0, xi, rNodalValues);
     rStrain[1] = CalculateBendingCurvatureX(Length, 0.0, xi, rNodalValues);
@@ -376,8 +376,8 @@ void LinearTimoshenkoBeamElement3D2N::CalculateLocalSystem(
     r_cl_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, true);
 
     const double length = CalculateLength();
-    const double Phi_rot_z  = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length);
-    const double Phi_rot_y  = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length, 1);
+    const double Phi_rot_z  = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length, mConstitutiveLawVector[0]);
+    const double Phi_rot_y  = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length, mConstitutiveLawVector[0], 1);
     const double J      = 0.5 * length;
     const double area   = GetCrossArea();
 
@@ -399,6 +399,8 @@ void LinearTimoshenkoBeamElement3D2N::CalculateLocalSystem(
     VectorType N_u(number_of_nodes);
     VectorType N_shape(local_trans_deflection_size);
     VectorType N_s(local_trans_deflection_size);
+    BoundedMatrix<double, 6, 12> B;
+    BoundedMatrix<double, 6, 12> DB;
 
     // Loop over the integration points (IP)
     const auto& r_integration_points = IntegrationPoints(GetIntegrationMethod());
@@ -406,6 +408,7 @@ void LinearTimoshenkoBeamElement3D2N::CalculateLocalSystem(
         const auto local_body_forces = GetLocalAxesBodyForce(*this, r_integration_points, IP);
 
         global_size_N.clear();
+        B.clear();
         const double xi     = r_integration_points[IP].X();
         const double weight = r_integration_points[IP].Weight();
         const double jacobian_weight = weight * J;
@@ -414,34 +417,19 @@ void LinearTimoshenkoBeamElement3D2N::CalculateLocalSystem(
 
         mConstitutiveLawVector[IP]->CalculateMaterialResponseCauchy(cl_values);
         const Vector &r_generalized_stresses = cl_values.GetStressVector();
-        const double N  = r_generalized_stresses[0];
-        const double Mx = r_generalized_stresses[1];
-        const double My = r_generalized_stresses[2];
-        const double Mz = r_generalized_stresses[3];
-        const double Vy = r_generalized_stresses[4];
-        const double Vz = r_generalized_stresses[5];
-
         const MatrixType& r_constitutive_matrix = cl_values.GetConstitutiveMatrix();
-        const double dN_dEl       = r_constitutive_matrix(0, 0);
-        const double dMx_dkappa_x = r_constitutive_matrix(1, 1);
-        const double dMy_dkappa_y = r_constitutive_matrix(2, 2);
-        const double dMz_dkappa_z = r_constitutive_matrix(3, 3);
-        const double dVy_dgamma_xy = r_constitutive_matrix(4, 4);
-        const double dVz_dgamma_xz = r_constitutive_matrix(5, 5);
 
         // Axial DoFs shape functions (u and theta_x)
         GetFirstDerivativesNu0ShapeFunctionsValues(N_u_derivatives, length, 0.0, xi);
         GetNu0ShapeFunctionsValues(N_u, length, 0.0, xi);
 
-        // Axial contributions
+        // Row 0: Axial
         GlobalSizeAxialVector(global_size_N, N_u_derivatives);
-        noalias(rLHS) += outer_prod(global_size_N, global_size_N) * dN_dEl * jacobian_weight;
-        noalias(rRHS) -= global_size_N * N * jacobian_weight;
+        noalias(row(B, 0)) = global_size_N;
 
-        // Torsional contributions
+        // Row 1: Torsion
         GlobalSizeVectorAxialRotation(global_size_N, N_u_derivatives);
-        noalias(rLHS) += outer_prod(global_size_N, global_size_N) * dMx_dkappa_x * jacobian_weight;
-        noalias(rRHS) -= global_size_N * Mx * jacobian_weight;
+        noalias(row(B, 1)) = global_size_N;
 
         // External body forces in u
         GlobalSizeAxialVector(global_size_N, N_u);
@@ -454,17 +442,15 @@ void LinearTimoshenkoBeamElement3D2N::CalculateLocalSystem(
         GetFirstDerivativesShapeFunctionsValues(N_derivatives, length, Phi_rot_z, xi);
         noalias(N_s) = N_derivatives - N_theta;
 
-        // Bending in z contributions
+        // Row 3: Bending in z
         GlobalSizeVectorTransversalY(global_size_N, N_theta_derivatives);
-        noalias(rLHS) += outer_prod(global_size_N, global_size_N) * dMz_dkappa_z * jacobian_weight;
-        noalias(rRHS) -= global_size_N * Mz * jacobian_weight;
+        noalias(row(B, 3)) = global_size_N;
 
-        // Shear XY contributions
+        // Row 4: Shear XY
         GlobalSizeVectorTransversalY(global_size_N, N_s);
-        noalias(rLHS) += outer_prod(global_size_N, global_size_N) * dVy_dgamma_xy * jacobian_weight;
-        noalias(rRHS) -= global_size_N * Vy * jacobian_weight;
+        noalias(row(B, 4)) = global_size_N;
 
-		// External body forces in v
+        // External body forces in v
         GlobalSizeVectorTransversalY(global_size_N, N_shape);
         noalias(rRHS) += global_size_N * local_body_forces[1] * jacobian_weight * area;
 
@@ -475,19 +461,22 @@ void LinearTimoshenkoBeamElement3D2N::CalculateLocalSystem(
         GetFirstDerivativesShapeFunctionsValues(N_derivatives, length, Phi_rot_y, xi);
         noalias(N_s) = N_derivatives - N_theta;
 
-        // Bending in z contributions
+        // Row 2: Bending in y
         GlobalSizeVectorTransversalZ(global_size_N, N_theta_derivatives);
-        noalias(rLHS) += outer_prod(global_size_N, global_size_N) * dMy_dkappa_y * jacobian_weight;
-        noalias(rRHS) -= global_size_N * My * jacobian_weight;
+        noalias(row(B, 2)) = global_size_N;
 
-        // Shear XZ contributions
+        // Row 5: Shear XZ
         GlobalSizeVectorTransversalZ(global_size_N, N_s);
-        noalias(rLHS) += outer_prod(global_size_N, global_size_N) * dVz_dgamma_xz * jacobian_weight;
-        noalias(rRHS) -= global_size_N * Vz * jacobian_weight;
+        noalias(row(B, 5)) = global_size_N;
 
         // External body forces in w
         GlobalSizeVectorTransversalZ(global_size_N, N_shape);
         noalias(rRHS) += global_size_N * local_body_forces[2] * jacobian_weight * area;
+
+        // Full coupled 6x6 stiffness & internal force assembly
+        noalias(DB) = prod(r_constitutive_matrix, B);
+        noalias(rLHS) += prod(trans(B), DB) * jacobian_weight;
+        noalias(rRHS) -= prod(trans(B), r_generalized_stresses) * jacobian_weight;
     }
 
     RotateAll(rLHS, rRHS, r_geometry);
@@ -525,8 +514,8 @@ void LinearTimoshenkoBeamElement3D2N::CalculateInternalAndExternalForcesVector(
     r_cl_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, false);
 
     const double length = CalculateLength();
-    const double Phi_rot_z  = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length);
-    const double Phi_rot_y  = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length, 1);
+    const double Phi_rot_z  = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length, mConstitutiveLawVector[0]);
+    const double Phi_rot_y  = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length, mConstitutiveLawVector[0], 1);
     const double J    = 0.5 * length;
     const double area = GetCrossArea();
 
@@ -742,8 +731,8 @@ void LinearTimoshenkoBeamElement3D2N::CalculateLeftHandSide(
     r_cl_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, true);
 
     const double length = CalculateLength();
-    const double Phi_rot_z  = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length);
-    const double Phi_rot_y  = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length, 1);
+    const double Phi_rot_z  = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length, mConstitutiveLawVector[0]);
+    const double Phi_rot_y  = StructuralMechanicsElementUtilities::CalculatePhi(r_props, length, mConstitutiveLawVector[0], 1);
     const double J     = 0.5 * length;
 
     VectorType strain_vector(strain_size), stress_vector(strain_size);
@@ -764,12 +753,15 @@ void LinearTimoshenkoBeamElement3D2N::CalculateLeftHandSide(
     VectorType N_u(number_of_nodes);
     VectorType N_shape(local_trans_deflection_size);
     VectorType N_s(local_trans_deflection_size);
+    BoundedMatrix<double, 6, 12> B;
+    BoundedMatrix<double, 6, 12> DB;
 
     // Loop over the integration points (IP)
     const auto& r_integration_points = IntegrationPoints(GetIntegrationMethod());
     for (SizeType IP = 0; IP < r_integration_points.size(); ++IP) {
 
         global_size_N.clear();
+        B.clear();
         const double xi     = r_integration_points[IP].X();
         const double weight = r_integration_points[IP].Weight();
         const double jacobian_weight = weight * J;
@@ -779,24 +771,18 @@ void LinearTimoshenkoBeamElement3D2N::CalculateLeftHandSide(
         mConstitutiveLawVector[IP]->CalculateMaterialResponseCauchy(cl_values);
 
         const MatrixType& r_constitutive_matrix = cl_values.GetConstitutiveMatrix();
-        const double dN_dEl       = r_constitutive_matrix(0, 0);
-        const double dMx_dkappa_x = r_constitutive_matrix(1, 1);
-        const double dMy_dkappa_y = r_constitutive_matrix(2, 2);
-        const double dMz_dkappa_z = r_constitutive_matrix(3, 3);
-        const double dVy_dgamma_xy = r_constitutive_matrix(4, 4);
-        const double dVz_dgamma_xz = r_constitutive_matrix(5, 5);
 
         // Axial DoFs shape functions (u and theta_x)
         GetFirstDerivativesNu0ShapeFunctionsValues(N_u_derivatives, length, 0.0, xi);
         GetNu0ShapeFunctionsValues(N_u, length, 0.0, xi);
 
-        // Axial contributions
+        // Row 0: Axial
         GlobalSizeAxialVector(global_size_N, N_u_derivatives);
-        noalias(rLHS) += outer_prod(global_size_N, global_size_N) * dN_dEl * jacobian_weight;
+        noalias(row(B, 0)) = global_size_N;
 
-        // Torsional contributions
+        // Row 1: Torsion
         GlobalSizeVectorAxialRotation(global_size_N, N_u_derivatives);
-        noalias(rLHS) += outer_prod(global_size_N, global_size_N) * dMx_dkappa_x * jacobian_weight;
+        noalias(row(B, 1)) = global_size_N;
 
         // Transverse DoFs shape functions {v, theta_z}
         GetNThetaShapeFunctionsValues(N_theta, length, Phi_rot_z, xi);
@@ -805,13 +791,13 @@ void LinearTimoshenkoBeamElement3D2N::CalculateLeftHandSide(
         GetFirstDerivativesShapeFunctionsValues(N_derivatives, length, Phi_rot_z, xi);
         noalias(N_s) = N_derivatives - N_theta;
 
-        // Bending in z contributions
+        // Row 3: Bending in z
         GlobalSizeVectorTransversalY(global_size_N, N_theta_derivatives);
-        noalias(rLHS) += outer_prod(global_size_N, global_size_N) * dMz_dkappa_z * jacobian_weight;
+        noalias(row(B, 3)) = global_size_N;
 
-        // Shear XY contributions
+        // Row 4: Shear XY
         GlobalSizeVectorTransversalY(global_size_N, N_s);
-        noalias(rLHS) += outer_prod(global_size_N, global_size_N) * dVy_dgamma_xy * jacobian_weight;
+        noalias(row(B, 4)) = global_size_N;
 
         // Transverse DoFs shape functions {w, theta_y}
         GetNThetaShapeFunctionsValues(N_theta, length, Phi_rot_y, xi);
@@ -820,18 +806,62 @@ void LinearTimoshenkoBeamElement3D2N::CalculateLeftHandSide(
         GetFirstDerivativesShapeFunctionsValues(N_derivatives, length, Phi_rot_y, xi);
         noalias(N_s) = N_derivatives - N_theta;
 
-        // Bending in z contributions
+        // Row 2: Bending in y
         GlobalSizeVectorTransversalZ(global_size_N, N_theta_derivatives);
-        noalias(rLHS) += outer_prod(global_size_N, global_size_N) * dMy_dkappa_y * jacobian_weight;
+        noalias(row(B, 2)) = global_size_N;
 
-        // Shear XZ contributions
+        // Row 5: Shear XZ
         GlobalSizeVectorTransversalZ(global_size_N, N_s);
-        noalias(rLHS) += outer_prod(global_size_N, global_size_N) * dVz_dgamma_xz * jacobian_weight;
+        noalias(row(B, 5)) = global_size_N;
+
+        // Full coupled 6x6 stiffness assembly
+        noalias(DB) = prod(r_constitutive_matrix, B);
+        noalias(rLHS) += prod(trans(B), DB) * jacobian_weight;
     }
 
     RotateLHS(rLHS, r_geometry);
 
     KRATOS_CATCH("LinearTimoshenkoBeamElement3D2N::CalculateLeftHandSide")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void LinearTimoshenkoBeamElement3D2N::FinalizeSolutionStep(
+    const ProcessInfo& rCurrentProcessInfo
+    )
+{
+    KRATOS_TRY
+
+    if (mConstitutiveLawVector.empty()) return;
+
+    const auto& r_geometry = GetGeometry();
+    const auto& r_properties = GetProperties();
+    const SizeType strain_size = mConstitutiveLawVector[0]->GetStrainSize();
+    const SizeType mat_size = GetDoFsPerNode() * r_geometry.size();
+    const double length = CalculateLength();
+
+    VectorType nodal_values(mat_size);
+    GetNodalValuesVector(nodal_values);
+
+    VectorType strain_vector(strain_size, 0.0);
+    VectorType stress_vector(strain_size, 0.0);
+    MatrixType constitutive_matrix(strain_size, strain_size, 0.0);
+
+    ConstitutiveLaw::Parameters cl_values(r_geometry, r_properties, rCurrentProcessInfo);
+    cl_values.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+    cl_values.SetStrainVector(strain_vector);
+    cl_values.SetStressVector(stress_vector);
+    cl_values.SetConstitutiveMatrix(constitutive_matrix);
+
+    const auto& r_integration_points = IntegrationPoints(GetIntegrationMethod());
+    for (SizeType IP = 0; IP < r_integration_points.size(); ++IP) {
+        const double xi = r_integration_points[IP].X();
+        CalculateGeneralizedStrainsVector(strain_vector, length, 0.0, xi, nodal_values);
+        mConstitutiveLawVector[IP]->FinalizeMaterialResponsePK2(cl_values);
+    }
+
+    KRATOS_CATCH("LinearTimoshenkoBeamElement3D2N::FinalizeSolutionStep")
 }
 
 /***********************************************************************************/

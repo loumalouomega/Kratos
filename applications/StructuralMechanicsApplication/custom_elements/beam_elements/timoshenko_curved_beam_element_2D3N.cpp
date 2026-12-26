@@ -457,23 +457,15 @@ void LinearTimoshenkoCurvedBeamElement2D3N::CalculateLocalSystem(
 
         mConstitutiveLawVector[IP]->CalculateMaterialResponseCauchy(cl_values);
         const Vector &r_generalized_stresses = cl_values.GetStressVector();
-        const double N = r_generalized_stresses[0];
-        const double M = r_generalized_stresses[1];
-        const double V = r_generalized_stresses[2];
-
         const MatrixType& r_constitutive_matrix = cl_values.GetConstitutiveMatrix();
-        const double dN_dEl    = r_constitutive_matrix(0, 0);
-        const double dM_dkappa = r_constitutive_matrix(1, 1);
-        const double dV_dgamma = r_constitutive_matrix(2, 2);
 
-        N_forces[0] = N;
-        N_forces[1] = V;
+        BoundedMatrix<double, 3, 9> B;
+        noalias(row(B, 0)) = row(B_s, 0);
+        noalias(row(B, 1)) = B_b;
+        noalias(row(B, 2)) = row(B_s, 1);
 
-        C_gamma(0, 0) = dN_dEl;
-        C_gamma(1, 1) = dV_dgamma;
-
-        noalias(rRHS) -= jacobian_weight * (prod(trans(B_s), N_forces) + M * B_b);
-        noalias(rLHS) += jacobian_weight * (prod(trans(B_s), Matrix(prod(C_gamma, B_s))) + dM_dkappa * outer_prod(B_b, B_b));
+        noalias(rRHS) -= jacobian_weight * prod(trans(B), r_generalized_stresses);
+        noalias(rLHS) += jacobian_weight * prod(trans(B), Matrix(prod(r_constitutive_matrix, B)));
 
         auto body_forces = GetBodyForce(*this, r_integration_points, IP);
         noalias(rRHS) += Nu      * body_forces[0] * jacobian_weight * area;
@@ -518,10 +510,9 @@ void LinearTimoshenkoCurvedBeamElement2D3N::CalculateLeftHandSide(
 
     // Initialize required matrices/vectors...
     GlobalSizeVector nodal_values, B_b, dNu, dN_theta, N_shape, Nu, N_theta, dN_shape;
-    BoundedMatrix<double, 2, 2> C_gamma, frenet_serret;
-    BoundedVector<double, 2> N_forces, Gamma; // axial ans shear forces, strains
+    BoundedMatrix<double, 2, 2> frenet_serret;
+    BoundedVector<double, 2> Gamma; // axial and shear strains
     BoundedMatrix<double, 2, 9> B_s, aux_B_s;
-    C_gamma.clear();
 
     // Loop over the integration points
     for (SizeType IP = 0; IP < r_integration_points.size(); ++IP) {
@@ -559,14 +550,13 @@ void LinearTimoshenkoCurvedBeamElement2D3N::CalculateLeftHandSide(
         mConstitutiveLawVector[IP]->CalculateMaterialResponseCauchy(cl_values);
 
         const MatrixType& r_constitutive_matrix = cl_values.GetConstitutiveMatrix();
-        const double dN_dEl    = r_constitutive_matrix(0, 0);
-        const double dM_dkappa = r_constitutive_matrix(1, 1);
-        const double dV_dgamma = r_constitutive_matrix(2, 2);
 
-        C_gamma(0, 0) = dN_dEl;
-        C_gamma(1, 1) = dV_dgamma;
+        BoundedMatrix<double, 3, 9> B;
+        noalias(row(B, 0)) = row(B_s, 0);
+        noalias(row(B, 1)) = B_b;
+        noalias(row(B, 2)) = row(B_s, 1);
 
-        noalias(rLHS) += jacobian_weight * (prod(trans(B_s), Matrix(prod(C_gamma, B_s))) + dM_dkappa * outer_prod(B_b, B_b));
+        noalias(rLHS) += jacobian_weight * prod(trans(B), Matrix(prod(r_constitutive_matrix, B)));
 
     } // IP loop
     KRATOS_CATCH("");
@@ -904,7 +894,9 @@ double LinearTimoshenkoCurvedBeamElement2D3N::GetCrossArea()
 {
     const SizeType strain_size = mConstitutiveLawVector[0]->GetStrainSize();
     const auto& r_props = GetProperties();
-    return (strain_size == 3) ? r_props[CROSS_AREA] : r_props[THICKNESS];
+    return (strain_size == 3)
+        ? StructuralMechanicsElementUtilities::GetBeamCrossArea(r_props, mConstitutiveLawVector[0])
+        : r_props[THICKNESS];
 }
 
 /***********************************************************************************/
