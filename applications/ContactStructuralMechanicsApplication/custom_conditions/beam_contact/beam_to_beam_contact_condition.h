@@ -118,6 +118,9 @@ public:
     /// Computes contact potential energy Pi(g) for the current configuration (useful for dynamic energy checks).
     double CalculateContactPotential(const ProcessInfo& rCurrentProcessInfo) const;
 
+    /// Computes the maximum penetration ratio max(-g) / R_min across active contact points (0 if none).
+    double CalculateMaxPenetrationRatio(const ProcessInfo& rCurrentProcessInfo) const;
+
     // Configuration setters/getters
     void SetFormulation(const Formulation NewFormulation) { mFormulation = NewFormulation; }
     Formulation GetFormulation() const { return mFormulation; }
@@ -147,6 +150,25 @@ public:
         mHasExplicitRegularizationGap = true;
     }
 
+    void SetABCAnglesDeg(const double Alpha1Deg, const double Alpha2Deg)
+    {
+        mAlpha1Rad = Alpha1Deg * Globals::Pi / 180.0;
+        mAlpha2Rad = Alpha2Deg * Globals::Pi / 180.0;
+    }
+
+    void SetIntegrationParameters(const int GaussPointsPerSubsegment, const int NumSubsegments)
+    {
+        mGaussPoints = GaussPointsPerSubsegment;
+        mNumSubsegments = NumSubsegments;
+    }
+
+    void SetEndpointNodeIndex(const int EndpointNodeIndex)
+    {
+        mEndpointNodeIndex = EndpointNodeIndex;
+    }
+
+    void SetLineForceScale(const double Scale) { mLineForceScale = Scale; }
+    void SetPointForceScale(const double Scale) { mPointForceScale = Scale; }
     void SetParallelTolerance(const double ParallelTol) { mParallelTol = ParallelTol; }
 
     std::string Info() const override
@@ -174,13 +196,22 @@ private:
     double mRegularizationGap = 0.0;
     bool mHasExplicitRegularizationGap = false;
 
+    double mAlpha1Rad = 10.0 * Globals::Pi / 180.0;
+    double mAlpha2Rad = 20.0 * Globals::Pi / 180.0;
+    int mGaussPoints = 5;
+    int mNumSubsegments = 1;
+    int mEndpointNodeIndex = 0; // 0 for node A, 1 for node B (used when Formulation::Endpoint)
+    double mLineForceScale = 1.0;
+    double mPointForceScale = 1.0;
     double mParallelTol = 1.0e-12;
 
     void ResolveRadii(double& rR1, double& rR2) const;
     double ResolvePenaltyPoint() const;
+    double ResolvePenaltyLine() const;
     double ResolveRegularizationGap(const double R1, const double R2) const;
 
     void GetCurrentNodalPositions(std::array<BeamContactKinematics::Vec3, kNumNodes>& rX) const;
+    double GetReferenceLengthSlave() const;
 
     void CalculateConditionSystem(
         MatrixType& rLeftHandSideMatrix,
@@ -200,6 +231,36 @@ private:
         array_1d<double, kMatrixSize>& rRHS,
         const bool ComputeLHS,
         const bool ComputeRHS) const;
+
+    void AddUnilateralPointContribution(
+        const std::array<BeamContactKinematics::Vec3, kNumNodes>& rX,
+        const double Xi,
+        const double R1,
+        const double R2,
+        const double Penalty,
+        const double RegularizationGap,
+        const double Weight,
+        BoundedMatrix<double, kMatrixSize, kMatrixSize>& rLHS,
+        array_1d<double, kMatrixSize>& rRHS,
+        const bool ComputeLHS,
+        const bool ComputeRHS) const;
+
+    void AddLineContactContribution(
+        const std::array<BeamContactKinematics::Vec3, kNumNodes>& rX,
+        const double ReferenceLength,
+        const double R1,
+        const double R2,
+        const double PenaltyLine,
+        const double RegularizationGap,
+        const double Weight,
+        BoundedMatrix<double, kMatrixSize, kMatrixSize>& rLHS,
+        array_1d<double, kMatrixSize>& rRHS,
+        const bool ComputeLHS,
+        const bool ComputeRHS) const;
+
+    static void ComputeCosAlphaGradient(
+        const std::array<BeamContactKinematics::Vec3, kNumNodes>& rX,
+        std::array<BeamContactKinematics::Vec3, kNumNodes>& rDZDX);
 
     friend class Serializer;
 

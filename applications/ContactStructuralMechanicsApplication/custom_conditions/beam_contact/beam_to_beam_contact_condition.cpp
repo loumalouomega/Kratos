@@ -44,6 +44,54 @@ inline Vec3 Cross3(const Vec3& rU, const Vec3& rV)
     return c;
 }
 
+// Gauss-Legendre points and weights on [-1, 1] (zero heap allocations)
+struct GaussRule {
+    int n = 0;
+    const double* xi = nullptr;
+    const double* w = nullptr;
+};
+
+GaussRule GetGaussLegendreRule(const int NumPoints)
+{
+    static constexpr double kXi1[1] = {0.0};
+    static constexpr double kW1[1] = {2.0};
+
+    static constexpr double kXi2[2] = {-0.57735026918962576451, 0.57735026918962576451};
+    static constexpr double kW2[2] = {1.0, 1.0};
+
+    static constexpr double kXi3[3] = {-0.77459666924148337704, 0.0, 0.77459666924148337704};
+    static constexpr double kW3[3] = {0.55555555555555555556, 0.88888888888888888889, 0.55555555555555555556};
+
+    static constexpr double kXi4[4] = {
+        -0.86113631159405257522, -0.33998104358485626480,
+         0.33998104358485626480,  0.86113631159405257522
+    };
+    static constexpr double kW4[4] = {
+        0.34785484513745385737, 0.65214515486254614263,
+        0.65214515486254614263, 0.34785484513745385737
+    };
+
+    static constexpr double kXi5[5] = {
+        -0.90617984593866399280, -0.53846931010568309104, 0.0,
+         0.53846931010568309104,  0.90617984593866399280
+    };
+    static constexpr double kW5[5] = {
+        0.23692688505618908751, 0.47862867049936646804, 0.56888888888888888889,
+        0.47862867049936646804, 0.23692688505618908751
+    };
+
+    switch (NumPoints) {
+        case 1: return {1, kXi1, kW1};
+        case 2: return {2, kXi2, kW2};
+        case 3: return {3, kXi3, kW3};
+        case 4: return {4, kXi4, kW4};
+        case 5: return {5, kXi5, kW5};
+        default:
+            KRATOS_ERROR << "BeamToBeamContactCondition: unsupported gauss_points_per_segment = "
+                         << NumPoints << " (supported: 1..5)." << std::endl;
+    }
+}
+
 } // anonymous namespace
 
 BeamToBeamContactCondition::BeamToBeamContactCondition(
@@ -184,6 +232,15 @@ double BeamToBeamContactCondition::ResolvePenaltyPoint() const
     return r_props.Has(BEAM_CONTACT_PENALTY_POINT) ? r_props[BEAM_CONTACT_PENALTY_POINT] : 0.0;
 }
 
+double BeamToBeamContactCondition::ResolvePenaltyLine() const
+{
+    if (mHasExplicitPenaltyLine) {
+        return mPenaltyLine;
+    }
+    const auto& r_props = GetProperties();
+    return r_props.Has(BEAM_CONTACT_PENALTY_LINE) ? r_props[BEAM_CONTACT_PENALTY_LINE] : 0.0;
+}
+
 double BeamToBeamContactCondition::ResolveRegularizationGap(const double R1, const double R2) const
 {
     if (mHasExplicitRegularizationGap) {
@@ -216,6 +273,42 @@ void BeamToBeamContactCondition::GetCurrentNodalPositions(
     }
 }
 
+double BeamToBeamContactCondition::GetReferenceLengthSlave() const
+{
+    const auto& r_geom = GetGeometry();
+    return norm_2(r_geom[1].GetInitialPosition() - r_geom[0].GetInitialPosition());
+}
+
+void BeamToBeamContactCondition::ComputeCosAlphaGradient(
+    const std::array<Vec3, kNumNodes>& rX,
+    std::array<Vec3, kNumNodes>& rDZDX)
+{
+    const Vec3 a = rX[1] - rX[0];
+    const Vec3 b = rX[3] - rX[2];
+    const double la = std::sqrt(Dot3(a, a));
+    const double lb = std::sqrt(Dot3(b, b));
+    if (la <= 1.0e-15 || lb <= 1.0e-15) {
+        for (auto& g : rDZDX) {
+            g = ZeroVector(3);
+        }
+        return;
+    }
+
+    const Vec3 a_hat = a / la;
+    const Vec3 b_hat = b / lb;
+    const double raw_dot = Dot3(a_hat, b_hat);
+    const double sgn = (raw_dot >= 0.0) ? 1.0 : -1.0;
+    const double z = std::abs(raw_dot);
+
+    const Vec3 dz_da = (sgn * b_hat - z * a_hat) / la;
+    const Vec3 dz_db = (sgn * a_hat - z * b_hat) / lb;
+
+    noalias(rDZDX[0]) = -dz_da;
+    noalias(rDZDX[1]) =  dz_da;
+    noalias(rDZDX[2]) = -dz_db;
+    noalias(rDZDX[3]) =  dz_db;
+}
+
 void BeamToBeamContactCondition::CalculateConditionSystem(
     MatrixType& rLeftHandSideMatrix,
     VectorType& rRightHandSideVector,
@@ -239,11 +332,84 @@ void BeamToBeamContactCondition::CalculateConditionSystem(
     if (mFormulation == Formulation::PointOnly) {
         const double eps_point = ResolvePenaltyPoint();
         AddPointContactContribution(
-            x, r1, r2, eps_point, g_bar, 1.0, lhs, rhs, ComputeLHS, ComputeRHS);
-    } else {
-        KRATOS_ERROR << "BeamToBeamContactCondition: formulation "
-                     << static_cast<int>(mFormulation)
-                     << " is not yet implemented (planned for M3)." << std::endl;
+            x, r1, r2, eps_point, g_bar, mPointForceScale, lhs, rhs, ComputeLHS, ComputeRHS);
+    } else if (mFormulation == Formulation::LineOnly) {
+        const double eps_line = ResolvePenaltyLine();
+        const double L0 = GetReferenceLengthSlave();
+        AddLineContactContribution(
+            x, L0, r1, r2, eps_line, g_bar, mLineForceScale, lhs, rhs, ComputeLHS, ComputeRHS);
+    } else if (mFormulation == Formulation::Endpoint) {
+        const double eps_point = ResolvePenaltyPoint();
+        const double xi_ep = (mEndpointNodeIndex == 0) ? 0.0 : 1.0;
+        AddUnilateralPointContribution(
+            x, xi_ep, r1, r2, eps_point, g_bar, 1.0, lhs, rhs, ComputeLHS, ComputeRHS);
+    } else if (mFormulation == Formulation::ABC) {
+        const Vec3 a = x[1] - x[0];
+        const Vec3 b = x[3] - x[2];
+        const auto abc = BeamContactKinematics::ComputeABCWeight(a, b, mAlpha1Rad, mAlpha2Rad);
+
+        const double eps_line = ResolvePenaltyLine();
+        const double eps_point = ResolvePenaltyPoint();
+        const double L0 = GetReferenceLengthSlave();
+
+        const bool has_dkt = ComputeLHS && (std::abs(abc.dkt_dz) > 0.0);
+
+        if (!has_dkt) {
+            if (abc.weight_line > 0.0) {
+                AddLineContactContribution(
+                    x, L0, r1, r2, eps_line, g_bar, mLineForceScale * abc.weight_line,
+                    lhs, rhs, ComputeLHS, ComputeRHS);
+            }
+            if (abc.weight_point > 0.0) {
+                AddPointContactContribution(
+                    x, r1, r2, eps_point, g_bar, mPointForceScale * abc.weight_point,
+                    lhs, rhs, ComputeLHS, ComputeRHS);
+            }
+        } else {
+            // Inside the blend interval [alpha_1, alpha_2]: evaluate unweighted RHS to linearize k_t(z)
+            array_1d<double, kMatrixSize> rhs_line_unw = ZeroVector(kMatrixSize);
+            array_1d<double, kMatrixSize> rhs_point_unw = ZeroVector(kMatrixSize);
+
+            if (abc.weight_line > 0.0) {
+                BoundedMatrix<double, kMatrixSize, kMatrixSize> lhs_line = ZeroMatrix(kMatrixSize, kMatrixSize);
+                AddLineContactContribution(
+                    x, L0, r1, r2, eps_line, g_bar, mLineForceScale,
+                    lhs_line, rhs_line_unw, true, true);
+                noalias(lhs) += abc.weight_line * lhs_line;
+                if (ComputeRHS) {
+                    noalias(rhs) += abc.weight_line * rhs_line_unw;
+                }
+            }
+            if (abc.weight_point > 0.0) {
+                BoundedMatrix<double, kMatrixSize, kMatrixSize> lhs_point = ZeroMatrix(kMatrixSize, kMatrixSize);
+                AddPointContactContribution(
+                    x, r1, r2, eps_point, g_bar, mPointForceScale,
+                    lhs_point, rhs_point_unw, true, true);
+                noalias(lhs) += abc.weight_point * lhs_point;
+                if (ComputeRHS) {
+                    noalias(rhs) += abc.weight_point * rhs_point_unw;
+                }
+            }
+
+            // Add -d(k_t * RHS_line_unw + (1 - k_t) * RHS_point_unw) / dx
+            //   = -(RHS_line_unw - RHS_point_unw) \otimes (dk_t/dz * dz/dx)
+            std::array<Vec3, kNumNodes> dz_dx;
+            ComputeCosAlphaGradient(x, dz_dx);
+
+            for (SizeType row = 0; row < kMatrixSize; ++row) {
+                const double diff_rhs = rhs_line_unw[row] - rhs_point_unw[row];
+                if (diff_rhs == 0.0) {
+                    continue;
+                }
+                const double factor = -diff_rhs * abc.dkt_dz;
+                for (SizeType j = 0; j < kNumNodes; ++j) {
+                    const SizeType col_base = j * kDim;
+                    lhs(row, col_base + 0) += factor * dz_dx[j][0];
+                    lhs(row, col_base + 1) += factor * dz_dx[j][1];
+                    lhs(row, col_base + 2) += factor * dz_dx[j][2];
+                }
+            }
+        }
     }
 
     if (ComputeLHS) {
@@ -304,7 +470,6 @@ void BeamToBeamContactCondition::AddPointContactContribution(
     const Vec3& n = proj.normal;
     const Vec3& d = proj.d;
 
-    // Nodal shape-function signs: c = [1-xi, xi, -(1-eta), -eta]
     const std::array<double, kNumNodes> c = {1.0 - xi, xi, -(1.0 - eta), -eta};
 
     if (ComputeRHS) {
@@ -321,7 +486,6 @@ void BeamToBeamContactCondition::AddPointContactContribution(
         return;
     }
 
-    // Exact linearization (Section 5.3)
     const Vec3 a = rX[1] - rX[0];
     const Vec3 b = rX[3] - rX[2];
     const double aa = Dot3(a, a);
@@ -331,7 +495,6 @@ void BeamToBeamContactCondition::AddPointContactContribution(
     const double inv_det = 1.0 / Dot3(axb, axb);
     const double inv_dist = 1.0 / dist;
 
-    // Gradients g_xi[J] = d(xi)/d(x_J) and g_eta[J] = d(eta)/d(x_J)
     constexpr double s_a[kNumNodes] = {-1.0, 1.0, 0.0, 0.0};
     constexpr double s_b[kNumNodes] = {0.0, 0.0, -1.0, 1.0};
 
@@ -344,7 +507,6 @@ void BeamToBeamContactCondition::AddPointContactContribution(
         noalias(g_eta[j]) = (ab * r1_j - aa * r2_j) * inv_det;
     }
 
-    // Precompute (I - n x n) / ||d||
     BoundedMatrix<double, kDim, kDim> Pn;
     for (SizeType r = 0; r < kDim; ++r) {
         for (SizeType s = 0; s < kDim; ++s) {
@@ -352,19 +514,17 @@ void BeamToBeamContactCondition::AddPointContactContribution(
         }
     }
 
-    // Precompute dn/dx_J = Pn * (c_J I + a x g_xi[J] - b x g_eta[J]) for each node J
+    Vec3 Pn_a = ZeroVector(3);
+    Vec3 Pn_b = ZeroVector(3);
+    for (SizeType r = 0; r < kDim; ++r) {
+        for (SizeType s = 0; s < kDim; ++s) {
+            Pn_a[r] += Pn(r, s) * a[s];
+            Pn_b[r] += Pn(r, s) * b[s];
+        }
+    }
+
     std::array<BoundedMatrix<double, kDim, kDim>, kNumNodes> dn_dx;
     for (SizeType j = 0; j < kNumNodes; ++j) {
-        // Since a.n = 0 and b.n = 0 at the closest point, Pn*a = a/dist and Pn*b = b/dist,
-        // but we apply Pn explicitly for full generality.
-        Vec3 Pn_a = ZeroVector(3);
-        Vec3 Pn_b = ZeroVector(3);
-        for (SizeType r = 0; r < kDim; ++r) {
-            for (SizeType s = 0; s < kDim; ++s) {
-                Pn_a[r] += Pn(r, s) * a[s];
-                Pn_b[r] += Pn(r, s) * b[s];
-            }
-        }
         for (SizeType r = 0; r < kDim; ++r) {
             for (SizeType s = 0; s < kDim; ++s) {
                 dn_dx[j](r, s) = c[j] * Pn(r, s) + Pn_a[r] * g_xi[j][s] - Pn_b[r] * g_eta[j][s];
@@ -372,9 +532,6 @@ void BeamToBeamContactCondition::AddPointContactContribution(
         }
     }
 
-    // Assemble LHS_{IJ} = -d(RHS_I)/d(x_J)
-    // = c_I c_J k (n x n) - c_I p (dn/dx_J) - p (n x dc_I/dx_J)
-    // where dc_0 = -g_xi, dc_1 = +g_xi, dc_2 = +g_eta, dc_3 = -g_eta
     for (SizeType i = 0; i < kNumNodes; ++i) {
         const SizeType row_base = i * kDim;
         for (SizeType j = 0; j < kNumNodes; ++j) {
@@ -405,6 +562,155 @@ void BeamToBeamContactCondition::AddPointContactContribution(
     }
 }
 
+void BeamToBeamContactCondition::AddUnilateralPointContribution(
+    const std::array<Vec3, kNumNodes>& rX,
+    const double Xi,
+    const double R1,
+    const double R2,
+    const double Penalty,
+    const double RegularizationGap,
+    const double Weight,
+    BoundedMatrix<double, kMatrixSize, kMatrixSize>& rLHS,
+    array_1d<double, kMatrixSize>& rRHS,
+    const bool ComputeLHS,
+    const bool ComputeRHS) const
+{
+    if (Weight <= 0.0 || Penalty <= 0.0) {
+        return;
+    }
+
+    const Vec3 r1 = (1.0 - Xi) * rX[0] + Xi * rX[1];
+    const auto proj = BeamContactKinematics::ComputePointToSegmentClosestPoint(
+        r1, rX[2], rX[3], 0.0);
+
+    if (proj.is_degenerate || !proj.is_inside_segment) {
+        return;
+    }
+
+    const double dist = proj.distance;
+    KRATOS_ERROR_IF(dist <= 1.0e-15)
+        << "BeamToBeamContactCondition #" << Id()
+        << ": zero centreline distance encountered in unilateral contact; normal is undefined."
+        << std::endl;
+
+    const double gap = dist - R1 - R2;
+    const auto law = BeamContactKinematics::EvaluatePenaltyLaw(gap, Penalty, RegularizationGap);
+    if (!law.is_active) {
+        return;
+    }
+
+    const double p = Weight * law.pressure;
+    const double k = Weight * law.stiffness;
+    const double eta = proj.eta;
+    const Vec3& n = proj.normal;
+    const Vec3& d = proj.d;
+
+    const std::array<double, kNumNodes> c = {1.0 - Xi, Xi, -(1.0 - eta), -eta};
+
+    if (ComputeRHS) {
+        for (SizeType i = 0; i < kNumNodes; ++i) {
+            const SizeType base = i * kDim;
+            const double scale = c[i] * p;
+            rRHS[base + 0] += scale * n[0];
+            rRHS[base + 1] += scale * n[1];
+            rRHS[base + 2] += scale * n[2];
+        }
+    }
+
+    if (!ComputeLHS) {
+        return;
+    }
+
+    // Exact unilateral linearization (Section 5.4):
+    // d(eta)/d(x_J) = (s_b[J]*d + c[J]*b) / (b.b)
+    const Vec3 b = rX[3] - rX[2];
+    const double inv_bb = 1.0 / Dot3(b, b);
+    const double inv_dist = 1.0 / dist;
+    constexpr double s_b[kNumNodes] = {0.0, 0.0, -1.0, 1.0};
+
+    std::array<Vec3, kNumNodes> g_eta;
+    for (SizeType j = 0; j < kNumNodes; ++j) {
+        noalias(g_eta[j]) = (s_b[j] * d + c[j] * b) * inv_bb;
+    }
+
+    BoundedMatrix<double, kDim, kDim> Pn;
+    for (SizeType r = 0; r < kDim; ++r) {
+        for (SizeType s = 0; s < kDim; ++s) {
+            Pn(r, s) = ((r == s ? 1.0 : 0.0) - n[r] * n[s]) * inv_dist;
+        }
+    }
+
+    Vec3 Pn_b = ZeroVector(3);
+    for (SizeType r = 0; r < kDim; ++r) {
+        for (SizeType s = 0; s < kDim; ++s) {
+            Pn_b[r] += Pn(r, s) * b[s];
+        }
+    }
+
+    std::array<BoundedMatrix<double, kDim, kDim>, kNumNodes> dn_dx;
+    for (SizeType j = 0; j < kNumNodes; ++j) {
+        for (SizeType r = 0; r < kDim; ++r) {
+            for (SizeType s = 0; s < kDim; ++s) {
+                dn_dx[j](r, s) = c[j] * Pn(r, s) - Pn_b[r] * g_eta[j][s];
+            }
+        }
+    }
+
+    for (SizeType i = 0; i < kNumNodes; ++i) {
+        const SizeType row_base = i * kDim;
+        for (SizeType j = 0; j < kNumNodes; ++j) {
+            const SizeType col_base = j * kDim;
+            const double k_coeff = c[i] * c[j] * k;
+            const double p_ci = c[i] * p;
+
+            for (SizeType r = 0; r < kDim; ++r) {
+                for (SizeType s = 0; s < kDim; ++s) {
+                    double entry = k_coeff * n[r] * n[s] - p_ci * dn_dx[j](r, s);
+                    if (i == 2) {
+                        entry -= p * n[r] * g_eta[j][s];
+                    } else if (i == 3) {
+                        entry += p * n[r] * g_eta[j][s];
+                    }
+                    rLHS(row_base + r, col_base + s) += entry;
+                }
+            }
+        }
+    }
+}
+
+void BeamToBeamContactCondition::AddLineContactContribution(
+    const std::array<Vec3, kNumNodes>& rX,
+    const double ReferenceLength,
+    const double R1,
+    const double R2,
+    const double PenaltyLine,
+    const double RegularizationGap,
+    const double Weight,
+    BoundedMatrix<double, kMatrixSize, kMatrixSize>& rLHS,
+    array_1d<double, kMatrixSize>& rRHS,
+    const bool ComputeLHS,
+    const bool ComputeRHS) const
+{
+    if (Weight <= 0.0 || PenaltyLine <= 0.0 || ReferenceLength <= 0.0) {
+        return;
+    }
+
+    const GaussRule rule = GetGaussLegendreRule(mGaussPoints);
+    const double inv_nseg = 1.0 / static_cast<double>(mNumSubsegments);
+    const double half_ds = 0.5 * inv_nseg * ReferenceLength;
+
+    for (int seg = 0; seg < mNumSubsegments; ++seg) {
+        const double seg_start = static_cast<double>(seg) * inv_nseg;
+        for (int gp = 0; gp < rule.n; ++gp) {
+            const double xi_g = seg_start + 0.5 * (rule.xi[gp] + 1.0) * inv_nseg;
+            const double w_gp = Weight * rule.w[gp] * half_ds;
+            AddUnilateralPointContribution(
+                rX, xi_g, R1, R2, PenaltyLine, RegularizationGap, w_gp,
+                rLHS, rRHS, ComputeLHS, ComputeRHS);
+        }
+    }
+}
+
 double BeamToBeamContactCondition::CalculateContactPotential(
     const ProcessInfo& rCurrentProcessInfo) const
 {
@@ -416,20 +722,116 @@ double BeamToBeamContactCondition::CalculateContactPotential(
     ResolveRadii(r1, r2);
     const double g_bar = ResolveRegularizationGap(r1, r2);
 
-    if (mFormulation == Formulation::PointOnly) {
+    auto eval_point_potential = [&](const double Scale) -> double {
         const double eps_point = ResolvePenaltyPoint();
-        if (eps_point <= 0.0) {
-            return 0.0;
-        }
+        if (Scale <= 0.0 || eps_point <= 0.0) return 0.0;
         const auto proj = BeamContactKinematics::ComputeSegmentToSegmentClosestPoint(
             x[0], x[1], x[2], x[3], mParallelTol, 0.0);
-        if (proj.is_degenerate || proj.is_parallel || !proj.is_inside_segments) {
-            return 0.0;
-        }
+        if (proj.is_degenerate || proj.is_parallel || !proj.is_inside_segments) return 0.0;
         const double gap = proj.distance - r1 - r2;
-        return BeamContactKinematics::EvaluatePenaltyLaw(gap, eps_point, g_bar).potential;
+        return Scale * BeamContactKinematics::EvaluatePenaltyLaw(gap, eps_point, g_bar).potential;
+    };
+
+    auto eval_line_potential = [&](const double Scale) -> double {
+        const double eps_line = ResolvePenaltyLine();
+        const double L0 = GetReferenceLengthSlave();
+        if (Scale <= 0.0 || eps_line <= 0.0 || L0 <= 0.0) return 0.0;
+        const GaussRule rule = GetGaussLegendreRule(mGaussPoints);
+        const double inv_nseg = 1.0 / static_cast<double>(mNumSubsegments);
+        const double half_ds = 0.5 * inv_nseg * L0;
+        double pot = 0.0;
+        for (int seg = 0; seg < mNumSubsegments; ++seg) {
+            const double seg_start = static_cast<double>(seg) * inv_nseg;
+            for (int gp = 0; gp < rule.n; ++gp) {
+                const double xi_g = seg_start + 0.5 * (rule.xi[gp] + 1.0) * inv_nseg;
+                const Vec3 r1_pt = (1.0 - xi_g) * x[0] + xi_g * x[1];
+                const auto proj = BeamContactKinematics::ComputePointToSegmentClosestPoint(
+                    r1_pt, x[2], x[3], 0.0);
+                if (!proj.is_degenerate && proj.is_inside_segment) {
+                    const double gap = proj.distance - r1 - r2;
+                    pot += Scale * rule.w[gp] * half_ds
+                           * BeamContactKinematics::EvaluatePenaltyLaw(gap, eps_line, g_bar).potential;
+                }
+            }
+        }
+        return pot;
+    };
+
+    if (mFormulation == Formulation::PointOnly) {
+        return eval_point_potential(mPointForceScale);
+    } else if (mFormulation == Formulation::LineOnly) {
+        return eval_line_potential(mLineForceScale);
+    } else if (mFormulation == Formulation::Endpoint) {
+        const double eps_point = ResolvePenaltyPoint();
+        if (eps_point <= 0.0) return 0.0;
+        const double xi_ep = (mEndpointNodeIndex == 0) ? 0.0 : 1.0;
+        const Vec3 r1_pt = (1.0 - xi_ep) * x[0] + xi_ep * x[1];
+        const auto proj = BeamContactKinematics::ComputePointToSegmentClosestPoint(
+            r1_pt, x[2], x[3], 0.0);
+        if (proj.is_degenerate || !proj.is_inside_segment) return 0.0;
+        return BeamContactKinematics::EvaluatePenaltyLaw(proj.distance - r1 - r2, eps_point, g_bar).potential;
+    } else if (mFormulation == Formulation::ABC) {
+        const auto abc = BeamContactKinematics::ComputeABCWeight(
+            x[1] - x[0], x[3] - x[2], mAlpha1Rad, mAlpha2Rad);
+        return eval_line_potential(mLineForceScale * abc.weight_line)
+               + eval_point_potential(mPointForceScale * abc.weight_point);
     }
     return 0.0;
+}
+
+double BeamToBeamContactCondition::CalculateMaxPenetrationRatio(
+    const ProcessInfo& rCurrentProcessInfo) const
+{
+    std::array<Vec3, kNumNodes> x;
+    GetCurrentNodalPositions(x);
+
+    double r1 = 0.0;
+    double r2 = 0.0;
+    ResolveRadii(r1, r2);
+    const double r_min = std::min(r1, r2);
+    if (r_min <= 0.0) {
+        return 0.0;
+    }
+
+    double max_pen = 0.0;
+    auto record_gap = [&](const double Gap) {
+        if (Gap < 0.0) {
+            max_pen = std::max(max_pen, -Gap / r_min);
+        }
+    };
+
+    if (mFormulation == Formulation::PointOnly || mFormulation == Formulation::ABC) {
+        const auto proj = BeamContactKinematics::ComputeSegmentToSegmentClosestPoint(
+            x[0], x[1], x[2], x[3], mParallelTol, 0.0);
+        if (!proj.is_degenerate && !proj.is_parallel && proj.is_inside_segments) {
+            record_gap(proj.distance - r1 - r2);
+        }
+    }
+    if (mFormulation == Formulation::LineOnly || mFormulation == Formulation::ABC) {
+        const GaussRule rule = GetGaussLegendreRule(mGaussPoints);
+        const double inv_nseg = 1.0 / static_cast<double>(mNumSubsegments);
+        for (int seg = 0; seg < mNumSubsegments; ++seg) {
+            const double seg_start = static_cast<double>(seg) * inv_nseg;
+            for (int gp = 0; gp < rule.n; ++gp) {
+                const double xi_g = seg_start + 0.5 * (rule.xi[gp] + 1.0) * inv_nseg;
+                const Vec3 r1_pt = (1.0 - xi_g) * x[0] + xi_g * x[1];
+                const auto proj = BeamContactKinematics::ComputePointToSegmentClosestPoint(
+                    r1_pt, x[2], x[3], 0.0);
+                if (!proj.is_degenerate && proj.is_inside_segment) {
+                    record_gap(proj.distance - r1 - r2);
+                }
+            }
+        }
+    } else if (mFormulation == Formulation::Endpoint) {
+        const double xi_ep = (mEndpointNodeIndex == 0) ? 0.0 : 1.0;
+        const Vec3 r1_pt = (1.0 - xi_ep) * x[0] + xi_ep * x[1];
+        const auto proj = BeamContactKinematics::ComputePointToSegmentClosestPoint(
+            r1_pt, x[2], x[3], 0.0);
+        if (!proj.is_degenerate && proj.is_inside_segment) {
+            record_gap(proj.distance - r1 - r2);
+        }
+    }
+    return max_pen;
 }
 
 int BeamToBeamContactCondition::Check(const ProcessInfo& rCurrentProcessInfo) const
@@ -449,8 +851,6 @@ int BeamToBeamContactCondition::Check(const ProcessInfo& rCurrentProcessInfo) co
     KRATOS_ERROR_IF(len1 <= 1.0e-15 || len2 <= 1.0e-15)
         << "BeamToBeamContactCondition #" << Id()
         << " has zero-length beam segment (L1=" << len1 << ", L2=" << len2 << ")." << std::endl;
-
-    const int base_check = 0;
 
     for (SizeType i = 0; i < kNumNodes; ++i) {
         KRATOS_CHECK_VARIABLE_IN_NODAL_DATA(DISPLACEMENT, r_geom[i]);
@@ -473,7 +873,9 @@ int BeamToBeamContactCondition::Check(const ProcessInfo& rCurrentProcessInfo) co
         << ": BEAM_CONTACT_REGULARIZATION_GAP must be non-negative, got " << g_bar << "."
         << std::endl;
 
-    if (mFormulation == Formulation::PointOnly || mFormulation == Formulation::ABC) {
+    if (mFormulation == Formulation::PointOnly ||
+        mFormulation == Formulation::Endpoint ||
+        mFormulation == Formulation::ABC) {
         const double eps_point = ResolvePenaltyPoint();
         KRATOS_ERROR_IF(eps_point <= 0.0)
             << "BeamToBeamContactCondition #" << Id()
@@ -481,7 +883,33 @@ int BeamToBeamContactCondition::Check(const ProcessInfo& rCurrentProcessInfo) co
             << std::endl;
     }
 
-    return base_check;
+    if (mFormulation == Formulation::LineOnly || mFormulation == Formulation::ABC) {
+        const double eps_line = ResolvePenaltyLine();
+        KRATOS_ERROR_IF(eps_line <= 0.0)
+            << "BeamToBeamContactCondition #" << Id()
+            << ": BEAM_CONTACT_PENALTY_LINE must be strictly positive (got " << eps_line << ")."
+            << std::endl;
+        KRATOS_ERROR_IF(mGaussPoints < 1 || mGaussPoints > 5)
+            << "BeamToBeamContactCondition #" << Id()
+            << ": gauss_points_per_segment must be in [1, 5], got " << mGaussPoints << "." << std::endl;
+        KRATOS_ERROR_IF(mNumSubsegments < 1)
+            << "BeamToBeamContactCondition #" << Id()
+            << ": integration_subsegments must be >= 1, got " << mNumSubsegments << "." << std::endl;
+    }
+
+    if (mFormulation == Formulation::ABC) {
+        KRATOS_ERROR_IF(mAlpha1Rad <= 0.0 || mAlpha2Rad <= mAlpha1Rad || mAlpha2Rad >= 0.5 * Globals::Pi)
+            << "BeamToBeamContactCondition #" << Id()
+            << ": ABC angles must satisfy 0 < alpha_1 < alpha_2 < 90 deg." << std::endl;
+    }
+
+    if (mFormulation == Formulation::Endpoint) {
+        KRATOS_ERROR_IF(mEndpointNodeIndex != 0 && mEndpointNodeIndex != 1)
+            << "BeamToBeamContactCondition #" << Id()
+            << ": endpoint node index must be 0 or 1, got " << mEndpointNodeIndex << "." << std::endl;
+    }
+
+    return 0;
 
     KRATOS_CATCH("")
 }
@@ -500,6 +928,13 @@ void BeamToBeamContactCondition::save(Serializer& rSerializer) const
     rSerializer.save("HasExplicitPenaltyLine", mHasExplicitPenaltyLine);
     rSerializer.save("RegularizationGap", mRegularizationGap);
     rSerializer.save("HasExplicitRegularizationGap", mHasExplicitRegularizationGap);
+    rSerializer.save("Alpha1Rad", mAlpha1Rad);
+    rSerializer.save("Alpha2Rad", mAlpha2Rad);
+    rSerializer.save("GaussPoints", mGaussPoints);
+    rSerializer.save("NumSubsegments", mNumSubsegments);
+    rSerializer.save("EndpointNodeIndex", mEndpointNodeIndex);
+    rSerializer.save("LineForceScale", mLineForceScale);
+    rSerializer.save("PointForceScale", mPointForceScale);
     rSerializer.save("ParallelTol", mParallelTol);
 }
 
@@ -518,6 +953,13 @@ void BeamToBeamContactCondition::load(Serializer& rSerializer)
     rSerializer.load("HasExplicitPenaltyLine", mHasExplicitPenaltyLine);
     rSerializer.load("RegularizationGap", mRegularizationGap);
     rSerializer.load("HasExplicitRegularizationGap", mHasExplicitRegularizationGap);
+    rSerializer.load("Alpha1Rad", mAlpha1Rad);
+    rSerializer.load("Alpha2Rad", mAlpha2Rad);
+    rSerializer.load("GaussPoints", mGaussPoints);
+    rSerializer.load("NumSubsegments", mNumSubsegments);
+    rSerializer.load("EndpointNodeIndex", mEndpointNodeIndex);
+    rSerializer.load("LineForceScale", mLineForceScale);
+    rSerializer.load("PointForceScale", mPointForceScale);
     rSerializer.load("ParallelTol", mParallelTol);
 }
 
