@@ -94,6 +94,11 @@ PYBIND11_MODULE(KratosContactStructuralMechanicsApplication, m)
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, TRESCA_FRICTION_THRESHOLD )                             // The threshold value for Tresca frictional contact
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, INTEGRATION_OVER_TOTAL_AREA_TOLERANCE )                 // The factor multiplying the problem length in mortar contact conditions to consider the integration over total area
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, PROBLEM_REFERENCE_LENGTH )                              // The reference size of the computational geometry
+    KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, BEAM_CONTACT_RADIUS )                                   // Circular cross-section radius for beam contact
+    KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, BEAM_CONTACT_PENALTY_LINE )                             // Line-to-line beam contact penalty stiffness [N/m^2]
+    KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, BEAM_CONTACT_PENALTY_POINT )                            // Point-to-point beam contact penalty stiffness [N/m]
+    KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, BEAM_CONTACT_PENALTY_SURFACE )                          // Beam-to-solid-surface contact penalty stiffness [N/m^2]
+    KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, BEAM_CONTACT_REGULARIZATION_GAP )                       // C1 penalty regularization gap g_bar
 }
 
 

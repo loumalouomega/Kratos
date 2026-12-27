@@ -116,6 +116,8 @@ KratosContactStructuralMechanicsApplication::KratosContactStructuralMechanicsApp
     mMPCMortarContactCondition3D4N( 0, GeometryPointerType(new QuadrilateralType(PointsArrayType(4))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
     mMPCMortarContactCondition3D3N4N( 0, GeometryPointerType(new TriangleType(PointsArrayType(3))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
     mMPCMortarContactCondition3D4N3N( 0, GeometryPointerType(new QuadrilateralType(PointsArrayType(4))), nullptr, GeometryPointerType(new TriangleType(PointsArrayType(3)))),
+    // Beam Contact Conditions
+    mBeamToBeamContactCondition( 0, GeometryPointerType(new GeometryType(PointsArrayType(4)))),
     // Master-Slave Constraint
     mContactMasterSlaveConstraint()
     {}
@@ -181,6 +183,13 @@ void KratosContactStructuralMechanicsApplication::Register()
     /* Geometric tolerances */
     KRATOS_REGISTER_VARIABLE( INTEGRATION_OVER_TOTAL_AREA_TOLERANCE )                 // The factor multiplying the problem length in mortar contact conditions to consider the integration over total area
     KRATOS_REGISTER_VARIABLE( PROBLEM_REFERENCE_LENGTH )                              // The reference size of the computational geometry
+
+    /* Beam contact variables */
+    KRATOS_REGISTER_VARIABLE( BEAM_CONTACT_RADIUS )                                   // Circular cross-section radius for beam contact
+    KRATOS_REGISTER_VARIABLE( BEAM_CONTACT_PENALTY_LINE )                             // Line-to-line beam contact penalty stiffness [N/m^2]
+    KRATOS_REGISTER_VARIABLE( BEAM_CONTACT_PENALTY_POINT )                            // Point-to-point beam contact penalty stiffness [N/m]
+    KRATOS_REGISTER_VARIABLE( BEAM_CONTACT_PENALTY_SURFACE )                          // Beam-to-solid-surface contact penalty stiffness [N/m^2]
+    KRATOS_REGISTER_VARIABLE( BEAM_CONTACT_REGULARIZATION_GAP )                       // C1 penalty regularization gap g_bar
 
     // CONDITIONS
     // Mesh tying mortar condition
@@ -260,6 +269,8 @@ void KratosContactStructuralMechanicsApplication::Register()
     KRATOS_REGISTER_CONDITION( "MPCMortarContactCondition3D4N", mMPCMortarContactCondition3D4N );
     KRATOS_REGISTER_CONDITION( "MPCMortarContactCondition3D3N4N", mMPCMortarContactCondition3D3N4N );
     KRATOS_REGISTER_CONDITION( "MPCMortarContactCondition3D4N3N", mMPCMortarContactCondition3D4N3N );
+    // Beam contact conditions
+    KRATOS_REGISTER_CONDITION( "BeamToBeamContactCondition", mBeamToBeamContactCondition );
 
     // Register constraints
     KRATOS_REGISTER_CONSTRAINT("ContactMasterSlaveConstraint",mContactMasterSlaveConstraint);

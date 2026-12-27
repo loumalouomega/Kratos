@@ -74,4 +74,11 @@ KRATOS_CREATE_VARIABLE( double, TRESCA_FRICTION_THRESHOLD )                     
 KRATOS_CREATE_VARIABLE( double, INTEGRATION_OVER_TOTAL_AREA_TOLERANCE )           // The factor multiplying the problem length in mortar contact conditions to consider the integration over total area
 KRATOS_CREATE_VARIABLE( double, PROBLEM_REFERENCE_LENGTH )                        // The reference size of the computational geometry
 
+// Beam contact variables
+KRATOS_CREATE_VARIABLE( double, BEAM_CONTACT_RADIUS )                             // Circular cross-section radius for beam contact
+KRATOS_CREATE_VARIABLE( double, BEAM_CONTACT_PENALTY_LINE )                       // Line-to-line beam contact penalty stiffness [N/m^2]
+KRATOS_CREATE_VARIABLE( double, BEAM_CONTACT_PENALTY_POINT )                      // Point-to-point beam contact penalty stiffness [N/m]
+KRATOS_CREATE_VARIABLE( double, BEAM_CONTACT_PENALTY_SURFACE )                    // Beam-to-solid-surface contact penalty stiffness [N/m^2]
+KRATOS_CREATE_VARIABLE( double, BEAM_CONTACT_REGULARIZATION_GAP )                 // C1 penalty regularization gap g_bar
+
 }
