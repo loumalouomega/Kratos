@@ -111,6 +111,27 @@ public:
     /// Returns true if two beam indices are excluded (shared node, self-contact off, or within exclusion arc length).
     bool AreBeamsExcluded(const std::size_t IdxI, const std::size_t IdxJ) const;
 
+    /// Deterministic beam-to-surface pair record with per-GP active bitmask (no double-counting).
+    struct BeamSurfacePairRecord {
+        IndexType beam_elem_id = 0;
+        IndexType facet_id = 0;
+        std::size_t beam_idx = 0;
+        std::size_t facet_idx = 0;
+        std::uint32_t gp_mask = 0u;
+
+        bool operator<(const BeamSurfacePairRecord& rOther) const
+        {
+            if (beam_elem_id != rOther.beam_elem_id) return beam_elem_id < rOther.beam_elem_id;
+            return facet_id < rOther.facet_id;
+        }
+    };
+
+    /// Returns the number of beam-to-surface pair conditions created in the most recent search.
+    SizeType GetLastNumberOfSurfacePairs() const { return mLastNumSurfacePairs; }
+
+    /// Computes candidate beam-to-surface pairs with unique closest-facet assignment per Gauss point.
+    void FindBeamToSurfacePairs(std::vector<BeamSurfacePairRecord>& rPairs) const;
+
     std::string Info() const override
     {
         return "BeamContactSearchProcess";
@@ -130,6 +151,12 @@ private:
         double ref_length = 0.0;
         std::size_t component_id = 0;
         bool free_endpoint[2] = {false, false};
+    };
+
+    struct SurfaceFacetInfo {
+        GeometricalObject::Pointer p_object;
+        IndexType facet_id = 0;
+        SizeType num_nodes = 0; // 3 or 4
     };
 
     ModelPart& mrMainModelPart;
@@ -165,18 +192,24 @@ private:
     std::vector<BeamSegmentInfo> mBeams;
     std::unordered_map<IndexType, std::size_t> mElemIdToIdx;
     std::vector<std::unordered_set<std::size_t>> mExcludedSameBeamNeighbors;
+    std::vector<SurfaceFacetInfo> mSurfaceFacets;
+    std::unordered_map<IndexType, std::size_t> mFacetIdToIdx;
     double mMaxRadius = 0.0;
     IndexType mBaseConditionId = 1;
     Properties::Pointer mpContactProperties;
 
     // Diagnostics
     SizeType mLastNumBeamPairs = 0;
+    SizeType mLastNumSurfacePairs = 0;
     double mLastSearchTimeSeconds = 0.0;
 
     void ParseParameters();
     void BuildBeamTopology();
+    void BuildSurfaceTopology();
     void ClearPairConditions();
-    void CreatePairConditions(const std::vector<BeamPairRecord>& rPairs);
+    void CreatePairConditions(
+        const std::vector<BeamPairRecord>& rBeamPairs,
+        const std::vector<BeamSurfacePairRecord>& rSurfacePairs);
     static double ResolveElementRadius(const Element& rElement);
 };
 

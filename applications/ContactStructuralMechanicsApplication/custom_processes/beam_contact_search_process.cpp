@@ -27,6 +27,7 @@
 #include "utilities/parallel_utilities.h"
 #include "contact_structural_mechanics_application_variables.h"
 #include "custom_utilities/beam_contact/beam_contact_kinematics.h"
+#include "custom_conditions/beam_contact/beam_to_surface_contact_condition.h"
 #include "custom_processes/beam_contact_search_process.h"
 
 namespace Kratos
@@ -103,7 +104,7 @@ BeamContactSearchProcess::BeamContactSearchProcess(
     : mrMainModelPart(rMainModelPart),
       mParameters(ThisParameters)
 {
-    mParameters.ValidateAndAssignDefaults(GetDefaultParameters());
+    mParameters.RecursivelyValidateAndAssignDefaults(GetDefaultParameters());
     ParseParameters();
 }
 
@@ -457,9 +458,62 @@ void BeamContactSearchProcess::ExecuteInitialize()
     mpContactProperties->SetValue(BEAM_CONTACT_PENALTY_SURFACE, mPenaltySurface);
 
     BuildBeamTopology();
+    if (mB2SActive) {
+        BuildSurfaceTopology();
+    }
     mIsInitialized = true;
 
     KRATOS_CATCH("")
+}
+
+void BeamContactSearchProcess::BuildSurfaceTopology()
+{
+    mSurfaceFacets.clear();
+    mFacetIdToIdx.clear();
+
+    std::unordered_set<IndexType> seen_ids;
+    auto collect_facets = [&](ModelPart& rMP) {
+        if (rMP.NumberOfConditions() > 0) {
+            for (auto it = rMP.Conditions().ptr_begin(); it != rMP.Conditions().ptr_end(); ++it) {
+                const SizeType nn = (*it)->GetGeometry().size();
+                if ((nn == 3 || nn == 4) && seen_ids.insert((*it)->Id()).second) {
+                    SurfaceFacetInfo info;
+                    info.p_object = *it;
+                    info.facet_id = (*it)->Id();
+                    info.num_nodes = nn;
+                    mSurfaceFacets.push_back(info);
+                }
+            }
+        } else {
+            for (auto it = rMP.Elements().ptr_begin(); it != rMP.Elements().ptr_end(); ++it) {
+                const SizeType nn = (*it)->GetGeometry().size();
+                if ((nn == 3 || nn == 4) && seen_ids.insert((*it)->Id()).second) {
+                    SurfaceFacetInfo info;
+                    info.p_object = *it;
+                    info.facet_id = (*it)->Id();
+                    info.num_nodes = nn;
+                    mSurfaceFacets.push_back(info);
+                }
+            }
+        }
+    };
+
+    for (const auto& r_name : mSolidSurfaceModelPartNames) {
+        ModelPart& r_sub = (r_name == mrMainModelPart.Name())
+            ? mrMainModelPart
+            : mrMainModelPart.GetSubModelPart(r_name);
+        collect_facets(r_sub);
+    }
+
+    std::sort(mSurfaceFacets.begin(), mSurfaceFacets.end(),
+        [](const SurfaceFacetInfo& rA, const SurfaceFacetInfo& rB) {
+            return rA.facet_id < rB.facet_id;
+        });
+
+    mFacetIdToIdx.reserve(mSurfaceFacets.size() * 2);
+    for (std::size_t i = 0; i < mSurfaceFacets.size(); ++i) {
+        mFacetIdToIdx[mSurfaceFacets[i].facet_id] = i;
+    }
 }
 
 void BeamContactSearchProcess::ExecuteBeforeSolutionLoop()
@@ -624,6 +678,159 @@ void BeamContactSearchProcess::FindBeamToBeamPairs(std::vector<BeamPairRecord>& 
     rPairs.erase(std::unique(rPairs.begin(), rPairs.end()), rPairs.end());
 }
 
+void BeamContactSearchProcess::FindBeamToSurfacePairs(
+    std::vector<BeamSurfacePairRecord>& rPairs) const
+{
+    rPairs.clear();
+    const std::size_t n_beams = mBeams.size();
+    const std::size_t n_facets = mSurfaceFacets.size();
+    if (!mB2SActive || n_beams == 0 || n_facets == 0) {
+        return;
+    }
+
+    // Gauss-Legendre points on [0, 1] matching BeamToSurfaceContactCondition
+    static constexpr double kXi1[1] = {0.5};
+    static constexpr double kXi2[2] = {0.21132486540518711775, 0.78867513459481288225};
+    static constexpr double kXi3[3] = {0.11270166537925831148, 0.5, 0.88729833462074168852};
+    static constexpr double kXi4[4] = {
+        0.06943184420297371239, 0.33000947820757186760,
+        0.66999052179242813240, 0.93056815579702628761
+    };
+    static constexpr double kXi5[5] = {
+        0.04691007703066800360, 0.23076534494715845448, 0.5,
+        0.76923465505284154552, 0.95308992296933199640
+    };
+    const double* gp_xi = kXi5;
+    switch (mB2SGaussPoints) {
+        case 1: gp_xi = kXi1; break;
+        case 2: gp_xi = kXi2; break;
+        case 3: gp_xi = kXi3; break;
+        case 4: gp_xi = kXi4; break;
+        case 5: gp_xi = kXi5; break;
+        default:
+            KRATOS_ERROR << "BeamContactSearchProcess: unsupported beam_to_surface.gauss_points_per_segment = "
+                         << mB2SGaussPoints << std::endl;
+    }
+
+    PointerVector<GeometricalObject> facet_objects;
+    facet_objects.reserve(n_facets);
+    for (std::size_t f = 0; f < n_facets; ++f) {
+        facet_objects.push_back(mSurfaceFacets[f].p_object);
+    }
+    GeometricalObjectsBins facet_bins(facet_objects.begin(), facet_objects.end());
+
+    struct B2STLS {
+        std::vector<GeometricalObjectsBins::ResultType> results;
+        std::vector<BeamSurfacePairRecord> local_pairs;
+        std::vector<BeamSurfacePairRecord>* p_global = nullptr;
+
+        explicit B2STLS(std::vector<BeamSurfacePairRecord>* pG = nullptr) : p_global(pG)
+        {
+            results.reserve(64);
+            local_pairs.reserve(64);
+        }
+        B2STLS(const B2STLS& rO) : p_global(rO.p_global)
+        {
+            results.reserve(64);
+            local_pairs.reserve(64);
+        }
+        ~B2STLS()
+        {
+            if (p_global != nullptr && !local_pairs.empty()) {
+                KRATOS_CRITICAL_SECTION
+                {
+                    p_global->insert(p_global->end(), local_pairs.begin(), local_pairs.end());
+                }
+            }
+        }
+    };
+
+    B2STLS tls_proto(&rPairs);
+    IndexPartition<std::size_t>(n_beams).for_each(tls_proto, [&](const std::size_t i, B2STLS& rTLS) {
+        const auto& r_bi = mBeams[i];
+        const auto& r_geom = r_bi.p_element->GetGeometry();
+        const Vec3 xA = GetCurrentPosition(r_geom[0]);
+        const Vec3 xB = GetCurrentPosition(r_geom[1]);
+        const Point mid(0.5 * (xA[0] + xB[0]), 0.5 * (xA[1] + xB[1]), 0.5 * (xA[2] + xB[2]));
+        const double half_len = 0.5 * norm_2(xB - xA);
+        const double cutoff = r_bi.radius * (1.0 + mRegularizationGapFactor + mSearchMarginFactor);
+
+        rTLS.results.clear();
+        facet_bins.SearchInRadius(mid, half_len + cutoff, rTLS.results);
+        if (rTLS.results.empty()) {
+            return;
+        }
+
+        // Collect unique candidate facet indices sorted deterministically by facet_id
+        std::vector<std::size_t> cand_facets;
+        cand_facets.reserve(rTLS.results.size());
+        for (const auto& r_res : rTLS.results) {
+            const auto p_obj = r_res.Get();
+            if (p_obj.get() == nullptr) continue;
+            const auto it = mFacetIdToIdx.find(p_obj->Id());
+            if (it != mFacetIdToIdx.end()) {
+                cand_facets.push_back(it->second);
+            }
+        }
+        std::sort(cand_facets.begin(), cand_facets.end());
+        cand_facets.erase(std::unique(cand_facets.begin(), cand_facets.end()), cand_facets.end());
+
+        // Assign each Gauss point to its single closest facet (deterministic tie-break by facet_id)
+        std::unordered_map<std::size_t, std::uint32_t> facet_to_mask;
+        for (int gp = 0; gp < mB2SGaussPoints; ++gp) {
+            const double xi = gp_xi[gp];
+            const Vec3 r_gp = (1.0 - xi) * xA + xi * xB;
+
+            double best_dist = cutoff;
+            std::size_t best_facet = std::numeric_limits<std::size_t>::max();
+
+            for (const std::size_t f_idx : cand_facets) {
+                const auto& r_fi = mSurfaceFacets[f_idx];
+                const auto& r_fg = r_fi.p_object->GetGeometry();
+                BeamContactKinematics::PointToFacetResult proj;
+                if (r_fi.num_nodes == 3) {
+                    proj = BeamContactKinematics::ComputePointToTriangleClosestPoint(
+                        r_gp,
+                        GetCurrentPosition(r_fg[0]),
+                        GetCurrentPosition(r_fg[1]),
+                        GetCurrentPosition(r_fg[2]));
+                } else {
+                    proj = BeamContactKinematics::ComputePointToQuadClosestPoint(
+                        r_gp,
+                        GetCurrentPosition(r_fg[0]),
+                        GetCurrentPosition(r_fg[1]),
+                        GetCurrentPosition(r_fg[2]),
+                        GetCurrentPosition(r_fg[3]));
+                }
+                if (proj.is_degenerate) continue;
+                if (proj.distance <= best_dist) {
+                    // Strict improvement, or tie-break by smaller facet index (already sorted by facet_id)
+                    if (proj.distance < best_dist - 1.0e-12 * r_bi.radius || best_facet == std::numeric_limits<std::size_t>::max()) {
+                        best_dist = proj.distance;
+                        best_facet = f_idx;
+                    }
+                }
+            }
+
+            if (best_facet != std::numeric_limits<std::size_t>::max()) {
+                facet_to_mask[best_facet] |= (1u << gp);
+            }
+        }
+
+        for (const auto& [f_idx, mask] : facet_to_mask) {
+            BeamSurfacePairRecord rec;
+            rec.beam_elem_id = r_bi.elem_id;
+            rec.facet_id = mSurfaceFacets[f_idx].facet_id;
+            rec.beam_idx = i;
+            rec.facet_idx = f_idx;
+            rec.gp_mask = mask;
+            rTLS.local_pairs.push_back(rec);
+        }
+    });
+
+    std::sort(rPairs.begin(), rPairs.end());
+}
+
 void BeamContactSearchProcess::ClearPairConditions()
 {
     if (!mrMainModelPart.HasSubModelPart(kPairsSubModelPartName)) {
@@ -640,12 +847,14 @@ void BeamContactSearchProcess::ClearPairConditions()
     mrMainModelPart.RemoveConditionsFromAllLevels(TO_ERASE);
 }
 
-void BeamContactSearchProcess::CreatePairConditions(const std::vector<BeamPairRecord>& rPairs)
+void BeamContactSearchProcess::CreatePairConditions(
+    const std::vector<BeamPairRecord>& rBeamPairs,
+    const std::vector<BeamSurfacePairRecord>& rSurfacePairs)
 {
     auto& r_pairs_mp = mrMainModelPart.GetSubModelPart(kPairsSubModelPartName);
 
     IndexType next_id = mBaseConditionId;
-    for (const auto& r_rec : rPairs) {
+    for (const auto& r_rec : rBeamPairs) {
         const auto& r_slave = mBeams[r_rec.slave_idx];
         const auto& r_master = mBeams[r_rec.master_idx];
         auto& r_sgeom = r_slave.p_element->GetGeometry();
@@ -681,6 +890,42 @@ void BeamContactSearchProcess::CreatePairConditions(const std::vector<BeamPairRe
 
         r_pairs_mp.AddCondition(p_cond);
     }
+
+    for (const auto& r_rec : rSurfacePairs) {
+        const auto& r_beam = mBeams[r_rec.beam_idx];
+        const auto& r_facet = mSurfaceFacets[r_rec.facet_idx];
+        auto& r_bgeom = r_beam.p_element->GetGeometry();
+        auto& r_fgeom = r_facet.p_object->GetGeometry();
+
+        Geometry<Node>::PointsArrayType nodes;
+        nodes.reserve(2 + r_facet.num_nodes);
+        nodes.push_back(r_bgeom(0));
+        nodes.push_back(r_bgeom(1));
+        for (SizeType k = 0; k < r_facet.num_nodes; ++k) {
+            nodes.push_back(r_fgeom(k));
+        }
+
+        auto p_geom = Kratos::make_shared<Geometry<Node>>(nodes);
+        if (r_facet.num_nodes == 3) {
+            auto p_cond = Kratos::make_intrusive<BeamToSurfaceTriangle3D3ContactCondition>(
+                next_id++, p_geom, mpContactProperties);
+            p_cond->SetRadius(r_beam.radius);
+            p_cond->SetPenaltySurface(mPenaltySurface);
+            p_cond->SetRegularizationGap(mRegularizationGapFactor * r_beam.radius);
+            p_cond->SetGaussPoints(mB2SGaussPoints);
+            p_cond->SetActiveGaussPointMask(r_rec.gp_mask);
+            r_pairs_mp.AddCondition(p_cond);
+        } else {
+            auto p_cond = Kratos::make_intrusive<BeamToSurfaceQuad3D4ContactCondition>(
+                next_id++, p_geom, mpContactProperties);
+            p_cond->SetRadius(r_beam.radius);
+            p_cond->SetPenaltySurface(mPenaltySurface);
+            p_cond->SetRegularizationGap(mRegularizationGapFactor * r_beam.radius);
+            p_cond->SetGaussPoints(mB2SGaussPoints);
+            p_cond->SetActiveGaussPointMask(r_rec.gp_mask);
+            r_pairs_mp.AddCondition(p_cond);
+        }
+    }
 }
 
 void BeamContactSearchProcess::ExecuteInitializeSolutionStep()
@@ -694,18 +939,26 @@ void BeamContactSearchProcess::ExecuteInitializeSolutionStep()
     ClearPairConditions();
 
     const auto t0 = std::chrono::steady_clock::now();
-    std::vector<BeamPairRecord> pairs;
-    FindBeamToBeamPairs(pairs);
+    std::vector<BeamPairRecord> beam_pairs;
+    std::vector<BeamSurfacePairRecord> surface_pairs;
+    if (mB2BActive) {
+        FindBeamToBeamPairs(beam_pairs);
+    }
+    if (mB2SActive) {
+        FindBeamToSurfacePairs(surface_pairs);
+    }
     const auto t1 = std::chrono::steady_clock::now();
 
     mLastSearchTimeSeconds = std::chrono::duration<double>(t1 - t0).count();
-    mLastNumBeamPairs = pairs.size();
+    mLastNumBeamPairs = beam_pairs.size();
+    mLastNumSurfacePairs = surface_pairs.size();
 
-    CreatePairConditions(pairs);
+    CreatePairConditions(beam_pairs, surface_pairs);
 
     if (mEchoLevel > 0) {
         KRATOS_INFO("BeamContactSearchProcess")
-            << "Found " << mLastNumBeamPairs << " beam-to-beam pairs in "
+            << "Found " << mLastNumBeamPairs << " beam-to-beam and "
+            << mLastNumSurfacePairs << " beam-to-surface pairs in "
             << (mLastSearchTimeSeconds * 1.0e3) << " ms." << std::endl;
     }
 
@@ -724,9 +977,12 @@ void BeamContactSearchProcess::ExecuteFinalizeSolutionStep()
 
     double max_pen_ratio = 0.0;
     for (const auto& r_cond : r_pairs_mp.Conditions()) {
-        const auto* p_b2b = dynamic_cast<const BeamToBeamContactCondition*>(&r_cond);
-        if (p_b2b != nullptr) {
+        if (const auto* p_b2b = dynamic_cast<const BeamToBeamContactCondition*>(&r_cond)) {
             max_pen_ratio = std::max(max_pen_ratio, p_b2b->CalculateMaxPenetrationRatio(r_pi));
+        } else if (const auto* p_tri = dynamic_cast<const BeamToSurfaceTriangle3D3ContactCondition*>(&r_cond)) {
+            max_pen_ratio = std::max(max_pen_ratio, p_tri->CalculateMaxPenetrationRatio(r_pi));
+        } else if (const auto* p_quad = dynamic_cast<const BeamToSurfaceQuad3D4ContactCondition*>(&r_cond)) {
+            max_pen_ratio = std::max(max_pen_ratio, p_quad->CalculateMaxPenetrationRatio(r_pi));
         }
     }
 

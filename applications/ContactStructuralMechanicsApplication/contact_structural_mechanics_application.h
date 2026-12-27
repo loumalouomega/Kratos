@@ -41,6 +41,7 @@
 #include "custom_conditions/mpc_mortar_contact_condition.h"
 // Beam contact conditions
 #include "custom_conditions/beam_contact/beam_to_beam_contact_condition.h"
+#include "custom_conditions/beam_contact/beam_to_surface_contact_condition.h"
 
 /* CONSTRAINTS */
 #include "custom_master_slave_constraints/contact_master_slave_constraint.h"
@@ -289,6 +290,8 @@ private:
 
     // Beam Contact Conditions
     const BeamToBeamContactCondition mBeamToBeamContactCondition;
+    const BeamToSurfaceTriangle3D3ContactCondition mBeamToSurfaceTriangle3D3ContactCondition;
+    const BeamToSurfaceQuad3D4ContactCondition mBeamToSurfaceQuad3D4ContactCondition;
 
     /// Constraints
     const ContactMasterSlaveConstraint mContactMasterSlaveConstraint;
