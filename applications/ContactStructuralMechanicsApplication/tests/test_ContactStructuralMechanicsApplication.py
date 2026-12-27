@@ -24,6 +24,7 @@ from test_double_curvature_integration import TestDoubleCurvatureIntegration as 
 from test_dynamic_search import TestDynamicSearch                            as TTestDynamicSearch
 from test_mortar_mapper import TestMortarMapperCore                          as TTestMortarMapperCore
 from test_beam_contact import TestBeamContact                                as TTestBeamContact
+from test_beam_contact_benchmarks import TestBeamContactBenchmarks           as TTestBeamContactBenchmarks
 
 # Mesh tying tests
 from SmallTests import SimplePatchTestTwoDMeshTying            as TSimplePatchTestTwoDMeshTying
@@ -275,6 +276,9 @@ def AssembleTestSuites():
 
         # Fill with all small tests
         nightlySuite.addTests(smallSuite)
+
+        # Beam contact verification benchmarks
+        nightlySuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCase(TTestBeamContactBenchmarks))
 
         # Test normal check
         nightlySuite.addTest(TTestCheckNormals('test_check_normals_s_shape'))
