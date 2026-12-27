@@ -129,6 +129,9 @@ public:
     /// Returns the number of beam-to-surface pair conditions created in the most recent search.
     SizeType GetLastNumberOfSurfacePairs() const { return mLastNumSurfacePairs; }
 
+    /// Computes total contact potential energy across all active beam contact conditions.
+    double CalculateTotalContactPotential() const;
+
     /// Computes candidate beam-to-surface pairs with unique closest-facet assignment per Gauss point.
     void FindBeamToSurfacePairs(std::vector<BeamSurfacePairRecord>& rPairs) const;
 

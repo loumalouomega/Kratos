@@ -996,6 +996,27 @@ void BeamContactSearchProcess::ExecuteFinalizeSolutionStep()
     KRATOS_CATCH("")
 }
 
+double BeamContactSearchProcess::CalculateTotalContactPotential() const
+{
+    if (!mrMainModelPart.HasSubModelPart(kPairsSubModelPartName)) {
+        return 0.0;
+    }
+    const auto& r_pairs_mp = mrMainModelPart.GetSubModelPart(kPairsSubModelPartName);
+    const auto& r_pi = mrMainModelPart.GetProcessInfo();
+
+    double total_pot = 0.0;
+    for (const auto& r_cond : r_pairs_mp.Conditions()) {
+        if (const auto* p_b2b = dynamic_cast<const BeamToBeamContactCondition*>(&r_cond)) {
+            total_pot += p_b2b->CalculateContactPotential(r_pi);
+        } else if (const auto* p_tri = dynamic_cast<const BeamToSurfaceTriangle3D3ContactCondition*>(&r_cond)) {
+            total_pot += p_tri->CalculateContactPotential(r_pi);
+        } else if (const auto* p_quad = dynamic_cast<const BeamToSurfaceQuad3D4ContactCondition*>(&r_cond)) {
+            total_pot += p_quad->CalculateContactPotential(r_pi);
+        }
+    }
+    return total_pot;
+}
+
 void BeamContactSearchProcess::Execute()
 {
     ExecuteInitializeSolutionStep();

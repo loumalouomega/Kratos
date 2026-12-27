@@ -33,6 +33,7 @@
 #include "custom_processes/find_intersected_geometrical_objects_with_obb_for_contact_search_process.h"
 #include "custom_processes/normal_gap_process.h"
 #include "custom_processes/normal_check_process.h"
+#include "custom_processes/beam_contact_search_process.h"
 #include "custom_processes/mpc_contact_search_process.h"
 #include "custom_processes/mpc_contact_search_wrapper_process.h"
 #include "custom_processes/assign_parent_element_conditions_process.h"
@@ -218,5 +219,34 @@ void  AddCustomProcessesToPython(pybind11::module& m)
     py::class_<PrepareLinearConstraintsForQuadraticContactProcess, PrepareLinearConstraintsForQuadraticContactProcess::Pointer, Process>(m, "PrepareLinearConstraintsForQuadraticContactProcess")
     .def(py::init<ModelPart&>())
     ;
+
+    // BeamContactSearchProcess
+    py::class_<BeamContactSearchProcess, BeamContactSearchProcess::Pointer, Process>(
+        m, "BeamContactSearchProcess",
+        "Broad-phase and narrow-phase spatial search and pair management for 3D beam-to-beam and beam-to-surface contact.")
+        .def(py::init<ModelPart&, Parameters>(),
+             py::arg("model_part"), py::arg("parameters"),
+             "Initializes BeamContactSearchProcess with a main ModelPart and JSON parameters.")
+        .def("Execute", &BeamContactSearchProcess::Execute,
+             "Runs the beam contact search and updates pair conditions.")
+        .def("ExecuteInitialize", &BeamContactSearchProcess::ExecuteInitialize,
+             "Validates settings and builds beam/surface topology.")
+        .def("ExecuteBeforeSolutionLoop", &BeamContactSearchProcess::ExecuteBeforeSolutionLoop,
+             "Ensures topology is initialized before the solution loop.")
+        .def("ExecuteInitializeSolutionStep", &BeamContactSearchProcess::ExecuteInitializeSolutionStep,
+             "Rebuilds contact pair conditions in BeamContactPairs for the current step.")
+        .def("ExecuteFinalizeSolutionStep", &BeamContactSearchProcess::ExecuteFinalizeSolutionStep,
+             "Checks maximum penetration ratio and emits a warning if exceeded.")
+        .def("Check", &BeamContactSearchProcess::Check,
+             "Validates beam contact parameters.")
+        .def("GetLastNumberOfBeamPairs", &BeamContactSearchProcess::GetLastNumberOfBeamPairs,
+             "Returns the number of beam-to-beam pairs created in the last search.")
+        .def("GetLastNumberOfSurfacePairs", &BeamContactSearchProcess::GetLastNumberOfSurfacePairs,
+             "Returns the number of beam-to-surface pairs created in the last search.")
+        .def("GetLastSearchTimeSeconds", &BeamContactSearchProcess::GetLastSearchTimeSeconds,
+             "Returns the wall-clock duration of the last search in seconds.")
+        .def("CalculateTotalContactPotential", &BeamContactSearchProcess::CalculateTotalContactPotential,
+             "Returns the total contact potential energy Pi_contact across all active pairs.")
+        ;
 }
 }  // namespace Kratos::Python.

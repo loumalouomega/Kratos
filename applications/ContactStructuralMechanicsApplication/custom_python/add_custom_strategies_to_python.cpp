@@ -26,6 +26,7 @@
 #include "custom_strategies/custom_strategies/line_search_contact_strategy.h"
 #include "custom_strategies/custom_strategies/residualbased_newton_raphson_contact_strategy.h"
 #include "custom_strategies/custom_strategies/residualbased_newton_raphson_mpc_contact_strategy.h"
+#include "custom_strategies/custom_strategies/beam_contact_newton_raphson_strategy.h"
 
 /* Schemes */
 #include "solving_strategies/schemes/scheme.h"
@@ -149,6 +150,34 @@ void  AddCustomStrategiesToPython(pybind11::module& m)
         .def("GetMaxIterationNumber", &LineSearchContactStrategy< SparseSpaceType, LocalSpaceType, LinearSolverType >::GetMaxIterationNumber)
         .def("SetKeepSystemConstantDuringIterations", &LineSearchContactStrategy< SparseSpaceType, LocalSpaceType, LinearSolverType >::SetKeepSystemConstantDuringIterations)
         .def("GetKeepSystemConstantDuringIterations", &LineSearchContactStrategy< SparseSpaceType, LocalSpaceType, LinearSolverType >::GetKeepSystemConstantDuringIterations)
+        ;
+
+    // Beam Contact Newton-Raphson Strategy (with optional per-iteration increment cap)
+    using BeamContactNewtonRaphsonStrategyType = BeamContactNewtonRaphsonStrategy<SparseSpaceType, LocalSpaceType, LinearSolverType>;
+    py::class_<BeamContactNewtonRaphsonStrategyType, typename BeamContactNewtonRaphsonStrategyType::Pointer, BaseSolvingStrategyType>(
+        m, "BeamContactNewtonRaphsonStrategy",
+        "Newton-Raphson strategy with an optional per-iteration nodal displacement increment cap.")
+        .def(py::init<ModelPart&, BaseSchemeType::Pointer, ConvergenceCriteriaType::Pointer, BuilderAndSolverType::Pointer, int, bool, bool, bool, double>(),
+             py::arg("model_part"), py::arg("scheme"), py::arg("convergence_criteria"),
+             py::arg("builder_and_solver"), py::arg("max_iterations") = 30,
+             py::arg("calculate_reactions") = false, py::arg("reform_dof_set_at_each_step") = true,
+             py::arg("move_mesh_flag") = true, py::arg("max_increment_cap") = 0.0,
+             "Constructs BeamContactNewtonRaphsonStrategy with a BuilderAndSolver and optional max_increment_cap.")
+        .def(py::init<ModelPart&, BaseSchemeType::Pointer, LinearSolverType::Pointer, ConvergenceCriteriaType::Pointer, int, bool, bool, bool, double>(),
+             py::arg("model_part"), py::arg("scheme"), py::arg("linear_solver"),
+             py::arg("convergence_criteria"), py::arg("max_iterations") = 30,
+             py::arg("calculate_reactions") = false, py::arg("reform_dof_set_at_each_step") = true,
+             py::arg("move_mesh_flag") = true, py::arg("max_increment_cap") = 0.0,
+             "Constructs BeamContactNewtonRaphsonStrategy with a LinearSolver and optional max_increment_cap.")
+        .def("SetMaxIncrementCap", &BeamContactNewtonRaphsonStrategyType::SetMaxIncrementCap,
+             py::arg("max_increment_cap"),
+             "Sets the maximum nodal displacement increment per Newton iteration (<= 0 disables).")
+        .def("GetMaxIncrementCap", &BeamContactNewtonRaphsonStrategyType::GetMaxIncrementCap,
+             "Returns the configured maximum nodal displacement increment cap.")
+        .def("GetClipCount", &BeamContactNewtonRaphsonStrategyType::GetClipCount,
+             "Returns the number of Newton iterations where increment capping was triggered.")
+        .def("ResetClipCount", &BeamContactNewtonRaphsonStrategyType::ResetClipCount,
+             "Resets the increment-cap counter to zero.")
         ;
 
     // Residual Based Newton Raphson MPC Contact Strategy

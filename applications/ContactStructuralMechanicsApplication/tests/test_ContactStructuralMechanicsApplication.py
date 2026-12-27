@@ -23,6 +23,7 @@ from test_symbolic_generation import TestSymbolicGeneration                   as
 from test_double_curvature_integration import TestDoubleCurvatureIntegration as TTestDoubleCurvatureIntegration
 from test_dynamic_search import TestDynamicSearch                            as TTestDynamicSearch
 from test_mortar_mapper import TestMortarMapperCore                          as TTestMortarMapperCore
+from test_beam_contact import TestBeamContact                                as TTestBeamContact
 
 # Mesh tying tests
 from SmallTests import SimplePatchTestTwoDMeshTying            as TSimplePatchTestTwoDMeshTying
@@ -264,6 +265,9 @@ def AssembleTestSuites():
         smallSuite.addTest(TThreeDSimplestPatchMatchingSlopeTestContact('test_execution'))
         smallSuite.addTest(TThreeDPatchMatchingTestContact('test_execution'))
         smallSuite.addTest(TThreeDPatchNotMatchingTestContact('test_execution'))
+
+        # Beam contact tests
+        smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCase(TTestBeamContact))
 
         ### END SMALL SUITE ###
 
