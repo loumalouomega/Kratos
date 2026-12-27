@@ -631,13 +631,13 @@ void BeamCrossSection::BuildKinematicMatrix(
 {
     // Generalized strain vector: [eps_x(0), kappa_x(1), kappa_y(2), kappa_z(3), gamma_xy(4), gamma_xz(5)]
     // Active 3D fiber strain:    [eps_xx(0), gamma_xy(1), gamma_xz(2)]
-    // Canonical right-hand Timoshenko kinematics:
-    //   eps_xx(y, z)   = eps_x + z * kappa_y - y * kappa_z
+    // Kratos Timoshenko beam convention (kappa_y = +w'', kappa_z = +v'' concave toward +z, +y):
+    //   eps_xx(y, z)   = eps_x - z * kappa_y - y * kappa_z
     //   gamma_xy(y, z) = gamma_xy - z * kappa_x
     //   gamma_xz(y, z) = gamma_xz + y * kappa_x
     rH.clear();
     rH(0, 0) =  1.0;
-    rH(0, 2) =  Z;
+    rH(0, 2) = -Z;
     rH(0, 3) = -Y;
 
     rH(1, 1) = -Z;

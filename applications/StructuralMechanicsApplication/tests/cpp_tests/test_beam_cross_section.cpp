@@ -220,8 +220,8 @@ KRATOS_TEST_CASE_IN_SUITE(BeamCrossSectionCompositeSubModelParts, KratosStructur
     const double A_steel = 0.2 * 0.2;
     const double A_conc = 0.6 * 0.2;
     const double expected_EA = E_steel * A_steel + E_conc * A_conc;
-    // First moment of stiffness: int E * z dA = E_steel * A_steel * (-0.1) + E_conc * A_conc * (+0.1)
-    const double expected_EA_z = E_steel * A_steel * (-0.1) + E_conc * A_conc * 0.1;
+    // First moment of stiffness: D(0,2) = int E * (-z) dA
+    const double expected_EA_z = -(E_steel * A_steel * (-0.1) + E_conc * A_conc * 0.1);
     // Second moment about y (z=0): I_y = b*h^3/12 + A*d^2
     const double Iy_steel = 0.2 * std::pow(0.2, 3) / 12.0 + A_steel * 0.01;
     const double Iy_conc = 0.6 * std::pow(0.2, 3) / 12.0 + A_conc * 0.01;
