@@ -85,7 +85,15 @@ Add `beam_contact_process` to `processes` (for example under `list_other_process
   - Beam-to-surface `Triangle3D3` and warped `Quadrilateral3D4` FD tangents, sign-loss guard, and multi-facet deduplication (`test_beam_to_surface_contact_condition.cpp`)
 - **Python tests**:
   - Solver integration & static/dynamic tests (`tests/test_beam_contact.py`, `small` suite)
-  - Verification benchmarks (`tests/test_beam_contact_benchmarks.py`, `nightly` suite): analytic crossing beams, parallel beams line contact, rigid flat surface GPTS patch test (aligned & $17^\circ$-rotated), beam pressed into elastic block, quadratic Newton convergence, 45° dynamic collision energy conservation, and 7-fiber rope twist.
+  - Verification benchmarks (`tests/test_beam_contact_benchmarks.py`, `nightly` suite): analytic crossing beams, parallel beams line contact, rigid flat surface GPTS patch test (aligned & $17^\circ$-rotated), beam pressed into elastic block, quadratic Newton convergence, 45° dynamic collision energy conservation (point-only, force-level ABC, and potential-level ABC), 7-fiber rope twist, and Steinbrecher et al. (2025) constant-stress mortar tying transfer.
+
+## Advanced Variants (M8 & M9)
+
+- **Coulomb Friction with Contact Moments (M8)**: `BeamToBeamFrictionalContactCondition` implements Zavarise & Wriggers (2000) penalty-regularised Coulomb friction with radial return mapping, surface-offset slip kinematics, contact moments $\mathbf{m} = (-R \mathbf{n}) \times \mathbf{t}_T$ on `ROTATION` DOFs, and exact 24-DOF analytical linearisation.
+- **Potential-Based ABC (M9)**: setting `"formulation": "abc_potential"` uses the conservative potential $\Pi_{\text{ABC}} = k_t \Pi_{\text{line}} + (1 - k_t) \Pi_{\text{point}}$, conserving energy even inside the transition interval $[\alpha_1, \alpha_2]$.
+- **Hermite $C^1$ Centreline (M9)**: `BeamToBeamHermiteContactCondition` reconstructs $C^1$ cubic Hermite beam centrelines from nodal positions and nodal `ROTATION` triads (Meier et al., 2016/2017).
+- **Averaged Surface Normals (M9)**: `BeamToSurfaceContactCondition::SetUseAveragedNormals(true)` evaluates Steinbrecher et al. (2025, eqs. 42–43) interpolated & normalised nodal surface normals.
+- **Mortar Penalty Tying (M9)**: `BeamToSurfaceTriangle3D3MortarTyingCondition` and `BeamToSurfaceQuad3D4MortarTyingCondition` assemble dual-basis mortar $D/M$ matrices with $\kappa = 2/L_0$ scaling for exact constant-stress transfer.
 
 ## References
 

@@ -310,8 +310,13 @@ void BeamToSurfaceContactCondition<TNumFacetNodes>::CalculateConditionSystem(
             }
             const double xi_beam = 0.5 * (rule.xi[gp] + 1.0);
             const double w_gp = rule.w[gp] * half_ds;
-            AddGaussPointContribution(
-                x, xi_beam, R, eps_surf, g_bar, w_gp, lhs, rhs, ComputeLHS, ComputeRHS);
+            if (mUseAveragedNormals) {
+                AddAveragedNormalGaussPointContribution(
+                    x, xi_beam, R, eps_surf, g_bar, w_gp, lhs, rhs, ComputeLHS, ComputeRHS);
+            } else {
+                AddGaussPointContribution(
+                    x, xi_beam, R, eps_surf, g_bar, w_gp, lhs, rhs, ComputeLHS, ComputeRHS);
+            }
         }
     }
 
@@ -658,6 +663,121 @@ int BeamToSurfaceContactCondition<TNumFacetNodes>::Check(
 }
 
 template<std::size_t TNumFacetNodes>
+void BeamToSurfaceContactCondition<TNumFacetNodes>::AddAveragedNormalGaussPointContribution(
+    const std::array<Vec3, kNumNodes>& rX,
+    const double XiBeam,
+    const double Radius,
+    const double PenaltySurface,
+    const double RegularizationGap,
+    const double Weight,
+    BoundedMatrix<double, kMatrixSize, kMatrixSize>& rLHS,
+    array_1d<double, kMatrixSize>& rRHS,
+    const bool ComputeLHS,
+    const bool ComputeRHS) const
+{
+    if (Weight <= 0.0 || PenaltySurface <= 0.0) {
+        return;
+    }
+
+    // Resolve nodal averaged normals (explicit or from Node::GetValue(NORMAL))
+    std::array<Vec3, TNumFacetNodes> nodal_n;
+    const auto& r_geom = GetGeometry();
+    for (SizeType k = 0; k < TNumFacetNodes; ++k) {
+        if (mHasExplicitAveragedNormals) {
+            nodal_n[k] = mAveragedNodalNormals[k];
+        } else if (r_geom[2 + k].Has(NORMAL)) {
+            const auto& r_n = r_geom[2 + k].GetValue(NORMAL);
+            nodal_n[k] = Vec3{r_n[0], r_n[1], r_n[2]};
+        } else {
+            // Fallback to facet normal at center
+            const auto proj0 = ProjectPointToFacet(rX[0], rX);
+            nodal_n[k] = proj0.facet_normal;
+        }
+    }
+
+    auto eval_gp_rhs = [&](const std::array<Vec3, kNumNodes>& rXEval,
+                           array_1d<double, kMatrixSize>& rLocalRHS) -> bool {
+        noalias(rLocalRHS) = ZeroVector(kMatrixSize);
+        const Vec3 r_pt = (1.0 - XiBeam) * rXEval[0] + XiBeam * rXEval[1];
+        const auto proj = ProjectPointToFacet(r_pt, rXEval);
+        if (proj.is_degenerate) {
+            return false;
+        }
+
+        std::array<double, TNumFacetNodes> Ns;
+        if constexpr (TNumFacetNodes == 3) {
+            const auto ns3 = BeamContactKinematics::TriangleShapeFunctions(proj.xi, proj.eta);
+            for (SizeType k = 0; k < 3; ++k) Ns[k] = ns3[k];
+        } else {
+            const auto ns4 = BeamContactKinematics::QuadShapeFunctions(proj.xi, proj.eta);
+            for (SizeType k = 0; k < 4; ++k) Ns[k] = ns4[k];
+        }
+
+        Vec3 n_tilde = ZeroVector(3);
+        for (SizeType k = 0; k < TNumFacetNodes; ++k) {
+            noalias(n_tilde) += Ns[k] * nodal_n[k];
+        }
+        const double n_norm = norm_2(n_tilde);
+        if (n_norm <= 1.0e-15) {
+            return false;
+        }
+        const Vec3 n_avg = n_tilde / n_norm;
+
+        const double signed_dist = inner_prod(r_pt - proj.x_s, n_avg);
+        KRATOS_ERROR_IF(signed_dist < -Radius)
+            << Info() << " #" << Id()
+            << ": beam centreline crossed to the negative side of the averaged-normal surface (signed_dist="
+            << signed_dist << ")." << std::endl;
+
+        const double gap = signed_dist - Radius;
+        const auto law = BeamContactKinematics::EvaluatePenaltyLaw(gap, PenaltySurface, RegularizationGap);
+        if (!law.is_active) {
+            return false;
+        }
+
+        const Vec3 f = (Weight * law.pressure) * n_avg;
+        for (SizeType c = 0; c < kDim; ++c) {
+            rLocalRHS[0 + c] = (1.0 - XiBeam) * f[c];
+            rLocalRHS[3 + c] = XiBeam * f[c];
+            for (SizeType k = 0; k < TNumFacetNodes; ++k) {
+                rLocalRHS[(2 + k) * kDim + c] = -Ns[k] * f[c];
+            }
+        }
+        return true;
+    };
+
+    array_1d<double, kMatrixSize> gp_rhs;
+    if (!eval_gp_rhs(rX, gp_rhs)) {
+        return;
+    }
+
+    if (ComputeRHS) {
+        noalias(rRHS) += gp_rhs;
+    }
+
+    if (ComputeLHS) {
+        const double L_ref = std::max(1.0e-3, GetReferenceLengthBeam());
+        const double h = 1.0e-7 * L_ref;
+        std::array<Vec3, kNumNodes> x_tmp = rX;
+        array_1d<double, kMatrixSize> rhs_p, rhs_m;
+        for (SizeType J = 0; J < kMatrixSize; ++J) {
+            const SizeType nj = J / kDim;
+            const SizeType cj = J % kDim;
+            const double orig = x_tmp[nj][cj];
+            x_tmp[nj][cj] = orig + h;
+            eval_gp_rhs(x_tmp, rhs_p);
+            x_tmp[nj][cj] = orig - h;
+            eval_gp_rhs(x_tmp, rhs_m);
+            x_tmp[nj][cj] = orig;
+            const double inv_2h = -0.5 / h;
+            for (SizeType I = 0; I < kMatrixSize; ++I) {
+                rLHS(I, J) += (rhs_p[I] - rhs_m[I]) * inv_2h;
+            }
+        }
+    }
+}
+
+template<std::size_t TNumFacetNodes>
 void BeamToSurfaceContactCondition<TNumFacetNodes>::save(Serializer& rSerializer) const
 {
     KRATOS_SERIALIZE_SAVE_BASE_CLASS(rSerializer, Condition);
@@ -668,6 +788,8 @@ void BeamToSurfaceContactCondition<TNumFacetNodes>::save(Serializer& rSerializer
     rSerializer.save("RegularizationGap", mRegularizationGap);
     rSerializer.save("HasExplicitRegularizationGap", mHasExplicitRegularizationGap);
     rSerializer.save("GaussPoints", mGaussPoints);
+    rSerializer.save("UseAveragedNormals", mUseAveragedNormals);
+    rSerializer.save("HasExplicitAveragedNormals", mHasExplicitAveragedNormals);
 }
 
 template<std::size_t TNumFacetNodes>
@@ -681,6 +803,8 @@ void BeamToSurfaceContactCondition<TNumFacetNodes>::load(Serializer& rSerializer
     rSerializer.load("RegularizationGap", mRegularizationGap);
     rSerializer.load("HasExplicitRegularizationGap", mHasExplicitRegularizationGap);
     rSerializer.load("GaussPoints", mGaussPoints);
+    rSerializer.load("UseAveragedNormals", mUseAveragedNormals);
+    rSerializer.load("HasExplicitAveragedNormals", mHasExplicitAveragedNormals);
 }
 
 // Explicit template instantiations

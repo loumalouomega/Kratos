@@ -59,7 +59,8 @@ public:
         PointOnly = 0,
         LineOnly = 1,
         Endpoint = 2,
-        ABC = 3
+        ABC = 3,
+        ABCPotential = 4
     };
 
     /// Default constructor (for serialization)

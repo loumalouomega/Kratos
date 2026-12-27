@@ -144,6 +144,17 @@ public:
     void SetActiveGaussPointMask(const std::uint32_t Mask) { mActiveGaussPointMask = Mask; }
     std::uint32_t GetActiveGaussPointMask() const { return mActiveGaussPointMask; }
 
+    /// Enables Steinbrecher et al. (2025, eqs. 42-43) averaged surface normal GPTS formulation.
+    void SetUseAveragedNormals(const bool UseAveragedNormals) { mUseAveragedNormals = UseAveragedNormals; }
+    bool GetUseAveragedNormals() const { return mUseAveragedNormals; }
+
+    void SetAveragedNodalNormals(const std::array<BeamContactKinematics::Vec3, TNumFacetNodes>& rNormals)
+    {
+        mAveragedNodalNormals = rNormals;
+        mHasExplicitAveragedNormals = true;
+        mUseAveragedNormals = true;
+    }
+
     std::string Info() const override
     {
         return (TNumFacetNodes == 3)
@@ -169,6 +180,10 @@ private:
     int mGaussPoints = 5;
     std::uint32_t mActiveGaussPointMask = 0xFFFFFFFFu;
 
+    bool mUseAveragedNormals = false;
+    bool mHasExplicitAveragedNormals = false;
+    std::array<BeamContactKinematics::Vec3, TNumFacetNodes> mAveragedNodalNormals = {};
+
     double ResolveRadius() const;
     double ResolvePenaltySurface() const;
     double ResolveRegularizationGap(const double Radius) const;
@@ -188,6 +203,18 @@ private:
         const bool ComputeRHS) const;
 
     void AddGaussPointContribution(
+        const std::array<BeamContactKinematics::Vec3, kNumNodes>& rX,
+        const double XiBeam,
+        const double Radius,
+        const double PenaltySurface,
+        const double RegularizationGap,
+        const double Weight,
+        BoundedMatrix<double, kMatrixSize, kMatrixSize>& rLHS,
+        array_1d<double, kMatrixSize>& rRHS,
+        const bool ComputeLHS,
+        const bool ComputeRHS) const;
+
+    void AddAveragedNormalGaussPointContribution(
         const std::array<BeamContactKinematics::Vec3, kNumNodes>& rX,
         const double XiBeam,
         const double Radius,

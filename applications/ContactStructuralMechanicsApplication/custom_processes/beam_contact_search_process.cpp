@@ -153,13 +153,15 @@ void BeamContactSearchProcess::ParseParameters()
     const std::string form_str = b2b["formulation"].GetString();
     if (form_str == "abc") {
         mB2BFormulation = BeamToBeamContactCondition::Formulation::ABC;
+    } else if (form_str == "abc_potential") {
+        mB2BFormulation = BeamToBeamContactCondition::Formulation::ABCPotential;
     } else if (form_str == "point_only") {
         mB2BFormulation = BeamToBeamContactCondition::Formulation::PointOnly;
     } else if (form_str == "line_only") {
         mB2BFormulation = BeamToBeamContactCondition::Formulation::LineOnly;
     } else {
         KRATOS_ERROR << "BeamContactSearchProcess: unknown beam_to_beam.formulation '"
-                     << form_str << "' (expected 'abc', 'point_only', or 'line_only')." << std::endl;
+                     << form_str << "' (expected 'abc', 'abc_potential', 'point_only', or 'line_only')." << std::endl;
     }
 
     mPenaltyLine = b2b["penalty_line"].GetDouble();
@@ -194,19 +196,19 @@ int BeamContactSearchProcess::Check()
         << "BeamContactSearchProcess: search_margin_factor must be >= 0." << std::endl;
 
     if (mB2BActive) {
-        if (mB2BFormulation == BeamToBeamContactCondition::Formulation::PointOnly ||
-            mB2BFormulation == BeamToBeamContactCondition::Formulation::ABC) {
+        const bool is_abc = (mB2BFormulation == BeamToBeamContactCondition::Formulation::ABC ||
+                             mB2BFormulation == BeamToBeamContactCondition::Formulation::ABCPotential);
+        if (mB2BFormulation == BeamToBeamContactCondition::Formulation::PointOnly || is_abc) {
             KRATOS_ERROR_IF(mPenaltyPoint <= 0.0)
                 << "BeamContactSearchProcess: beam_to_beam.penalty_point must be > 0 (0.0 means not set)."
                 << std::endl;
         }
-        if (mB2BFormulation == BeamToBeamContactCondition::Formulation::LineOnly ||
-            mB2BFormulation == BeamToBeamContactCondition::Formulation::ABC) {
+        if (mB2BFormulation == BeamToBeamContactCondition::Formulation::LineOnly || is_abc) {
             KRATOS_ERROR_IF(mPenaltyLine <= 0.0)
                 << "BeamContactSearchProcess: beam_to_beam.penalty_line must be > 0 (0.0 means not set)."
                 << std::endl;
         }
-        if (mB2BFormulation == BeamToBeamContactCondition::Formulation::ABC) {
+        if (is_abc) {
             KRATOS_ERROR_IF(mAlpha1Deg <= 0.0 || mAlpha2Deg <= mAlpha1Deg || mAlpha2Deg >= 90.0)
                 << "BeamContactSearchProcess: alpha_1_deg and alpha_2_deg must satisfy 0 < alpha_1 < alpha_2 < 90."
                 << std::endl;

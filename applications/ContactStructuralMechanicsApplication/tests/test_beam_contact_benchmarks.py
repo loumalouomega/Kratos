@@ -671,7 +671,7 @@ class TestBeamContactBenchmarks(KratosUnittest.TestCase):
         dt = 5.0e-5
         n_steps = 80
 
-        def run_collision(formulation, angle_deg):
+        def run_collision(formulation, angle_deg, n_el=5):
             model = KratosMultiphysics.Model()
             mp = _make_model_part(model, dynamic=True)
             beams_mp = mp.CreateSubModelPart("Beams")
@@ -685,11 +685,11 @@ class TestBeamContactBenchmarks(KratosUnittest.TestCase):
             # Initial gap = 0.0015 > g_bar = 0.001 so Pi_contact(0) = 0 exactly
             b1_nodes, nid, eid = _create_beam(
                 beams_mp, (-0.5 * L, 0.0, 2.0 * R + 0.0015), (0.5 * L, 0.0, 2.0 * R + 0.0015),
-                5, props, "NonLinearTimoshenkoBeamElement3D2N", nid, eid)
+                n_el, props, "NonLinearTimoshenkoBeamElement3D2N", nid, eid)
             b2_nodes, nid, eid = _create_beam(
                 beams_mp, (-0.5 * L * math.cos(ang), -0.5 * L * math.sin(ang), 0.0),
                 (0.5 * L * math.cos(ang), 0.5 * L * math.sin(ang), 0.0),
-                5, props, "NonLinearTimoshenkoBeamElement3D2N", nid, eid)
+                n_el, props, "NonLinearTimoshenkoBeamElement3D2N", nid, eid)
             _add_beam_dofs(mp.Nodes)
 
             for n in [b2_nodes[0], b2_nodes[-1]]:
@@ -783,6 +783,12 @@ class TestBeamContactBenchmarks(KratosUnittest.TestCase):
         # Report (do not assert) drift inside the ABC blend interval (15 deg)
         e0_abc, drift_abc, con_abc = run_collision("abc", 15.0)
         print(f"[8.6 DynamicEnergy ABC 15 deg (reported)] E0={e0_abc:.6e} J, max_Pi_con={con_abc:.6e} J, max_drift={100.0*drift_abc:.4f}%")
+
+        # M9 Potential-based ABC inside the blend interval (15 deg): energy-conserving
+        e0_pot, drift_pot, con_pot = run_collision("abc_potential", 15.0, n_el=1)
+        print(f"[8.6 DynamicEnergy ABCPotential 15 deg (M9)] E0={e0_pot:.6e} J, max_Pi_con={con_pot:.6e} J, max_drift={100.0*drift_pot:.4f}% (tol < 1.0%)")
+        self.assertGreater(con_pot, 0.0)
+        self.assertLess(drift_pot, 0.01)
 
     def test_8_7_rope_twist_qualitative(self):
         """Section 8.7: 7-fiber core+ring rope twist qualitative setup (Meier et al. parameters)."""
@@ -906,6 +912,139 @@ class TestBeamContactBenchmarks(KratosUnittest.TestCase):
         print(f"[8.7 RopeTwist 7-fiber qualitative] pairs={proc.GetLastNumberOfBeamPairs()}, "
               f"Pi_con={proc.CalculateTotalContactPotential():.3e} J, "
               f"torque_curve={[round(t, 4) for t in torques]}")
+
+    def test_8_9_mortar_tying_constant_stress_transfer(self):
+        """Section 8.9 (M9): Steinbrecher et al. 2025 constant-stress transfer via mortar penalty tying."""
+        E_s = 1.0
+        nu_s = 0.0
+        E_b = 100.0
+        R = 0.05
+        q_line = 0.025
+        eps_r = 100.0
+        L_x, L_y, L_z = 1.0, 1.0, 1.2
+        n_x, n_z = 4, 3
+
+        model = KratosMultiphysics.Model()
+        mp = _make_model_part(model)
+        beams_mp = mp.CreateSubModelPart("Beams")
+        solid_mp = mp.CreateSubModelPart("Solid")
+        mp.SetBufferSize(2)
+
+        b_props = mp.GetProperties()[1]
+        _setup_beam_props(b_props, E=E_b, nu=0.0, R=R)
+        b_props.SetValue(CSMA.BEAM_CONTACT_PENALTY_SURFACE, eps_r)
+
+        s_props = mp.GetProperties()[2]
+        s_props.SetValue(KratosMultiphysics.YOUNG_MODULUS, E_s)
+        s_props.SetValue(KratosMultiphysics.POISSON_RATIO, nu_s)
+        s_props.SetValue(KratosMultiphysics.DENSITY, 1.0)
+        cl_solid = KratosMultiphysics.KratosGlobals.GetConstitutiveLaw("LinearElastic3DLaw").Clone()
+        s_props.SetValue(KratosMultiphysics.CONSTITUTIVE_LAW, cl_solid)
+
+        # Solid block [0, 1] x [0, 1] x [0, 1.2]: n_x x 1 x n_z Hex8 elements
+        nid = 1
+        nodes_3d = {}
+        for ix in range(n_x + 1):
+            for iy in range(2):
+                for iz in range(n_z + 1):
+                    x = L_x * (ix / float(n_x))
+                    y = L_y * float(iy)
+                    z = L_z * (iz / float(n_z))
+                    nodes_3d[(ix, iy, iz)] = solid_mp.CreateNewNode(nid, x, y, z)
+                    nid += 1
+
+        eid = 1
+        top_quads = []
+        for ix in range(n_x):
+            for iz in range(n_z):
+                n0 = nodes_3d[(ix, 0, iz)].Id
+                n1 = nodes_3d[(ix + 1, 0, iz)].Id
+                n2 = nodes_3d[(ix + 1, 1, iz)].Id
+                n3 = nodes_3d[(ix, 1, iz)].Id
+                n4 = nodes_3d[(ix, 0, iz + 1)].Id
+                n5 = nodes_3d[(ix + 1, 0, iz + 1)].Id
+                n6 = nodes_3d[(ix + 1, 1, iz + 1)].Id
+                n7 = nodes_3d[(ix, 1, iz + 1)].Id
+                solid_mp.CreateNewElement("SmallDisplacementElement3D8N", eid,
+                                          [n0, n1, n2, n3, n4, n5, n6, n7], s_props)
+                eid += 1
+                if iz == n_z - 1:
+                    top_quads.append([n4, n5, n6, n7])
+
+        # Beam along y = 0.5, z = L_z, x in [0, 1]
+        b_nodes, nid, eid = _create_beam(
+            beams_mp, (0.0, 0.5 * L_y, L_z), (L_x, 0.5 * L_y, L_z), n_x, b_props,
+            "LinearTimoshenkoBeamElement3D2N", nid, eid)
+        _add_solid_dofs(solid_mp.Nodes)
+        _add_beam_dofs(b_nodes)
+
+        # Create mortar tying conditions pairing each beam segment with its underlying top quad facet
+        cid = 1
+        for ix in range(n_x):
+            b0, b1 = b_nodes[ix].Id, b_nodes[ix + 1].Id
+            q_nodes = top_quads[ix]
+            mp.CreateNewCondition("BeamToSurfaceQuad3D4MortarTyingCondition", cid,
+                                  [b0, b1, q_nodes[0], q_nodes[1], q_nodes[2], q_nodes[3]], b_props)
+            cid += 1
+
+        # Fix bottom face z = 0 in z; restrain rigid-body x, y without inducing lateral stress (nu = 0)
+        bottom_nodes = [nodes_3d[(ix, iy, 0)] for ix in range(n_x + 1) for iy in range(2)]
+        for n in bottom_nodes:
+            n.Fix(KratosMultiphysics.DISPLACEMENT_Z)
+        nodes_3d[(0, 0, 0)].Fix(KratosMultiphysics.DISPLACEMENT_X)
+        nodes_3d[(0, 0, 0)].Fix(KratosMultiphysics.DISPLACEMENT_Y)
+        nodes_3d[(n_x, 0, 0)].Fix(KratosMultiphysics.DISPLACEMENT_Y)
+        for n in b_nodes:
+            n.Fix(KratosMultiphysics.ROTATION_X)
+            n.Fix(KratosMultiphysics.ROTATION_Z)
+
+        # Uniform upward line load q = +0.025 on the beam
+        h_el = L_x / n_x
+        for idx, n in enumerate(b_nodes):
+            w = 0.5 * h_el if (idx == 0 or idx == len(b_nodes) - 1) else h_el
+            n.SetSolutionStepValue(SMA.POINT_LOAD_Z, 0, q_line * w)
+            mp.CreateNewCondition("PointLoadCondition3D1N", 10000 + idx, [n.Id], b_props)
+
+        scheme = KratosMultiphysics.ResidualBasedIncrementalUpdateStaticScheme()
+        ls = KratosMultiphysics.SkylineLUFactorizationSolver()
+        conv = KratosMultiphysics.ResidualCriteria(1.0e-12, 1.0e-14)
+        conv.SetActualizeRHSFlag(True)
+        bs = KratosMultiphysics.ResidualBasedBlockBuilderAndSolver(ls)
+        strat = CSMA.BeamContactNewtonRaphsonStrategy(mp, scheme, conv, bs, 10, True, True, False, 0.0)
+        strat.SetEchoLevel(0)
+        strat.Initialize()
+
+        mp.CloneTimeStep(1.0)
+        strat.InitializeSolutionStep()
+        self.assertTrue(strat.SolveSolutionStep())
+        strat.FinalizeSolutionStep()
+
+        # Verify exact constant uniaxial stress sigma_zz = q_line / (L_x * L_y) = 0.025 and zero beam curvature
+        sigma_exact = q_line / (L_x * L_y)
+        uz_top_exact = (sigma_exact / E_s) * L_z
+        uz_beam_exact = uz_top_exact + q_line / eps_r
+
+        max_stress_err = 0.0
+        for ix in range(n_x + 1):
+            for iy in range(2):
+                for iz in range(1, n_z + 1):
+                    uz_num = nodes_3d[(ix, iy, iz)].GetSolutionStepValue(KratosMultiphysics.DISPLACEMENT_Z)
+                    uz_ref = (sigma_exact / E_s) * (L_z * iz / float(n_z))
+                    # Stress error via axial strain error * E_s
+                    max_stress_err = max(max_stress_err, abs(uz_num - uz_ref) * E_s / L_z)
+
+        max_curv = 0.0
+        for i in range(n_x):
+            th0 = b_nodes[i].GetSolutionStepValue(KratosMultiphysics.ROTATION_Y)
+            th1 = b_nodes[i + 1].GetSolutionStepValue(KratosMultiphysics.ROTATION_Y)
+            max_curv = max(max_curv, abs(th1 - th0) / h_el)
+
+        max_beam_uz_err = max(abs(n.GetSolutionStepValue(KratosMultiphysics.DISPLACEMENT_Z) - uz_beam_exact) for n in b_nodes)
+        print(f"[8.9 MortarTying ConstantStress] stress_err={max_stress_err:.3e} (tol 1e-10), "
+              f"curv={max_curv:.3e} (tol 1e-10), beam_uz_err={max_beam_uz_err:.3e}")
+        self.assertLess(max_stress_err, 1.0e-10)
+        self.assertLess(max_curv, 1.0e-10)
+        self.assertLess(max_beam_uz_err, 1.0e-10)
 
 
 if __name__ == "__main__":

@@ -410,6 +410,147 @@ void BeamToBeamContactCondition::CalculateConditionSystem(
                 }
             }
         }
+    } else if (mFormulation == Formulation::ABCPotential) {
+        const Vec3 a = x[1] - x[0];
+        const Vec3 b = x[3] - x[2];
+        const auto abc = BeamContactKinematics::ComputeABCWeight(a, b, mAlpha1Rad, mAlpha2Rad);
+
+        const double eps_line = ResolvePenaltyLine();
+        const double eps_point = ResolvePenaltyPoint();
+        const double L0 = GetReferenceLengthSlave();
+
+        if (std::abs(abc.dkt_dz) == 0.0) {
+            if (abc.weight_line > 0.0) {
+                AddLineContactContribution(
+                    x, L0, r1, r2, eps_line, g_bar, mLineForceScale * abc.weight_line,
+                    lhs, rhs, ComputeLHS, ComputeRHS);
+            }
+            if (abc.weight_point > 0.0) {
+                AddPointContactContribution(
+                    x, r1, r2, eps_point, g_bar, mPointForceScale * abc.weight_point,
+                    lhs, rhs, ComputeLHS, ComputeRHS);
+            }
+        } else {
+            // Potential-level ABC: Pi = k_t(z) * Pi_line + (1 - k_t(z)) * Pi_point
+            // RHS = -dPi/dx = k_t * RHS_line + (1 - k_t) * RHS_point - (Pi_line - Pi_point) * (dk_t/dz) * (dz/dx)
+            array_1d<double, kMatrixSize> rhs_line_unw = ZeroVector(kMatrixSize);
+            array_1d<double, kMatrixSize> rhs_point_unw = ZeroVector(kMatrixSize);
+
+            if (abc.weight_line > 0.0) {
+                BoundedMatrix<double, kMatrixSize, kMatrixSize> lhs_line = ZeroMatrix(kMatrixSize, kMatrixSize);
+                AddLineContactContribution(
+                    x, L0, r1, r2, eps_line, g_bar, mLineForceScale,
+                    lhs_line, rhs_line_unw, ComputeLHS, true);
+                if (ComputeLHS) {
+                    noalias(lhs) += abc.weight_line * lhs_line;
+                }
+                if (ComputeRHS) {
+                    noalias(rhs) += abc.weight_line * rhs_line_unw;
+                }
+            }
+            if (abc.weight_point > 0.0) {
+                BoundedMatrix<double, kMatrixSize, kMatrixSize> lhs_point = ZeroMatrix(kMatrixSize, kMatrixSize);
+                AddPointContactContribution(
+                    x, r1, r2, eps_point, g_bar, mPointForceScale,
+                    lhs_point, rhs_point_unw, ComputeLHS, true);
+                if (ComputeLHS) {
+                    noalias(lhs) += abc.weight_point * lhs_point;
+                }
+                if (ComputeRHS) {
+                    noalias(rhs) += abc.weight_point * rhs_point_unw;
+                }
+            }
+
+            // Evaluate unweighted potentials Pi_line and Pi_point
+            double pi_point = 0.0;
+            {
+                const auto proj = BeamContactKinematics::ComputeSegmentToSegmentClosestPoint(
+                    x[0], x[1], x[2], x[3], mParallelTol, 0.0);
+                if (!proj.is_degenerate && !proj.is_parallel && proj.is_inside_segments) {
+                    pi_point = mPointForceScale
+                               * BeamContactKinematics::EvaluatePenaltyLaw(proj.distance - r1 - r2, eps_point, g_bar).potential;
+                }
+            }
+            double pi_line = 0.0;
+            if (L0 > 0.0 && eps_line > 0.0) {
+                const GaussRule rule = GetGaussLegendreRule(mGaussPoints);
+                const double inv_nseg = 1.0 / static_cast<double>(mNumSubsegments);
+                const double half_ds = 0.5 * inv_nseg * L0;
+                for (int seg = 0; seg < mNumSubsegments; ++seg) {
+                    const double seg_start = static_cast<double>(seg) * inv_nseg;
+                    for (int gp = 0; gp < rule.n; ++gp) {
+                        const double xi_g = seg_start + 0.5 * (rule.xi[gp] + 1.0) * inv_nseg;
+                        const Vec3 r1_pt = (1.0 - xi_g) * x[0] + xi_g * x[1];
+                        const auto proj = BeamContactKinematics::ComputePointToSegmentClosestPoint(
+                            r1_pt, x[2], x[3], 0.0);
+                        if (!proj.is_degenerate && proj.is_inside_segment) {
+                            pi_line += mLineForceScale * rule.w[gp] * half_ds
+                                       * BeamContactKinematics::EvaluatePenaltyLaw(proj.distance - r1 - r2, eps_line, g_bar).potential;
+                        }
+                    }
+                }
+            }
+
+            const double diff_pi = pi_line - pi_point;
+            std::array<Vec3, kNumNodes> dz_dx;
+            ComputeCosAlphaGradient(x, dz_dx);
+
+            if (ComputeRHS) {
+                const double scale_grad = -diff_pi * abc.dkt_dz;
+                for (SizeType i = 0; i < kNumNodes; ++i) {
+                    const SizeType base = i * kDim;
+                    rhs[base + 0] += scale_grad * dz_dx[i][0];
+                    rhs[base + 1] += scale_grad * dz_dx[i][1];
+                    rhs[base + 2] += scale_grad * dz_dx[i][2];
+                }
+            }
+
+            if (ComputeLHS) {
+                // d^2 k_t / dz^2 for cosine blend
+                const double z1 = std::cos(mAlpha1Rad);
+                const double z2 = std::cos(mAlpha2Rad);
+                const double denom_z = z1 - z2;
+                const double arg = Globals::Pi * (abc.cos_alpha - z2) / denom_z;
+                const double d2kt_dz2 = 0.5 * (Globals::Pi / denom_z) * (Globals::Pi / denom_z) * std::cos(arg);
+
+                // Central-difference Hessian of z = cos(alpha) (purely geometric, 12x12)
+                BoundedMatrix<double, kMatrixSize, kMatrixSize> hess_z = ZeroMatrix(kMatrixSize, kMatrixSize);
+                const double h_z = 1.0e-6 * std::max(1.0e-3, std::min(norm_2(a), norm_2(b)));
+                std::array<Vec3, kNumNodes> x_tmp = x;
+                std::array<Vec3, kNumNodes> dz_p, dz_m;
+                for (SizeType J = 0; J < kMatrixSize; ++J) {
+                    const SizeType nj = J / kDim;
+                    const SizeType cj = J % kDim;
+                    const double orig = x_tmp[nj][cj];
+                    x_tmp[nj][cj] = orig + h_z;
+                    ComputeCosAlphaGradient(x_tmp, dz_p);
+                    x_tmp[nj][cj] = orig - h_z;
+                    ComputeCosAlphaGradient(x_tmp, dz_m);
+                    x_tmp[nj][cj] = orig;
+                    const double inv_2h = 0.5 / h_z;
+                    for (SizeType ni = 0; ni < kNumNodes; ++ni) {
+                        for (SizeType ci = 0; ci < kDim; ++ci) {
+                            hess_z(ni * kDim + ci, J) = (dz_p[ni][ci] - dz_m[ni][ci]) * inv_2h;
+                        }
+                    }
+                }
+
+                // Assemble:
+                // - (diff_rhs) \otimes (dkt_dz * dz_dx)
+                // - (dkt_dz * dz_dx) \otimes (diff_rhs)
+                // + diff_pi * (d2kt_dz2 * dz_dx \otimes dz_dx + dkt_dz * hess_z)
+                for (SizeType I = 0; I < kMatrixSize; ++I) {
+                    const double dz_i = dz_dx[I / kDim][I % kDim];
+                    const double diff_rhs_i = rhs_line_unw[I] - rhs_point_unw[I];
+                    for (SizeType J = 0; J < kMatrixSize; ++J) {
+                        const double dz_j = dz_dx[J / kDim][J % kDim];
+                        const double diff_rhs_j = rhs_line_unw[J] - rhs_point_unw[J];
+                        lhs(I, J) += -abc.dkt_dz * (diff_rhs_i * dz_j + dz_i * diff_rhs_j)
+                                     + diff_pi * (d2kt_dz2 * dz_i * dz_j + abc.dkt_dz * hess_z(I, J));
+                    }
+                }
+            }
+        }
     }
 
     if (ComputeLHS) {
@@ -770,7 +911,7 @@ double BeamToBeamContactCondition::CalculateContactPotential(
             r1_pt, x[2], x[3], 0.0);
         if (proj.is_degenerate || !proj.is_inside_segment) return 0.0;
         return BeamContactKinematics::EvaluatePenaltyLaw(proj.distance - r1 - r2, eps_point, g_bar).potential;
-    } else if (mFormulation == Formulation::ABC) {
+    } else if (mFormulation == Formulation::ABC || mFormulation == Formulation::ABCPotential) {
         const auto abc = BeamContactKinematics::ComputeABCWeight(
             x[1] - x[0], x[3] - x[2], mAlpha1Rad, mAlpha2Rad);
         return eval_line_potential(mLineForceScale * abc.weight_line)
@@ -800,14 +941,16 @@ double BeamToBeamContactCondition::CalculateMaxPenetrationRatio(
         }
     };
 
-    if (mFormulation == Formulation::PointOnly || mFormulation == Formulation::ABC) {
+    if (mFormulation == Formulation::PointOnly || mFormulation == Formulation::ABC ||
+        mFormulation == Formulation::ABCPotential) {
         const auto proj = BeamContactKinematics::ComputeSegmentToSegmentClosestPoint(
             x[0], x[1], x[2], x[3], mParallelTol, 0.0);
         if (!proj.is_degenerate && !proj.is_parallel && proj.is_inside_segments) {
             record_gap(proj.distance - r1 - r2);
         }
     }
-    if (mFormulation == Formulation::LineOnly || mFormulation == Formulation::ABC) {
+    if (mFormulation == Formulation::LineOnly || mFormulation == Formulation::ABC ||
+        mFormulation == Formulation::ABCPotential) {
         const GaussRule rule = GetGaussLegendreRule(mGaussPoints);
         const double inv_nseg = 1.0 / static_cast<double>(mNumSubsegments);
         for (int seg = 0; seg < mNumSubsegments; ++seg) {
@@ -875,7 +1018,8 @@ int BeamToBeamContactCondition::Check(const ProcessInfo& rCurrentProcessInfo) co
 
     if (mFormulation == Formulation::PointOnly ||
         mFormulation == Formulation::Endpoint ||
-        mFormulation == Formulation::ABC) {
+        mFormulation == Formulation::ABC ||
+        mFormulation == Formulation::ABCPotential) {
         const double eps_point = ResolvePenaltyPoint();
         KRATOS_ERROR_IF(eps_point <= 0.0)
             << "BeamToBeamContactCondition #" << Id()
@@ -883,7 +1027,8 @@ int BeamToBeamContactCondition::Check(const ProcessInfo& rCurrentProcessInfo) co
             << std::endl;
     }
 
-    if (mFormulation == Formulation::LineOnly || mFormulation == Formulation::ABC) {
+    if (mFormulation == Formulation::LineOnly || mFormulation == Formulation::ABC ||
+        mFormulation == Formulation::ABCPotential) {
         const double eps_line = ResolvePenaltyLine();
         KRATOS_ERROR_IF(eps_line <= 0.0)
             << "BeamToBeamContactCondition #" << Id()
@@ -897,7 +1042,7 @@ int BeamToBeamContactCondition::Check(const ProcessInfo& rCurrentProcessInfo) co
             << ": integration_subsegments must be >= 1, got " << mNumSubsegments << "." << std::endl;
     }
 
-    if (mFormulation == Formulation::ABC) {
+    if (mFormulation == Formulation::ABC || mFormulation == Formulation::ABCPotential) {
         KRATOS_ERROR_IF(mAlpha1Rad <= 0.0 || mAlpha2Rad <= mAlpha1Rad || mAlpha2Rad >= 0.5 * Globals::Pi)
             << "BeamToBeamContactCondition #" << Id()
             << ": ABC angles must satisfy 0 < alpha_1 < alpha_2 < 90 deg." << std::endl;

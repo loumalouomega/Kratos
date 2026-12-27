@@ -118,8 +118,12 @@ KratosContactStructuralMechanicsApplication::KratosContactStructuralMechanicsApp
     mMPCMortarContactCondition3D4N3N( 0, GeometryPointerType(new QuadrilateralType(PointsArrayType(4))), nullptr, GeometryPointerType(new TriangleType(PointsArrayType(3)))),
     // Beam Contact Conditions
     mBeamToBeamContactCondition( 0, GeometryPointerType(new GeometryType(PointsArrayType(4)))),
+    mBeamToBeamFrictionalContactCondition( 0, GeometryPointerType(new GeometryType(PointsArrayType(4)))),
+    mBeamToBeamHermiteContactCondition( 0, GeometryPointerType(new GeometryType(PointsArrayType(4)))),
     mBeamToSurfaceTriangle3D3ContactCondition( 0, GeometryPointerType(new GeometryType(PointsArrayType(5)))),
     mBeamToSurfaceQuad3D4ContactCondition( 0, GeometryPointerType(new GeometryType(PointsArrayType(6)))),
+    mBeamToSurfaceTriangle3D3MortarTyingCondition( 0, GeometryPointerType(new GeometryType(PointsArrayType(5)))),
+    mBeamToSurfaceQuad3D4MortarTyingCondition( 0, GeometryPointerType(new GeometryType(PointsArrayType(6)))),
     // Master-Slave Constraint
     mContactMasterSlaveConstraint()
     {}
@@ -273,8 +277,12 @@ void KratosContactStructuralMechanicsApplication::Register()
     KRATOS_REGISTER_CONDITION( "MPCMortarContactCondition3D4N3N", mMPCMortarContactCondition3D4N3N );
     // Beam contact conditions
     KRATOS_REGISTER_CONDITION( "BeamToBeamContactCondition", mBeamToBeamContactCondition );
+    KRATOS_REGISTER_CONDITION( "BeamToBeamFrictionalContactCondition", mBeamToBeamFrictionalContactCondition );
+    KRATOS_REGISTER_CONDITION( "BeamToBeamHermiteContactCondition", mBeamToBeamHermiteContactCondition );
     KRATOS_REGISTER_CONDITION( "BeamToSurfaceTriangle3D3ContactCondition", mBeamToSurfaceTriangle3D3ContactCondition );
     KRATOS_REGISTER_CONDITION( "BeamToSurfaceQuad3D4ContactCondition", mBeamToSurfaceQuad3D4ContactCondition );
+    KRATOS_REGISTER_CONDITION( "BeamToSurfaceTriangle3D3MortarTyingCondition", mBeamToSurfaceTriangle3D3MortarTyingCondition );
+    KRATOS_REGISTER_CONDITION( "BeamToSurfaceQuad3D4MortarTyingCondition", mBeamToSurfaceQuad3D4MortarTyingCondition );
 
     // Register constraints
     KRATOS_REGISTER_CONSTRAINT("ContactMasterSlaveConstraint",mContactMasterSlaveConstraint);
