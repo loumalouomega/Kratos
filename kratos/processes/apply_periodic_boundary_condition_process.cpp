@@ -16,6 +16,7 @@
 // External includes
 
 // Project includes
+#include "containers/model.h"
 #include "processes/apply_periodic_boundary_condition_process.h"
 #include "utilities/binbased_fast_point_locator_conditions.h"
 #include "utilities/geometrical_transformation_utilities.h"
@@ -65,6 +66,13 @@ ApplyPeriodicConditionProcess::ApplyPeriodicConditionProcess(ModelPart &rMasterM
 
 ApplyPeriodicConditionProcess::~ApplyPeriodicConditionProcess()
 {
+}
+
+Process::Pointer ApplyPeriodicConditionProcess::Create(Model &rModel, Parameters ThisParameters)
+{
+    const std::string master_model_part_name = ThisParameters["master_model_part_name"].GetString();
+    const std::string slave_model_part_name = ThisParameters["slave_model_part_name"].GetString();
+    return Kratos::make_shared<ApplyPeriodicConditionProcess>(rModel.GetModelPart(master_model_part_name), rModel.GetModelPart(slave_model_part_name), ThisParameters);
 }
 
 /**
@@ -279,8 +287,8 @@ void ApplyPeriodicConditionProcess::CalculateTransformationMatrix()
 
 void ApplyPeriodicConditionProcess::TransformNode(const array_1d<double, 3 >& rCoordinates, array_1d<double, 3 >& rTransformedCoordinates) const
 {
-    DenseVector<double> original_node(4, 0.0);
-    DenseVector<double> transformed_node(4, 0.0);
+    DenseVector<double> original_node = CreateFilled<DenseVector<double>>(4, 0.0);
+    DenseVector<double> transformed_node = CreateFilled<DenseVector<double>>(4, 0.0);
 
     original_node[0] = rCoordinates(0); original_node[1] = rCoordinates(1); original_node[2] = rCoordinates(2); original_node[3] = 1.0;
     // Multiplying the point to get the rotated point

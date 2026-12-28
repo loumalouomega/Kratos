@@ -169,9 +169,9 @@ protected:
     ///@name Protected member Variables
     ///@{
 
-    ModelPart& mThisModelPart;                                  /// The model part to compute
-    Variable<Vector>* mpStressVariable = &CAUCHY_STRESS_VECTOR; /// The stress variable considered
-    SizeType mEchoLevel;                                        /// The echo level
+    ModelPart& mThisModelPart;                                        /// The model part to compute
+    const Variable<Vector>* mpStressVariable = &CAUCHY_STRESS_VECTOR; /// The stress variable considered
+    SizeType mEchoLevel;                                              /// The echo level
 
     ///@}
     ///@name Protected Operators
@@ -235,6 +235,9 @@ private:
     ///@}
     ///@name Private member Variables
     ///@{
+
+    std::vector<std::vector<Vector>> mElementStresses;
+    std::vector<std::vector<array_1d<double, 3>>> mElementIntegrationCoordinates;
 
     ///@}
     ///@name Private Operators

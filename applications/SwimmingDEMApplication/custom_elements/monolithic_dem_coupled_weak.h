@@ -96,7 +96,7 @@ namespace Kratos
 /// A stabilized element for the incompressible Navier-Stokes equations.
 /**
  * This class implements a stabilized formulation based on the
- * Variational Multiscale framework. The the subscales can be modeled
+ * Variational Multiscale framework. The subscales can be modeled
  * using either Algebraic Subgird Scales (ASGS) or Orthogonal Subscales (OSS).
  * In the case of OSS, the projection terms are treated explicitly (computed
  * using the results of the previous iteration) and the subscales are not
@@ -191,7 +191,7 @@ public:
 
     //Constructors.
 
-    /// Default constuctor.
+    /// Default constructor.
     /**
      * @param NewId Index number of the new element (optional)
      */
@@ -217,7 +217,7 @@ public:
         Element(NewId, pGeometry)
     {}
 
-    /// Constuctor using geometry and properties.
+    /// Constructor using geometry and properties.
     /**
      * @param NewId Index of the new element
      * @param pGeometry Pointer to a geometry object
@@ -283,7 +283,7 @@ public:
         this->CalculateRightHandSide(rRightHandSideVector, rCurrentProcessInfo);
     }
 
-    /// Returns a zero matrix of appropiate size (provided for compatibility with scheme)
+    /// Returns a zero matrix of appropriate size (provided for compatibility with scheme)
     /**
      * @param rLeftHandSideMatrix Local matrix, will be filled with zeros
      * @param rCurrentProcessInfo Process info instance
@@ -689,7 +689,7 @@ public:
             this->GetAdvectiveVel(AdvVel, N);
 
             // Output container
-            array_1d< double, 3 > ElementalMomRes(3, 0.0);
+            array_1d< double, 3 > ElementalMomRes = ZeroVector(3);
 
             // Calculate stabilization parameter. Note that to estimate the subscale velocity, the dynamic coefficient in TauOne is assumed zero.
             double TauOne;
@@ -772,7 +772,7 @@ public:
             this->GetAdvectiveVel(AdvVel, N);
 
             // Output containers
-            array_1d< double, 3 > ElementalMomRes(3, 0.0);
+            array_1d< double, 3 > ElementalMomRes = ZeroVector(3);
             double ElementalMassRes(0);
 
             this->AddProjectionResidualContribution(AdvVel, Density, ElementalMomRes, ElementalMassRes, N, DN_DX, Area);
@@ -813,7 +813,7 @@ public:
             this->GetAdvectiveVel(AdvVel, N);
 
             // Output containers
-            array_1d< double, 3 > ElementalMomRes(3,0.0);
+            array_1d< double, 3 > ElementalMomRes = ZeroVector(3);
             double ElementalMassRes(0.0);
 
             this->AddProjectionResidualContribution(AdvVel, Density, ElementalMomRes, ElementalMassRes, N, DN_DX, Area);
@@ -823,7 +823,7 @@ public:
                 /* Projections of the elemental residual are computed with
                  * Newton-Raphson iterations of type M(lumped) dx = ElemRes - M(consistent) * x
                  */
-                const double Weight = ConsistentMassCoef(Area); // Consistent mass matrix is Weigth * ( Ones(TNumNodes,TNumNodes) + Identity(TNumNodes,TNumNodes) )
+                const double Weight = ConsistentMassCoef(Area); // Consistent mass matrix is Weight * ( Ones(TNumNodes,TNumNodes) + Identity(TNumNodes,TNumNodes) )
                 // Carefully write results to nodal variables, to avoid parallelism problems
                 for (unsigned int i = 0; i < TNumNodes; ++i)
                 {
@@ -841,13 +841,13 @@ public:
                     this->GetGeometry()[i].FastGetSolutionStepValue(NODAL_AREA) += Area * N[i];
 
                     // Substract M(consistent)*x(i-1) from RHS
-                    for(unsigned int j = 0; j < TNumNodes; ++j) // RHS -= Weigth * Ones(TNumNodes,TNumNodes) * x(i-1)
+                    for(unsigned int j = 0; j < TNumNodes; ++j) // RHS -= Weight * Ones(TNumNodes,TNumNodes) * x(i-1)
                     {
                         for(unsigned int d = 0; d < TDim; ++d)
                             rMomRHS[d] -= Weight * this->GetGeometry()[j].FastGetSolutionStepValue(ADVPROJ)[d];
                         rMassRHS -= Weight * this->GetGeometry()[j].FastGetSolutionStepValue(DIVPROJ);
                     }
-                    for(unsigned int d = 0; d < TDim; ++d) // RHS -= Weigth * Identity(TNumNodes,TNumNodes) * x(i-1)
+                    for(unsigned int d = 0; d < TDim; ++d) // RHS -= Weight * Identity(TNumNodes,TNumNodes) * x(i-1)
                         rMomRHS[d] -= Weight * this->GetGeometry()[i].FastGetSolutionStepValue(ADVPROJ)[d];
                     rMassRHS -= Weight * this->GetGeometry()[i].FastGetSolutionStepValue(DIVPROJ);
 
@@ -1141,7 +1141,7 @@ protected:
     ///@{
 
 //GG
-    /// Determine integration point weights and shape funcition derivatives from the element's geometry.
+    /// Determine integration point weights and shape function derivatives from the element's geometry.
     void CalculateWeights(ShapeFunctionDerivativesArrayType& rDN_DX, Matrix& rNContainer, Vector& rGaussWeights);
 //ZZ
 
@@ -1282,7 +1282,7 @@ protected:
     {
         double Coef = Density * Weight;
 
-        array_1d<double, 3 > BodyForce(3, 0.0);
+        array_1d<double, 3 > BodyForce = ZeroVector(3);
         this->EvaluateInPoint(BodyForce, BODY_FORCE, rShapeFunc);
 
         // Add the results to the velocity components (Local Dofs are vx, vy, [vz,] p for each node)
@@ -1345,7 +1345,7 @@ protected:
         double sigma = 0.0;
         this->EvaluateInPoint(sigma,PERMEABILITY_1_DAY,rShapeFunc);
 //ZZ
-        array_1d<double,3> MomProj(3,0.0);
+        array_1d<double,3> MomProj = ZeroVector(3);
         double DivProj = 0.0;
         this->EvaluateInPoint(MomProj,ADVPROJ,rShapeFunc);
         this->EvaluateInPoint(DivProj,DIVPROJ,rShapeFunc);
@@ -1359,7 +1359,7 @@ protected:
         {
 //G
             double FluidFraction = this->GetGeometry()[i].FastGetSolutionStepValue(FLUID_FRACTION);
-            array_1d<double,3> FluidFractionGradient(3,0.0);
+            array_1d<double,3> FluidFractionGradient = ZeroVector(3);
             FluidFractionGradient[0] += rShapeDeriv(i, 0) * FluidFraction;
             FluidFractionGradient[1] += rShapeDeriv(i, 1) * FluidFraction;
             FluidFractionGradient[2] += rShapeDeriv(i, 2) * FluidFraction;
@@ -1439,13 +1439,13 @@ protected:
     /// Add mass-like stabilization terms to LHS.
     /**
      * This function is only used in ASGS. For OSS, we avoid computing these
-     * terms, as they shoud cancel out with the dynamic part of the projection
+     * terms, as they should cancel out with the dynamic part of the projection
      * (which is not computed either)
      * @param rLHSMatrix Left hand side of the velocity-pressure system
      * @param Density Density on integration point
      * @param rAdvVel Advective velocity on integration point
      * @param TauOne Stabilization parameter for momentum equation
-     * @param rShapeFunc Shape funcitions evaluated on integration point
+     * @param rShapeFunc Shape functions evaluated on integration point
      * @param rShapeDeriv Shape function derivatives evaluated on integration point
      * @param Weight Area (or volume) times integration point weight
      */
@@ -1468,7 +1468,7 @@ protected:
         this->GetConvectionOperator(AGradN, rAdvVel, rShapeDeriv); // Get a * grad(Ni)
 //G
         double FluidFraction;
-        array_1d<double,3> FluidFractionGradient(3,0.0);
+        array_1d<double,3> FluidFractionGradient = ZeroVector(3);
         this->EvaluateInPoint(FluidFraction, FLUID_FRACTION, rShapeFunc);
         this->EvaluateGradientOfScalarInPoint(FluidFractionGradient, FLUID_FRACTION, rShapeDeriv);
 
@@ -1540,12 +1540,12 @@ protected:
         unsigned int FirstRow(0), FirstCol(0); // position of the first term of the local matrix that corresponds to each node combination
         double K, G, PDivV, L, qF; // Temporary results
 
-        array_1d<double,3> BodyForce(3,0.0);
+        array_1d<double,3> BodyForce = ZeroVector(3);
         this->EvaluateInPoint(BodyForce,BODY_FORCE,rShapeFunc);
         BodyForce *= Density;
 //G
         double DivPEpsilon, GEps, FluidFraction;
-        array_1d<double,3> FluidFractionGradient(3,0.0);
+        array_1d<double,3> FluidFractionGradient = ZeroVector(3);
         this->EvaluateInPoint(FluidFraction, FLUID_FRACTION, rShapeFunc);
         this->EvaluateGradientOfScalarInPoint(FluidFractionGradient, FLUID_FRACTION, rShapeDeriv);
 //GG
@@ -1689,7 +1689,7 @@ protected:
 //             double Coef = Density * Weight;
 //
 //             // Note that we iterate first over columns, then over rows to read the Body Force only once per node
-//             for (unsigned int j = 0; j < TNumNodes; ++j) // iterate over colums
+//             for (unsigned int j = 0; j < TNumNodes; ++j) // iterate over columns
 //             {
 //                 // Get Body Force
 //                 const array_1d<double, 3 > & rBodyForce = this->GetGeometry()[j].FastGetSolutionStepValue(BODY_FORCE);
@@ -1711,7 +1711,7 @@ protected:
 //                     {
 //                         // Velocity block
 // //                        K += Viscosity * rShapeDeriv(i, m) * rShapeDeriv(j, m); // Diffusive term: Viscosity * Grad(v) * Grad(u)
-//                         // Note that we are usig kinematic viscosity, as we will multiply it by density later
+//                         // Note that we are using kinematic viscosity, as we will multiply it by density later
 //
 //                         // v * Grad(p) block
 //                         G = TauOne * AGradN[i] * rShapeDeriv(j, m); // Stabilization: (a * Grad(v)) * TauOne * Grad(p)
@@ -1790,7 +1790,7 @@ protected:
 //ZZ
 //G
         double FluidFraction;
-        array_1d<double,3> FluidFractionGradient(3,0.0);
+        array_1d<double,3> FluidFractionGradient = ZeroVector(3);
         this->EvaluateInPoint(FluidFraction, FLUID_FRACTION, rShapeFunc);
         this->EvaluateGradientOfScalarInPoint(FluidFractionGradient, FLUID_FRACTION, rShapeDeriv);
 //Z
@@ -1985,7 +1985,7 @@ protected:
             rAdvVel += rShapeFunc[iNode] * (this->GetGeometry()[iNode].FastGetSolutionStepValue(VELOCITY, Step) - this->GetGeometry()[iNode].FastGetSolutionStepValue(MESH_VELOCITY, Step));
     }
 
-    /// Write the convective operator evaluated at this point (for each nodal funciton) to an array
+    /// Write the convective operator evaluated at this point (for each nodal function) to an array
     /**
      * Evaluate the convective operator for each node's shape function at an arbitrary point
      * @param rResult: Output vector
@@ -2268,7 +2268,7 @@ protected:
         }
 
         // Element lengths
-        array_1d<double,3> Delta(3,0.0);
+        array_1d<double,3> Delta = ZeroVector(3);
         Delta[0] = fabs(rGeom[TNumNodes-1].X()-rGeom[0].X());
         Delta[1] = fabs(rGeom[TNumNodes-1].Y()-rGeom[0].Y());
         Delta[2] = fabs(rGeom[TNumNodes-1].Z()-rGeom[0].Z());
@@ -2347,7 +2347,7 @@ protected:
     /**
      * Unused, left to support derived classes. @see MonolithicDEMCoupledWeak::AddBTransCB
      * @param rB Strain rate matrix
-     * @param rShapeDeriv Nodal shape funcion derivatives
+     * @param rShapeDeriv Nodal shape function derivatives
      */
     void CalculateB( BoundedMatrix<double, (TDim * TNumNodes) / 2, TDim * TNumNodes >& rB,
                      const BoundedMatrix<double, TNumNodes, TDim >& rShapeDeriv);

@@ -349,6 +349,10 @@ class KRATOS_API(KRATOS_CORE) ReadMaterialsUtility
      */
     void CheckModelPartIsNotRepeated(std::vector<std::string>);
 
+    static void ValidatePropertyIds(const Parameters& rMaterials);
+    static void ValidateTargetModelPartNames(const Parameters& rMaterials);
+    [[nodiscard]] static std::vector<std::string> GetTargetModelPartNames(const Parameters& rMaterial);
+
 
     ///@}
     ///@name Private  Access

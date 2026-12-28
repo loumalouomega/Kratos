@@ -198,7 +198,7 @@ public:
 
         Element::NodesArrayType node_array;
         for (auto& node_i : elem_i.GetGeometry()){
-            Element::NodeType::Pointer node_p = node_i.Clone();
+            Node::Pointer node_p = node_i.Clone(node_i.Id());
             node_array.push_back(node_p);
         }
 
@@ -222,7 +222,7 @@ public:
         int node_iter = 0;
         for (auto& node_i : p_elem->GetGeometry())
         {
-            array_3d gradient_contribution(3, 0.0);
+            array_3d gradient_contribution = ZeroVector(3);
             Vector RHS_perturbed = Vector(RHS.size());
             Vector derived_RHS = Vector(RHS.size());
 
@@ -269,7 +269,7 @@ public:
 
         Element::NodesArrayType node_array;
         for (auto& node_i : cond_i.GetGeometry()){
-            Element::NodeType::Pointer node_p = node_i.Clone();
+            Element::NodeType::Pointer node_p = node_i.Clone(node_i.Id());
             node_array.push_back(node_p);
         }
 
@@ -293,7 +293,7 @@ public:
         int node_iter = 0;
         for (auto& node_i : p_cond->GetGeometry())
         {
-            array_3d gradient_contribution(3, 0.0);
+            array_3d gradient_contribution = ZeroVector(3);
             Vector RHS_perturbed = Vector(RHS.size());
             Vector derived_RHS = Vector(RHS.size());
 
