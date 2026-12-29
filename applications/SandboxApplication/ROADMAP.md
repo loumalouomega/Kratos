@@ -71,22 +71,22 @@ All Section 3 features now run natively in `dsl.py` + `native_backend.py` + `ref
 
 ## 6. Stabilized Formulations, VMS Subscales & Discontinuity Capturing
 
-Provide first-class variational primitives and reusable Kratos-consistent stabilization building blocks so users can prototype advection-dominated, incompressible, locking-prone, and coupled multiphysics formulations cleanly:
+First-class pure-BSD variational stabilization primitives, reusable Kratos-consistent stabilized builders, and OSS/DSS subgrid-scale support are now implemented and verified (zero FEniCSx dependency, zero core changes):
 
-- [ ] **DSL stabilization & metric primitives (`dsl.py` + `native_backend.py`)**:
-  - **Covariant metric tensor $\mathbf{G} = \mathbf{J}^{-T}\mathbf{J}^{-1}$** (`dsl.MetricTensor(mesh)`) and anisotropic streamline element length $h_{\mathbf{a}} = 2 / \sqrt{\mathbf{a}^T \mathbf{G} \mathbf{a}}$ for stretched boundary-layer and curved P2/Q2 meshes (beyond isotropic `CellDiameter`).
-  - **Second-order spatial derivatives** (`dsl.hessian(u)`, `dsl.laplacian(u)`) so strong-form element residuals $R(u)$ remain variationally consistent on P2/Q2 and bilinear/trilinear Q1/Q2 elements where $\Delta u \neq 0$.
-  - **Facet metric primitives** (`FacetArea(mesh)`, `FacetDiameter(mesh)`, normal element length $h_n$) for Nitsche weak Dirichlet enforcement, Ghost-Penalty stabilization, and Continuous Interior Penalty (CIP) edge-gradient jumps $\gamma h_F^2 \int_{\mathcal{F}_I} \llbracket \nabla u \rrbracket \cdot \llbracket \nabla v \rrbracket\,dS$.
-  - **Differentiation control (`dsl.stop_grad(expr)`) & smooth regularization helpers**: freeze stabilization parameters $\tau$, shock-capturing viscosities $\nu_{\text{sc}}$, or lagged convective velocities during automatic Gateaux linearization `dsl.derivative(F, u)` — preserving residual consistency while preventing noisy second derivatives from degrading Newton convergence.
-- [ ] **Composable stabilization library (`python_scripts/stabilization.py`)**:
-  - **Advection–diffusion–reaction**: SUPG, GLS, and nonlinear shock / discontinuity capturing (YZβ, Codina crosswind DC, entropy viscosity) for high-Péclet ($Pe \gg 1$) flows and sharp internal layers.
-  - **Incompressible Stokes & Navier–Stokes**: ASGS / PSPG / SUPG / grad-div stabilization with Shakib–Hughes / Codina $\tau_1, \tau_2$ definitions (including time-step term $c_t/\Delta t$ and metric-tensor scaling).
-  - **Nearly incompressible & locking-prone solids**: mixed $\mathbf{u}$–$p$ pressure stabilization (FIC / Barbosa–Hughes / polynomial pressure projection) and $\bar{F}$ / $\bar{B}$ volumetric-locking-free formulations ($\nu \to 0.5$, Cook's membrane benchmark).
-  - **Poromechanics & coupled fields**: Biot consolidation undrained-limit stabilization (pressure-jump / OSGS) and Darcy–Brinkman / Helmholtz GLS stabilization.
-- [ ] **Orthogonal Subgrid Scales (OSS) & Dynamic Subgrid Scales (DSS)**:
-  - **OSS**: provide a lightweight nodal $L^2$-projection process storing $\Pi_h(R(u))$ as non-historical nodal variables (`("non_historical", PROJ_VAR)`) for quasi-static OSS formulations.
-  - **DSS**: wire time-dependent Gauss-point subscales $\tilde{\mathbf{u}}_n$ directly onto `SandboxElementState` per-Gauss-point history buffers for space–time dynamic VMS (matching `FluidDynamicsApplication`'s dynamic subgrid-scale elements).
-- [ ] **Stabilization verification suite**: high-Péclet skew advection & shock-capturing tests, nearly incompressible ($\nu = 0.4999$) Cook's membrane vs `StructuralMechanicsApplication`, and high-Re cavity / vortex-shedding ASGS/OSS/DSS comparisons against `FluidDynamicsApplication`.
+- [x] **DSL stabilization & metric primitives (`dsl.py` + `reference_elements.py` + `native_backend.py`)**:
+  - **Covariant metric tensor $\mathbf{G} = \mathbf{J}^{-T}\mathbf{J}^{-1}$** (`dsl.MetricTensor(mesh)`) and anisotropic streamline / normal / cell lengths (`streamline_length`, `normal_element_length`, `metric_cell_length` in `stabilization.py`) for stretched boundary-layer and curved P2/Q2 meshes (verified to `< 1e-10`).
+  - **Second-order spatial derivatives** (`dsl.hessian(u)`, `dsl.laplacian(u)`) with `evaluate_shape_function_hessians` across all 20 geometries and exact isoparametric curved-element chain-rule Hessians (`-J^{-T}(\partial^2 \mathbf{x}/\partial\boldsymbol{\xi}^2)`) + zero-overhead sparse Jacobian contractions in `native_backend.py` (verified on curved `Triangle2D6` to `< 1e-11` and central-FD Jacobian to `< 1e-7`).
+  - **Facet metric primitives** (`dsl.FacetArea(mesh)`, `dsl.FacetDiameter(mesh)`) emitted for both `ds(tag)` and `dS` integrals across 2D edges and 3D triangular/quadrilateral faces (verified to `< 1e-11`).
+  - **Differentiation control (`dsl.stop_grad(expr)`) & smooth regularization helpers** (`smooth_abs`, `smooth_norm`, `smooth_max`, `smooth_min`, `pos_part`): freezes stabilization parameters $\tau$ and shock-capturing viscosities during `dsl.derivative` while unwrapping before CSE so residuals remain exact to `< 1e-12`.
+- [x] **Composable stabilization library (`python_scripts/stabilization.py`)**:
+  - **Advection–diffusion–reaction**: `tau_adr` (Codina / Shakib), `advection_diffusion_residual`, `advection_diffusion_supg`, `advection_diffusion_gls` (including `-kappa*laplacian` on P2/Q2), `yzbeta_shock_capturing`, `codina_crosswind_dc`, and `cip_gradient_jump` (`dS` Continuous Interior Penalty on CG meshes).
+  - **Incompressible Stokes & Navier–Stokes**: `tau_vms_fluid` (matching Kratos `QSVMS`/`DVMS` $c_1=8, c_2=2$), `navier_stokes_asgs` (ASGS/PSPG/SUPG/grad-div/OSS), and `navier_stokes_dss`.
+  - **Nearly incompressible & locking-prone solids**: `mixed_up_elasticity_stabilized` (`method="fic"|"ppp"|"bbar"` including Q1–P0 `DG0` pressure).
+  - **Poromechanics & coupled fields**: `biot_consolidation_stabilized` (undrained-limit $k \to 0$ pressure-gradient stabilization) and `helmholtz_gls`.
+- [x] **Orthogonal Subgrid Scales (OSS) & Dynamic Subgrid Scales (DSS)**:
+  - **OSS**: `L2ProjectionProcess` (`stabilization.py`) compiles two pure-BSD C99 lumped-mass projection kernels via `SandboxForm` and writes $\Pi_h(R(u))$ into non-historical nodal Kratos variables (`("non_historical", PROJ_VAR)`).
+  - **DSS**: `dsl.GaussPointState(mesh, shape, offset)` + `SandboxForm(..., gp_state_updates={u_ss_old: u_ss_new})` wired directly onto `SandboxElementState` `committed_state`/`trial_state` buffers in `native_backend.py` (with `FinalizeSolutionStep()` commits and `FileSerializer` persistence, zero C++ changes).
+- [x] **Stabilization verification suite (`tests/test_stabilization.py`)**: 4 pure-BSD tests (blocking `ufl`/`ffcx`/`basix`) covering metric/Hessian/facet/stop_grad checks, high-Péclet ($Pe \approx 10^3$) skew advection (Galerkin vs SUPG vs GLS vs YZβ+Codina DC vs CIP `dS`), Cook's membrane at $\nu = 0.4999$ (locking Q1 vs FIC Q1–Q1, Q1–P0, and `SmallDisplacementMixedVolumetricStrainElement2D4N`) + undrained Biot + Helmholtz GLS, and lid-driven cavity ASGS (vs `QSVMS2D3N`), OSS (`L2ProjectionProcess`), and transient DSS + `FileSerializer` restart (`< 1e-15` committed state, `< 1e-11` continued velocity).
 
 ---
 

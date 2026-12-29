@@ -46,11 +46,13 @@ python3 -c "import KratosMultiphysics.SandboxApplication as S; print(S.SANDBOX_K
 # 2. C++ GTests (8 tests; requires no Python backends)
 LD_LIBRARY_PATH=bin/Release/libs bin/Release/test/KratosSandboxCoreTest
 
-# 3. Pure BSD native DSL tests (6 tests; blocks ufl/ffcx/basix imports)
+# 3. Pure BSD native DSL & stabilization tests (17 tests; blocks ufl/ffcx/basix imports)
 PYTHONPATH=bin/Release LD_LIBRARY_PATH=bin/Release/libs \
   python3 applications/SandboxApplication/tests/test_native_dsl.py
+PYTHONPATH=bin/Release LD_LIBRARY_PATH=bin/Release/libs \
+  python3 applications/SandboxApplication/tests/test_stabilization.py
 
-# 4. Full Python test suite (41 tests across 16 modules)
+# 4. Full Python test suite (53 tests across 17 modules)
 PYTHONPATH=bin/Release LD_LIBRARY_PATH=bin/Release/libs \
   python3 applications/SandboxApplication/tests/test_SandboxApplication.py
 ```

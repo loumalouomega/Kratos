@@ -172,3 +172,36 @@ All extended spaces and integrals work natively in the **pure BSD-3-Clause `dsl`
 - **All 20 Kratos geometries**: 1D curves (`Line2D2/2D3/3D2/3D3`), 2D/3D volumes (`Triangle2D3/2D6`, `Quadrilateral2D4/2D9`, `Tetrahedra3D4/3D10`, `Hexahedra3D8/3D27`, `Prism3D6/3D15`, `Pyramid3D5/3D13`), and 3D embedded surfaces (`Triangle3D3/3D6`, `Quadrilateral3D4/3D9` for Laplace–Beltrami / membrane / shell formulations).
 
 See `applications/SandboxApplication/tests/test_native_dsl.py` and `test_extended_spaces.py` for complete runnable examples of each.
+
+## 9. Stabilized Formulations, VMS Subscales (ASGS / OSS / DSS) & Discontinuity Capturing
+
+`KratosMultiphysics.SandboxApplication.stabilization` provides pure BSD-3-Clause composable stabilization building blocks on top of `dsl.MetricTensor`, `dsl.hessian`/`dsl.laplacian`, `dsl.FacetArea`/`dsl.FacetDiameter`, `dsl.stop_grad`, and `dsl.GaussPointState`:
+
+```python
+from KratosMultiphysics.SandboxApplication import dsl, stabilization as stab
+from KratosMultiphysics.SandboxApplication.forms import SandboxForm
+
+mesh = dsl.Mesh("Triangle2D3")
+W = dsl.MixedFunctionSpace(mesh, [dsl.FunctionSpace(mesh, shape=(2,)), dsl.FunctionSpace(mesh)])
+up, vq = dsl.Coefficient(W), dsl.TestFunction(W)
+u, p = dsl.split(up)
+v, q = dsl.split(vq)
+u_n = dsl.Coefficient(dsl.FunctionSpace(mesh, shape=(2,)), name="u_n")
+u_ss_old = dsl.GaussPointState(mesh, shape=(2,), offset=0, name="u_ss_old")
+rho, mu, dt = dsl.Constant(mesh), dsl.Constant(mesh), dsl.Constant(mesh)
+
+integrand, gp_updates = stab.navier_stokes_dss(
+    u, p, v, q, rho, mu, dsl.as_vector([0.0, 0.0]), mesh,
+    dt=dt, u_n=u_n, u_ss_old=u_ss_old,
+)
+form = SandboxForm(
+    integrand * dsl.dx,
+    unknown=up,
+    variables={up: (KM.VELOCITY, KM.PRESSURE), u_n: (KM.VELOCITY, 1)},
+    constants={rho: ("Properties", KM.DENSITY), mu: ("Properties", KM.DYNAMIC_VISCOSITY), dt: ("ProcessInfo", KM.DELTA_TIME)},
+    gp_state_updates=gp_updates,
+)
+```
+
+Also included: `advection_diffusion_supg`, `advection_diffusion_gls` (with `-kappa*laplacian` on P2/Q2), `yzbeta_shock_capturing`, `codina_crosswind_dc`, `cip_gradient_jump` (`dS`), `mixed_up_elasticity_stabilized` (`method="fic"|"ppp"|"bbar"`), `biot_consolidation_stabilized`, `helmholtz_gls`, and `L2ProjectionProcess` for Orthogonal Subgrid Scales (OSS). See `applications/SandboxApplication/tests/test_stabilization.py` for full runnable benchmarks.
+

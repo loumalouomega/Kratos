@@ -3,7 +3,7 @@ title: Benchmarks and Test Suite Reference
 keywords: benchmarks, performance, mms, convergence, verification, tests, gtest, unittest, native, bsd, cpp_exporter
 tags: [sandbox, validation, benchmarks, tests, SandboxApplication]
 sidebar: sandbox_application
-summary: Verification matrix (8 C++ GTests + 49 Python tests across 16 modules) and performance benchmarks comparing Native BSD, FFCx, and native Kratos elements.
+summary: Verification matrix (8 C++ GTests + 53 Python tests across 17 modules) and performance benchmarks comparing Native BSD, FFCx, and native Kratos elements.
 ---
 
 ## 1. Performance Benchmarks
@@ -33,7 +33,7 @@ Because both the pure-BSD pointwise C99 compiler and the optional FFCx backend e
 | `SandboxElement_GaussPointStateLifecycleAndSerialization` | `SandboxElementState` trial/commit lifecycle and `StreamSerializer` persistence. |
 | `SandboxElement_DofTransformSignAndPerm` | `SetDofTransform` sign & permutation scattering for $H(\mathrm{div})$ / $H(\mathrm{curl})$ DOFs (`1e-12`). |
 
-### Python `KratosUnittest` Suite (`test_SandboxApplication.py` — 49 tests across 16 modules)
+### Python `KratosUnittest` Suite (`test_SandboxApplication.py` — 53 tests across 17 modules)
 
 | Module | Count | Verification Criteria |
 | :--- | :---: | :--- |
@@ -53,3 +53,4 @@ Because both the pure-BSD pointwise C99 compiler and the optional FFCx backend e
 | `test_extended_spaces.py` | 6 | Mixed-order Taylor–Hood P2–P1 & Q2–Q1 Stokes, Gauss-point `SandboxElementState` & `ConstitutiveLaw` hook, DG2 SIPG interior facets (`dS`), $H(\mathrm{div})$ `RT1` & $H(\mathrm{curl})$ `N1curl` orientation transforms, and `complex128` Helmholtz with absorbing Robin BC. |
 | `test_cpp_exporter.py` | 4 | Standalone C++20 compilation & execution against `KratosCore` for `export_cpp(mode="kernel")`, `export_cpp(mode="sympy_gauss")` (both `SymPyFormSpec` and `dsl.Form`), and `export_templated_cpp<TDim, TNumNodes>` (`< 1e-12` match vs runtime `SandboxElement`/`SandboxCondition`). |
 | `test_native_dsl.py` | 13 | Pure BSD-3-Clause `dsl` + `native_backend` (blocking `ufl`/`ffcx`/`basix`): zero-FEniCSx guard, all 8 core geometries (`1e-12`), 3D Neo-Hookean `Tetrahedra3D10`, BDF2 + `ds(tag)` Robin, PSPG & Taylor–Hood P2–P1 Stokes, DG2 SIPG `dS` (`< 1e-10`), `complex128` Helmholtz (`< 1e-11`), `RT1` & `N1curl` mixed-orientation (`< 1e-11`), and all 12 extended geometries (1D curves, 3D prisms & pyramids, 3D embedded surface Laplace–Beltrami to `< 1e-10`). |
+| `test_stabilization.py` | 4 | Pure BSD-3-Clause stabilization & VMS suite (blocking `ufl`/`ffcx`/`basix`): `MetricTensor`/streamline length (`1e-10`), curved `Triangle2D6` Hessians & `laplacian` (`1e-11`) + FD Jacobian (`1e-7`), `FacetArea`/`FacetDiameter` (`1e-11`), `stop_grad` (`1e-12`), high-Péclet ($Pe \approx 10^3$) skew advection (Galerkin vs SUPG vs GLS vs YZβ+Codina DC vs CIP `dS`), Cook's membrane ($\nu = 0.4999$, locking Q1 vs FIC Q1–Q1, Q1–P0 & `SmallDisplacementMixedVolumetricStrainElement2D4N`), undrained Biot, Helmholtz GLS, and cavity ASGS (vs `QSVMS2D3N`), OSS (`L2ProjectionProcess`), and transient DSS (`GaussPointState` + `FileSerializer` restart). |

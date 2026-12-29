@@ -48,7 +48,10 @@ Traditionally, new formulations in Kratos are generated offline via SymPy script
   - `form.export_cpp(out_dir, "MyElement", mode="kernel")` emits zero-dependency Kratos C++20 `Element` & `Condition` `.h`/`.cpp` files (sanitized kernels in an anonymous namespace, zero `ufcx.h`, zero `SandboxApplication`), `registration_snippet.inc`, `CMakeLists.txt`, and a standalone Google Test.
   - `form.export_cpp(..., mode="sympy_gauss")` emits pure BSD Kratos-classic symbolic Gauss-point loops (`ComputeGaussPointLHSContribution` / `ComputeGaussPointRHSContribution`) directly from both `dsl.Form` and `SymPyFormSpec`.
   - `SandboxForm.export_templated_cpp(forms, ...)` emits a multi-geometry templated `MyElement<TDim, TNumNodes>` class with explicit instantiations in both `"kernel"` and `"sympy_gauss"` modes.
-- **Verified test suite**: **8 C++ Google Tests** (`KratosSandboxCoreTest`, FEniCS-free) and **49 Python `KratosUnittest` tests** across 16 test modules (including blocked-`sys.modules` zero-FEniCSx tests across all 20 geometries, MMS orders, FD tangent checks, mixed-order Taylor–Hood, pure-BSD & FFCx DG2 SIPG, `RT1`/`N1curl`, `complex128` Helmholtz, Gauss-point state/CL hooks, standalone C++ compile-and-run export tests, `SandboxAnalysis`, batch evaluator, MPI cache, and live comparisons against `LaplacianElement2D3N`, `SmallDisplacementElement2D3N`, and `SymbolicStokes2D3N`).
+- **Stabilized formulations, VMS subscales & discontinuity capturing (`stabilization.py`, pure BSD-3-Clause)**
+  - DSL metric & calculus primitives: `dsl.MetricTensor(mesh)`, `dsl.hessian(u)`, `dsl.laplacian(u)` (exact curved isoparametric chain rule), `dsl.FacetArea(mesh)`, `dsl.FacetDiameter(mesh)`, `dsl.stop_grad(expr)`, smooth regularization helpers, and `dsl.GaussPointState(mesh, shape, offset)` for dynamic subscales.
+  - Composable builders: ADR (`tau_adr`, SUPG, GLS, YZβ, Codina crosswind DC, CIP `dS`), incompressible fluid VMS (`tau_vms_fluid`, `navier_stokes_asgs`, `navier_stokes_dss`), locking-free solids (`mixed_up_elasticity_stabilized` FIC/PPP/B-bar), `biot_consolidation_stabilized`, `helmholtz_gls`, and `L2ProjectionProcess` for Orthogonal Subgrid Scales (OSS).
+- **Verified test suite**: **8 C++ Google Tests** (`KratosSandboxCoreTest`, FEniCS-free) and **53 Python `KratosUnittest` tests** across 17 test modules (including blocked-`sys.modules` zero-FEniCSx tests across all 20 geometries, high-Péclet SUPG/GLS/DC/CIP, Cook's membrane FIC/Q1–P0 vs `SmallDisplacementMixedVolumetricStrainElement2D4N`, undrained Biot, cavity ASGS/OSS/DSS vs `QSVMS2D3N`, MMS orders, FD tangent checks, mixed-order Taylor–Hood, pure-BSD & FFCx DG2 SIPG, `RT1`/`N1curl`, `complex128` Helmholtz, Gauss-point state/CL hooks, standalone C++ compile-and-run export tests, `SandboxAnalysis`, batch evaluator, MPI cache, and live comparisons against `LaplacianElement2D3N`, `SmallDisplacementElement2D3N`, and `SymbolicStokes2D3N`).
 
 ---
 
@@ -271,14 +274,14 @@ Doxygen C++ API documentation is configured in [`documents/doxyfile`](documents/
 
 | Folder / File | Content |
 | :--- | :--- |
-| `sandbox_application.h/.cpp` | `KratosSandboxApplication` registering all 8 `SandboxElement*` and 6 `SandboxCondition*` prototypes in `RegisterComponents()`. |
+| `sandbox_application.h/.cpp` | `KratosSandboxApplication` registering all 20 `SandboxElement*` and 10 `SandboxCondition*` prototypes in `RegisterComponents()`. |
 | `sandbox_application_variables.h/.cpp` | Application variables: `SANDBOX_KERNEL_ID` (`int`) and `SANDBOX_KERNEL_KEY` (`std::string`). |
-| [`custom_elements/`](custom_elements/README.md) | Non-templated `SandboxElement` (all 8 geometries, mixed-order/edge/complex DOFs, `SetDofTransform`, `SandboxElementState` & `ConstitutiveLaw` hooks, `Check()`, `GetSpecifications()`, `save`/`load`). |
+| [`custom_elements/`](custom_elements/README.md) | Non-templated `SandboxElement` (all 20 geometries, mixed-order/edge/complex DOFs, `SetDofTransform`, `SandboxElementState` & `ConstitutiveLaw` hooks, `Check()`, `GetSpecifications()`, `save`/`load`). |
 | [`custom_conditions/`](custom_conditions/README.md) | Non-templated `SandboxCondition` for exterior (`ds`/`ds(tag)`) and paired interior (`dS`) facets, `complex128` support, `save`/`load`. |
 | [`custom_utilities/`](custom_utilities/README.md) | `kernel_abi.h` (`float64`/`complex128`/batch ABI & `SandboxElementState`), `kernel_bundle.h`, `batch_evaluator.h/.cpp`, thread-safe `KernelRegistry`. |
 | [`custom_python/`](custom_python/README.md) | pybind11 bindings (`KratosSandboxApplication`) for bundles, registry, dynamic libraries, `ds`/`dS` linking, DOF transforms, GP state accessors, batch evaluation, and C test kernels. |
-| [`python_scripts/`](python_scripts/README.md) | `dsl.py`, `native_backend.py`, `reference_elements.py`, `forms.py` (`SandboxForm`), `ffcx_backend.py`, `sympy_backend.py`, `cpp_exporter.py`, `geometry_maps.py`, `compile_cache.py`, `problem.py`, `sandbox_solver.py`, `sandbox_analysis.py`, `reference_backend.py`. |
-| [`tests/`](tests/README.md) | 8 C++ Google Tests (`cpp_tests/test_sandbox_element.cpp`) and 41 Python `KratosUnittest` tests across 16 test modules (plus MPI `mpirun` helper). |
+| [`python_scripts/`](python_scripts/README.md) | `dsl.py`, `native_backend.py`, `reference_elements.py`, `stabilization.py`, `forms.py` (`SandboxForm`), `ffcx_backend.py`, `sympy_backend.py`, `cpp_exporter.py`, `geometry_maps.py`, `compile_cache.py`, `problem.py`, `sandbox_solver.py`, `sandbox_analysis.py`, `reference_backend.py`. |
+| [`tests/`](tests/README.md) | 8 C++ Google Tests (`cpp_tests/test_sandbox_element.cpp`) and 53 Python `KratosUnittest` tests across 17 test modules (plus MPI `mpirun` helper). |
 | `documents/` | Doxygen configuration (`doxyfile`). |
 | [`ROADMAP.md`](ROADMAP.md) | Completed and planned milestones (pure BSD DSL, standalone C++ export, extended spaces, performance/platform support). |
 | `license.txt` | BSD-3-Clause license. |

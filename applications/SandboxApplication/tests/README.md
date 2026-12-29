@@ -24,7 +24,7 @@ PYTHONPATH=bin/Release LD_LIBRARY_PATH=bin/Release/libs python3 kratos/python_sc
 | `cpp_tests/test_sandbox_application.cpp` | `SANDBOX_KERNEL_ID` & `SANDBOX_KERNEL_KEY` registration. | 1 |
 | `cpp_tests/test_sandbox_element.cpp` | Analytic P1 2D3N & 3D4N stiffness/residual + Neumann `SandboxCondition`, OpenMP parallel assembly (200 elements), `StreamSerializer` round-trip, `SandboxBatchEvaluator` vs single-element assembly, `SandboxElementState` GP-history lifecycle & serialization, and `SetDofTransform` sign/permutation scattering. | 7 |
 
-### Python `KratosUnittest` Suite (`test_SandboxApplication.py` — 49 tests across 16 modules)
+### Python `KratosUnittest` Suite (`test_SandboxApplication.py` — 53 tests across 17 modules)
 
 | File | Scope | Count |
 | :--- | :--- | :---: |
@@ -44,6 +44,7 @@ PYTHONPATH=bin/Release LD_LIBRARY_PATH=bin/Release/libs python3 kratos/python_sc
 | `test_extended_spaces.py` | Mixed-order Taylor–Hood P2–P1 & Q2–Q1 Stokes, Gauss-point `SandboxElementState` & `ConstitutiveLaw` hook, DG2 SIPG interior facets (`dS`), $H(\mathrm{div})$ `RT1` & $H(\mathrm{curl})$ `N1curl` mixed-orientation transforms, and `complex128` Helmholtz with absorbing Robin BC. | 6 |
 | `test_cpp_exporter.py` | Standalone C++20 compilation & execution against `KratosCore` for `export_cpp(mode="kernel")`, `export_cpp(mode="sympy_gauss")` (both `SymPyFormSpec` and `dsl.Form`), and `export_templated_cpp<TDim, TNumNodes>`. | 4 |
 | `test_native_dsl.py` | Pure BSD-3-Clause `dsl` + `native_backend` (all blocking `ufl`/`ffcx`/`basix`): zero-FEniCSx guard, all 8 core geometries, 3D Neo-Hookean `Tetrahedra3D10`, BDF2 + `ds(tag)` Robin, PSPG & Taylor–Hood P2–P1 Stokes, DG2 SIPG `dS`, `complex128` Helmholtz, `RT1` & `N1curl` mixed-orientation, and all 12 extended geometries (1D curves, 3D prisms & pyramids, 3D embedded surface Laplace–Beltrami). | 13 |
+| `test_stabilization.py` | Pure BSD-3-Clause stabilization & VMS suite (blocking `ufl`/`ffcx`/`basix`): `MetricTensor`/streamline length, curved `Triangle2D6` Hessians & `laplacian` + FD Jacobian, `FacetArea`/`FacetDiameter`, `stop_grad`, high-Péclet ($Pe \approx 10^3$) skew advection (Galerkin vs SUPG vs GLS vs YZβ+Codina DC vs CIP `dS`), Cook's membrane ($\nu = 0.4999$, locking Q1 vs FIC Q1–Q1, Q1–P0 & `SmallDisplacementMixedVolumetricStrainElement2D4N`), undrained Biot, Helmholtz GLS, and lid-driven cavity ASGS (vs `QSVMS2D3N`), OSS (`L2ProjectionProcess`), and transient DSS (`GaussPointState` + `FileSerializer` restart). | 4 |
 
 ## Full Documentation
 

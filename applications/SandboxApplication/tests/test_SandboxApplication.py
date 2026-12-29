@@ -18,6 +18,7 @@ from test_sandbox_analysis import TestSandboxAnalysisAndBatch
 from test_extended_spaces import TestExtendedSpacesAndFeatures
 from test_cpp_exporter import TestCppExporter
 from test_native_dsl import TestNativeBSDPipeline
+from test_stabilization import TestStabilizationAndVMS
 
 
 def AssembleTestSuites():
@@ -43,6 +44,7 @@ def AssembleTestSuites():
             TestExtendedSpacesAndFeatures,
             TestCppExporter,
             TestNativeBSDPipeline,
+            TestStabilizationAndVMS,
         ])
     )
 
