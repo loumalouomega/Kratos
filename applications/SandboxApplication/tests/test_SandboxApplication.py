@@ -4,6 +4,9 @@ import KratosMultiphysics.KratosUnittest as KratosUnittest
 
 from generalTests import TestSandboxApplicationImport
 from test_compare_laplacian import TestCompareLaplacian
+from test_permutations import TestGeometryPermutations
+from test_poisson_mms import TestPoissonMMS
+from test_elasticity import TestLinearElasticity
 
 
 def AssembleTestSuites():
@@ -15,6 +18,9 @@ def AssembleTestSuites():
         KratosUnittest.TestLoader().loadTestsFromTestCases([
             TestSandboxApplicationImport,
             TestCompareLaplacian,
+            TestGeometryPermutations,
+            TestPoissonMMS,
+            TestLinearElasticity,
         ])
     )
 

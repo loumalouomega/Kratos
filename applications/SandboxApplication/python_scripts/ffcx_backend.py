@@ -1,0 +1,549 @@
+"""Lazy-imported UFL / FFCx / Basix backend for SandboxApplication.
+
+UFL, FFCx, and Basix are optional runtime dependencies and are imported strictly
+inside functions so that SandboxApplication remains BSD-clean and usable without
+FEniCSx installed.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import KratosMultiphysics as KM
+import KratosMultiphysics.SandboxApplication as Sandbox
+
+from .compile_cache import (
+    _ensure_secure_cache_dir,
+    _verify_cached_so,
+    compile_c_library,
+    get_default_cache_dir,
+)
+from .geometry_maps import GeometryMapSpec, get_geometry_spec_for_basix
+
+
+def _import_fenicsx():
+    try:
+        import basix
+        import basix.ufl
+        import ffcx
+        import ffcx.codegeneration
+        import ffcx.compiler
+        import ffcx.options
+        import ufl
+    except ImportError as exc:
+        raise ImportError(
+            "The FFCx backend requires optional runtime packages 'fenics-ufl', "
+            "'fenics-ffcx', and 'fenics-basix'. Install them with:\n"
+            "  pip install fenics-ufl fenics-ffcx fenics-basix"
+        ) from exc
+    return ufl, basix, ffcx
+
+
+def _split_kratos_var_components(kratos_var, n_comp: int) -> List[Any]:
+    """Resolve a Kratos variable (scalar or 3D vector) into `n_comp` scalar Variable<double>s."""
+    if n_comp == 1:
+        return [kratos_var]
+
+    # If user already passed an explicit list/tuple of scalar component variables
+    if isinstance(kratos_var, (list, tuple)):
+        if len(kratos_var) != n_comp:
+            raise ValueError(
+                f"Expected {n_comp} component variables, got {len(kratos_var)}."
+            )
+        return list(kratos_var)
+
+    # Otherwise expect a Kratos 3D vector variable (e.g. DISPLACEMENT, VELOCITY)
+    base_name = kratos_var.Name()
+    suffixes = ("X", "Y", "Z")[:n_comp]
+    comps = []
+    for s in suffixes:
+        comp_name = f"{base_name}_{s}"
+        if not KM.KratosGlobals.HasVariable(comp_name):
+            raise ValueError(
+                f"Kratos variable '{base_name}' has no component variable '{comp_name}'."
+            )
+        comps.append(KM.KratosGlobals.GetVariable(comp_name))
+    return comps
+
+
+def _extract_element_blocks(ufl_element, spec: GeometryMapSpec) -> List[Tuple[int, int]]:
+    """Return list of (num_nodes_in_sub_elem, value_size) for an equal-order element."""
+    sub_elements = ufl_element.sub_elements
+    if sub_elements:
+        # Mixed element: check whether it is a true mixed_element vs a blocked vector element.
+        # In basix.ufl:
+        #   - vector element: element("Lagrange", cell, p, shape=(d,)) -> sub_elements has d scalar copies
+        #     AND ufl_element.reference_value_shape == (d,) and type name is _BlockedElement
+        #   - mixed element: mixed_element([E0, E1]) -> type name is _MixedElement
+        cls_name = type(ufl_element).__name__
+        if "Mixed" in cls_name:
+            blocks = []
+            for sub in sub_elements:
+                blocks.extend(_extract_element_blocks(sub, spec))
+            return blocks
+
+    # Scalar or vector (blocked) Lagrange element
+    shape = ufl_element.reference_value_shape
+    val_size = 1
+    for dim in shape:
+        val_size *= int(dim)
+    return [(spec.num_nodes, val_size)]
+
+
+def _parse_var_spec(var_entry) -> Tuple[Any, Any, int]:
+    """Parse a user variable specification into (source_enum, kratos_var_or_list, buffer_step).
+
+    Supported forms:
+      - KM.TEMPERATURE                              -> (NodalHistorical, KM.TEMPERATURE, 0)
+      - (KM.TEMPERATURE, 1)                         -> (NodalHistorical, KM.TEMPERATURE, 1)
+      - ("historical", KM.TEMPERATURE, 1)           -> (NodalHistorical, KM.TEMPERATURE, 1)
+      - ("non_historical", KM.TEMPERATURE)          -> (NodalNonHistorical, KM.TEMPERATURE, 0)
+      - (KM.VELOCITY, KM.PRESSURE)  [for mixed]     -> handled by caller when n_blocks > 1
+    """
+    if isinstance(var_entry, tuple) and len(var_entry) >= 2:
+        first = var_entry[0]
+        if isinstance(first, str):
+            tag = first.lower()
+            if tag in ("historical", "solution_step"):
+                step = int(var_entry[2]) if len(var_entry) >= 3 else 0
+                return Sandbox.SandboxCoeffSource.NodalHistorical, var_entry[1], step
+            if tag in ("non_historical", "nodal_data", "data"):
+                return Sandbox.SandboxCoeffSource.NodalNonHistorical, var_entry[1], 0
+            raise ValueError(f"Unknown variable source tag '{first}'.")
+        if isinstance(var_entry[1], int):
+            return Sandbox.SandboxCoeffSource.NodalHistorical, var_entry[0], int(var_entry[1])
+
+    return Sandbox.SandboxCoeffSource.NodalHistorical, var_entry, 0
+
+
+def _build_coeff_binding(
+    ufl_coeff,
+    var_entry,
+    w_offset: int,
+    spec: GeometryMapSpec,
+) -> Tuple[Sandbox.SandboxCoeffBinding, int]:
+    """Build a SandboxCoeffBinding for one UFL Coefficient and return (binding, next_w_offset)."""
+    elem = ufl_coeff.ufl_element()
+    block_shapes = _extract_element_blocks(elem, spec)
+    source, raw_vars, step = _parse_var_spec(var_entry)
+
+    if len(block_shapes) == 1:
+        per_block_vars = [raw_vars]
+    else:
+        if not isinstance(raw_vars, (list, tuple)) or len(raw_vars) != len(block_shapes):
+            raise ValueError(
+                f"Mixed coefficient requires a tuple/list of {len(block_shapes)} Kratos variables "
+                f"(one per sub-element), got: {raw_vars!r}"
+            )
+        per_block_vars = list(raw_vars)
+
+    binding = Sandbox.SandboxCoeffBinding()
+    binding.source = source
+    binding.buffer_step = step
+    binding.w_offset = w_offset
+
+    total_dofs = 0
+    for (n_nodes, val_size), kvar in zip(block_shapes, per_block_vars):
+        if n_nodes != spec.num_nodes:
+            raise ValueError(
+                f"Coefficient node count {n_nodes} does not match cell geometry {spec.kratos_name} "
+                f"({spec.num_nodes} nodes). Mixed-order spaces are not supported in v1."
+            )
+        comp_vars = _split_kratos_var_components(kvar, val_size)
+        blk = Sandbox.SandboxCoeffBlock()
+        for cv in comp_vars:
+            blk.add_variable(cv)
+        blk.basix_to_kratos = list(spec.basix_to_kratos)
+        binding.add_block(blk)
+        total_dofs += n_nodes * val_size
+
+    return binding, w_offset + total_dofs
+
+
+def _build_const_binding(
+    ufl_const,
+    const_entry,
+    c_offset: int,
+) -> Tuple[Sandbox.SandboxConstBinding, int]:
+    """Build a SandboxConstBinding for one UFL Constant and return (binding, next_c_offset)."""
+    shape = ufl_const.ufl_shape
+    size = 1
+    for d in shape:
+        size *= int(d)
+
+    binding = Sandbox.SandboxConstBinding()
+    binding.c_offset = c_offset
+
+    if isinstance(const_entry, (int, float)):
+        if size != 1:
+            raise ValueError(f"Scalar literal provided for constant of shape {shape}.")
+        binding.source = Sandbox.SandboxConstSource.Literal
+        binding.size = 1
+        binding.literal_values = [float(const_entry)]
+        return binding, c_offset + 1
+
+    if isinstance(const_entry, (list, tuple)) and not (
+        len(const_entry) == 2 and isinstance(const_entry[0], str)
+    ):
+        flat = [float(x) for x in const_entry]
+        if len(flat) != size:
+            raise ValueError(f"Literal length {len(flat)} != constant size {size}.")
+        binding.source = Sandbox.SandboxConstSource.Literal
+        binding.size = size
+        binding.literal_values = flat
+        return binding, c_offset + size
+
+    if isinstance(const_entry, tuple) and len(const_entry) == 2 and isinstance(const_entry[0], str):
+        src_name, kvar = const_entry
+        src_low = src_name.lower()
+        if src_low == "properties":
+            binding.source = Sandbox.SandboxConstSource.Properties
+        elif src_low == "processinfo" or src_low == "process_info":
+            binding.source = Sandbox.SandboxConstSource.ProcessInfo
+        else:
+            raise ValueError(f"Unknown constant source '{src_name}'. Use 'Properties' or 'ProcessInfo'.")
+
+        if size == 1:
+            binding.set_double_variable(kvar)
+        else:
+            # Check if it's an array_1d<double, 3> variable vs Vector variable
+            var_type_name = type(kvar).__name__
+            if "Array1D" in var_type_name or "Array3" in var_type_name or size <= 3:
+                try:
+                    binding.set_array3_variable(kvar, size)
+                except TypeError:
+                    binding.set_vector_variable(kvar, size)
+            else:
+                binding.set_vector_variable(kvar, size)
+        return binding, c_offset + size
+
+    raise ValueError(
+        f"Unsupported constant binding {const_entry!r}. Expected ('Properties', VAR), "
+        f"('ProcessInfo', VAR), or a numeric literal."
+    )
+
+
+def _parse_ffcx_generated_c(code_c: str, num_forms: int, namespace: str) -> List[Dict[str, Any]]:
+    """Parse FFCx-generated C source to recover per-form metadata and integral symbol names."""
+    # Map integral struct name -> tabulate_tensor_float64 function name
+    integral_fn_map: Dict[str, str] = {}
+    for m in re.finditer(r"ufcx_integral\s+(\w+)\s*=\s*\{(.*?)\};", code_c, re.S):
+        iname, body = m.group(1), m.group(2)
+        fn_m = re.search(r"\.tabulate_tensor_float64\s*=\s*(\w+)", body)
+        if fn_m and fn_m.group(1) != "NULL":
+            integral_fn_map[iname] = fn_m.group(1)
+
+    # Parse static/global int arrays: `int name[N] = {a, b, ...};`
+    int_arrays: Dict[str, List[int]] = {}
+    for m in re.finditer(r"int\s+(\w+)\s*\[\d+\]\s*=\s*\{([^}]*)\};", code_c):
+        vals = [int(x.strip()) for x in m.group(2).split(",") if x.strip()]
+        int_arrays[m.group(1)] = vals
+
+    # Parse integral pointer arrays: `static ufcx_integral* name[N] = {&int0, &int1};`
+    ptr_arrays: Dict[str, List[str]] = {}
+    for m in re.finditer(r"ufcx_integral\*\s+(\w+)\s*\[\d+\]\s*=\s*\{([^}]*)\};", code_c):
+        names = [x.strip().lstrip("&") for x in m.group(2).split(",") if x.strip()]
+        ptr_arrays[m.group(1)] = names
+
+    # Map form pointer alias `ufcx_form* form_<namespace>_<i> = &<form_struct>;`
+    form_struct_by_idx: Dict[int, str] = {}
+    for m in re.finditer(
+        rf"ufcx_form\*\s+form_{re.escape(namespace)}_(\d+)\s*=\s*&(\w+)\s*;", code_c
+    ):
+        form_struct_by_idx[int(m.group(1))] = m.group(2)
+
+    # Parse ufcx_form structs
+    form_bodies: Dict[str, str] = {}
+    for m in re.finditer(r"ufcx_form\s+(\w+)\s*=\s*\{(.*?)\};", code_c, re.S):
+        form_bodies[m.group(1)] = m.group(2)
+
+    parsed_forms: List[Dict[str, Any]] = []
+    for idx in range(num_forms):
+        fname = form_struct_by_idx[idx]
+        body = form_bodies[fname]
+
+        def _get_field(field: str) -> str:
+            fm = re.search(rf"\.{field}\s*=\s*([^\s,]+)", body)
+            return fm.group(1) if fm else "NULL"
+
+        orig_pos_sym = _get_field("original_coefficient_positions")
+        orig_coeff_pos = int_arrays.get(orig_pos_sym, []) if orig_pos_sym != "NULL" else []
+
+        offsets_sym = _get_field("form_integral_offsets")
+        offsets = int_arrays.get(offsets_sym, [0, 0, 0, 0, 0, 0])
+
+        ids_sym = _get_field("form_integral_ids")
+        integral_ids = int_arrays.get(ids_sym, []) if ids_sym != "NULL" else []
+
+        integrals_sym = _get_field("form_integrals")
+        integral_structs = ptr_arrays.get(integrals_sym, []) if integrals_sym != "NULL" else []
+
+        cell_integrals: Dict[int, str] = {}
+        for k in range(offsets[0], offsets[1]):
+            cell_integrals[integral_ids[k]] = integral_fn_map[integral_structs[k]]
+
+        facet_integrals: Dict[int, str] = {}
+        for k in range(offsets[1], offsets[2]):
+            facet_integrals[integral_ids[k]] = integral_fn_map[integral_structs[k]]
+
+        parsed_forms.append({
+            "form_name": fname,
+            "original_coefficient_positions": orig_coeff_pos,
+            "cell_integrals": cell_integrals,
+            "facet_integrals": facet_integrals,
+        })
+    return parsed_forms
+
+
+def compile_ufl_form_to_bundle(
+    F,
+    unknown,
+    variables: Dict[Any, Any],
+    constants: Optional[Dict[Any, Any]] = None,
+    J=None,
+    metadata: Optional[Dict[str, Any]] = None,
+    use_current_coordinates: bool = False,
+    cache_dir: Optional[Path] = None,
+    data_communicator=None,
+    form_name: str = "",
+) -> Tuple[Sandbox.SandboxKernelBundle, GeometryMapSpec, Dict[str, Any]]:
+    """Compile a UFL residual form F (and Jacobian J) via FFCx into a SandboxKernelBundle."""
+    ufl, basix, ffcx = _import_fenicsx()
+    constants = constants or {}
+
+    if J is None:
+        J = ufl.derivative(F, unknown)
+
+    # Apply quadrature metadata if provided by rebuilding integrals if needed
+    if metadata:
+        new_integrals = []
+        for itg in F.integrals():
+            merged = dict(itg.metadata() or {})
+            merged.update(metadata)
+            new_integrals.append(itg.reconstruct(metadata=merged))
+        F = ufl.Form(new_integrals)
+        if not J.empty():
+            new_j_integrals = []
+            for itg in J.integrals():
+                merged = dict(itg.metadata() or {})
+                merged.update(metadata)
+                new_j_integrals.append(itg.reconstruct(metadata=merged))
+            J = ufl.Form(new_j_integrals)
+
+    # Determine geometry from UFL domain's coordinate element
+    domains = F.ufl_domains()
+    if len(domains) != 1:
+        raise ValueError(f"Expected exactly 1 UFL domain in form, found {len(domains)}.")
+    mesh = domains[0]
+    coord_el = mesh.ufl_coordinate_element()
+    cell_name = mesh.ufl_cell().cellname
+    geom_degree = int(coord_el.degree)
+    spec = get_geometry_spec_for_basix(cell_name, geom_degree)
+
+    # Validate unknown space matches geometry order (v1: equal-order)
+    unknown_el = unknown.ufl_element()
+    unknown_blocks = _extract_element_blocks(unknown_el, spec)
+    if unknown not in variables:
+        raise ValueError("The `unknown` UFL Coefficient must be present in `variables`.")
+
+    _, raw_unknown_vars, _ = _parse_var_spec(variables[unknown])
+    if len(unknown_blocks) == 1:
+        per_block_unknown_vars = [raw_unknown_vars]
+    else:
+        per_block_unknown_vars = list(raw_unknown_vars)
+
+    # Build Kratos per-node ordered DOF list and ufc_to_kratos_dof permutation
+    dof_vars: List[Any] = []
+    block_slot_starts: List[int] = []
+    for (_, val_size), kvar in zip(unknown_blocks, per_block_unknown_vars):
+        block_slot_starts.append(len(dof_vars))
+        dof_vars.extend(_split_kratos_var_components(kvar, val_size))
+
+    n_dofs_per_node = len(dof_vars)
+    num_dofs = spec.num_nodes * n_dofs_per_node
+
+    # UFCx orders mixed spaces sub-element-blocked, and inside each sub-element node-major
+    # in Basix node order (interleaved components).
+    ufc_to_kratos_dof: List[int] = []
+    for (_, val_size), slot_start in zip(unknown_blocks, block_slot_starts):
+        for b_node in range(spec.num_nodes):
+            k_node = spec.basix_to_kratos[b_node]
+            for c in range(val_size):
+                ufc_to_kratos_dof.append(k_node * n_dofs_per_node + slot_start + c)
+
+    # Check form-signature cache BEFORE invoking FFCx codegen so cache hits take ~1 ms
+    t0 = time.perf_counter()
+    has_j = not J.empty()
+    ufl_forms = [F, J] if has_j else [F]
+    pkg_versions = {
+        "ufl": str(ufl.__version__),
+        "ffcx": str(ffcx.__version__),
+        "basix": str(basix.__version__),
+    }
+    resolved_cache_dir = Path(cache_dir) if cache_dir is not None else get_default_cache_dir()
+    _ensure_secure_cache_dir(resolved_cache_dir)
+
+    form_sig_payload = json.dumps(
+        {
+            "abi_version": int(Sandbox.SANDBOX_KERNEL_ABI_VERSION),
+            "F_sig": F.signature(),
+            "J_sig": J.signature() if has_j else "",
+            "metadata": metadata or {},
+            "versions": pkg_versions,
+        },
+        sort_keys=True,
+        default=str,
+    ).encode("utf-8")
+    form_sig_hash = hashlib.sha256(form_sig_payload).hexdigest()
+    meta_path = resolved_cache_dir / f"ffcx_meta_{form_sig_hash}.json"
+
+    parsed = None
+    so_path = None
+    cache_key = None
+    cache_hit = False
+    compile_time = 0.0
+
+    if meta_path.is_file():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            cand_so = Path(meta["so_path"])
+            cand_digest = cand_so.with_suffix(".sha256")
+            if _verify_cached_so(cand_so, cand_digest):
+                parsed = meta["parsed"]
+                so_path = cand_so
+                cache_key = meta["cache_key"]
+                cache_hit = True
+                compile_time = time.perf_counter() - t0
+        except (KeyError, ValueError, OSError):
+            parsed = None
+
+    if parsed is None:
+        ffcx_opts = ffcx.options.get_options({"scalar_type": "float64"})
+        namespace = "sb"
+        (_, code_c), _ = ffcx.compiler.compile_ufl_objects(
+            ufl_forms, namespace=namespace, options=ffcx_opts
+        )
+        parsed = _parse_ffcx_generated_c(code_c, len(ufl_forms), namespace)
+
+        so_path, cache_key, cache_hit, _ = compile_c_library(
+            c_source=code_c,
+            backend_name="ffcx",
+            package_versions=pkg_versions,
+            include_dirs=[ffcx.codegeneration.get_include_path()],
+            cache_dir=resolved_cache_dir,
+            form_description=form_name or str(F),
+            data_communicator=data_communicator,
+        )
+        compile_time = time.perf_counter() - t0
+
+        rank = data_communicator.Rank() if data_communicator is not None else 0
+        if rank == 0:
+            tmp_meta = resolved_cache_dir / f".ffcx_meta_{form_sig_hash}.{os.getpid()}.tmp"
+            tmp_meta.write_text(
+                json.dumps(
+                    {
+                        "cache_key": cache_key,
+                        "so_path": str(so_path),
+                        "parsed": parsed,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            os.replace(tmp_meta, meta_path)
+        if data_communicator is not None:
+            data_communicator.Barrier()
+
+    dyn_lib = Sandbox.SandboxDynamicLibrary(str(so_path))
+
+    # Build KernelInputSpec helper for a given UFL form + parsed original_coefficient_positions
+    def _build_input_spec(ufl_form, orig_coeff_pos: List[int]) -> Sandbox.SandboxKernelInputSpec:
+        in_spec = Sandbox.SandboxKernelInputSpec()
+        form_coeffs = ufl_form.coefficients()
+        w_off = 0
+        for pos in orig_coeff_pos:
+            coeff = form_coeffs[pos]
+            if coeff not in variables:
+                raise ValueError(
+                    f"UFL Coefficient #{coeff.count()} is used in the form but missing from `variables`."
+                )
+            cb, w_off = _build_coeff_binding(coeff, variables[coeff], w_off, spec)
+            in_spec.add_coeff(cb)
+        in_spec.num_w = w_off
+
+        c_off = 0
+        for const in ufl_form.constants():
+            if const not in constants:
+                raise ValueError(
+                    f"UFL Constant #{const.count()} is used in the form but missing from `constants`."
+                )
+            kb, c_off = _build_const_binding(const, constants[const], c_off)
+            in_spec.add_const(kb)
+        in_spec.num_c = c_off
+        return in_spec
+
+    f_meta = parsed[0]
+    f_input_spec = _build_input_spec(F, f_meta["original_coefficient_positions"])
+
+    if has_j:
+        j_meta = parsed[1]
+        j_input_spec = _build_input_spec(J, j_meta["original_coefficient_positions"])
+    else:
+        j_meta = {"cell_integrals": {}, "facet_integrals": {}}
+        j_input_spec = Sandbox.SandboxKernelInputSpec()
+
+    # Assemble SandboxKernelBundle
+    bundle = Sandbox.SandboxKernelBundle()
+    bundle.key = f"ffcx_{cache_key}"
+    bundle.geometry_name = spec.kratos_name
+    bundle.num_nodes = spec.num_nodes
+    bundle.num_dofs = num_dofs
+    bundle.use_current_coordinates = bool(use_current_coordinates)
+    for dv in dof_vars:
+        bundle.add_dof_variable(dv)
+    bundle.geom_basix_to_kratos = list(spec.basix_to_kratos)
+    bundle.ufc_to_kratos_dof = ufc_to_kratos_dof
+    bundle.set_library(dyn_lib)
+
+    # Cell integrals (default subdomain_id = -1)
+    if -1 in f_meta["cell_integrals"]:
+        bundle.set_cell_residual_ptr(dyn_lib.get_kernel_ptr(f_meta["cell_integrals"][-1]))
+        bundle.cell_residual_inputs = f_input_spec
+    elif len(f_meta["cell_integrals"]) == 1:
+        sym = next(iter(f_meta["cell_integrals"].values()))
+        bundle.set_cell_residual_ptr(dyn_lib.get_kernel_ptr(sym))
+        bundle.cell_residual_inputs = f_input_spec
+
+    if -1 in j_meta["cell_integrals"]:
+        bundle.set_cell_jacobian_ptr(dyn_lib.get_kernel_ptr(j_meta["cell_integrals"][-1]))
+        bundle.cell_jacobian_inputs = j_input_spec
+    elif len(j_meta["cell_integrals"]) == 1:
+        sym = next(iter(j_meta["cell_integrals"].values()))
+        bundle.set_cell_jacobian_ptr(dyn_lib.get_kernel_ptr(sym))
+        bundle.cell_jacobian_inputs = j_input_spec
+
+    # Exterior facet integrals (keyed by subdomain_id)
+    all_facet_tags = set(f_meta["facet_integrals"].keys()) | set(j_meta["facet_integrals"].keys())
+    for tag in sorted(all_facet_tags):
+        fpair = Sandbox.SandboxFacetKernelPair()
+        fpair.subdomain_id = int(tag)
+        if tag in f_meta["facet_integrals"]:
+            fpair.set_residual_ptr(dyn_lib.get_kernel_ptr(f_meta["facet_integrals"][tag]))
+            fpair.residual_inputs = f_input_spec
+        if tag in j_meta["facet_integrals"]:
+            fpair.set_jacobian_ptr(dyn_lib.get_kernel_ptr(j_meta["facet_integrals"][tag]))
+            fpair.jacobian_inputs = j_input_spec
+        bundle.add_facet_kernel(fpair)
+
+    stats = {
+        "cache_key": cache_key,
+        "cache_hit": cache_hit,
+        "compile_time_s": compile_time,
+        "so_path": str(so_path),
+    }
+    return bundle, spec, stats
