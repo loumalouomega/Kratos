@@ -13,6 +13,7 @@ from test_transient_heat import TestTransientHeatAndCoefficients
 from test_restart import TestSerializationAndRestart
 from test_mpi_cache import TestCompileCacheAndRobustness
 from test_stokes_ns import TestStabilisedFlow
+from test_sympy_backend import TestSymPyBackend
 
 
 def AssembleTestSuites():
@@ -33,6 +34,7 @@ def AssembleTestSuites():
             TestSerializationAndRestart,
             TestCompileCacheAndRobustness,
             TestStabilisedFlow,
+            TestSymPyBackend,
         ])
     )
 
