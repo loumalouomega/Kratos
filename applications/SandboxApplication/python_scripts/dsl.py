@@ -40,10 +40,18 @@ def _next_id() -> int:
 _SYMBOL_GRAD_MAP: Dict[sp.Symbol, Tuple[sp.Symbol, ...]] = {}
 _SYMBOL_MESH_MAP: Dict[sp.Symbol, "Mesh"] = {}
 _SYMBOL_OWNER_MAP: Dict[sp.Symbol, Any] = {}
+_SYMBOL_RESTRICT_MAP: Dict[Tuple[sp.Symbol, str], sp.Expr] = {}
+
+
+class _DslMatrix(sp.Matrix):
+    """SymPy Matrix subclass supporting UFL-like interior-facet restriction `expr('+')` / `expr('-')`."""
+
+    def __call__(self, side: str):
+        return restrict(self, side)
 
 
 class Mesh:
-    """Reference mesh domain identifying one of the 8 Kratos cell geometries."""
+    """Reference mesh domain identifying a supported Kratos cell geometry."""
 
     def __init__(self, geometry_or_cell: str, degree: Optional[int] = None):
         if geometry_or_cell in GEOMETRY_SPECS:
@@ -57,21 +65,51 @@ class Mesh:
             )
         self.geometry_name: str = self.spec.kratos_name
         self.dim: int = self.spec.dim
+        self.tdim: int = getattr(self.spec, "tdim", self.spec.dim)
         self.degree: int = self.spec.degree
         self.num_nodes: int = self.spec.num_nodes
 
         # Pre-create canonical geometry-level pointwise symbols for this mesh
         self._x_syms = tuple(sp.Symbol(f"__sb_x_{d}", real=True) for d in range(self.dim))
         self._n_syms = tuple(sp.Symbol(f"__sb_n_{d}", real=True) for d in range(self.dim))
+        self._n_plus_syms = tuple(sp.Symbol(f"__sb_np_{d}", real=True) for d in range(self.dim))
         self._h_sym = sp.Symbol("__sb_h", real=True)
+        self._h_plus_sym = sp.Symbol("__sb_hp", real=True)
+        self._h_minus_sym = sp.Symbol("__sb_hm", real=True)
         for d, xs in enumerate(self._x_syms):
             _SYMBOL_MESH_MAP[xs] = self
-        for ns in self._n_syms:
+            _SYMBOL_RESTRICT_MAP[(xs, "+")] = xs
+            _SYMBOL_RESTRICT_MAP[(xs, "-")] = xs
+        for d, (ns, nps) in enumerate(zip(self._n_syms, self._n_plus_syms)):
             _SYMBOL_MESH_MAP[ns] = self
+            _SYMBOL_MESH_MAP[nps] = self
+            _SYMBOL_RESTRICT_MAP[(ns, "+")] = nps
+            _SYMBOL_RESTRICT_MAP[(ns, "-")] = -nps
         _SYMBOL_MESH_MAP[self._h_sym] = self
+        _SYMBOL_MESH_MAP[self._h_plus_sym] = self
+        _SYMBOL_MESH_MAP[self._h_minus_sym] = self
+        _SYMBOL_RESTRICT_MAP[(self._h_sym, "+")] = self._h_plus_sym
+        _SYMBOL_RESTRICT_MAP[(self._h_sym, "-")] = self._h_minus_sym
 
     def __repr__(self) -> str:
         return f"Mesh('{self.geometry_name}')"
+
+
+def _normalize_family(family: str) -> str:
+    f = family.strip()
+    fl = f.lower()
+    if fl in ("lagrange", "cg", "p", "q"):
+        return "Lagrange"
+    if fl in ("dg", "dp", "dq", "discontinuous lagrange"):
+        return "DG"
+    if fl in ("rt", "rt1", "raviart-thomas"):
+        return "RT"
+    if fl in ("n1curl", "n1e", "nedelec"):
+        return "N1curl"
+    raise ValueError(
+        f"Unsupported dsl.FunctionSpace family '{family}'. "
+        f"Supported: 'Lagrange', 'CG', 'DG', 'RT', 'N1curl'."
+    )
 
 
 @dataclass(frozen=True)
@@ -85,6 +123,14 @@ class SubSpaceSpec:
     kratos_nodes: Tuple[int, ...]
 
     @property
+    def is_piola(self) -> bool:
+        return self.family in ("RT", "N1curl")
+
+    @property
+    def needs_dof_transform(self) -> bool:
+        return self.is_piola
+
+    @property
     def value_size(self) -> int:
         sz = 1
         for d in self.shape:
@@ -92,18 +138,24 @@ class SubSpaceSpec:
         return sz
 
     @property
+    def dofs_per_node(self) -> int:
+        return 1 if self.is_piola else self.value_size
+
+    @property
     def num_nodes(self) -> int:
         return len(self.kratos_nodes)
 
     @property
     def geometry_name(self) -> str:
-        if self.degree == self.mesh.degree:
+        if self.family == "DG" and self.degree == 0:
+            return f"DG0_{self.mesh.geometry_name}"
+        if self.is_piola or self.degree == self.mesh.degree:
             return self.mesh.geometry_name
         return get_geometry_spec_for_basix(self.mesh.spec.basix_cell, self.degree).kratos_name
 
 
 class FunctionSpace:
-    """Scalar or vector H1 Lagrange finite-element space on a `dsl.Mesh`."""
+    """Finite-element space (`Lagrange`/`CG`, `DG`, `RT`, `N1curl`) on a `dsl.Mesh`."""
 
     def __init__(
         self,
@@ -112,25 +164,43 @@ class FunctionSpace:
         degree: Optional[int] = None,
         shape: Tuple[int, ...] = (),
     ):
-        deg = mesh.degree if degree is None else int(degree)
-        if deg > mesh.degree or deg < 1:
-            raise ValueError(
-                f"Space degree {deg} must satisfy 1 <= degree <= mesh.degree ({mesh.degree})."
-            )
-        if deg == mesh.degree:
-            kratos_nodes = tuple(range(mesh.num_nodes))
+        fam = _normalize_family(family)
+        if fam in ("RT", "N1curl"):
+            deg = 1 if degree is None else int(degree)
+            if deg != 1:
+                raise ValueError(f"Native BSD '{fam}' currently supports degree=1, got {deg}.")
+            if mesh.spec.basix_cell != "triangle" or mesh.degree < 2:
+                raise ValueError(
+                    f"Native BSD '{fam}' requires Triangle2D6 mesh (for mid-edge DOFs), got '{mesh.geometry_name}'."
+                )
+            eff_shape = (mesh.dim,) if not shape else tuple(int(s) for s in shape)
+            if eff_shape != (mesh.dim,):
+                raise ValueError(f"'{fam}' space has intrinsic vector shape ({mesh.dim},), got {eff_shape}.")
+            kratos_nodes = tuple(mesh.spec.basix_to_kratos[3:6])
         else:
-            # Corner vertices in Kratos P2/Q2 geometries always occupy indices 0..num_vertices-1
-            sub_spec = get_geometry_spec_for_basix(mesh.spec.basix_cell, deg)
-            kratos_nodes = tuple(range(sub_spec.num_nodes))
+            deg = mesh.degree if degree is None else int(degree)
+            min_deg = 0 if fam == "DG" else 1
+            if deg > mesh.degree or deg < min_deg:
+                raise ValueError(
+                    f"Space degree {deg} must satisfy {min_deg} <= degree <= mesh.degree ({mesh.degree})."
+                )
+            eff_shape = tuple(int(s) for s in shape)
+            if deg == 0:
+                kratos_nodes = (0,)
+            elif deg == mesh.degree:
+                kratos_nodes = tuple(range(mesh.num_nodes))
+            else:
+                # Corner vertices in Kratos P2/Q2 geometries always occupy indices 0..num_vertices-1
+                sub_spec = get_geometry_spec_for_basix(mesh.spec.basix_cell, deg)
+                kratos_nodes = tuple(range(sub_spec.num_nodes))
 
         self.mesh = mesh
         self.blocks: Tuple[SubSpaceSpec, ...] = (
             SubSpaceSpec(
                 mesh=mesh,
-                family=family,
+                family=fam,
                 degree=deg,
-                shape=tuple(int(s) for s in shape),
+                shape=eff_shape,
                 kratos_nodes=kratos_nodes,
             ),
         )
@@ -163,14 +233,14 @@ class MixedFunctionSpace:
 
 
 def _as_expr_object(syms: List[sp.Symbol], shape: Tuple[int, ...]):
-    """Convert flat list of SymPy symbols into a scalar `sp.Symbol` or `sp.Matrix`."""
+    """Convert flat list of SymPy symbols into a scalar `sp.Symbol` or `_DslMatrix`."""
     if not shape:
         return syms[0]
     if len(shape) == 1:
-        return sp.Matrix(shape[0], 1, lambda i, _: syms[i])
+        return _DslMatrix(shape[0], 1, lambda i, _: syms[i])
     if len(shape) == 2:
         r, c = shape
-        return sp.Matrix(r, c, lambda i, j: syms[i * c + j])
+        return _DslMatrix(r, c, lambda i, j: syms[i * c + j])
     raise ValueError(f"Unsupported tensor shape {shape}.")
 
 
@@ -179,6 +249,7 @@ class _FieldBase:
 
     def __init__(self, space: Union[FunctionSpace, MixedFunctionSpace], prefix: str, name: Optional[str] = None):
         self._id = _next_id()
+        self._prefix = prefix
         self.space = space
         self.mesh = space.mesh
         self.name = name or f"{prefix}{self._id}"
@@ -186,8 +257,9 @@ class _FieldBase:
 
         self._block_val_syms: List[List[sp.Symbol]] = []
         self._block_grad_syms: List[List[Tuple[sp.Symbol, ...]]] = []
+        self._block_val_syms_side: Dict[str, List[List[sp.Symbol]]] = {}
+        self._block_grad_syms_side: Dict[str, List[List[Tuple[sp.Symbol, ...]]]] = {}
 
-        flat_idx = 0
         for b_idx, blk in enumerate(space.blocks):
             b_vals: List[sp.Symbol] = []
             b_grads: List[Tuple[sp.Symbol, ...]] = []
@@ -205,21 +277,54 @@ class _FieldBase:
                     _SYMBOL_OWNER_MAP[gsym] = self
                 b_vals.append(vs)
                 b_grads.append(gs)
-                flat_idx += 1
             self._block_val_syms.append(b_vals)
             self._block_grad_syms.append(b_grads)
+
+        # Pre-create paired '+' and '-' symbols for interior facet (dS) restrictions
+        for side, tag in (("+", "p"), ("-", "m")):
+            s_vals_all: List[List[sp.Symbol]] = []
+            s_grads_all: List[List[Tuple[sp.Symbol, ...]]] = []
+            for b_idx, blk in enumerate(space.blocks):
+                sb_vals: List[sp.Symbol] = []
+                sb_grads: List[Tuple[sp.Symbol, ...]] = []
+                for c in range(blk.value_size):
+                    vs_orig = self._block_val_syms[b_idx][c]
+                    gs_orig = self._block_grad_syms[b_idx][c]
+                    vs = sp.Symbol(f"__sb_{prefix}{tag}_{self._id}_b{b_idx}_c{c}", real=True)
+                    gs = tuple(
+                        sp.Symbol(f"__sb_g{prefix}{tag}_{self._id}_b{b_idx}_c{c}_d{d}", real=True)
+                        for d in range(dim)
+                    )
+                    _SYMBOL_GRAD_MAP[vs] = gs
+                    _SYMBOL_MESH_MAP[vs] = self.mesh
+                    _SYMBOL_OWNER_MAP[vs] = self
+                    _SYMBOL_RESTRICT_MAP[(vs_orig, side)] = vs
+                    for d_i, (g_orig, gsym) in enumerate(zip(gs_orig, gs)):
+                        _SYMBOL_MESH_MAP[gsym] = self.mesh
+                        _SYMBOL_OWNER_MAP[gsym] = self
+                        _SYMBOL_RESTRICT_MAP[(g_orig, side)] = gsym
+                    sb_vals.append(vs)
+                    sb_grads.append(gs)
+                s_vals_all.append(sb_vals)
+                s_grads_all.append(sb_grads)
+            self._block_val_syms_side[side] = s_vals_all
+            self._block_grad_syms_side[side] = s_grads_all
 
         if not space.is_mixed:
             self._expr = _as_expr_object(self._block_val_syms[0], space.blocks[0].shape)
         else:
             all_vals = [s for blk_s in self._block_val_syms for s in blk_s]
-            self._expr = sp.Matrix(len(all_vals), 1, lambda i, _: all_vals[i])
+            self._expr = _DslMatrix(len(all_vals), 1, lambda i, _: all_vals[i])
 
     def count(self) -> int:
         return self._id
 
     def as_sympy(self):
         return self._expr
+
+    def __call__(self, side: str):
+        """Restrict field to '+' or '-' side of an interior facet (`dS`)."""
+        return restrict(self, side)
 
     def __hash__(self) -> int:
         return hash((type(self).__name__, self._id))
@@ -354,9 +459,61 @@ class Constant:
 def _to_sympy(obj):
     if isinstance(obj, (_FieldBase, Constant)):
         return obj.as_sympy()
+    if isinstance(obj, complex):
+        return sp.Float(obj.real) + sp.I * sp.Float(obj.imag)
     if isinstance(obj, (int, float)):
         return sp.Float(obj) if isinstance(obj, float) else sp.Integer(obj)
     return obj
+
+
+def _wrap_matrix(m: sp.MatrixBase) -> _DslMatrix:
+    if isinstance(m, _DslMatrix):
+        return m
+    return _DslMatrix(m.rows, m.cols, lambda i, j: m[i, j])
+
+
+def restrict(expr, side: str):
+    """Restrict an expression (field, gradient, FacetNormal, etc.) to '+' or '-' side of `dS`."""
+    if side not in ("+", "-"):
+        raise ValueError(f"Restriction side must be '+' or '-', got {side!r}.")
+    e = _to_sympy(expr)
+    if isinstance(e, sp.MatrixBase):
+        return _DslMatrix(e.rows, e.cols, lambda i, j: restrict(e[i, j], side))
+    if not hasattr(e, "free_symbols"):
+        return e
+    subs = {}
+    for s in e.free_symbols:
+        mapped = _SYMBOL_RESTRICT_MAP.get((s, side))
+        if mapped is not None:
+            subs[s] = mapped
+    return e.xreplace(subs) if subs else e
+
+
+def avg(expr):
+    """Interior-facet average: `0.5 * (expr('+') + expr('-'))`."""
+    ep = restrict(expr, "+")
+    em = restrict(expr, "-")
+    res = sp.Rational(1, 2) * (ep + em)
+    return _wrap_matrix(res) if isinstance(res, sp.MatrixBase) else res
+
+
+def jump(a, n=None):
+    """UFL-compatible interior-facet jump operator.
+      - `jump(v)` = `v('+') - v('-')`
+      - `jump(v, n)` for scalar `v` = `v('+') * n('+') + v('-') * n('-')` (vector)
+      - `jump(v, n)` for vector `v` = `dot(v('+'), n('+')) + dot(v('-'), n('-'))` (scalar)
+    """
+    ap = restrict(a, "+")
+    am = restrict(a, "-")
+    if n is None:
+        res = ap - am
+        return _wrap_matrix(res) if isinstance(res, sp.MatrixBase) else res
+    np_ = restrict(n, "+")
+    nm_ = restrict(n, "-")
+    if isinstance(ap, sp.MatrixBase) and ap.cols == 1:
+        return dot(ap, np_) + dot(am, nm_)
+    res = ap * np_ + am * nm_
+    return _wrap_matrix(res) if isinstance(res, sp.MatrixBase) else res
 
 
 def split(field: _FieldBase) -> Tuple[Any, ...]:
@@ -369,14 +526,14 @@ def split(field: _FieldBase) -> Tuple[Any, ...]:
     )
 
 
-def SpatialCoordinate(mesh: Mesh) -> sp.Matrix:
+def SpatialCoordinate(mesh: Mesh) -> _DslMatrix:
     """Physical spatial coordinate vector `x` at the quadrature point."""
-    return sp.Matrix(mesh.dim, 1, lambda d, _: mesh._x_syms[d])
+    return _DslMatrix(mesh.dim, 1, lambda d, _: mesh._x_syms[d])
 
 
-def FacetNormal(mesh: Mesh) -> sp.Matrix:
-    """Outward unit facet normal vector `n` for exterior facet (`ds`) integrals."""
-    return sp.Matrix(mesh.dim, 1, lambda d, _: mesh._n_syms[d])
+def FacetNormal(mesh: Mesh) -> _DslMatrix:
+    """Outward unit facet normal vector `n` for exterior (`ds`) and interior (`dS`) facet integrals."""
+    return _DslMatrix(mesh.dim, 1, lambda d, _: mesh._n_syms[d])
 
 
 def CellDiameter(mesh: Mesh) -> sp.Symbol:
@@ -384,17 +541,17 @@ def CellDiameter(mesh: Mesh) -> sp.Symbol:
     return mesh._h_sym
 
 
-def Identity(dim: int) -> sp.Matrix:
-    return sp.eye(int(dim))
+def Identity(dim: int) -> _DslMatrix:
+    return _wrap_matrix(sp.eye(int(dim)))
 
 
-def as_vector(components: Sequence[Any]) -> sp.Matrix:
+def as_vector(components: Sequence[Any]) -> _DslMatrix:
     comps = [_to_sympy(c) for c in components]
-    return sp.Matrix(len(comps), 1, lambda i, _: comps[i])
+    return _DslMatrix(len(comps), 1, lambda i, _: comps[i])
 
 
-def as_matrix(rows: Sequence[Sequence[Any]]) -> sp.Matrix:
-    return sp.Matrix([[_to_sympy(x) for x in row] for row in rows])
+def as_matrix(rows: Sequence[Sequence[Any]]) -> _DslMatrix:
+    return _DslMatrix([[_to_sympy(x) for x in row] for row in rows])
 
 
 def _infer_mesh_from_expr(expr) -> Mesh:
@@ -415,7 +572,7 @@ def _scalar_spatial_deriv(expr: sp.Expr, d: int, mesh: Mesh) -> sp.Expr:
     return res
 
 
-def grad(expr) -> sp.Matrix:
+def grad(expr) -> _DslMatrix:
     """Spatial gradient matching UFL convention:
       - scalar -> column vector `(dim, 1)`
       - vector `(m, 1)` -> matrix `(m, dim)` with `grad(u)[i, j] = du_i / dx_j`
@@ -425,9 +582,9 @@ def grad(expr) -> sp.Matrix:
     dim = mesh.dim
     if isinstance(e, sp.MatrixBase):
         if e.cols == 1:
-            return sp.Matrix(e.rows, dim, lambda i, d: _scalar_spatial_deriv(e[i, 0], d, mesh))
+            return _DslMatrix(e.rows, dim, lambda i, d: _scalar_spatial_deriv(e[i, 0], d, mesh))
         raise ValueError(f"grad() expects a scalar or column vector, got shape {e.shape}.")
-    return sp.Matrix(dim, 1, lambda d, _: _scalar_spatial_deriv(e, d, mesh))
+    return _DslMatrix(dim, 1, lambda d, _: _scalar_spatial_deriv(e, d, mesh))
 
 
 def div(expr):
@@ -442,20 +599,55 @@ def div(expr):
             raise ValueError(f"div() vector length {e.rows} != mesh dimension {dim}.")
         return sum(_scalar_spatial_deriv(e[d, 0], d, mesh) for d in range(dim))
     if e.cols == dim:
-        return sp.Matrix(
+        return _DslMatrix(
             e.rows, 1, lambda i, _: sum(_scalar_spatial_deriv(e[i, d], d, mesh) for d in range(dim))
         )
     raise ValueError(f"div() matrix column count {e.cols} != mesh dimension {dim}.")
 
 
-def sym(A) -> sp.Matrix:
-    M = _to_sympy(A)
-    return sp.Rational(1, 2) * (M + M.T)
+def curl(expr):
+    """Spatial curl operator matching UFL convention:
+      - 2D vector `(2, 1)` -> scalar `du_1/dx_0 - du_0/dx_1`
+      - 2D scalar -> vector `(du/dx_1, -du/dx_0)`
+      - 3D vector `(3, 1)` -> vector `(du_2/dx_1 - du_1/dx_2, du_0/dx_2 - du_2/dx_0, du_1/dx_0 - du_0/dx_1)`
+    """
+    e = _to_sympy(expr)
+    mesh = _infer_mesh_from_expr(e)
+    dim = mesh.dim
+    if isinstance(e, sp.MatrixBase) and e.cols == 1:
+        if dim == 2 and e.rows == 2:
+            return _scalar_spatial_deriv(e[1, 0], 0, mesh) - _scalar_spatial_deriv(e[0, 0], 1, mesh)
+        if dim == 3 and e.rows == 3:
+            return _DslMatrix(
+                3, 1,
+                [
+                    _scalar_spatial_deriv(e[2, 0], 1, mesh) - _scalar_spatial_deriv(e[1, 0], 2, mesh),
+                    _scalar_spatial_deriv(e[0, 0], 2, mesh) - _scalar_spatial_deriv(e[2, 0], 0, mesh),
+                    _scalar_spatial_deriv(e[1, 0], 0, mesh) - _scalar_spatial_deriv(e[0, 0], 1, mesh),
+                ],
+            )
+        raise ValueError(f"curl() unsupported vector shape {e.shape} for dim={dim}.")
+    if dim == 2:
+        return _DslMatrix(2, 1, [_scalar_spatial_deriv(e, 1, mesh), -_scalar_spatial_deriv(e, 0, mesh)])
+    raise ValueError(f"curl() on scalar requires dim=2, got dim={dim}.")
 
 
-def skew(A) -> sp.Matrix:
+def conj(expr):
+    """Complex conjugate of a scalar, vector, or matrix expression."""
+    e = _to_sympy(expr)
+    if isinstance(e, sp.MatrixBase):
+        return _DslMatrix(e.rows, e.cols, lambda i, j: sp.conjugate(e[i, j]))
+    return sp.conjugate(e)
+
+
+def sym(A) -> _DslMatrix:
     M = _to_sympy(A)
-    return sp.Rational(1, 2) * (M - M.T)
+    return _wrap_matrix(sp.Rational(1, 2) * (M + M.T))
+
+
+def skew(A) -> _DslMatrix:
+    M = _to_sympy(A)
+    return _wrap_matrix(sp.Rational(1, 2) * (M - M.T))
 
 
 def tr(A) -> sp.Expr:
@@ -466,22 +658,22 @@ def det(A) -> sp.Expr:
     return _to_sympy(A).det()
 
 
-def inv(A) -> sp.Matrix:
-    return _to_sympy(A).inv()
+def inv(A) -> _DslMatrix:
+    return _wrap_matrix(_to_sympy(A).inv())
 
 
-def transpose(A) -> sp.Matrix:
-    return _to_sympy(A).T
+def transpose(A) -> _DslMatrix:
+    return _wrap_matrix(_to_sympy(A).T)
 
 
 def inner(a, b) -> sp.Expr:
-    """Frobenius / Euclidean inner product of two scalars, vectors, or matrices."""
+    """Frobenius / Euclidean (sesquilinear when complex) inner product."""
     ea, eb = _to_sympy(a), _to_sympy(b)
     if isinstance(ea, sp.MatrixBase) and isinstance(eb, sp.MatrixBase):
         if ea.shape != eb.shape:
             raise ValueError(f"inner() shape mismatch: {ea.shape} vs {eb.shape}.")
-        return sum(ea[i, j] * eb[i, j] for i in range(ea.rows) for j in range(ea.cols))
-    return ea * eb
+        return sum(ea[i, j] * sp.conjugate(eb[i, j]) for i in range(ea.rows) for j in range(ea.cols))
+    return ea * sp.conjugate(eb)
 
 
 def dot(a, b):
@@ -492,13 +684,13 @@ def dot(a, b):
             if ea.rows != eb.rows:
                 raise ValueError(f"dot() vector length mismatch: {ea.rows} vs {eb.rows}.")
             return sum(ea[i, 0] * eb[i, 0] for i in range(ea.rows))
-        return ea * eb
+        return _wrap_matrix(ea * eb)
     return ea * eb
 
 
-def outer(a, b) -> sp.Matrix:
+def outer(a, b) -> _DslMatrix:
     ea, eb = _to_sympy(a), _to_sympy(b)
-    return ea * eb.T
+    return _wrap_matrix(ea * eb.T)
 
 
 def sqrt(x):
@@ -536,9 +728,9 @@ def conditional(cond, true_val, false_val):
 
 @dataclass(frozen=True)
 class Integral:
-    """Single cell (`dx`) or exterior facet (`ds`) integral term."""
+    """Single cell (`dx`), exterior facet (`ds`), or interior facet (`dS`) integral term."""
 
-    integral_type: str  # "cell" or "exterior_facet"
+    integral_type: str  # "cell", "exterior_facet", or "interior_facet"
     subdomain_id: int   # -1 = default
     integrand: sp.Expr
     mesh: Mesh
@@ -589,30 +781,41 @@ class Form:
 
     def signature(self) -> str:
         """Deterministic SHA-256 signature independent of Python object memory addresses."""
-        # Canonicalize coefficient/constant/test symbol IDs in order of appearance
         coeffs = self.coefficients()
         consts = self.constants()
         tests = self.test_functions()
         subs: Dict[sp.Symbol, sp.Symbol] = {}
-        for new_i, c in enumerate(coeffs):
-            for b_i, (vs_list, gs_list) in enumerate(zip(c._block_val_syms, c._block_grad_syms)):
+
+        def _canon_field(f_obj: _FieldBase, tag_prefix: str, new_i: int):
+            for b_i, (vs_list, gs_list) in enumerate(zip(f_obj._block_val_syms, f_obj._block_grad_syms)):
                 for ci, vs in enumerate(vs_list):
-                    subs[vs] = sp.Symbol(f"C{new_i}_b{b_i}_c{ci}", real=True)
+                    subs[vs] = sp.Symbol(f"{tag_prefix}{new_i}_b{b_i}_c{ci}", real=True)
                 for ci, gs in enumerate(gs_list):
                     for d, gsym in enumerate(gs):
-                        subs[gsym] = sp.Symbol(f"GC{new_i}_b{b_i}_c{ci}_d{d}", real=True)
+                        subs[gsym] = sp.Symbol(f"G{tag_prefix}{new_i}_b{b_i}_c{ci}_d{d}", real=True)
+            for side, stag in (("+", "P"), ("-", "M")):
+                for b_i, (vs_list, gs_list) in enumerate(
+                    zip(f_obj._block_val_syms_side[side], f_obj._block_grad_syms_side[side])
+                ):
+                    for ci, vs in enumerate(vs_list):
+                        subs[vs] = sp.Symbol(f"{tag_prefix}{stag}{new_i}_b{b_i}_c{ci}", real=True)
+                    for ci, gs in enumerate(gs_list):
+                        for d, gsym in enumerate(gs):
+                            subs[gsym] = sp.Symbol(f"G{tag_prefix}{stag}{new_i}_b{b_i}_c{ci}_d{d}", real=True)
+
+        for new_i, c in enumerate(coeffs):
+            _canon_field(c, "C", new_i)
         for new_i, k in enumerate(consts):
             for ci, ks in enumerate(k._syms):
                 subs[ks] = sp.Symbol(f"K{new_i}_{ci}", real=True)
         for new_i, t in enumerate(tests):
-            for b_i, (vs_list, gs_list) in enumerate(zip(t._block_val_syms, t._block_grad_syms)):
-                for ci, vs in enumerate(vs_list):
-                    subs[vs] = sp.Symbol(f"V{new_i}_b{b_i}_c{ci}", real=True)
-                for ci, gs in enumerate(gs_list):
-                    for d, gsym in enumerate(gs):
-                        subs[gsym] = sp.Symbol(f"GV{new_i}_b{b_i}_c{ci}_d{d}", real=True)
+            _canon_field(t, "V", new_i)
 
         parts = [f"geom={self.mesh.geometry_name}"]
+        for t in tests:
+            parts.append(
+                "tspace=" + ",".join(f"{b.family}:{b.degree}:{b.shape}" for b in t.space.blocks)
+            )
         for itg in self._integrals:
             canon = sp.srepr(itg.integrand.xreplace(subs))
             parts.append(
@@ -645,7 +848,7 @@ class Form:
 
 
 class Measure:
-    """Integration measure `dx` or `ds` supporting subdomain tags and quadrature metadata."""
+    """Integration measure `dx`, `ds`, or `dS` supporting subdomain tags and quadrature metadata."""
 
     def __init__(
         self,
@@ -684,6 +887,7 @@ class Measure:
 
 dx = Measure("cell", -1)
 ds = Measure("exterior_facet", -1)
+dS = Measure("interior_facet", -1)
 
 
 def derivative(form: Form, coefficient: Coefficient, argument: Union[TestFunction, TrialFunction]) -> Form:
@@ -696,20 +900,34 @@ def derivative(form: Form, coefficient: Coefficient, argument: Union[TestFunctio
     new_integrals: List[Integral] = []
     for itg in form.integrals():
         expr = itg.integrand
+        free = expr.free_symbols
         d_expr = sp.S.Zero
-        for c_vals, c_grads, a_vals, a_grads in zip(
+
+        def _accum_pairs(c_vblocks, c_gblocks, a_vblocks, a_gblocks):
+            nonlocal d_expr
+            for c_vals, c_grads, a_vals, a_grads in zip(c_vblocks, c_gblocks, a_vblocks, a_gblocks):
+                for cv, av in zip(c_vals, a_vals):
+                    if cv in free:
+                        d_expr += sp.diff(expr, cv) * av
+                for cg_tup, ag_tup in zip(c_grads, a_grads):
+                    for cg, ag in zip(cg_tup, ag_tup):
+                        if cg in free:
+                            d_expr += sp.diff(expr, cg) * ag
+
+        _accum_pairs(
             coefficient._block_val_syms,
             coefficient._block_grad_syms,
             argument._block_val_syms,
             argument._block_grad_syms,
-        ):
-            for cv, av in zip(c_vals, a_vals):
-                if cv in expr.free_symbols:
-                    d_expr += sp.diff(expr, cv) * av
-            for cg_tup, ag_tup in zip(c_grads, a_grads):
-                for cg, ag in zip(cg_tup, ag_tup):
-                    if cg in expr.free_symbols:
-                        d_expr += sp.diff(expr, cg) * ag
+        )
+        for side in ("+", "-"):
+            _accum_pairs(
+                coefficient._block_val_syms_side[side],
+                coefficient._block_grad_syms_side[side],
+                argument._block_val_syms_side[side],
+                argument._block_grad_syms_side[side],
+            )
+
         new_integrals.append(
             Integral(itg.integral_type, itg.subdomain_id, d_expr, itg.mesh, dict(itg.metadata))
         )

@@ -80,6 +80,7 @@ class SandboxForm:
                 constants=self.constants,
                 metadata=self.metadata or None,
                 use_current_coordinates=self.use_current_coordinates,
+                scalar_type=self.scalar_type,
                 num_gauss_points=self.num_gauss_points,
                 state_stride=self.state_stride,
                 use_constitutive_law=self.use_constitutive_law,

@@ -97,6 +97,11 @@ def evaluate_shape_functions(geometry_name: str, xi_pts: np.ndarray) -> Tuple[np
         pts = pts[None, :]
     nq = pts.shape[0]
 
+    if geometry_name.startswith("DG0_"):
+        base_name = geometry_name[4:]
+        tdim = GEOMETRY_SPECS[base_name].dim
+        return np.ones((nq, 1), dtype=np.float64), np.zeros((nq, 1, tdim), dtype=np.float64)
+
     if geometry_name == "Triangle2D3":
         N = np.zeros((nq, 3), dtype=np.float64)
         dN = np.zeros((nq, 3, 2), dtype=np.float64)
@@ -419,3 +424,155 @@ def make_facet_quadrature_tables(geometry_name: str, degree: int) -> FacetQuadra
         return FacetQuadratureTable(len(facets), nq, xi_all, w_all, n_all)
 
     raise ValueError(f"Unsupported cell '{spec.basix_cell}'.")
+
+
+@dataclass(frozen=True)
+class InteriorFacetQuadratureTable:
+    """Quadrature points on each facet for every Basix facet orientation permutation."""
+
+    num_facets: int
+    num_perms: int
+    num_qpts: int
+    # Shape: (num_facets, num_perms, num_qpts, dim) in cell reference coordinates
+    xi_pts_perm: np.ndarray
+    # Shape: (num_facets, num_qpts): reference facet weights for perm=0 (cell+)
+    ref_weights: np.ndarray
+    # Shape: (num_facets, dim): unit outward normal in reference space
+    ref_normals: np.ndarray
+
+
+def make_interior_facet_quadrature_tables(
+    geometry_name: str, degree: int
+) -> InteriorFacetQuadratureTable:
+    """Build paired interior-facet quadrature tables indexed by `(facet_idx, quad_perm, q)`.
+
+    The permutation index strictly matches `geometry_maps._compute_facet_quadrature_permutation`
+    so `SandboxCondition::CalculateInteriorFacetAll` aligns `cell+` (`perm=0`) and `cell-`
+    (`perm=perm_m`) quadrature points identically on every shared facet.
+    """
+    spec = GEOMETRY_SPECS[geometry_name]
+    coords = KRATOS_LOCAL_COORDS[geometry_name]
+    base_tbl = make_facet_quadrature_tables(geometry_name, degree)
+    facets = spec.basix_facets_kratos_verts
+    nf = base_tbl.num_facets
+    nq = base_tbl.num_qpts
+
+    if spec.dim == 2:
+        # 1D interval facet: perm 0 = (p0, p1), perm 1 = (p1, p0)
+        s_pts, _ = _gauss_legendre_1d(degree)
+        xi_perm = np.zeros((nf, 2, nq, 2), dtype=np.float64)
+        for f_idx, (va, vb) in enumerate(facets):
+            p0, p1 = coords[va], coords[vb]
+            for perm, (qa, qb) in enumerate(((p0, p1), (p1, p0))):
+                for q in range(nq):
+                    t = 0.5 * (s_pts[q] + 1.0)
+                    xi_perm[f_idx, perm, q] = (1.0 - t) * qa + t * qb
+        return InteriorFacetQuadratureTable(
+            nf, 2, nq, xi_perm, base_tbl.ref_weights, base_tbl.ref_normals
+        )
+
+    if spec.basix_cell == "tetrahedron":
+        # 2D triangle facet: 6 permutations matching 2 * rot + reflect
+        f_pts, _ = _triangle_quadrature(degree)
+        xi_perm = np.zeros((nf, 6, nq, 3), dtype=np.float64)
+        for f_idx, (va, vb, vc) in enumerate(facets):
+            verts = (coords[va], coords[vb], coords[vc])
+            for rot in range(3):
+                rotated = verts[rot:] + verts[:rot]
+                for refl in (0, 1):
+                    perm = 2 * rot + refl
+                    pv = rotated if refl == 0 else (rotated[0], rotated[2], rotated[1])
+                    for q in range(nq):
+                        r, s = f_pts[q]
+                        xi_perm[f_idx, perm, q] = (1.0 - r - s) * pv[0] + r * pv[1] + s * pv[2]
+        return InteriorFacetQuadratureTable(
+            nf, 6, nq, xi_perm, base_tbl.ref_weights, base_tbl.ref_normals
+        )
+
+    if spec.basix_cell == "hexahedron":
+        # 2D quad facet in Basix tensor-product order (0, 1, 2, 3): 8 permutations (2 * rot + reflect)
+        x1, _ = _gauss_legendre_1d(degree)
+        q2d = [(xi, eta) for eta in x1 for xi in x1]
+        cyc = (0, 1, 3, 2)
+        xi_perm = np.zeros((nf, 8, nq, 3), dtype=np.float64)
+        for f_idx, vtuple in enumerate(facets):
+            verts = tuple(coords[v] for v in vtuple)
+            for rot in range(4):
+                r_idx = [cyc[(cyc.index(i) + rot) % 4] for i in range(4)]
+                for refl in (0, 1):
+                    perm = 2 * rot + refl
+                    p_idx = r_idx if refl == 0 else [r_idx[0], r_idx[2], r_idx[1], r_idx[3]]
+                    p00, p10, p01, p11 = (verts[i] for i in p_idx)
+                    for q, (u, v) in enumerate(q2d):
+                        xi_perm[f_idx, perm, q] = (
+                            0.25 * (1.0 - u) * (1.0 - v) * p00
+                            + 0.25 * (1.0 + u) * (1.0 - v) * p10
+                            + 0.25 * (1.0 - u) * (1.0 + v) * p01
+                            + 0.25 * (1.0 + u) * (1.0 + v) * p11
+                        )
+        return InteriorFacetQuadratureTable(
+            nf, 8, nq, xi_perm, base_tbl.ref_weights, base_tbl.ref_normals
+        )
+
+    raise ValueError(f"Interior facet quadrature is not supported for '{geometry_name}'.")
+
+
+def evaluate_piola_basis(
+    family: str, geometry_name: str, xi_pts: np.ndarray
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Evaluate pure BSD reference vector basis and reference Jacobian for RT1 / N1curl.
+
+    Edge DOFs are ordered strictly in `GEOMETRY_SPECS[geometry_name].basix_facets_kratos_verts`
+    order (`(1, 2), (0, 2), (0, 1)` on triangles) so `apply_edge_dof_orientations` assigns
+    globally consistent signs across shared edges.
+
+    Returns:
+        phi: Array of shape `(nq, num_dofs, dim)` (reference vector values).
+        dphi_dxi: Array of shape `(nq, num_dofs, dim, dim)` with `dphi_dxi[q, a, k, m] = d(phi_a[k])/d(xi_m)`.
+    """
+    pts = np.asarray(xi_pts, dtype=np.float64)
+    if pts.ndim == 1:
+        pts = pts[None, :]
+    nq = pts.shape[0]
+    spec = GEOMETRY_SPECS[geometry_name]
+    fam = family.upper()
+
+    if spec.basix_cell == "triangle":
+        r = pts[:, 0]
+        s = pts[:, 1]
+        phi = np.zeros((nq, 3, 2), dtype=np.float64)
+        dphi = np.zeros((nq, 3, 2, 2), dtype=np.float64)
+        if fam in ("RT", "RT1"):
+            # Lowest-order Raviart-Thomas (contravariant Piola: phi_phys = J @ phi_ref / detJ).
+            # Edge e=(va->vb) normal is tangent rotated -90 deg:
+            #   e0=(1->2): n=(1, 1)/sqrt(2)  -> phi_0 = (r, s)
+            #   e1=(0->2): n=(1, 0)          -> phi_1 = (1 - r, -s)
+            #   e2=(0->1): n=(0, -1)         -> phi_2 = (r, s - 1)
+            phi[:, 0, 0], phi[:, 0, 1] = r, s
+            dphi[:, 0, 0, 0], dphi[:, 0, 1, 1] = 1.0, 1.0
+
+            phi[:, 1, 0], phi[:, 1, 1] = 1.0 - r, -s
+            dphi[:, 1, 0, 0], dphi[:, 1, 1, 1] = -1.0, -1.0
+
+            phi[:, 2, 0], phi[:, 2, 1] = r, s - 1.0
+            dphi[:, 2, 0, 0], dphi[:, 2, 1, 1] = 1.0, 1.0
+            return phi, dphi
+
+        if fam in ("N1CURL", "N1E", "NEDELEC"):
+            # Lowest-order Nedelec 1st kind (covariant Piola: psi_phys = J^{-T} @ psi_ref).
+            # Whitney 1-forms lambda_a grad(lambda_b) - lambda_b grad(lambda_a) on edge e=(va->vb):
+            #   e0=(1->2): (-s, r)
+            #   e1=(0->2): (s, 1 - r)
+            #   e2=(0->1): (1 - s, r)
+            phi[:, 0, 0], phi[:, 0, 1] = -s, r
+            dphi[:, 0, 0, 1], dphi[:, 0, 1, 0] = -1.0, 1.0
+
+            phi[:, 1, 0], phi[:, 1, 1] = s, 1.0 - r
+            dphi[:, 1, 0, 1], dphi[:, 1, 1, 0] = 1.0, -1.0
+
+            phi[:, 2, 0], phi[:, 2, 1] = 1.0 - s, r
+            dphi[:, 2, 0, 1], dphi[:, 2, 1, 0] = -1.0, 1.0
+            return phi, dphi
+
+    raise ValueError(f"Unsupported Piola space family '{family}' on geometry '{geometry_name}'.")
+

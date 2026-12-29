@@ -498,6 +498,286 @@ class TestNativeBSDPipeline(KratosUnittest.TestCase):
             self.assertIn("TabulateCellResidual", files["element_cpp"].read_text(encoding="utf-8"))
             self.assertNotIn("#include <ufcx.h>", files["element_cpp"].read_text(encoding="utf-8"))
 
+    def test_native_dg_sipg_interior_facets_dS(self):
+        if not _has_sympy():
+            self.skipTest("sympy not installed")
+
+        blocked = {
+            "ufl": None, "ffcx": None, "ffcx.codegeneration": None,
+            "basix": None, "basix.ufl": None,
+        }
+        with mock.patch.dict(sys.modules, blocked):
+            # Pure BSD quadratic DG2 SIPG Poisson on Triangle2D6 (unshared nodes, zero Dirichlet fixity!)
+            mesh = dsl.Mesh("Triangle2D6")
+            V = dsl.FunctionSpace(mesh, family="DG", degree=2)
+            u = dsl.Coefficient(V)
+            v = dsl.TestFunction(V)
+            x = dsl.SpatialCoordinate(mesh)
+            n = dsl.FacetNormal(mesh)
+
+            u_ex = x[0] ** 2 + 2.0 * x[1] ** 2 - 0.5 * x[0] * x[1] + 1.0
+            f_val = -6.0
+            sigma = 120.0
+
+            F = (
+                (dsl.inner(dsl.grad(u), dsl.grad(v)) - f_val * v) * dsl.dx
+                + (
+                    -dsl.dot(dsl.avg(dsl.grad(u)), dsl.jump(v, n))
+                    - dsl.dot(dsl.avg(dsl.grad(v)), dsl.jump(u, n))
+                    + sigma * dsl.dot(dsl.jump(u, n), dsl.jump(v, n))
+                ) * dsl.dS
+                + (
+                    -dsl.dot(dsl.grad(u), n) * v
+                    - dsl.dot(dsl.grad(v), n) * (u - u_ex)
+                    + sigma * (u - u_ex) * v
+                ) * dsl.ds
+            )
+
+            model = KM.Model()
+            mp = model.CreateModelPart("NativeDG2_SIPG")
+            mp.AddNodalSolutionStepVariable(KM.TEMPERATURE)
+            props = mp.GetProperties()[1]
+
+            # Build unshared-node Triangle2D6 DG mesh on [0, 1]^2 (3x3 -> 18 triangles, 21 interior edges)
+            nx = ny = 3
+            hx, hy = 1.0 / nx, 1.0 / ny
+            bndry_mp = mp.CreateSubModelPart("ExteriorBoundary")
+            nid = eid = cid = 1
+
+            def _add_tri(p0, p1, p2):
+                nonlocal nid, eid, cid
+                m01 = (0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1]))
+                m12 = (0.5 * (p1[0] + p2[0]), 0.5 * (p1[1] + p2[1]))
+                m20 = (0.5 * (p2[0] + p0[0]), 0.5 * (p2[1] + p0[1]))
+                pts = [p0, p1, p2, m01, m12, m20]
+                nids = []
+                for px, py in pts:
+                    nd = mp.CreateNewNode(nid, px, py, 0.0)
+                    nd.AddDof(KM.TEMPERATURE)
+                    nids.append(nid)
+                    nid += 1
+                mp.CreateNewElement("SandboxElement2D6N", eid, nids, props)
+                eid += 1
+                for a, b, mid in ((0, 1, 3), (1, 2, 4), (2, 0, 5)):
+                    xa, ya = pts[a]
+                    xb, yb = pts[b]
+                    on_bnd = (
+                        (abs(xa) < 1e-12 and abs(xb) < 1e-12)
+                        or (abs(xa - 1.0) < 1e-12 and abs(xb - 1.0) < 1e-12)
+                        or (abs(ya) < 1e-12 and abs(yb) < 1e-12)
+                        or (abs(ya - 1.0) < 1e-12 and abs(yb - 1.0) < 1e-12)
+                    )
+                    if on_bnd:
+                        cnids = [nids[a], nids[b], nids[mid]]
+                        bndry_mp.AddNodes(cnids)
+                        bndry_mp.CreateNewCondition("SandboxCondition2D3N", cid, cnids, props)
+                        cid += 1
+
+            for j in range(ny):
+                for i in range(nx):
+                    x0, y0 = i * hx, j * hy
+                    x1, y1 = (i + 1) * hx, (j + 1) * hy
+                    _add_tri((x0, y0), (x1, y0), (x1, y1))
+                    _add_tri((x0, y0), (x1, y1), (x0, y1))
+
+            form = SandboxForm(
+                F, unknown=u, variables={u: KM.TEMPERATURE},
+                metadata={"quadrature_degree": 4}, name="native_dg2_sipg",
+            )
+            form.register(mp, properties=props, boundary_sub_model_parts={-1: bndry_mp})
+            self.assertEqual(form.compile_stats["backend"], "native")
+            self.assertTrue(form.compile_stats["has_interior_facets"])
+            self.assertEqual(mp.NumberOfConditions() - bndry_mp.NumberOfConditions(), 21)
+
+            create_newton_raphson_strategy(mp, max_iterations=5, rel_tol=1e-11, abs_tol=1e-12).Solve()
+            max_err = max(
+                abs(nd.GetSolutionStepValue(KM.TEMPERATURE) - (nd.X0 ** 2 + 2.0 * nd.Y0 ** 2 - 0.5 * nd.X0 * nd.Y0 + 1.0))
+                for nd in mp.Nodes
+            )
+            self.assertLess(max_err, 1e-10)
+
+    def test_native_complex128_helmholtz_absorbing_robin(self):
+        if not _has_sympy():
+            self.skipTest("sympy not installed")
+
+        blocked = {
+            "ufl": None, "ffcx": None, "ffcx.codegeneration": None,
+            "basix": None, "basix.ufl": None,
+        }
+        with mock.patch.dict(sys.modules, blocked):
+            k_val = 2.0
+            gamma_val = 0.5
+            kappa_val = complex(k_val ** 2, gamma_val)
+
+            mesh = dsl.Mesh("Triangle2D6")
+            V = dsl.FunctionSpace(mesh)
+            u, v = dsl.Coefficient(V), dsl.TestFunction(V)
+            x = dsl.SpatialCoordinate(mesh)
+            kappa = dsl.Constant(mesh)
+            ik_robin = dsl.Constant(mesh)
+            g_robin = dsl.Constant(mesh)
+
+            u_ex = (1.0 + 2.0 * x[0] - x[0] ** 2) + 1j * (0.5 - x[0] + 1.5 * x[0] ** 2)
+            lap_u_ex = -2.0 + 3.0j
+            f_rhs = -lap_u_ex - kappa * u_ex
+
+            F = (
+                (dsl.inner(dsl.grad(u), dsl.grad(v)) - kappa * dsl.inner(u, v) - dsl.inner(f_rhs, v)) * dsl.dx
+                + (-ik_robin * dsl.inner(u, v) - dsl.inner(g_robin, v)) * dsl.ds(1)
+            )
+
+            model = KM.Model()
+            mp = model.CreateModelPart("NativeComplexHelmholtz")
+            mp.AddNodalSolutionStepVariable(KM.TEMPERATURE)
+            mp.AddNodalSolutionStepVariable(KM.PRESSURE)
+            props = mp.GetProperties()[1]
+
+            create_unit_square_mesh(mp, 3, 3, "Triangle2D6", "SandboxElement2D6N", props)
+            for node in mp.Nodes:
+                node.AddDof(KM.TEMPERATURE)
+                node.AddDof(KM.PRESSURE)
+
+            right_mp = mp.CreateSubModelPart("RightAbsorbing")
+            cid = 1
+            for elem in mp.Elements:
+                geom = elem.GetGeometry()
+                for a, b, mid in ((0, 1, 3), (1, 2, 4), (2, 0, 5)):
+                    if abs(geom[a].X0 - 1.0) < 1e-12 and abs(geom[b].X0 - 1.0) < 1e-12:
+                        cnids = [geom[a].Id, geom[b].Id, geom[mid].Id]
+                        right_mp.AddNodes(cnids)
+                        right_mp.CreateNewCondition("SandboxCondition2D3N", cid, cnids, props)
+                        cid += 1
+
+            form = SandboxForm(
+                F, unknown=u,
+                variables={u: (KM.TEMPERATURE, KM.PRESSURE)},
+                constants={kappa: kappa_val, ik_robin: complex(0.0, k_val), g_robin: complex(2.0, -2.0)},
+                scalar_type="complex128",
+                metadata={"quadrature_degree": 4},
+                name="native_complex128_helmholtz",
+            )
+            form.register(mp, properties=props, boundary_sub_model_parts={1: right_mp})
+            self.assertEqual(form.compile_stats["backend"], "native")
+            self.assertTrue(form.bundle.is_complex)
+            self.assertEqual(form.bundle.num_dofs, 12)
+
+            for node in mp.Nodes:
+                if abs(node.X0) < 1e-12:
+                    node.Fix(KM.TEMPERATURE); node.SetSolutionStepValue(KM.TEMPERATURE, 1.0)
+                    node.Fix(KM.PRESSURE); node.SetSolutionStepValue(KM.PRESSURE, 0.5)
+
+            create_newton_raphson_strategy(mp, max_iterations=5, rel_tol=1e-11, abs_tol=1e-12).Solve()
+            max_re = max(abs(n.GetSolutionStepValue(KM.TEMPERATURE) - (1.0 + 2.0 * n.X0 - n.X0 ** 2)) for n in mp.Nodes)
+            max_im = max(abs(n.GetSolutionStepValue(KM.PRESSURE) - (0.5 - n.X0 + 1.5 * n.X0 ** 2)) for n in mp.Nodes)
+            self.assertLess(max_re, 1e-11)
+            self.assertLess(max_im, 1e-11)
+
+    def test_native_hdiv_rt1_and_hcurl_n1curl_mixed_orientation(self):
+        if not _has_sympy():
+            self.skipTest("sympy not installed")
+
+        from KratosMultiphysics.SandboxApplication.reference_elements import evaluate_piola_basis
+
+        blocked = {
+            "ufl": None, "ffcx": None, "ffcx.codegeneration": None,
+            "basix": None, "basix.ufl": None,
+        }
+        with mock.patch.dict(sys.modules, blocked):
+            spec = GEOMETRY_SPECS["Triangle2D6"]
+            mesh = dsl.Mesh("Triangle2D6")
+            x = dsl.SpatialCoordinate(mesh)
+
+            # Part A: Pure BSD H(div) RT1
+            V_rt = dsl.FunctionSpace(mesh, family="RT", degree=1)
+            q, w = dsl.Coefficient(V_rt), dsl.TestFunction(V_rt)
+            q_ex = dsl.as_vector([1.5 + 0.4 * x[0], -0.7 + 0.4 * x[1]])
+            F_rt = (
+                dsl.inner(q, w) + dsl.div(q) * dsl.div(w)
+                - dsl.inner(q_ex, w) - 0.8 * dsl.div(w)
+            ) * dsl.dx
+
+            model_rt = KM.Model()
+            mp_rt = model_rt.CreateModelPart("NativeRT1")
+            mp_rt.AddNodalSolutionStepVariable(KM.PRESSURE)
+            props_rt = mp_rt.GetProperties()[1]
+            create_unit_square_mesh(mp_rt, 3, 3, "Triangle2D6", "SandboxElement2D6N", props_rt)
+            edge_nids = {elem.GetGeometry()[k].Id for elem in mp_rt.Elements for k in spec.basix_to_kratos[3:6]}
+            for nid in edge_nids:
+                mp_rt.GetNode(nid).AddDof(KM.PRESSURE)
+
+            form_rt = SandboxForm(F_rt, unknown=q, variables={q: KM.PRESSURE}, metadata={"quadrature_degree": 4})
+            form_rt.register(mp_rt, properties=props_rt)
+            self.assertEqual(form_rt.compile_stats["backend"], "native")
+            self.assertTrue(form_rt.compile_stats["needs_dof_transform"])
+            self.assertEqual(form_rt.bundle.num_dofs, 3)
+
+            create_newton_raphson_strategy(mp_rt, max_iterations=5, rel_tol=1e-11, abs_tol=1e-12).Solve()
+
+            phi_c, _ = evaluate_piola_basis("RT", "Triangle2D6", np.array([[1.0 / 3.0, 1.0 / 3.0]]))
+            max_rt_err = 0.0
+            for elem in mp_rt.Elements:
+                geom = elem.GetGeometry()
+                v0 = np.array([geom[0].X0, geom[0].Y0])
+                v1 = np.array([geom[1].X0, geom[1].Y0])
+                v2 = np.array([geom[2].X0, geom[2].Y0])
+                J = np.column_stack([v1 - v0, v2 - v0])
+                detJ = float(np.linalg.det(J))
+                xc = (v0 + v1 + v2) / 3.0
+                signs = [1.0 if geom[va].Id < geom[vb].Id else -1.0 for (va, vb) in spec.basix_facets_kratos_verts]
+                dofs = np.array([
+                    signs[e] * geom[spec.basix_to_kratos[3 + e]].GetSolutionStepValue(KM.PRESSURE)
+                    for e in range(3)
+                ])
+                q_phys = (J @ (dofs @ phi_c[0])) / detJ
+                q_ref_ex = np.array([1.5 + 0.4 * xc[0], -0.7 + 0.4 * xc[1]])
+                max_rt_err = max(max_rt_err, float(np.max(np.abs(q_phys - q_ref_ex))))
+            self.assertLess(max_rt_err, 1e-11)
+
+            # Part B: Pure BSD H(curl) N1curl
+            V_nc = dsl.FunctionSpace(mesh, family="N1curl", degree=1)
+            E, we = dsl.Coefficient(V_nc), dsl.TestFunction(V_nc)
+            E_ex = dsl.as_vector([2.0 - 0.5 * x[1], 3.0 + 0.5 * x[0]])
+            F_nc = (
+                dsl.curl(E) * dsl.curl(we) + dsl.inner(E, we)
+                - 1.0 * dsl.curl(we) - dsl.inner(E_ex, we)
+            ) * dsl.dx
+
+            model_nc = KM.Model()
+            mp_nc = model_nc.CreateModelPart("NativeN1curl")
+            mp_nc.AddNodalSolutionStepVariable(KM.TEMPERATURE)
+            props_nc = mp_nc.GetProperties()[1]
+            create_unit_square_mesh(mp_nc, 3, 3, "Triangle2D6", "SandboxElement2D6N", props_nc)
+            edge_nids_nc = {elem.GetGeometry()[k].Id for elem in mp_nc.Elements for k in spec.basix_to_kratos[3:6]}
+            for nid in edge_nids_nc:
+                mp_nc.GetNode(nid).AddDof(KM.TEMPERATURE)
+
+            form_nc = SandboxForm(F_nc, unknown=E, variables={E: KM.TEMPERATURE}, metadata={"quadrature_degree": 4})
+            form_nc.register(mp_nc, properties=props_nc)
+            self.assertEqual(form_nc.compile_stats["backend"], "native")
+            self.assertTrue(form_nc.compile_stats["needs_dof_transform"])
+
+            create_newton_raphson_strategy(mp_nc, max_iterations=5, rel_tol=1e-11, abs_tol=1e-12).Solve()
+
+            psi_c, _ = evaluate_piola_basis("N1curl", "Triangle2D6", np.array([[1.0 / 3.0, 1.0 / 3.0]]))
+            max_nc_err = 0.0
+            for elem in mp_nc.Elements:
+                geom = elem.GetGeometry()
+                v0 = np.array([geom[0].X0, geom[0].Y0])
+                v1 = np.array([geom[1].X0, geom[1].Y0])
+                v2 = np.array([geom[2].X0, geom[2].Y0])
+                J = np.column_stack([v1 - v0, v2 - v0])
+                invJT = np.linalg.inv(J).T
+                xc = (v0 + v1 + v2) / 3.0
+                signs = [1.0 if geom[va].Id < geom[vb].Id else -1.0 for (va, vb) in spec.basix_facets_kratos_verts]
+                dofs = np.array([
+                    signs[e] * geom[spec.basix_to_kratos[3 + e]].GetSolutionStepValue(KM.TEMPERATURE)
+                    for e in range(3)
+                ])
+                E_phys = invJT @ (dofs @ psi_c[0])
+                E_ref_ex = np.array([2.0 - 0.5 * xc[1], 3.0 + 0.5 * xc[0]])
+                max_nc_err = max(max_nc_err, float(np.max(np.abs(E_phys - E_ref_ex))))
+            self.assertLess(max_nc_err, 1e-11)
+
 
 if __name__ == "__main__":
     KratosUnittest.main()
