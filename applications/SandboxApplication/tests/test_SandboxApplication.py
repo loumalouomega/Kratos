@@ -15,6 +15,7 @@ from test_mpi_cache import TestCompileCacheAndRobustness
 from test_stokes_ns import TestStabilisedFlow
 from test_sympy_backend import TestSymPyBackend
 from test_sandbox_analysis import TestSandboxAnalysisAndBatch
+from test_extended_spaces import TestExtendedSpacesAndFeatures
 
 
 def AssembleTestSuites():
@@ -37,6 +38,7 @@ def AssembleTestSuites():
             TestStabilisedFlow,
             TestSymPyBackend,
             TestSandboxAnalysisAndBatch,
+            TestExtendedSpacesAndFeatures,
         ])
     )
 

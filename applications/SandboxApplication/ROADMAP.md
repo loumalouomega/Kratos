@@ -38,14 +38,11 @@ Allow users to graduate any prototyped `SandboxForm` into permanent, zero-depend
 
 ## 3. Extended Finite-Element Spaces, Integrals, and Material Models
 
-- [ ] **Mixed-order spaces**: Taylor–Hood (P2–P1, Q2–Q1) and mini-element formulations with per-sub-element node counts and DOF maps.
-- [ ] **Gauss-point history variables & `ConstitutiveLaw` hooks**:
-  - Pass per-integration-point state buffers (plastic strain, damage, internal variables) through `custom_data` so nonlinear history-dependent materials and existing Kratos `ConstitutiveLaw` instances can be called inside JIT forms.
-- [ ] **Discontinuous Galerkin (DG) & interior facet (`dS`) integrals**:
-  - Support jump/average operators across shared faces via paired element-face conditions.
-- [ ] **$H(\mathrm{div})$ / $H(\mathrm{curl})$ & higher-order ($p \ge 3$) spaces**:
-  - Support Piola mappings and edge/face orientation DOF transformations (`quadrature_permutation`).
-- [ ] **Complex-valued forms**: support `complex128` kernels for frequency-domain acoustics, electromagnetics, and modal analysis.
+- [x] **Mixed-order spaces**: Taylor–Hood (P2–P1, Q2–Q1, 3D P2–P1, Q2–Q1) and DG0 sub-elements supported via per-sub-element `basix_to_kratos` maps in `_extract_element_blocks` and explicit `SandboxDofEntry` tables (`dof_entries`) on `SandboxKernelBundle` / `SandboxElement` (verified on unstabilized P2–P1 `Triangle2D6` and Q2–Q1 `Quadrilateral2D9` Stokes in `test_extended_spaces.py` to `< 1e-10`).
+- [x] **Gauss-point history variables & `ConstitutiveLaw` hooks**: added `SandboxElementState` (`custom_utilities/kernel_abi.h`) passed through `custom_data`, per-element `mCommittedState`/`mTrialState` buffers with `InitializeSolutionStep`/`FinalizeSolutionStep` commit lifecycle, automatic cloning and initialization of `Properties[CONSTITUTIVE_LAW]` per Gauss point, and `Serializer` round-trip persistence (verified in C++ GTest `SandboxElement_GaussPointStateLifecycleAndSerialization` and Python `test_gauss_point_state_and_constitutive_law_hook`).
+- [x] **Discontinuous Galerkin (DG) & interior facet (`dS`) integrals**: added paired `cell+`/`cell-` support in `SandboxCondition::SetInteriorFacetParents` / `CalculateInteriorFacetAll`, `PackInteriorFacetCoefficients`, FFCx `offsets[2..3]` parsing, and coordinate-matched `link_interior_facet_conditions` computing Basix `quadrature_permutation[2]` for both CG and unshared-node DG meshes (verified on quadratic DG2 SIPG Poisson in `test_dg_sipg_poisson_interior_facets` to `< 1e-10`).
+- [x] **$H(\mathrm{div})$ / $H(\mathrm{curl})$ & higher-order ($p \ge 3$) spaces**: added per-element `SandboxElement::SetDofTransform(signs, perm, cell_perm)` with selective `apply_dof_transform` coefficient handling, `needs_facet_permutations` forwarding, and `apply_edge_dof_orientations` for `RT1` and `N1curl` edge DOFs on `Triangle2D6` (verified in C++ GTest `SandboxElement_DofTransformSignAndPerm` and Python `test_hdiv_rt1_and_hcurl_n1curl_mixed_orientation` to `< 1e-11`).
+- [x] **Complex-valued forms**: added `SandboxTabulateTensorComplex128` ABI, `scalar_type="complex128"` FFCx compilation, interleaved `(re_var, im_var)` variable/constant packing, and real $2 \times 2$ block assembly `[[Re J, -Im J], [Im J, Re J]]` / `[-Re F, -Im F]` in `SandboxElement` and `SandboxCondition` (verified on damped Helmholtz with complex absorbing Robin BC `ds(1)` in `test_complex128_helmholtz_with_absorbing_robin_bc` to `< 1e-11`).
 
 ---
 

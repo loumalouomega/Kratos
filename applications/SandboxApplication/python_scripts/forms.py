@@ -9,8 +9,10 @@ import KratosMultiphysics.SandboxApplication as Sandbox
 
 from .geometry_maps import (
     GeometryMapSpec,
+    apply_edge_dof_orientations,
     build_facet_lookup,
     link_boundary_conditions,
+    link_interior_facet_conditions,
 )
 
 
@@ -26,6 +28,10 @@ class SandboxForm:
         jacobian_form=None,
         metadata: Optional[Dict[str, Any]] = None,
         use_current_coordinates: bool = False,
+        scalar_type: str = "float64",
+        num_gauss_points: int = 0,
+        state_stride: int = 0,
+        use_constitutive_law: bool = False,
         backend: str = "ffcx",
         cache_dir: Optional[Path] = None,
         name: str = "",
@@ -37,6 +43,10 @@ class SandboxForm:
         self.jacobian_form = jacobian_form
         self.metadata = dict(metadata or {})
         self.use_current_coordinates = use_current_coordinates
+        self.scalar_type = scalar_type
+        self.num_gauss_points = num_gauss_points
+        self.state_stride = state_stride
+        self.use_constitutive_law = use_constitutive_law
         self.backend = backend.lower()
         self.cache_dir = cache_dir
         self.name = name
@@ -59,6 +69,10 @@ class SandboxForm:
                 J=self.jacobian_form,
                 metadata=self.metadata or None,
                 use_current_coordinates=self.use_current_coordinates,
+                scalar_type=self.scalar_type,
+                num_gauss_points=self.num_gauss_points,
+                state_stride=self.state_stride,
+                use_constitutive_law=self.use_constitutive_law,
                 cache_dir=self.cache_dir,
                 data_communicator=data_communicator,
                 form_name=self.name,
@@ -102,9 +116,13 @@ class SandboxForm:
         element_name: Optional[str] = None,
         condition_name: Optional[str] = None,
         boundary_sub_model_parts: Optional[Dict[int, Any]] = None,
+        link_interior_facets: Optional[bool] = None,
+        interior_facet_subdomain_id: int = -1,
+        apply_edge_orientations: Optional[bool] = None,
     ) -> int:
         """Compile, register in KernelRegistry, attach kernel metadata to Properties,
-        register optional element/condition name aliases, and link any ds conditions.
+        register optional element/condition name aliases, link ds/dS conditions,
+        and apply H(div)/H(curl) edge DOF orientations when needed.
         """
         data_comm = model_part.GetCommunicator().GetDataCommunicator()
         if self.kernel_id < 0 or not Sandbox.KernelRegistry.has(self.kernel_id):
@@ -124,10 +142,14 @@ class SandboxForm:
         if properties is not None:
             properties.SetValue(Sandbox.SANDBOX_KERNEL_ID, self.kernel_id)
             properties.SetValue(Sandbox.SANDBOX_KERNEL_KEY, self.bundle.key)
+            target_props = properties
         else:
+            target_props = None
             for prop in model_part.Properties:
                 prop.SetValue(Sandbox.SANDBOX_KERNEL_ID, self.kernel_id)
                 prop.SetValue(Sandbox.SANDBOX_KERNEL_KEY, self.bundle.key)
+                if target_props is None:
+                    target_props = prop
 
         if boundary_sub_model_parts:
             lookup = build_facet_lookup(model_part, self.geometry_spec)
@@ -139,5 +161,26 @@ class SandboxForm:
                     subdomain_id=int(tag),
                     facet_lookup=lookup,
                 )
+
+        should_link_dS = (
+            self.compile_stats.get("has_interior_facets", False)
+            if link_interior_facets is None
+            else bool(link_interior_facets)
+        )
+        if should_link_dS and target_props is not None:
+            link_interior_facet_conditions(
+                model_part=model_part,
+                spec=self.geometry_spec,
+                properties=target_props,
+                subdomain_id=int(interior_facet_subdomain_id),
+            )
+
+        should_orient_edges = (
+            self.compile_stats.get("needs_dof_transform", False)
+            if apply_edge_orientations is None
+            else bool(apply_edge_orientations)
+        )
+        if should_orient_edges:
+            apply_edge_dof_orientations(model_part, self.geometry_spec)
 
         return self.kernel_id
