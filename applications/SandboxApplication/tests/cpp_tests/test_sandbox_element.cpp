@@ -1,0 +1,428 @@
+//    |  /           |
+//    ' /   __| _` | __|  _ \   __|
+//    . \  |   (   | |   (   |\__ `
+//   _|\_\_|  \__,_|\__|\___/ ____/
+//                   Multi-Physics
+//
+//  License:         BSD License
+//                   Kratos default license: kratos/license.txt
+//
+//  Main authors:    SandboxApplication contributors
+//
+
+// System includes
+#include <cmath>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+// Project includes
+#include "containers/model.h"
+#include "includes/stream_serializer.h"
+#include "includes/variables.h"
+#include "utilities/parallel_utilities.h"
+
+// Application includes
+#include "custom_conditions/sandbox_condition.h"
+#include "custom_elements/sandbox_element.h"
+#include "custom_utilities/kernel_abi.h"
+#include "custom_utilities/kernel_bundle.h"
+#include "custom_utilities/kernel_registry.h"
+#include "sandbox_application_variables.h"
+#include "sandbox_fast_suite.h"
+
+namespace Kratos::Testing {
+
+namespace {
+
+// Hand-written C P1 Poisson kernel for 2D Triangle (w[0..2]=u, c[0]=k, c[1]=f).
+extern "C" void TestPoisson2D3NResidual(
+    double* A, const double* w, const double* c, const double* coords,
+    const int* /*entity_local_index*/, const std::uint8_t* /*perm*/, void* /*custom*/)
+{
+    const double x0 = coords[0], y0 = coords[1];
+    const double x1 = coords[3], y1 = coords[4];
+    const double x2 = coords[6], y2 = coords[7];
+    const double detJ = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
+    const double area = 0.5 * std::abs(detJ);
+    const double inv = 1.0 / detJ;
+    const double dNdx[3] = {(y1 - y2) * inv, (y2 - y0) * inv, (y0 - y1) * inv};
+    const double dNdy[3] = {(x2 - x1) * inv, (x0 - x2) * inv, (x1 - x0) * inv};
+    const double k = c[0], f = c[1];
+    const double dudx = w[0] * dNdx[0] + w[1] * dNdx[1] + w[2] * dNdx[2];
+    const double dudy = w[0] * dNdy[0] + w[1] * dNdy[1] + w[2] * dNdy[2];
+    for (int i = 0; i < 3; ++i) {
+        A[i] += area * (k * (dudx * dNdx[i] + dudy * dNdy[i]) - f / 3.0);
+    }
+}
+
+extern "C" void TestPoisson2D3NJacobian(
+    double* A, const double* /*w*/, const double* c, const double* coords,
+    const int* /*entity_local_index*/, const std::uint8_t* /*perm*/, void* /*custom*/)
+{
+    const double x0 = coords[0], y0 = coords[1];
+    const double x1 = coords[3], y1 = coords[4];
+    const double x2 = coords[6], y2 = coords[7];
+    const double detJ = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
+    const double area = 0.5 * std::abs(detJ);
+    const double inv = 1.0 / detJ;
+    const double dNdx[3] = {(y1 - y2) * inv, (y2 - y0) * inv, (y0 - y1) * inv};
+    const double dNdy[3] = {(x2 - x1) * inv, (x0 - x2) * inv, (x1 - x0) * inv};
+    const double k = c[0];
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            A[3 * i + j] += area * k * (dNdx[i] * dNdx[j] + dNdy[i] * dNdy[j]);
+        }
+    }
+}
+
+// Hand-written C P1 Neumann facet kernel for 2D Triangle: F_ds = -\int g * v ds
+// Basix triangle facets: 0:[1,2], 1:[0,2], 2:[0,1]. c[0] = g.
+extern "C" void TestNeumann2D3NResidual(
+    double* A, const double* /*w*/, const double* c, const double* coords,
+    const int* entity_local_index, const std::uint8_t* /*perm*/, void* /*custom*/)
+{
+    static constexpr int kFacetVerts[3][2] = {{1, 2}, {0, 2}, {0, 1}};
+    const int fidx = entity_local_index[0];
+    const int v0 = kFacetVerts[fidx][0];
+    const int v1 = kFacetVerts[fidx][1];
+    const double dx = coords[3 * v1 + 0] - coords[3 * v0 + 0];
+    const double dy = coords[3 * v1 + 1] - coords[3 * v0 + 1];
+    const double len = std::sqrt(dx * dx + dy * dy);
+    const double g = c[0];
+    A[v0] += -0.5 * g * len;
+    A[v1] += -0.5 * g * len;
+}
+
+// Hand-written C P1 Poisson Jacobian kernel for 3D Tetrahedron (c[0] = k).
+extern "C" void TestPoisson3D4NJacobian(
+    double* A, const double* /*w*/, const double* c, const double* coords,
+    const int* /*entity_local_index*/, const std::uint8_t* /*perm*/, void* /*custom*/)
+{
+    // Reference gradients: dN0=(-1,-1,-1), dN1=(1,0,0), dN2=(0,1,0), dN3=(0,0,1)
+    double J[3][3];
+    for (int col = 0; col < 3; ++col) {
+        J[0][col] = coords[3 * (col + 1) + 0] - coords[0];
+        J[1][col] = coords[3 * (col + 1) + 1] - coords[1];
+        J[2][col] = coords[3 * (col + 1) + 2] - coords[2];
+    }
+    const double detJ =
+        J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) -
+        J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0]) +
+        J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
+    const double vol = std::abs(detJ) / 6.0;
+    const double inv = 1.0 / detJ;
+
+    // invJ^T columns give physical gradients of N1, N2, N3
+    double invJT[3][3];
+    invJT[0][0] =  (J[1][1] * J[2][2] - J[1][2] * J[2][1]) * inv;
+    invJT[1][0] = -(J[1][0] * J[2][2] - J[1][2] * J[2][0]) * inv;
+    invJT[2][0] =  (J[1][0] * J[2][1] - J[1][1] * J[2][0]) * inv;
+    invJT[0][1] = -(J[0][1] * J[2][2] - J[0][2] * J[2][1]) * inv;
+    invJT[1][1] =  (J[0][0] * J[2][2] - J[0][2] * J[2][0]) * inv;
+    invJT[2][1] = -(J[0][0] * J[2][1] - J[0][1] * J[2][0]) * inv;
+    invJT[0][2] =  (J[0][1] * J[1][2] - J[0][2] * J[1][1]) * inv;
+    invJT[1][2] = -(J[0][0] * J[1][2] - J[0][2] * J[1][0]) * inv;
+    invJT[2][2] =  (J[0][0] * J[1][1] - J[0][1] * J[1][0]) * inv;
+
+    double dN[4][3];
+    for (int d = 0; d < 3; ++d) {
+        dN[1][d] = invJT[d][0];
+        dN[2][d] = invJT[d][1];
+        dN[3][d] = invJT[d][2];
+        dN[0][d] = -(dN[1][d] + dN[2][d] + dN[3][d]);
+    }
+    const double k = c[0];
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            const double dot = dN[i][0] * dN[j][0] + dN[i][1] * dN[j][1] + dN[i][2] * dN[j][2];
+            A[4 * i + j] += vol * k * dot;
+        }
+    }
+}
+
+std::shared_ptr<SandboxKernelBundle> MakePoisson2D3NBundle(const std::string& rKey)
+{
+    auto p_bundle = std::make_shared<SandboxKernelBundle>();
+    p_bundle->key = rKey;
+    p_bundle->geometry_name = "Triangle2D3";
+    p_bundle->num_nodes = 3;
+    p_bundle->num_dofs = 3;
+    p_bundle->dof_vars = {&TEMPERATURE};
+    p_bundle->geom_basix_to_kratos = {0, 1, 2};
+    p_bundle->ufc_to_kratos_dof = {0, 1, 2};
+    p_bundle->cell_residual_fn = &TestPoisson2D3NResidual;
+    p_bundle->cell_jacobian_fn = &TestPoisson2D3NJacobian;
+
+    // Residual inputs: w = [u0, u1, u2], c = [CONDUCTIVITY, HEAT_FLUX]
+    SandboxCoeffBlock u_block;
+    u_block.scalar_vars = {&TEMPERATURE};
+    u_block.basix_to_kratos = {0, 1, 2};
+    SandboxCoeffBinding u_bind;
+    u_bind.source = SandboxCoeffSource::NodalHistorical;
+    u_bind.buffer_step = 0;
+    u_bind.w_offset = 0;
+    u_bind.blocks = {u_block};
+
+    SandboxConstBinding k_bind;
+    k_bind.source = SandboxConstSource::Properties;
+    k_bind.value_type = SandboxConstValueType::Double;
+    k_bind.p_double_var = &CONDUCTIVITY;
+    k_bind.var_name = "CONDUCTIVITY";
+    k_bind.c_offset = 0;
+    k_bind.size = 1;
+
+    SandboxConstBinding f_bind;
+    f_bind.source = SandboxConstSource::Properties;
+    f_bind.value_type = SandboxConstValueType::Double;
+    f_bind.p_double_var = &HEAT_FLUX;
+    f_bind.var_name = "HEAT_FLUX";
+    f_bind.c_offset = 1;
+    f_bind.size = 1;
+
+    p_bundle->cell_residual_inputs.num_w = 3;
+    p_bundle->cell_residual_inputs.num_c = 2;
+    p_bundle->cell_residual_inputs.coeffs = {u_bind};
+    p_bundle->cell_residual_inputs.constants = {k_bind, f_bind};
+
+    // Jacobian inputs: only c[0] = CONDUCTIVITY
+    p_bundle->cell_jacobian_inputs.num_w = 0;
+    p_bundle->cell_jacobian_inputs.num_c = 1;
+    p_bundle->cell_jacobian_inputs.constants = {k_bind};
+
+    // Facet Neumann kernel: c[0] = FACE_HEAT_FLUX
+    SandboxFacetKernelPair facet;
+    facet.subdomain_id = -1;
+    facet.residual_fn = &TestNeumann2D3NResidual;
+    facet.jacobian_fn = nullptr;
+    SandboxConstBinding g_bind;
+    g_bind.source = SandboxConstSource::Properties;
+    g_bind.value_type = SandboxConstValueType::Double;
+    g_bind.p_double_var = &FACE_HEAT_FLUX;
+    g_bind.var_name = "FACE_HEAT_FLUX";
+    g_bind.c_offset = 0;
+    g_bind.size = 1;
+    facet.residual_inputs.num_c = 1;
+    facet.residual_inputs.constants = {g_bind};
+    p_bundle->facet_kernels[-1] = facet;
+
+    return p_bundle;
+}
+
+} // anonymous namespace
+
+KRATOS_TEST_CASE_IN_SUITE(SandboxElement_Poisson2D3NAnalyticStiffnessAndResidual, KratosSandboxFastSuite)
+{
+    Model model;
+    auto& r_mp = model.CreateModelPart("Test2D", 2);
+    r_mp.AddNodalSolutionStepVariable(TEMPERATURE);
+
+    auto p_n1 = r_mp.CreateNewNode(1, 0.0, 0.0, 0.0);
+    auto p_n2 = r_mp.CreateNewNode(2, 1.0, 0.0, 0.0);
+    auto p_n3 = r_mp.CreateNewNode(3, 0.0, 1.0, 0.0);
+    for (auto& r_node : r_mp.Nodes()) {
+        r_node.AddDof(TEMPERATURE);
+    }
+    p_n1->FastGetSolutionStepValue(TEMPERATURE) = 1.0;
+    p_n2->FastGetSolutionStepValue(TEMPERATURE) = 2.0;
+    p_n3->FastGetSolutionStepValue(TEMPERATURE) = 4.0;
+
+    auto p_props = r_mp.CreateNewProperties(1);
+    const double k = 2.0;
+    const double f = 6.0;
+    p_props->SetValue(CONDUCTIVITY, k);
+    p_props->SetValue(HEAT_FLUX, f);
+    p_props->SetValue(FACE_HEAT_FLUX, 3.0);
+
+    const int kid = KernelRegistry::Instance().Register(MakePoisson2D3NBundle("cpp_test_poisson_2d3n"));
+    p_props->SetValue(SANDBOX_KERNEL_ID, kid);
+    p_props->SetValue(SANDBOX_KERNEL_KEY, std::string("cpp_test_poisson_2d3n"));
+
+    auto p_elem = r_mp.CreateNewElement("SandboxElement2D3N", 1, {1, 2, 3}, p_props);
+    p_elem->Initialize(r_mp.GetProcessInfo());
+    KRATOS_EXPECT_EQ(p_elem->Check(r_mp.GetProcessInfo()), 0);
+
+    Matrix lhs;
+    Vector rhs;
+    p_elem->CalculateLocalSystem(lhs, rhs, r_mp.GetProcessInfo());
+
+    // Analytic P1 stiffness on unit right triangle with k = 2.0:
+    // K = 2 * [[1, -0.5, -0.5], [-0.5, 0.5, 0], [-0.5, 0, 0.5]]
+    Matrix expected_lhs(3, 3, 0.0);
+    expected_lhs(0, 0) =  2.0; expected_lhs(0, 1) = -1.0; expected_lhs(0, 2) = -1.0;
+    expected_lhs(1, 0) = -1.0; expected_lhs(1, 1) =  1.0; expected_lhs(1, 2) =  0.0;
+    expected_lhs(2, 0) = -1.0; expected_lhs(2, 1) =  0.0; expected_lhs(2, 2) =  1.0;
+    KRATOS_EXPECT_MATRIX_NEAR(lhs, expected_lhs, 1e-12);
+
+    // Analytic RHS = f_ext - K * u, where area = 0.5, f = 6 => f_ext = [1, 1, 1]
+    // u = [1, 2, 4] => K*u = [-4, 1, 3] => RHS = [5, 0, -2]
+    Vector expected_rhs(3);
+    expected_rhs[0] = 5.0;
+    expected_rhs[1] = 0.0;
+    expected_rhs[2] = -2.0;
+    KRATOS_EXPECT_VECTOR_NEAR(rhs, expected_rhs, 1e-12);
+
+    // Check EquationIdVector and GetDofList sizes
+    Element::EquationIdVectorType eq_ids;
+    Element::DofsVectorType dofs;
+    p_elem->EquationIdVector(eq_ids, r_mp.GetProcessInfo());
+    p_elem->GetDofList(dofs, r_mp.GetProcessInfo());
+    KRATOS_EXPECT_EQ(eq_ids.size(), 3u);
+    KRATOS_EXPECT_EQ(dofs.size(), 3u);
+
+    // Check SandboxCondition Neumann on hypotenuse facet 0 (vertices 1, 2 -> nodes 2, 3, len = sqrt(2))
+    auto p_cond = r_mp.CreateNewCondition("SandboxCondition2D2N", 1, std::vector<ModelPart::IndexType>{2, 3}, p_props);
+    auto p_sc = Kratos::dynamic_pointer_cast<SandboxCondition>(p_cond);
+    KRATOS_EXPECT_NE(p_sc, nullptr);
+    p_sc->SetParentElement(p_elem, 0, -1);
+    p_sc->Initialize(r_mp.GetProcessInfo());
+    KRATOS_EXPECT_EQ(p_sc->Check(r_mp.GetProcessInfo()), 0);
+
+    Matrix cond_lhs;
+    Vector cond_rhs;
+    p_sc->CalculateLocalSystem(cond_lhs, cond_rhs, r_mp.GetProcessInfo());
+    const double expected_flux = 0.5 * 3.0 * std::sqrt(2.0);
+    KRATOS_EXPECT_NEAR(cond_rhs[0], 0.0, 1e-12);
+    KRATOS_EXPECT_NEAR(cond_rhs[1], expected_flux, 1e-12);
+    KRATOS_EXPECT_NEAR(cond_rhs[2], expected_flux, 1e-12);
+}
+
+KRATOS_TEST_CASE_IN_SUITE(SandboxElement_Poisson3D4NAnalyticStiffness, KratosSandboxFastSuite)
+{
+    Model model;
+    auto& r_mp = model.CreateModelPart("Test3D", 2);
+    r_mp.AddNodalSolutionStepVariable(TEMPERATURE);
+
+    r_mp.CreateNewNode(1, 0.0, 0.0, 0.0);
+    r_mp.CreateNewNode(2, 1.0, 0.0, 0.0);
+    r_mp.CreateNewNode(3, 0.0, 1.0, 0.0);
+    r_mp.CreateNewNode(4, 0.0, 0.0, 1.0);
+    for (auto& r_node : r_mp.Nodes()) {
+        r_node.AddDof(TEMPERATURE);
+    }
+
+    auto p_bundle = std::make_shared<SandboxKernelBundle>();
+    p_bundle->key = "cpp_test_poisson_3d4n";
+    p_bundle->geometry_name = "Tetrahedra3D4";
+    p_bundle->num_nodes = 4;
+    p_bundle->num_dofs = 4;
+    p_bundle->dof_vars = {&TEMPERATURE};
+    p_bundle->geom_basix_to_kratos = {0, 1, 2, 3};
+    p_bundle->ufc_to_kratos_dof = {0, 1, 2, 3};
+    p_bundle->cell_jacobian_fn = &TestPoisson3D4NJacobian;
+
+    SandboxConstBinding k_bind;
+    k_bind.source = SandboxConstSource::Properties;
+    k_bind.value_type = SandboxConstValueType::Double;
+    k_bind.p_double_var = &CONDUCTIVITY;
+    k_bind.var_name = "CONDUCTIVITY";
+    k_bind.c_offset = 0;
+    k_bind.size = 1;
+    p_bundle->cell_jacobian_inputs.num_c = 1;
+    p_bundle->cell_jacobian_inputs.constants = {k_bind};
+
+    const int kid = KernelRegistry::Instance().Register(p_bundle);
+    auto p_props = r_mp.CreateNewProperties(1);
+    p_props->SetValue(CONDUCTIVITY, 6.0);
+    p_props->SetValue(SANDBOX_KERNEL_ID, kid);
+
+    auto p_elem = r_mp.CreateNewElement("SandboxElement3D4N", 1, {1, 2, 3, 4}, p_props);
+    p_elem->Initialize(r_mp.GetProcessInfo());
+    KRATOS_EXPECT_EQ(p_elem->Check(r_mp.GetProcessInfo()), 0);
+
+    Matrix lhs;
+    p_elem->CalculateLeftHandSide(lhs, r_mp.GetProcessInfo());
+
+    // vol = 1/6, k = 6 => vol * k = 1.0
+    // dN = [(-1,-1,-1), (1,0,0), (0,1,0), (0,0,1)]
+    Matrix expected(4, 4, 0.0);
+    expected(0, 0) =  3.0; expected(0, 1) = -1.0; expected(0, 2) = -1.0; expected(0, 3) = -1.0;
+    expected(1, 0) = -1.0; expected(1, 1) =  1.0;
+    expected(2, 0) = -1.0; expected(2, 2) =  1.0;
+    expected(3, 0) = -1.0; expected(3, 3) =  1.0;
+    KRATOS_EXPECT_MATRIX_NEAR(lhs, expected, 1e-12);
+}
+
+KRATOS_TEST_CASE_IN_SUITE(SandboxElement_OpenMPThreadSafety, KratosSandboxFastSuite)
+{
+    Model model;
+    auto& r_mp = model.CreateModelPart("ParallelTest", 2);
+    r_mp.AddNodalSolutionStepVariable(TEMPERATURE);
+
+    constexpr std::size_t n_elems = 200;
+    auto p_props = r_mp.CreateNewProperties(1);
+    p_props->SetValue(CONDUCTIVITY, 1.5);
+    p_props->SetValue(HEAT_FLUX, 3.0);
+
+    const int kid = KernelRegistry::Instance().Register(MakePoisson2D3NBundle("cpp_test_parallel_2d3n"));
+    p_props->SetValue(SANDBOX_KERNEL_ID, kid);
+
+    for (std::size_t e = 0; e < n_elems; ++e) {
+        const std::size_t base = 3 * e + 1;
+        auto p1 = r_mp.CreateNewNode(base + 0, 0.0, 0.0, 0.0);
+        auto p2 = r_mp.CreateNewNode(base + 1, 1.0, 0.0, 0.0);
+        auto p3 = r_mp.CreateNewNode(base + 2, 0.0, 1.0, 0.0);
+        p1->AddDof(TEMPERATURE);
+        p2->AddDof(TEMPERATURE);
+        p3->AddDof(TEMPERATURE);
+        p1->FastGetSolutionStepValue(TEMPERATURE) = static_cast<double>(e);
+        p2->FastGetSolutionStepValue(TEMPERATURE) = static_cast<double>(e + 1);
+        p3->FastGetSolutionStepValue(TEMPERATURE) = static_cast<double>(e + 2);
+        r_mp.CreateNewElement("SandboxElement2D3N", e + 1, {base, base + 1, base + 2}, p_props);
+    }
+
+    const auto& r_pi = r_mp.GetProcessInfo();
+    std::vector<double> diag_sums(n_elems, 0.0);
+    std::vector<double> rhs_sums(n_elems, 0.0);
+
+    IndexPartition<std::size_t>(n_elems).for_each([&](std::size_t i) {
+        auto it = r_mp.ElementsBegin() + i;
+        Matrix lhs;
+        Vector rhs;
+        it->CalculateLocalSystem(lhs, rhs, r_pi);
+        diag_sums[i] = lhs(0, 0) + lhs(1, 1) + lhs(2, 2);
+        rhs_sums[i] = rhs[0] + rhs[1] + rhs[2];
+    });
+
+    // For every element: trace(K) = 1.5 * (1 + 0.5 + 0.5) = 3.0; sum(RHS) = area * f = 0.5 * 3.0 = 1.5
+    for (std::size_t i = 0; i < n_elems; ++i) {
+        KRATOS_EXPECT_NEAR(diag_sums[i], 3.0, 1e-12);
+        KRATOS_EXPECT_NEAR(rhs_sums[i], 1.5, 1e-12);
+    }
+}
+
+KRATOS_TEST_CASE_IN_SUITE(SandboxElement_SerializerRoundTrip, KratosSandboxFastSuite)
+{
+    Model model;
+    auto& r_mp = model.CreateModelPart("SavePart", 2);
+    r_mp.AddNodalSolutionStepVariable(TEMPERATURE);
+    r_mp.CreateNewNode(1, 0.0, 0.0, 0.0)->AddDof(TEMPERATURE);
+    r_mp.CreateNewNode(2, 1.0, 0.0, 0.0)->AddDof(TEMPERATURE);
+    r_mp.CreateNewNode(3, 0.0, 1.0, 0.0)->AddDof(TEMPERATURE);
+
+    auto p_props = r_mp.CreateNewProperties(1);
+    p_props->SetValue(CONDUCTIVITY, 2.0);
+    p_props->SetValue(HEAT_FLUX, 6.0);
+    const int kid = KernelRegistry::Instance().Register(MakePoisson2D3NBundle("cpp_test_serial_2d3n"));
+    p_props->SetValue(SANDBOX_KERNEL_ID, kid);
+    p_props->SetValue(SANDBOX_KERNEL_KEY, std::string("cpp_test_serial_2d3n"));
+
+    auto p_elem = r_mp.CreateNewElement("SandboxElement2D3N", 1, {1, 2, 3}, p_props);
+    p_elem->Initialize(r_mp.GetProcessInfo());
+
+    StreamSerializer serializer;
+    serializer.save("ModelPart", r_mp);
+
+    Model loaded_model;
+    auto& r_loaded = loaded_model.CreateModelPart("SavePart", 2);
+    serializer.load("ModelPart", r_loaded);
+
+    KRATOS_EXPECT_EQ(r_loaded.NumberOfElements(), 1u);
+    Matrix lhs;
+    Vector rhs;
+    r_loaded.Elements().begin()->CalculateLocalSystem(lhs, rhs, r_loaded.GetProcessInfo());
+    KRATOS_EXPECT_NEAR(lhs(0, 0), 2.0, 1e-12);
+    KRATOS_EXPECT_NEAR(rhs[0], 1.0, 1e-12);
+}
+
+} // namespace Kratos::Testing

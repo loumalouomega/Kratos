@@ -3,6 +3,7 @@ import KratosMultiphysics.SandboxApplication  # noqa: F401
 import KratosMultiphysics.KratosUnittest as KratosUnittest
 
 from generalTests import TestSandboxApplicationImport
+from test_compare_laplacian import TestCompareLaplacian
 
 
 def AssembleTestSuites():
@@ -13,6 +14,7 @@ def AssembleTestSuites():
     small_suite.addTests(
         KratosUnittest.TestLoader().loadTestsFromTestCases([
             TestSandboxApplicationImport,
+            TestCompareLaplacian,
         ])
     )
 

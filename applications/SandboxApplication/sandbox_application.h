@@ -20,6 +20,8 @@
 
 // Project includes
 #include "includes/kratos_application.h"
+#include "custom_conditions/sandbox_condition.h"
+#include "custom_elements/sandbox_element.h"
 
 
 namespace Kratos {
@@ -171,8 +173,23 @@ private:
     ///@name Member Variables
     ///@{
 
-    // const Elem2D   mElem2D;
-    // const Elem3D   mElem3D;
+    // Cell elements (8 supported geometries)
+    const SandboxElement mSandboxElement2D3N;
+    const SandboxElement mSandboxElement2D6N;
+    const SandboxElement mSandboxElement3D4N;
+    const SandboxElement mSandboxElement3D10N;
+    const SandboxElement mSandboxElement2D4N;
+    const SandboxElement mSandboxElement2D9N;
+    const SandboxElement mSandboxElement3D8N;
+    const SandboxElement mSandboxElement3D27N;
+
+    // Boundary conditions (6 supported facet geometries)
+    const SandboxCondition mSandboxCondition2D2N;
+    const SandboxCondition mSandboxCondition2D3N;
+    const SandboxCondition mSandboxCondition3D3N;
+    const SandboxCondition mSandboxCondition3D6N;
+    const SandboxCondition mSandboxCondition3D4N;
+    const SandboxCondition mSandboxCondition3D9N;
 
     ///@}
     ///@name Private Operators
