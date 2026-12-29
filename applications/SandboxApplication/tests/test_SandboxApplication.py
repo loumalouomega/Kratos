@@ -7,6 +7,7 @@ from test_compare_laplacian import TestCompareLaplacian
 from test_permutations import TestGeometryPermutations
 from test_poisson_mms import TestPoissonMMS
 from test_elasticity import TestLinearElasticity
+from test_nonlinear_tangent import TestNonlinearTangentAndNewton
 
 
 def AssembleTestSuites():
@@ -21,6 +22,7 @@ def AssembleTestSuites():
             TestGeometryPermutations,
             TestPoissonMMS,
             TestLinearElasticity,
+            TestNonlinearTangentAndNewton,
         ])
     )
 
