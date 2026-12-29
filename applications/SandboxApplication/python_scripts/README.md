@@ -1,16 +1,22 @@
 # Python Scripts
 
-High-level Python front end, JIT compilation backends, geometry permutation maps, compile cache, and convenience mesh/solver utilities.
+High-level Python front end, pure BSD-3-Clause native DSL & compiler, optional FEniCSx fallback, standalone C++ exporter, geometry maps, compile cache, and `AnalysisStage` / solver integration.
 
 | File | Purpose |
 | :--- | :--- |
-| `forms.py` | User-facing `SandboxForm` class (`compile()`, `register()`, alias registration, `Properties` attachment, automatic `ds` facet linking). |
-| `ffcx_backend.py` | Lazy-imported UFL / FFCx / Basix compiler (`compile_ufl_form_to_bundle`): pre-FFCx form-signature cache, C codegen & `ufcx_form`/`ufcx_integral` parsing, mixed/vector/scalar DOF mapping, `SandboxKernelBundle` construction. |
-| `sympy_backend.py` | BSD-only SymPy fallback backend (`SymPyFormSpec`, `compile_sympy_form_to_bundle`): quadrature-point differentiation + CSE + C99 codegen emitting the identical `SandboxTabulateTensorFloat64` ABI with zero FEniCSx imports. |
-| `geometry_maps.py` | Verified Kratos↔Basix node & facet permutation tables (`GEOMETRY_SPECS`) for all 8 geometries, plus `build_facet_lookup()` and `link_boundary_conditions()`. |
-| `compile_cache.py` | Content-addressed SHA-256 C compile cache (`compile_c_library`), `0700` directory permissions, `fcntl.flock` locking, MPI rank-0 compile + `Barrier()`, SHA-256 verification prior to `dlopen`, and `SandboxCompileError` diagnostics. |
+| `dsl.py` | Pure BSD-3-Clause UFL-like variational DSL (`Mesh`, `FunctionSpace`, `MixedFunctionSpace`, `Coefficient`, `TestFunction`, `TrialFunction`, `Constant`, `split`, `SpatialCoordinate`, `FacetNormal`, `CellDiameter`, tensor/calculus operators, `dx`, `ds(tag)`, `Form`, `derivative`) with canonical SHA-256 signatures and zero FEniCSx imports. |
+| `native_backend.py` | Primary pure BSD-3-Clause pointwise variational compiler (`compile_native_form_to_bundle`): single-Gauss-point differentiation + SymPy CSE + C99 quadrature loops, Nanson's formula for `ds(tag)` & `FacetNormal`, all 8 geometries, mixed & Taylor–Hood spaces, pre-SymPy SHA-256 metadata cache, and `export_cpp` metadata. |
+| `reference_elements.py` | Pure BSD-3-Clause exact Lagrange shape functions, local gradients, cell quadrature rules, and Nanson-ready exterior facet quadrature tables for all 8 Kratos geometries (zero Basix dependency). |
+| `forms.py` | User-facing `SandboxForm` class (`backend="auto"` dispatching `dsl.Form` → `"native"`, `SymPyFormSpec` → `"sympy"`, `ufl.Form` → `"ffcx"`; `compile()`, `register()`, alias registration, `ds`/`dS` facet linking, `RT1`/`N1curl` orientation transforms, `export_cpp()`, `export_templated_cpp()`). |
+| `ffcx_backend.py` | Optional lazy-imported UFL / FFCx / Basix fallback compiler (`compile_ufl_form_to_bundle`): pre-FFCx form-signature cache, C codegen & `ufcx_form`/`ufcx_integral` parsing, mixed-order / DG `dS` / `RT1` / `N1curl` / `complex128` support, `SandboxKernelBundle` construction. |
+| `sympy_backend.py` | Pure BSD-3-Clause declarative `SymPyFormSpec` front end (`compile_sympy_form_to_bundle` delegates to `dsl` + `native_backend` for all 8 geometries; feeds `export_cpp(mode="sympy_gauss")`). |
+| `cpp_exporter.py` | Standalone zero-dependency Kratos C++20 `Element` / `Condition` code generator (`export_form_to_cpp`, `export_templated_forms_to_cpp`) supporting `"kernel"`, Kratos-classic `"sympy_gauss"`, and multi-geometry templated `<TDim, TNumNodes>` modes plus `CMakeLists.txt`, `registration_snippet.inc`, and GTest generation. |
+| `geometry_maps.py` | Verified Kratos↔Basix node & facet permutation tables (`GEOMETRY_SPECS`) for all 8 geometries, plus `build_facet_lookup()`, `link_boundary_conditions()`, `link_interior_facet_conditions()`, and `compute_edge_orientation_transforms()`. |
+| `compile_cache.py` | Cross-platform content-addressed SHA-256 C compile cache (`compile_c_library`, Linux GCC/Clang `.so`, macOS Apple Clang `.dylib`, Windows MSVC `cl.exe` `.dll`), `0700` POSIX permissions, `fcntl.flock` / `msvcrt.locking`, MPI rank-0 compile + `Barrier()`, SHA-256 verification prior to load, and `SandboxCompileError` diagnostics. |
+| `sandbox_solver.py` | `PythonSolver` subclass (`SandboxSolver`) integrating `SandboxForm` compilation/registration with Kratos `ProjectParameters.json`. |
+| `sandbox_analysis.py` | `AnalysisStage` subclass (`SandboxAnalysis`) driving standard Kratos JSON-configured simulations with `SandboxSolver`. |
 | `problem.py` | Convenience helpers: `create_newton_raphson_strategy()`, `create_unit_square_mesh()`, `create_unit_cube_mesh()` (all 8 geometries). |
-| `reference_backend.py` | Pure NumPy/Basix single-element reference evaluator used exclusively by unit tests. |
+| `reference_backend.py` | Pure BSD-3-Clause NumPy single-element reference evaluator (backed by `reference_elements.py`, zero Basix dependency) used by unit tests. |
 
 ## Full Documentation
 

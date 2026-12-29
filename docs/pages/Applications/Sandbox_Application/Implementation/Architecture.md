@@ -1,21 +1,22 @@
 ---
-title: Architecture, Cache, and Restart
-keywords: architecture, kernel registry, kernel bundle, compile cache, mpi, openmp, serializer, restart
-tags: [sandbox, implementation, architecture, cache, restart, SandboxApplication]
+title: Architecture, Cache, Export, and Restart
+keywords: architecture, kernel registry, kernel bundle, batch evaluator, compile cache, cpp exporter, mpi, openmp, serializer, restart
+tags: [sandbox, implementation, architecture, cache, export, restart, SandboxApplication]
 sidebar: sandbox_application
-summary: C++ architecture of SandboxElement, SandboxCondition, SandboxKernelBundle, and KernelRegistry; zero-Python OpenMP assembly; content-addressed compile cache with MPI safety; and Serializer restart.
+summary: C++ architecture of SandboxElement, SandboxCondition, SandboxBatchEvaluator, SandboxKernelBundle, and KernelRegistry; two-level cross-platform compile cache; standalone C++20 export; and Serializer restart.
 ---
 
 ## 1. C++ Core Components
 
 ### `SandboxKernelBundle` (`custom_utilities/kernel_bundle.h`)
 An immutable runtime descriptor (once registered) storing:
-- `key` (content hash), `geometry_name`, `num_nodes`, `num_dofs`, `use_current_coordinates`
-- `dof_variables` (ordered `const Variable<double>*` list per node)
-- `geom_basix_to_kratos` and `ufc_to_kratos_dof` permutation vectors
-- Cell residual & Jacobian function pointers (`SandboxTabulateTensorFloat64`) + independent `SandboxKernelInputSpec` tables (handling coefficient pruning by `ufl.derivative`)
-- Exterior facet kernel map (`subdomain_id -> SandboxFacetKernelPair`)
-- `std::shared_ptr<SandboxDynamicLibrary>` keeping the `.so` mapped for the lifetime of the bundle
+- `key` (content hash), `geometry_name`, `num_nodes`, `num_dofs`, `use_current_coordinates`, `is_complex`
+- `dof_variables` plus optional mixed-order `dof_node_indices` / `dof_var_indices` (and `dof_var_imag_indices` for `complex128`)
+- `geom_basix_to_kratos` and `ufc_to_kratos_dof` permutation vectors (identity for the pure-BSD `native` backend)
+- Cell residual & Jacobian function pointers (`SandboxTabulateTensorFloat64`, optional `SandboxTabulateTensorComplex128` / `SandboxTabulateBatchFloat64`) + independent `SandboxKernelInputSpec` tables
+- Exterior (`ds` / `ds(tag)`) and interior (`dS`) facet kernel maps (`subdomain_id -> SandboxFacetKernelPair`)
+- Optional Gauss-point state layout (`num_gauss_points`, `state_scalars_per_gp`) and `ConstitutiveLaw::Pointer` prototype
+- `std::shared_ptr<SandboxDynamicLibrary>` keeping the `.so`/`.dylib`/`.dll` mapped for the lifetime of the bundle
 
 ### `KernelRegistry` (`custom_utilities/kernel_registry.h/.cpp`)
 Process-wide singleton guarded by `std::shared_mutex`:
@@ -25,33 +26,43 @@ Process-wide singleton guarded by `std::shared_mutex`:
 
 ### `SandboxElement` (`custom_elements/sandbox_element.h/.cpp`)
 Single non-templated `Element` class instantiated for all 8 geometries:
-- `Initialize()` resolves and caches `mpBundle` so assembly never touches `KernelRegistry` or any mutex.
+- `Initialize()` resolves and caches `mpBundle` so assembly never touches `KernelRegistry` or any mutex; initializes per-element `SandboxElementState` buffers and cloned `ConstitutiveLaw`s if configured.
 - `CalculateLocalSystem` uses stack-allocated buffers (`constexpr std::size_t` fast path up to 27 nodes / 81 DOFs, heap fallback for larger mixed spaces) for zero-allocation OpenMP assembly.
-- `Check()` validates that all required DOF variables, historical/non-historical coefficient variables, buffer sizes, and `Properties`/`ProcessInfo` constants exist on the `ModelPart`.
+- `SetDofTransform(signs, perm)` applies $H(\mathrm{div})$ / $H(\mathrm{curl})$ edge/facet orientation transforms cleanly in C++.
+- `InitializeSolutionStep()` / `FinalizeSolutionStep()` commit trial Gauss-point state and forward lifecycle calls to cloned `ConstitutiveLaw`s.
+- `Check()` validates all required DOF variables, historical/non-historical coefficient variables, buffer sizes, and `Properties`/`ProcessInfo` constants.
 
 ### `SandboxCondition` (`custom_conditions/sandbox_condition.h/.cpp`)
-Single non-templated `Condition` class for exterior facets (`ds` / `ds(tag)`):
-- Holds `Element::WeakPointer` / `Element::Pointer mpParentElement`, `int mLocalFacetIndex`, and `int mSubdomainId`.
-- Delegates `EquationIdVector`, `GetDofList`, and `GetValuesVector` to `mpParentElement` so facet residual and Jacobian contributions scatter directly into the parent cell's DOFs.
+Single non-templated `Condition` class supporting both exterior (`ds` / `ds(tag)`) and paired interior (`dS`) facets:
+- For exterior facets, delegates `EquationIdVector`, `GetDofList`, and `GetValuesVector` to `mpParentElement`.
+- For interior facets (`SetInteriorFacetParents`), combines `(+)` and `(-)` adjacent elements' DOF lists, coordinates, and coefficients and calls the interior facet kernel with `entity_local_index = {facet_plus, facet_minus}`.
 
-## 2. Hardened Compile Cache & MPI Protocol
+### `SandboxBatchEvaluator` (`custom_utilities/batch_evaluator.h/.cpp`)
+OpenMP-parallel contiguous chunk evaluator over homogeneous `SandboxElement` ranges using preallocated per-thread scratch workspaces (supports optional `SandboxTabulateBatchFloat64` SIMD kernels).
 
-`python_scripts/compile_cache.py` and `python_scripts/ffcx_backend.py` implement a two-level content-addressed cache:
+## 2. Hardened Cross-Platform Compile Cache & MPI Protocol
 
-1. **Pre-FFCx form-signature cache**: hashes `(ABI version, F.signature(), J.signature(), metadata, ufl/ffcx/basix versions)` into `ffcx_meta_<hash>.json`. On a warm hit, both FFCx code generation and C compilation are bypassed (~1–3 ms).
-2. **C source compile cache**: hashes `(ABI version, backend, compiler, flags, platform, package versions, C source SHA-256)` into `<key>.so` + `<key>.sha256`.
+`python_scripts/compile_cache.py`, `native_backend.py`, and `ffcx_backend.py` implement a two-level content-addressed cache:
+
+1. **Pre-compilation form-signature cache**:
+   - Native backend hashes `(ABI version, F.signature(), J.signature(), metadata, sympy/numpy versions)` into `native_meta_<hash>.json`.
+   - FFCx fallback hashes `(ABI version, F.signature(), J.signature(), metadata, ufl/ffcx/basix versions)` into `ffcx_meta_<hash>.json`.
+   - On a warm hit, symbolic differentiation / FFCx codegen AND C compilation are skipped completely (~1–3 ms).
+2. **Cross-platform C source compile cache**: hashes `(ABI version, backend, compiler, flags, platform, package versions, C source SHA-256)` into `<key>.so` (Linux GCC/Clang), `<key>.dylib` (macOS Apple Clang), or `<key>.dll` (Windows MSVC `cl.exe` with `/EXPORT`) plus `<key>.sha256`.
 3. **Security & concurrency**:
-   - Cache directory permissions are enforced to `0700` on POSIX.
-   - Cross-process `fcntl.flock` lock prevents concurrent write races.
-   - Before every `dlopen`, the `.so` file's SHA-256 is recomputed and checked against `<key>.sha256`; any mismatch raises `SandboxCompileError`.
-   - In distributed MPI runs (`data_communicator.IsDistributed()`), only **rank 0** compiles and atomically renames the `.so`; all other ranks wait at `data_communicator.Barrier()` and then verify and `dlopen` the shared artifact.
-   - Compilation errors raise `SandboxCompileError` quoting the form description, generated `.c` path, and compiler `stderr`.
+   - Cache directory permissions enforced to `0700` on POSIX.
+   - Cross-process file lock (`fcntl.flock` on POSIX, `msvcrt.locking` on Windows) prevents concurrent write races.
+   - SHA-256 verification before every dynamic library load; mismatches raise `SandboxCompileError`.
+   - In distributed MPI runs (`data_communicator.IsDistributed()`), only **rank 0** compiles and atomically publishes the shared library; other ranks wait at `data_communicator.Barrier()` (verified with `mpirun -np 2` on both shared and node-local caches).
 
-## 3. Serialization and Restart
+## 3. Standalone C++20 Export ("Baking")
 
-`SandboxElement::save/load` and `SandboxCondition::save/load` persist Kratos `Properties` (which carry `SANDBOX_KERNEL_ID` and `SANDBOX_KERNEL_KEY`) plus `mpParentElement`, `mLocalFacetIndex`, and `mSubdomainId` for conditions.
+`python_scripts/cpp_exporter.py` converts any prototyped `SandboxForm` into self-contained Kratos C++20 source files with **zero runtime dependency on `SandboxApplication`, `ufcx.h`, `KernelRegistry`, or Python**:
+- `form.export_cpp(out_dir, "MyElement", mode="kernel")`: embeds sanitized C99 kernels in an anonymous namespace inside a clean `MyElement.h/.cpp` (plus `MyElementCondition.h/.cpp` when `ds` integrals are present), `registration_snippet.inc`, `CMakeLists.txt`, and a standalone GTest.
+- `form.export_cpp(out_dir, "MyElement", mode="sympy_gauss")`: emits pure BSD Kratos-classic symbolic Gauss-point loops (`ComputeGaussPointLHSContribution` / `ComputeGaussPointRHSContribution`).
+- `SandboxForm.export_templated_cpp(forms, out_dir, "MyElement", ...)`: emits a single templated `MyElement<TDim, TNumNodes>` class with explicit instantiations across geometries.
 
-On restart in a new process:
-1. Re-compile/register the `SandboxForm` (hitting the disk cache in milliseconds).
-2. Load the `ModelPart` with `KM.FileSerializer` or `KM.StreamSerializer`.
-3. Even if `KernelRegistry` assigns a different integer `SANDBOX_KERNEL_ID` in the new process, `ResolveBundle()` falls back to `SANDBOX_KERNEL_KEY` and reconnects the exact kernel bundle automatically.
+## 4. `SandboxSolver` / `SandboxAnalysis` & Restart
+
+- `python_scripts/sandbox_solver.py` (`SandboxSolver`) and `sandbox_analysis.py` (`SandboxAnalysis`, subclassing `AnalysisStage`) enable standard Kratos `ProjectParameters.json` workflows.
+- `SandboxElement::save/load` and `SandboxCondition::save/load` persist `Properties` (`SANDBOX_KERNEL_ID`, `SANDBOX_KERNEL_KEY`), DOF transforms, Gauss-point state, and parent element(s)/facet indices. On restart in a new process, calling `form.compile()` (millisecond cache hit) before `FileSerializer.Load(...)` allows `ResolveBundle()` to reconnect via `SANDBOX_KERNEL_KEY` even if integer IDs change.

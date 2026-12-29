@@ -1,30 +1,30 @@
 ---
 title: User Guide and Worked Examples
-keywords: sandbox, examples, poisson, elasticity, neohookean, neumann, robin, bdf2, stokes, navier-stokes, sympy
+keywords: sandbox, examples, dsl, native, poisson, elasticity, neohookean, neumann, robin, bdf2, stokes, taylor-hood, dg, helmholtz, export_cpp, sympy
 tags: [sandbox, usage, tutorial, examples, SandboxApplication]
 sidebar: sandbox_application
-summary: Worked Python examples covering linear and nonlinear PDEs, boundary conditions, time integration, stabilised mixed flow, and the BSD-only SymPy backend.
+summary: Worked Python examples covering the primary pure-BSD native DSL, nonlinear hyperelasticity, boundary conditions, transient BDF2, Taylor–Hood mixed flow, standalone C++20 export, ProjectParameters.json AnalysisStage, and optional UFL/FFCx extended spaces.
 ---
 
 All examples below are exercised continuously in `applications/SandboxApplication/tests/`.
 
-## 1. Linear Elasticity (Vector Space)
+## 1. Linear Elasticity — Pure BSD-3-Clause Native DSL (No FEniCSx)
 
 ```python
 import KratosMultiphysics as KM
-import basix.ufl, ufl
+from KratosMultiphysics.SandboxApplication import dsl
 from KratosMultiphysics.SandboxApplication.forms import SandboxForm
 
-mesh = ufl.Mesh(basix.ufl.element("Lagrange", "triangle", 1, shape=(2,)))
-V = ufl.FunctionSpace(mesh, basix.ufl.element("Lagrange", "triangle", 1, shape=(2,)))
-u, v = ufl.Coefficient(V), ufl.TestFunction(V)
-E, nu, b = ufl.Constant(mesh), ufl.Constant(mesh), ufl.Constant(mesh, shape=(2,))
+mesh = dsl.Mesh("Triangle2D3")
+V = dsl.FunctionSpace(mesh, degree=1, shape=(2,))
+u, v = dsl.Coefficient(V), dsl.TestFunction(V)
+E, nu, b = dsl.Constant(mesh), dsl.Constant(mesh), dsl.Constant(mesh, shape=(2,))
 
 lam = E * nu / ((1.0 + nu) * (1.0 - 2.0 * nu))
 mu = E / (2.0 * (1.0 + nu))
-eps = ufl.sym(ufl.grad(u))
-sigma = lam * ufl.tr(eps) * ufl.Identity(2) + 2.0 * mu * eps
-F = (ufl.inner(sigma, ufl.sym(ufl.grad(v))) - ufl.dot(b, v)) * ufl.dx
+eps = dsl.sym(dsl.grad(u))
+sigma = lam * dsl.tr(eps) * dsl.Identity(2) + 2.0 * mu * eps
+F = (dsl.inner(sigma, dsl.sym(dsl.grad(v))) - dsl.dot(b, v)) * dsl.dx
 
 form = SandboxForm(
     F,
@@ -35,20 +35,26 @@ form = SandboxForm(
         nu: ("Properties", KM.POISSON_RATIO),
         b: ("Properties", KM.BODY_FORCE),
     },
-)
+)  # backend="auto" selects "native" (pure BSD-3-Clause)
 ```
 
-## 2. Nonlinear PDEs & Neo-Hookean Hyperelasticity
+## 2. Nonlinear PDEs & 3D Neo-Hookean Hyperelasticity (`Tetrahedra3D10`)
 
-`SandboxForm` computes `J = ufl.derivative(F, unknown)` automatically. Use `metadata={"quadrature_degree": q}` to avoid quadrature-degree explosion on rational/logarithmic nonlinear integrands:
+`SandboxForm` computes the consistent Jacobian `J = dsl.derivative(F, unknown)` automatically. Use `metadata={"quadrature_degree": q}` to control quadrature precision on rational/logarithmic integrands:
 
 ```python
-I = ufl.Identity(3)
-F_def = I + ufl.grad(u)
-J_det = ufl.det(F_def)
-I_c = ufl.tr(F_def.T * F_def)
-psi = 0.5 * mu * (I_c - 3) - mu * ufl.ln(J_det) + 0.5 * lam * (ufl.ln(J_det) ** 2)
-F_res = ufl.derivative(psi * ufl.dx, u, v)
+mesh = dsl.Mesh("Tetrahedra3D10")
+V = dsl.FunctionSpace(mesh, degree=2, shape=(3,))
+u, v = dsl.Coefficient(V), dsl.TestFunction(V)
+E, nu = dsl.Constant(mesh), dsl.Constant(mesh)
+lam = E * nu / ((1.0 + nu) * (1.0 - 2.0 * nu))
+mu = E / (2.0 * (1.0 + nu))
+
+F_def = dsl.Identity(3) + dsl.grad(u)
+J_det = dsl.det(F_def)
+I_c = dsl.tr(dsl.transpose(F_def) * F_def)
+psi = 0.5 * mu * (I_c - 3) - mu * dsl.ln(J_det) + 0.5 * lam * (dsl.ln(J_det) ** 2)
+F_res = dsl.derivative(psi * dsl.dx, u, v)
 
 form = SandboxForm(
     F_res,
@@ -63,9 +69,9 @@ form = SandboxForm(
 
 ```python
 F = (
-    ufl.inner(ufl.grad(u), ufl.grad(v)) * ufl.dx
-    - g_neumann * v * ufl.ds(1)
-    + alpha * (u - u_inf) * v * ufl.ds(2)
+    dsl.inner(dsl.grad(u), dsl.grad(v)) * dsl.dx
+    - g_neumann * v * dsl.ds(1)
+    + alpha * (u - u_inf) * v * dsl.ds(2)
 )
 form = SandboxForm(F, unknown=u, variables={u: KM.TEMPERATURE}, constants=...)
 # After creating SandboxCondition* entities in sub_neumann and sub_robin:
@@ -78,11 +84,11 @@ form.register(
 
 ## 4. Transient Problems (Previous Buffer Steps & `ProcessInfo`)
 
-Bind previous time steps with `(VARIABLE, step)` and read `DELTA_TIME` / `TIME` from `ProcessInfo`:
+Bind previous time steps with `(VARIABLE, step)`, non-historical nodal fields with `("non_historical", VAR)`, and read `DELTA_TIME` / `TIME` from `ProcessInfo`:
 
 ```python
 # BDF2 heat equation (requires mp.SetBufferSize(3))
-F = (((1.5 * u - 2.0 * u_n + 0.5 * u_nm1) / dt) * v + ufl.inner(ufl.grad(u), ufl.grad(v)) - f * v) * ufl.dx
+F = (((1.5 * u - 2.0 * u_n + 0.5 * u_nm1) / dt) * v + kappa * dsl.inner(dsl.grad(u), dsl.grad(v)) - f * v) * dsl.dx
 form = SandboxForm(
     F,
     unknown=u,
@@ -90,6 +96,7 @@ form = SandboxForm(
         u: KM.TEMPERATURE,
         u_n: (KM.TEMPERATURE, 1),
         u_nm1: (KM.TEMPERATURE, 2),
+        kappa: ("non_historical", KM.CONDUCTIVITY),
     },
     constants={
         dt: ("ProcessInfo", KM.DELTA_TIME),
@@ -98,47 +105,68 @@ form = SandboxForm(
 )
 ```
 
-Non-historical nodal data is bound via `("non_historical", KM.CONDUCTIVITY)`.
-
-## 5. Equal-Order Mixed Spaces (Stabilised Stokes / Navier-Stokes)
+## 5. Equal-Order Stabilised & Mixed-Order Taylor–Hood Flow (Pure BSD)
 
 ```python
-V_u = basix.ufl.element("Lagrange", "triangle", 1, shape=(2,))
-V_p = basix.ufl.element("Lagrange", "triangle", 1)
-W = ufl.FunctionSpace(mesh, basix.ufl.mixed_element([V_u, V_p]))
-up, vq = ufl.Coefficient(W), ufl.TestFunction(W)
-u, p = ufl.split(up)
-v, q = ufl.split(vq)
+# Mixed-order Taylor–Hood P2–P1 on Triangle2D6 (Q2–Q1 on Quadrilateral2D9 also supported)
+mesh = dsl.Mesh("Triangle2D6")
+V_u = dsl.FunctionSpace(mesh, degree=2, shape=(2,))
+V_p = dsl.FunctionSpace(mesh, degree=1)
+W = dsl.MixedFunctionSpace([V_u, V_p])
+up, vq = dsl.Coefficient(W), dsl.TestFunction(W)
+u, p = dsl.split(up)
+v, q = dsl.split(vq)
 
-# Pass a tuple of Kratos variables matching the mixed sub-elements:
+F_stokes = (
+    mu * dsl.inner(dsl.grad(u), dsl.grad(v))
+    - p * dsl.div(v)
+    - q * dsl.div(u)
+    - dsl.dot(b, v)
+) * dsl.dx
+
 form = SandboxForm(
-    F_ns,
+    F_stokes,
     unknown=up,
     variables={up: (KM.VELOCITY, KM.PRESSURE)},
-    constants={rho: ("Properties", KM.DENSITY), mu: ("Properties", KM.DYNAMIC_VISCOSITY)},
-    metadata={"quadrature_degree": 3},
+    constants={mu: ("Properties", KM.DYNAMIC_VISCOSITY), b: ("Properties", KM.BODY_FORCE)},
 )
 ```
 
-## 6. BSD-Only SymPy Fallback Backend
+## 6. Exporting Prototyped Forms to Standalone Kratos C++20 Code
+
+Once validated, bake any `SandboxForm` into standalone C++20 files with zero dependency on `SandboxApplication` or `ufcx.h`:
 
 ```python
-from KratosMultiphysics.SandboxApplication.forms import SandboxForm
-from KratosMultiphysics.SandboxApplication.sympy_backend import SymPyFormSpec
+# Kernel mode (works with native, sympy, or ffcx forms; includes conditions if ds present)
+form.export_cpp("generated_cpp/", "MyPoissonElement", mode="kernel")
 
-def poisson_integrand(u, grad_u, v, grad_v, c):
-    return c["k"] * (grad_u.T * grad_v)[0] - c["f"] * v
+# Kratos-classic symbolic Gauss-point mode (from SymPyFormSpec)
+sympy_form.export_cpp("generated_cpp/", "MySymbolicElement", mode="sympy_gauss")
 
-spec = SymPyFormSpec(
-    geometry="Triangle2D3",
-    unknown_var=KM.TEMPERATURE,
-    value_size=1,
-    residual_integrand=poisson_integrand,
-    constants=[
-        ("k", "Properties", KM.CONDUCTIVITY, 1),
-        ("f", "Properties", KM.HEAT_FLUX, 1),
-    ],
+# Multi-geometry templated element class: MyElement<TDim, TNumNodes>
+SandboxForm.export_templated_cpp(
+    [form_2d3n, form_3d4n],
+    "generated_templated/",
+    "MyTemplatedPoisson",
+    mode="kernel",
 )
-form = SandboxForm(spec, backend="sympy")
-form.register(mp, properties=props, element_name="SandboxSymPyPoisson")
 ```
+
+## 7. Standard Kratos `ProjectParameters.json` Workflow (`SandboxAnalysis`)
+
+```python
+from KratosMultiphysics.SandboxApplication.sandbox_analysis import SandboxAnalysis
+
+model = KM.Model()
+analysis = SandboxAnalysis(model, parameters, form_factory=build_my_form)
+analysis.Run()
+```
+
+## 8. Optional UFL / FFCx Fallback & Extended Spaces
+
+Any `ufl.Form` can be passed directly to `SandboxForm(F_ufl, ...)` (`backend="auto"` dispatches to `"ffcx"` automatically). This optional fallback also unlocks:
+- **Discontinuous Galerkin (`DG` + `dS`)** interior facet jump/average integrals (`interior_facet_sub_model_parts`),
+- **$H(\mathrm{div})$ (`RT1`) and $H(\mathrm{curl})$ (`N1curl`)** spaces with automatic edge-orientation `SetDofTransform`, and
+- **`complex128` frequency-domain forms** (e.g. Helmholtz with absorbing Robin BCs mapped to real `(RE, IM)` Kratos variable pairs).
+
+See `applications/SandboxApplication/tests/test_extended_spaces.py` for complete runnable examples of each.

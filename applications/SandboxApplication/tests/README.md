@@ -5,7 +5,7 @@ Automated C++ (Google Test) and Python (`KratosUnittest`) verification suite for
 ## Running the Tests
 
 ```sh
-# C++ GTests (no FEniCSx required)
+# C++ GTests (no FEniCSx or SymPy required)
 LD_LIBRARY_PATH=bin/Release/libs bin/Release/test/KratosSandboxCoreTest
 
 # Python suite (direct)
@@ -17,21 +17,33 @@ PYTHONPATH=bin/Release LD_LIBRARY_PATH=bin/Release/libs python3 kratos/python_sc
 
 ## Test Inventory
 
+### C++ Google Tests (`KratosSandboxCoreTest` — 8 tests, zero Python/FEniCSx)
+
 | File | Scope | Count |
 | :--- | :--- | :---: |
-| `cpp_tests/test_sandbox_element.cpp` | Analytic P1 2D3N & 3D4N stiffness/residual, Neumann `SandboxCondition`, OpenMP parallel assembly (200 elements), `StreamSerializer` round-trip. | 5 |
+| `cpp_tests/test_sandbox_application.cpp` | `SANDBOX_KERNEL_ID` & `SANDBOX_KERNEL_KEY` registration. | 1 |
+| `cpp_tests/test_sandbox_element.cpp` | Analytic P1 2D3N & 3D4N stiffness/residual + Neumann `SandboxCondition`, OpenMP parallel assembly (200 elements), `StreamSerializer` round-trip, `SandboxBatchEvaluator` vs single-element assembly, `SandboxElementState` GP-history lifecycle & serialization, and `SetDofTransform` sign/permutation scattering. | 7 |
+
+### Python `KratosUnittest` Suite (`test_SandboxApplication.py` — 41 tests across 16 modules)
+
+| File | Scope | Count |
+| :--- | :--- | :---: |
 | `generalTests.py` | Application import and `SANDBOX_KERNEL_ID`/`SANDBOX_KERNEL_KEY` registration. | 1 |
 | `test_compare_laplacian.py` | Built-in C kernel `SandboxElement2D3N` vs `LaplacianElement2D3N` (`< 1e-10`). | 1 |
 | `test_permutations.py` | Two-way coordinate mapping, perturbed-geometry shape functions, and Basix facet tables across all 8 geometries. | 1 (8 subtests) |
-| `test_poisson_mms.py` | Single-element tensors vs reference backend (`1e-12`) + 2D & 3D Poisson MMS ($L^2$ order $p+1$, $H^1$ order $p$, `±0.1`) across all 8 geometries. | 3 |
+| `test_poisson_mms.py` | Single-element tensors vs pure-BSD reference backend (`1e-12`) + 2D & 3D Poisson MMS ($L^2$ order $p+1$, $H^1$ order $p$, `±0.1`) across all 8 geometries. | 3 |
 | `test_elasticity.py` | 2D/3D elasticity patch tests + comparison vs `SmallDisplacementElement2D3N` (`< 1e-10`). | 2 |
 | `test_nonlinear_tangent.py` | Nonlinear diffusion & 2D/3D neo-Hookean hyperelasticity: central FD tangent (`< 1e-6`) + quadratic Newton convergence. | 2 |
 | `test_neumann_robin.py` | 2D Neumann/Robin tagged `ds(1)`/`ds(2)` (`Triangle2D3`, `Quadrilateral2D4`) + 3D `FacetNormal` (`Tetrahedra3D4`, `Hexahedra3D8`). | 2 |
 | `test_transient_heat.py` | Transient heat MMS (BDF1 order `1.0 ± 0.1`, BDF2 order `2.0 ± 0.1`) + nodal non-historical coefficient. | 2 |
 | `test_restart.py` | `FileSerializer` save/load of `SandboxElement` + `SandboxCondition` with `SANDBOX_KERNEL_KEY` fallback resolution. | 1 |
-| `test_mpi_cache.py` | Cache hit, `0700` permissions, SHA-256 tamper rejection, compiler diagnostics, 4-process `flock` race, MPI rank-0 + `Barrier()` protocol. | 4 |
+| `test_mpi_cache.py` | Cache hit, `0700` permissions, SHA-256 tamper rejection, compiler diagnostics, 4-process `flock` race, cross-platform Linux/macOS/MSVC command builders, MPI rank-0 + `Barrier()` protocol, and `mpirun -np 2` shared & node-local cache tests (helper: `test_mpi_distributed.py`). | 6 |
 | `test_stokes_ns.py` | Equal-order P1–P1 PSPG Stokes vs `SymbolicStokes2D3N` + Re=100 SUPG/PSPG Navier-Stokes cavity. | 2 |
-| `test_sympy_backend.py` | BSD-only SymPy backend vs `LaplacianElement2D3N` and `SmallDisplacementElement2D3N` (`< 1e-10`). | 2 |
+| `test_sympy_backend.py` | BSD-only `SymPyFormSpec` backend vs `LaplacianElement2D3N` and `SmallDisplacementElement2D3N` (`< 1e-10`). | 2 |
+| `test_sandbox_analysis.py` | End-to-end `SandboxAnalysis` (`AnalysisStage`) + `SandboxSolver` driven by `ProjectParameters.json`. | 1 |
+| `test_extended_spaces.py` | Mixed-order Taylor–Hood P2–P1 & Q2–Q1 Stokes, Gauss-point `SandboxElementState` & `ConstitutiveLaw` hook, DG2 SIPG interior facets (`dS`), $H(\mathrm{div})$ `RT1` & $H(\mathrm{curl})$ `N1curl` mixed-orientation transforms, and `complex128` Helmholtz with absorbing Robin BC. | 6 |
+| `test_cpp_exporter.py` | Standalone C++20 compilation & execution against `KratosCore` for `export_cpp(mode="kernel")`, `export_cpp(mode="sympy_gauss")`, and `export_templated_cpp<TDim, TNumNodes>`. | 3 |
+| `test_native_dsl.py` | Pure BSD-3-Clause `dsl` + `native_backend`: blocked-`sys.modules` zero-FEniCSx guard, all 8 geometries vs analytical & reference backend, 3D Neo-Hookean `Tetrahedra3D10` FD tangent + quadratic Newton, BDF2 + non-historical + tagged `ds(tag)` Robin, PSPG & Taylor–Hood P2–P1 Stokes, warm pre-SymPy cache & `export_cpp`. | 6 |
 
 ## Full Documentation
 

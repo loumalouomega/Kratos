@@ -1,9 +1,9 @@
 ---
 title: Getting Started
-keywords: sandbox, build, configure, install, ufl, ffcx, basix, sympy, Kratos
+keywords: sandbox, build, configure, install, dsl, native, ufl, ffcx, basix, sympy, Kratos
 tags: [sandbox, installation, getting_started, SandboxApplication]
 sidebar: sandbox_application
-summary: How to build Kratos with SandboxApplication, install optional FEniCSx or SymPy backends, and run your first PDE simulation.
+summary: How to build Kratos with SandboxApplication, install the primary BSD-3-Clause Python dependencies (and optional FEniCSx fallback), and verify the installation.
 ---
 
 ## 1. Building Kratos with `SandboxApplication`
@@ -17,24 +17,24 @@ add_app ${KRATOS_APP_DIR}/SandboxApplication
 
 Build and install Kratos normally (e.g. `sh build/configure.sh` or `cmake --build build/Release --target install -j4`). `SandboxApplication` has **no extra C++ build-time dependencies** beyond Kratos Core.
 
-## 2. Installing Optional Python Backends
+## 2. Installing Python Backends
 
-### Primary backend (UFL / FFCx / Basix)
+### Primary pure BSD-3-Clause backend (`native` / `dsl` & `sympy`)
 
-Install a consistent FEniCSx package series into the same Python environment used by Kratos (tested with):
+No FEniCSx packages are required for the primary workflow:
+
+```sh
+pip install sympy numpy
+```
+
+A C99 compiler must be available on `PATH`: `gcc` / `clang` / `cc` on Linux and macOS, or `cl.exe` (MSVC) on Windows (overridable via `KRATOS_SANDBOX_CC` or `CC`).
+
+### Optional FEniCSx fallback backend (`ffcx` / `ufl`)
+
+To compile existing `ufl.Form` expressions or use DG interior facets (`dS`), $H(\mathrm{div})$ `RT1`, $H(\mathrm{curl})$ `N1curl`, or `complex128` frequency-domain forms, install a consistent FEniCSx package series into the same Python environment (tested with):
 
 ```sh
 pip install fenics-ufl==2026.3.0 fenics-ffcx==0.12.0 fenics-basix==0.12.0
-```
-
-A C99 compiler (`gcc`, `clang`, or `cc`) must be available on `PATH` (overridable via `KRATOS_SANDBOX_CC` or `CC`).
-
-### BSD-only fallback backend (SymPy)
-
-If you do not want to install FEniCSx packages:
-
-```sh
-pip install sympy
 ```
 
 ## 3. Verifying the Installation
@@ -43,10 +43,14 @@ pip install sympy
 # 1. Import check
 python3 -c "import KratosMultiphysics.SandboxApplication as S; print(S.SANDBOX_KERNEL_ABI_VERSION)"
 
-# 2. C++ GTests (requires no FEniCSx or SymPy)
+# 2. C++ GTests (8 tests; requires no Python backends)
 LD_LIBRARY_PATH=bin/Release/libs bin/Release/test/KratosSandboxCoreTest
 
-# 3. Full Python test suite
+# 3. Pure BSD native DSL tests (6 tests; blocks ufl/ffcx/basix imports)
+PYTHONPATH=bin/Release LD_LIBRARY_PATH=bin/Release/libs \
+  python3 applications/SandboxApplication/tests/test_native_dsl.py
+
+# 4. Full Python test suite (41 tests across 16 modules)
 PYTHONPATH=bin/Release LD_LIBRARY_PATH=bin/Release/libs \
   python3 applications/SandboxApplication/tests/test_SandboxApplication.py
 ```
@@ -55,5 +59,5 @@ PYTHONPATH=bin/Release LD_LIBRARY_PATH=bin/Release/libs \
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `KRATOS_SANDBOX_CACHE_DIR` | `$XDG_CACHE_HOME/kratos_sandbox` or `~/.cache/kratos_sandbox` | Directory where compiled `.c`, `.so`, `.sha256`, and `.ffcx_meta_*.json` cache files are stored (enforced `0700` on POSIX). |
-| `KRATOS_SANDBOX_CC` | `$CC`, then `gcc` / `clang` / `cc` | C compiler invoked to compile generated kernels into shared libraries. |
+| `KRATOS_SANDBOX_CACHE_DIR` | `$XDG_CACHE_HOME/kratos_sandbox` or `~/.cache/kratos_sandbox` | Directory where compiled `.c`, `.so`/`.dylib`/`.dll`, `.sha256`, `native_meta_*.json`, and `ffcx_meta_*.json` cache files are stored (enforced `0700` on POSIX). |
+| `KRATOS_SANDBOX_CC` | `$CC`, then `gcc` / `clang` / `cc` / `cl.exe` | C99 compiler invoked to compile generated kernels into shared libraries. |

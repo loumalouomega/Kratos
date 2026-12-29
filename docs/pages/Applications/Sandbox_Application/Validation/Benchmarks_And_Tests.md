@@ -1,47 +1,55 @@
 ---
 title: Benchmarks and Test Suite Reference
-keywords: benchmarks, performance, mms, convergence, verification, tests, gtest, unittest
+keywords: benchmarks, performance, mms, convergence, verification, tests, gtest, unittest, native, bsd, cpp_exporter
 tags: [sandbox, validation, benchmarks, tests, SandboxApplication]
 sidebar: sandbox_application
-summary: Verification matrix (5 C++ GTests + 23 Python tests) and performance benchmarks comparing SandboxElement against native Kratos elements.
+summary: Verification matrix (8 C++ GTests + 41 Python tests across 16 modules) and performance benchmarks comparing Native BSD, FFCx, and native Kratos elements.
 ---
 
 ## 1. Performance Benchmarks
 
 Measured on a 40×40 unit square (`3,200` `Triangle2D3` elements, Release build, GCC 13.3, 10 repetitions of `CalculateLocalSystem` over all elements):
 
-| Formulation | `SandboxElement2D3N` (µs/elem) | Native Kratos Element (µs/elem) | Ratio (Sandbox / Native) | Cold Compile (FFCx + GCC) | Warm Cache Hit |
+| Formulation | `SandboxElement2D3N` (µs/elem) | Native Kratos Element (µs/elem) | Ratio | Cold Compile | Warm Cache Hit |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| 2D Poisson (`TEMPERATURE`) | 1.451 | 1.626 (`LaplacianElement2D3N`) | 0.89× | 0.324 s | 3.09 ms |
-| 2D Plane-Strain Elasticity (`DISPLACEMENT`) | 1.485 | 2.921 (`SmallDisplacementElement2D3N`) | 0.51× | 0.407 s | 1.48 ms |
+| 2D Poisson (`TEMPERATURE`, FFCx C++ loop) | 1.451 | 1.626 (`LaplacianElement2D3N`) | 0.89× vs Native | 0.324 s | 3.09 ms |
+| 2D Plane-Strain Elasticity (`DISPLACEMENT`, FFCx C++ loop) | 1.485 | 2.921 (`SmallDisplacementElement2D3N`) | 0.51× vs Native | 0.407 s | 1.48 ms |
+| 2D Poisson (`TEMPERATURE`, Python loop: Native BSD vs FFCx) | **6.058** (Native BSD) vs 7.866 (FFCx) | — | **0.77×** (Native / FFCx) | ~0.25 s | ~2 ms |
 
-Because FFCx emits unrolled `-O3 -march=native` C99 kernels and `SandboxElement` uses stack buffers with zero Python/mutex overhead, per-element assembly matches or exceeds hand-written native Kratos elements.
+Because both the pure-BSD pointwise C99 compiler and the optional FFCx backend emit optimized `-O3` C99 kernels and `SandboxElement` uses stack buffers with zero Python/mutex overhead (with identity node/DOF permutations in the native backend), per-element assembly matches or exceeds hand-written native Kratos elements.
 
 ## 2. Verification Matrix
 
-### C++ Google Test Suite (`KratosSandboxCoreTest` — 5 tests, FEniCS-free)
+### C++ Google Test Suite (`KratosSandboxCoreTest` — 8 tests, FEniCS-free & Python-free)
 
 | Test | Verifies |
 | :--- | :--- |
-| `SandboxElement_Poisson2D3NAnalyticStiffness` | Exact analytic P1 triangle stiffness matrix and residual (`1e-12`). |
+| `SandboxApplication_VariablesRegistered` | `SANDBOX_KERNEL_ID` & `SANDBOX_KERNEL_KEY` variable registration. |
+| `SandboxElement_Poisson2D3NAnalyticStiffnessAndResidual` | Exact analytic P1 triangle stiffness, residual, and Neumann `SandboxCondition2D2N` (`1e-12`). |
 | `SandboxElement_Poisson3D4NAnalyticStiffness` | Exact analytic P1 tetrahedron stiffness matrix and residual (`1e-12`). |
-| `SandboxCondition_Neumann2D2N` | Exterior facet `SandboxCondition2D2N` Neumann load vector on parent triangle (`1e-12`). |
 | `SandboxElement_OpenMPThreadSafety` | Parallel OpenMP assembly over 200 elements with zero race conditions. |
 | `SandboxElement_SerializerRoundTrip` | `StreamSerializer` save/load round-trip via `SANDBOX_KERNEL_KEY`. |
+| `SandboxBatchEvaluator_MatchesSingleElement` | OpenMP batched chunk assembly matches single-element `CalculateLocalSystem` (`1e-12`). |
+| `SandboxElement_GaussPointStateLifecycleAndSerialization` | `SandboxElementState` trial/commit lifecycle and `StreamSerializer` persistence. |
+| `SandboxElement_DofTransformSignAndPerm` | `SetDofTransform` sign & permutation scattering for $H(\mathrm{div})$ / $H(\mathrm{curl})$ DOFs (`1e-12`). |
 
-### Python `KratosUnittest` Suite (`test_SandboxApplication.py` — 23 tests)
+### Python `KratosUnittest` Suite (`test_SandboxApplication.py` — 41 tests across 16 modules)
 
-| Module | Verification Criteria |
-| :--- | :--- |
-| `generalTests.py` | Application import and `SANDBOX_KERNEL_ID` / `SANDBOX_KERNEL_KEY` registration. |
-| `test_compare_laplacian.py` | Built-in C kernel `SandboxElement2D3N` matches `LaplacianElement2D3N` (`< 1e-10`). |
-| `test_permutations.py` | Two-way reference coordinate mapping, perturbed-geometry shape functions, and Basix facet tables on all 8 geometries (`1e-12`). |
-| `test_poisson_mms.py` | Single-element tensors vs NumPy/Basix reference (`1e-12`) + 2D & 3D MMS ($L^2$ order $p+1 \pm 0.1$, $H^1$ order $p \pm 0.1$) on all 8 geometries. |
-| `test_elasticity.py` | 2D/3D linear patch tests (`1e-10`) + exact match vs `SmallDisplacementElement2D3N` (`< 1e-10`). |
-| `test_nonlinear_tangent.py` | Nonlinear diffusion & 2D/3D neo-Hookean hyperelasticity: central FD tangent (`< 1e-6`) + quadratic Newton convergence (`order > 1.7`). |
-| `test_neumann_robin.py` | Tagged `ds(1)`/`ds(2)` Neumann/Robin (2D tri/quad) & `FacetNormal` (3D tet/hex) exact recovery (`1e-10`). |
-| `test_transient_heat.py` | Transient heat MMS: BDF1 order `1.0 ± 0.1`, BDF2 order `2.0 ± 0.1`, plus non-historical nodal coefficient (`1e-10`). |
-| `test_restart.py` | `FileSerializer` save/load with `SandboxElement` + `SandboxCondition`, cleared registry, new `kernel_id`, `SANDBOX_KERNEL_KEY` recovery (`1e-10`). |
-| `test_mpi_cache.py` | Cache hit speedup, `0700` dir mode, SHA-256 tamper rejection, `SandboxCompileError` diagnostics, 4-process `flock` race, MPI rank-0 + `Barrier()`. |
-| `test_stokes_ns.py` | P1–P1 PSPG Stokes lid-driven cavity vs `SymbolicStokes2D3N` (`< 5%` L2 vel diff) + Re=100 SUPG/PSPG Navier-Stokes cavity. |
-| `test_sympy_backend.py` | BSD-only SymPy backend matches `LaplacianElement2D3N` and `SmallDisplacementElement2D3N` (`< 1e-10`). |
+| Module | Count | Verification Criteria |
+| :--- | :---: | :--- |
+| `generalTests.py` | 1 | Application import and `SANDBOX_KERNEL_ID` / `SANDBOX_KERNEL_KEY` registration. |
+| `test_compare_laplacian.py` | 1 | Built-in C kernel `SandboxElement2D3N` matches `LaplacianElement2D3N` (`< 1e-10`). |
+| `test_permutations.py` | 1 | Two-way reference coordinate mapping, perturbed-geometry shape functions, and Basix facet tables on all 8 geometries (`1e-12`). |
+| `test_poisson_mms.py` | 3 | Single-element tensors vs pure-BSD NumPy reference (`1e-12`) + 2D & 3D MMS ($L^2$ order $p+1 \pm 0.1$, $H^1$ order $p \pm 0.1$) on all 8 geometries. |
+| `test_elasticity.py` | 2 | 2D/3D linear patch tests (`1e-10`) + exact match vs `SmallDisplacementElement2D3N` (`< 1e-10`). |
+| `test_nonlinear_tangent.py` | 2 | Nonlinear diffusion & 2D/3D neo-Hookean hyperelasticity: central FD tangent (`< 1e-6`) + quadratic Newton convergence (`order > 1.7`). |
+| `test_neumann_robin.py` | 2 | Tagged `ds(1)`/`ds(2)` Neumann/Robin (2D tri/quad) & `FacetNormal` (3D tet/hex) exact recovery (`1e-10`). |
+| `test_transient_heat.py` | 2 | Transient heat MMS: BDF1 order `1.0 ± 0.1`, BDF2 order `2.0 ± 0.1`, plus non-historical nodal coefficient (`1e-10`). |
+| `test_restart.py` | 1 | `FileSerializer` save/load with `SandboxElement` + `SandboxCondition`, cleared registry, new `kernel_id`, `SANDBOX_KERNEL_KEY` recovery (`1e-10`). |
+| `test_mpi_cache.py` | 6 | Cache hit speedup, `0700` dir mode, SHA-256 tamper rejection, `SandboxCompileError` diagnostics, 4-process `flock` race, cross-platform Linux/macOS/MSVC compile specs, MPI rank-0 + `Barrier()`, and real `mpirun -np 2` shared/node-local cache runs (`test_mpi_distributed.py`). |
+| `test_stokes_ns.py` | 2 | P1–P1 PSPG Stokes lid-driven cavity vs `SymbolicStokes2D3N` (`< 5%` L2 vel diff) + Re=100 SUPG/PSPG Navier-Stokes cavity. |
+| `test_sympy_backend.py` | 2 | Pure BSD `SymPyFormSpec` backend matches `LaplacianElement2D3N` and `SmallDisplacementElement2D3N` (`< 1e-10`). |
+| `test_sandbox_analysis.py` | 1 | `SandboxAnalysis` (`AnalysisStage`) + `SandboxSolver` driven by `ProjectParameters.json`. |
+| `test_extended_spaces.py` | 6 | Mixed-order Taylor–Hood P2–P1 & Q2–Q1 Stokes, Gauss-point `SandboxElementState` & `ConstitutiveLaw` hook, DG2 SIPG interior facets (`dS`), $H(\mathrm{div})$ `RT1` & $H(\mathrm{curl})$ `N1curl` orientation transforms, and `complex128` Helmholtz with absorbing Robin BC. |
+| `test_cpp_exporter.py` | 3 | Standalone C++20 compilation & execution against `KratosCore` for `export_cpp(mode="kernel")`, `export_cpp(mode="sympy_gauss")`, and `export_templated_cpp<TDim, TNumNodes>` (`< 1e-11` match vs runtime `SandboxElement`/`SandboxCondition`). |
+| `test_native_dsl.py` | 6 | Pure BSD-3-Clause `dsl` + `native_backend`: blocked-`sys.modules` zero-FEniCSx guard, all 8 geometries vs exact/reference (`1e-12`), 3D Neo-Hookean `Tetrahedra3D10` FD tangent (`< 1e-6`) + quadratic Newton, BDF2 + non-historical + tagged `ds(tag)` Robin, PSPG & Taylor–Hood P2–P1 Stokes, pre-SymPy warm cache + `export_cpp`. |

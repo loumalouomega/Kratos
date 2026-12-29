@@ -1,9 +1,9 @@
 ---
 title: Variational Formulation, Permutations, and Kernel ABI
-keywords: ufcx, abi, basix, kratos, permutation, dof ordering, residual, jacobian
+keywords: ufcx, abi, basix, kratos, permutation, dof ordering, residual, jacobian, complex128, nanson, taylor-hood
 tags: [sandbox, theory, abi, permutations, SandboxApplication]
 sidebar: sandbox_application
-summary: Residual/Jacobian sign conventions, the UFCx-compatible float64 C kernel ABI, Basix-to-Kratos node and facet permutation tables, and DOF ordering for vector and mixed spaces.
+summary: Residual/Jacobian sign conventions, the UFCx-compatible float64/complex128/batched C kernel ABI, Kratos-native vs Basix node permutations, mixed-order Taylor–Hood DOF maps, and H(div)/H(curl) orientation transforms.
 ---
 
 ## 1. Residual and Tangent Sign Conventions
@@ -21,11 +21,15 @@ Accordingly, `SandboxElement::CalculateLocalSystem` and `SandboxCondition::Calcu
 - `LHS` from the Jacobian kernel $J = \mathrm{derivative}(F, u)$ with sign `+1`, and
 - `RHS` from the residual kernel $F$ with sign `-1`.
 
+For **`complex128` frequency-domain forms** (`is_complex = true`), each complex DOF $u = u_r + i\,u_i$ is mapped to a real Kratos variable pair `(VAR_RE, VAR_IM)`, assembling the equivalent real $2 \times 2$ block system:
+
+$$\begin{bmatrix} \operatorname{Re}\mathbf{J} & -\operatorname{Im}\mathbf{J} \\ \operatorname{Im}\mathbf{J} & \operatorname{Re}\mathbf{J} \end{bmatrix} \begin{bmatrix} \Delta \mathbf{u}_r \\ \Delta \mathbf{u}_i \end{bmatrix} = \begin{bmatrix} -\operatorname{Re}\mathbf{F} \\ -\operatorname{Im}\mathbf{F} \end{bmatrix}$$
+
 Dirichlet boundary conditions are enforced natively by Kratos via `node.Fix(VAR)` and `ResidualBasedBlockBuilderAndSolver`, not inside the variational form.
 
 ## 2. Backend-Agnostic C Kernel ABI
 
-Every compiled kernel (whether produced by FFCx, the SymPy backend, or a hand-written C test) implements the UFCx `float64` signature declared in `custom_utilities/kernel_abi.h`:
+Every compiled kernel (whether produced by the pure-BSD `native` compiler, `ffcx`, or a hand-written C test) implements the UFCx-compatible signatures declared in `custom_utilities/kernel_abi.h`:
 
 ```c
 typedef void (*SandboxTabulateTensorFloat64)(
@@ -38,16 +42,24 @@ typedef void (*SandboxTabulateTensorFloat64)(
     void* custom_data);
 ```
 
-- `A`: output tensor (zero-initialized by `SandboxElement`/`SandboxCondition` before invocation; kernels accumulate via `+=`). Size is `num_dofs` for residuals and `num_dofs * num_dofs` (row-major) for Jacobians.
-- `w`: flattened packed coefficient array in UFCx order (coefficients listed in FFCx's `original_coefficient_positions` order).
+Additional entry points in `kernel_abi.h`:
+- `SandboxTabulateTensorComplex128`: identical signature with interleaved `(re, im)` `double*` arrays for `complex128` kernels.
+- `SandboxTabulateBatchFloat64`: chunked batch signature used by `SandboxBatchEvaluator`.
+- `SandboxElementState`: POD struct passed through `custom_data` providing per-element trial/committed Gauss-point history arrays and an opaque handle to cloned Kratos `ConstitutiveLaw` instances.
+
+Argument contract:
+- `A`: output tensor (zero-initialized by `SandboxElement`/`SandboxCondition` before invocation; kernels accumulate via `+=`).
+- `w`: flattened packed coefficient array (`2 * num_w` entries for paired interior facets `dS`).
 - `c`: flattened packed constant array (from `Properties`, `ProcessInfo`, or literals).
-- `coordinate_dofs`: `[num_geom_nodes][3]` always 3D-padded `(x, y, z)`, packed in **Basix node order**.
-- `entity_local_index`: `nullptr` for cell integrals; `&mLocalFacetIndex` (Basix local facet index) for exterior facet integrals.
-- `quadrature_permutation` / `custom_data`: `nullptr` (v1 supports $p \le 2$ without DOF transformations).
+- `coordinate_dofs`: `[num_geom_nodes][3]` always 3D-padded `(x, y, z)` (`2 * num_geom_nodes` for paired interior facets `dS`).
+- `entity_local_index`: `nullptr` for cell integrals; `&mLocalFacetIndex` for exterior facets `ds`; `{facet_plus, facet_minus}` for interior facets `dS`.
+- `custom_data`: `nullptr` or pointer to the element's `SandboxElementState`.
 
-## 3. Basix ↔ Kratos Node Permutations
+## 3. Native Pointwise Compiler vs Basix ↔ Kratos Node Permutations
 
-Basix uses tensor-product ordering for quads/hexes on $[0, 1]^d$ and opposite-vertex edge/face numbering for simplices, whereas Kratos uses counter-clockwise vertex ordering on $[-1, 1]^d$ for quads/hexes. `geometry_maps.py` defines and `test_permutations.py` unit-tests the exact bijections `basix_to_kratos[b] = k`:
+- **Pure BSD `native` backend (`native_backend.py` + `reference_elements.py`)** works directly in **Kratos reference node ordering** (`geom_basix_to_kratos = [0, 1, ..., N-1]`, identity permutations), differentiating once at a generic Gauss point and applying Nanson's formula for curved/affine exterior facets:
+  $$\mathbf{n}_{\text{phys}} = \frac{\mathbf{J}^{-T}\mathbf{n}_{\text{ref}}}{\|\mathbf{J}^{-T}\mathbf{n}_{\text{ref}}\|}, \qquad dS = |\det \mathbf{J}|\,\|\mathbf{J}^{-T}\mathbf{n}_{\text{ref}}\|\,d\hat{S}_{\text{ref}}.$$
+- **Optional `ffcx` fallback (`ffcx_backend.py` + `geometry_maps.py`)** maps between Basix's tensor-product/opposite-vertex ordering and Kratos's counter-clockwise node ordering using the verified bijections `basix_to_kratos[b] = k` (tested in `test_permutations.py`):
 
 | Kratos Geometry | Basix Cell | Degree | `basix_to_kratos` (`b -> k`) |
 | :--- | :--- | :---: | :--- |
@@ -60,14 +72,8 @@ Basix uses tensor-product ordering for quads/hexes on $[0, 1]^d$ and opposite-ve
 | `Hexahedra3D8` | `hexahedron` | 1 | `[0, 1, 3, 2, 4, 5, 7, 6]` |
 | `Hexahedra3D27` | `hexahedron` | 2 | `[0, 1, 3, 2, 4, 5, 7, 6, 8, 11, 12, 9, 13, 10, 15, 14, 16, 19, 17, 18, 20, 21, 24, 22, 23, 25, 26]` |
 
-## 4. DOF Ordering for Vector and Equal-Order Mixed Spaces
+## 4. DOF Ordering for Equal-Order, Mixed-Order, and Piola Spaces
 
-- **Kratos element DOF layout** is strictly **node-major**: for an element with $N$ nodes and $d_{\text{node}}$ DOFs per node (e.g. `[VELOCITY_X, VELOCITY_Y, PRESSURE]`), local DOF index is:
-
-  $$i_{\text{Kratos}} = k \cdot d_{\text{node}} + s$$
-
-- **UFCx / FFCx mixed-element layout** is **sub-element-blocked**, and within each sub-element **Basix-node-major** with interleaved vector components. For sub-element $m$ starting at slot $s_m$ with value size $v_m$:
-
-  $$\text{ufc\_to\_kratos\_dof}[i_{\text{UFC}}] = \text{basix\_to\_kratos}[b] \cdot d_{\text{node}} + s_m + c$$
-
-`SandboxElement` and `SandboxCondition` scatter `A_ufc[i]` to `RHS[map[i]]` (negated) and `A_ufc[i * ndof + j]` to `LHS(map[i], map[j])` in a single tight C++ loop.
+- **Equal-order spaces** use Kratos node-major ordering $i_{\text{Kratos}} = k \cdot d_{\text{node}} + s$, with `ufc_to_kratos_dof` scattering kernel output into `RHS` and `LHS`.
+- **Mixed-order spaces** (e.g. Taylor–Hood P2–P1 on `Triangle2D6` or Q2–Q1 on `Quadrilateral2D9`, where pressure lives only on corner vertices) use explicit per-DOF `(dof_node_indices[d], dof_var_indices[d])` tables on `SandboxKernelBundle`, so `EquationIdVector` / `GetDofList` attach pressure DOFs strictly to vertex nodes while velocity DOFs live on all nodes.
+- **$H(\mathrm{div})$ (`RT1`) and $H(\mathrm{curl})$ (`N1curl`) spaces** attach edge/facet DOFs to mid-edge nodes (on `Triangle2D6`) and apply per-element orientation sign/permutation transforms via `SandboxElement::SetDofTransform(signs, perm)` (computed automatically from global vertex-ID ordering by `compute_edge_orientation_transforms()`).

@@ -1,54 +1,49 @@
 ---
 title: Overview
-keywords: sandbox, ufl, ffcx, basix, sympy, jit, variational form, fenicsx, Kratos
-tags: [sandbox, ufl, jit, overview, SandboxApplication]
+keywords: sandbox, dsl, native, ufl, ffcx, basix, sympy, jit, variational form, cpp export, Kratos
+tags: [sandbox, dsl, ufl, jit, overview, SandboxApplication]
 sidebar: sandbox_application
-summary: What the SandboxApplication is, how it compiles UFL and SymPy variational forms at runtime into native Kratos Elements and Conditions, its capability matrix, and its BSD licensing boundary.
+summary: What the SandboxApplication is, how it compiles pure-BSD DSL, SymPy, and optional UFL variational forms at runtime into native Kratos Elements and Conditions (or exports them to standalone C++20), its capability matrix, and its BSD licensing boundary.
 ---
 
-The **SandboxApplication** enables **online, form-language finite-element prototyping** inside Kratos Multiphysics. Instead of writing C++ element classes or running offline SymPy code generators and recompiling Kratos, users express a PDE weak form in Python using **UFL** (the Unified Form Language of FEniCSx) — or a **BSD-only SymPy** quadrature-point DSL — and obtain native Kratos `Element` and `Condition` instances at runtime.
+The **SandboxApplication** enables **online, form-language finite-element prototyping** inside Kratos Multiphysics. Instead of writing C++ element classes or running offline SymPy code generators and recompiling Kratos, users express a PDE weak form in Python using the **pure BSD-3-Clause Kratos variational DSL (`dsl`)** — or optionally **UFL** (the Unified Form Language of FEniCSx) via the `ffcx` fallback backend — and obtain native Kratos `Element` and `Condition` instances at runtime.
 
-Once compiled and registered, `SandboxElement` and `SandboxCondition` behave identically to hand-written C++ elements: they assemble into standard Kratos `ModelPart`s, `ResidualBasedBlockBuilderAndSolver`, `ResidualBasedNewtonRaphsonStrategy`, time-integration schemes, OpenMP parallel loops, MPI runs, and `Serializer` restarts — with **zero Python calls during assembly**.
+Once compiled and registered, `SandboxElement` and `SandboxCondition` behave identically to hand-written C++ elements: they assemble into standard Kratos `ModelPart`s, `ResidualBasedBlockBuilderAndSolver`, `ResidualBasedNewtonRaphsonStrategy`, `SandboxAnalysis` (`ProjectParameters.json`), time-integration schemes, OpenMP parallel loops, MPI runs, and `Serializer` restarts — with **zero Python calls during assembly**. Prototyped forms can also be exported ("baked") into zero-dependency standalone Kratos C++20 `Element`/`Condition` classes via `SandboxForm.export_cpp(...)` and `SandboxForm.export_templated_cpp(...)`.
 
 ## Pipeline Overview
 
 ```mermaid
 flowchart LR
-    UFL["Python UFL / SymPy Form"] --> CG["FFCx or SymPy C99 Codegen"]
-    CG --> CC["SHA-256 Compile Cache (flock + MPI rank-0)"]
-    CC --> DL["SandboxDynamicLibrary (dlopen + SHA-256 verify)"]
+    DSL["Python dsl.Form / SymPyFormSpec / UFL Form"] --> CG["Native Pointwise C99 Compiler (or FFCx fallback)"]
+    CG --> CC["SHA-256 Compile Cache (flock/msvcrt + MPI rank-0)"]
+    CC --> DL["SandboxDynamicLibrary (dlopen/LoadLibrary + SHA-256 verify)"]
     DL --> REG["KernelRegistry (SANDBOX_KERNEL_ID / KEY)"]
-    REG --> EL["SandboxElement / SandboxCondition (C++, OpenMP, no GIL)"]
-    EL --> KR["Kratos BuilderAndSolver / Strategy / LinearSolver"]
+    REG --> EL["SandboxElement / SandboxCondition / BatchEvaluator (C++, OpenMP, no GIL)"]
+    EL --> KR["Kratos BuilderAndSolver / Strategy / SandboxAnalysis"]
+    CG -. "export_cpp(...)" .-> CPP["Standalone C++20 Element/Condition (zero Sandbox dependency)"]
 ```
 
 ## Capability Matrix
 
-| Capability | Status (v1) |
+| Capability | Status |
 | :--- | :--- |
 | **Cell geometries** | `Triangle2D3`, `Triangle2D6`, `Tetrahedra3D4`, `Tetrahedra3D10`, `Quadrilateral2D4`, `Quadrilateral2D9`, `Hexahedra3D8`, `Hexahedra3D27` |
 | **Boundary geometries** | `Line2D2`, `Line2D3`, `Triangle3D3`, `Triangle3D6`, `Quadrilateral3D4`, `Quadrilateral3D9` |
-| **Function spaces** | $H^1$ Lagrange P1/P2 and Q1/Q2; scalar, vector, and equal-order mixed spaces (e.g. P1–P1 velocity–pressure) |
-| **Integrals** | Cell (`dx`) and exterior facet (`ds`, `ds(tag)` with `FacetNormal`, Neumann, Robin) |
-| **Nonlinear forms** | Automatic consistent linearization via `ufl.derivative(F, u)` and quadrature degree control (`metadata={"quadrature_degree": q}`) |
+| **Function spaces** | $H^1$ Lagrange P1/P2 & Q1/Q2 (scalar, vector, equal-order mixed, and **mixed-order Taylor–Hood** P2–P1 / Q2–Q1); plus DG (`DG0`–`DG2`), $H(\mathrm{div})$ `RT1`, $H(\mathrm{curl})$ `N1curl`, and `complex128` frequency-domain spaces via the optional `ffcx` fallback |
+| **Integrals** | Cell (`dx`), tagged exterior facet (`ds`, `ds(tag)` with `FacetNormal`, Neumann, Robin, Nitsche), and paired interior facet (`dS`, DG / SIPG) |
+| **Nonlinear forms** | Automatic consistent linearization via `dsl.derivative` / `ufl.derivative` and quadrature degree control (`metadata={"quadrature_degree": q}`) |
+| **Material / GP state** | Per-element `SandboxElementState` trial/committed history buffers and cloned Kratos `ConstitutiveLaw` hooks passed via `custom_data` |
 | **Coefficients** | Historical nodal variables at current or previous buffer steps (`(var, step)`), and non-historical nodal data (`("non_historical", var)`) |
-| **Constants** | `Properties`, `ProcessInfo` (e.g. `DELTA_TIME`, `TIME`), and scalar/vector Python literals |
-| **Parallelism** | Lock-free OpenMP assembly; MPI-safe rank-0 compilation with `DataCommunicator::Barrier()` |
-| **Serialization / restart** | `StreamSerializer` and `FileSerializer` via `SANDBOX_KERNEL_KEY` fallback lookup |
-| **Backends** | Primary: `ffcx` (UFL + FFCx + Basix); Fallback: `sympy` (strict BSD-only); Reference: NumPy/Basix (tests) |
-
-### Out of Scope in v1
-
-- Mixed-order spaces (e.g. Taylor–Hood P2–P1)
-- $H(\mathrm{div})$ / $H(\mathrm{curl})$ elements and DG / interior facet (`dS`) integrals
-- Polynomial order $p \ge 3$ requiring Basix DOF transformations
-- Complex-valued scalars and GPU execution
+| **Constants** | `Properties`, `ProcessInfo` (e.g. `DELTA_TIME`, `TIME`), and real/complex scalar/vector Python literals |
+| **Standalone C++ export** | `export_cpp(mode="kernel")`, Kratos-classic `export_cpp(mode="sympy_gauss")`, and multi-geometry `export_templated_cpp<TDim, TNumNodes>` |
+| **Parallelism & platforms** | Lock-free OpenMP assembly + `SandboxBatchEvaluator`; MPI rank-0 compilation with `DataCommunicator::Barrier()`; Linux (GCC/Clang), macOS (Apple Clang), Windows (MSVC `cl.exe`) |
+| **Serialization / restart** | `StreamSerializer` and `FileSerializer` via `SANDBOX_KERNEL_KEY` fallback lookup (including GP state, DOF transforms, and exterior/interior facets) |
+| **Backends** | Primary: `native` (`dsl.py`, pure BSD) & `sympy` (`SymPyFormSpec`, pure BSD); Optional fallback: `ffcx` (UFL + FFCx + Basix); Reference: pure-BSD NumPy (`reference_elements.py`, tests) |
 
 ## Licensing Boundary
 
 `SandboxApplication` itself is **100% BSD-3-Clause** (matching Kratos Multiphysics). No FEniCSx source code or `ufcx.h` header is vendored into the repository:
 
-- The C++ kernel ABI (`custom_utilities/kernel_abi.h`) declares only the C function-pointer typedef `SandboxTabulateTensorFloat64`.
-- `fenics-ufl`, `fenics-ffcx`, and `fenics-basix` are **optional runtime Python dependencies** imported lazily inside `ffcx_backend.py`.
-- FFCx's generated C code templates are public domain.
-- For environments that cannot install LGPL Python packages, `backend="sympy"` provides a pure BSD-3-Clause path emitting the exact same C ABI.
+- The primary `native` (`dsl.py` + `native_backend.py` + `reference_elements.py`) and `sympy` backends depend **only** on BSD-3-Clause Python packages (`sympy`, `numpy`) and a system C99 compiler.
+- The C++ kernel ABI (`custom_utilities/kernel_abi.h`) declares only BSD-clean C function-pointer typedefs (`SandboxTabulateTensorFloat64`, `SandboxTabulateTensorComplex128`, `SandboxTabulateBatchFloat64`).
+- `fenics-ufl`, `fenics-ffcx`, and `fenics-basix` are **optional runtime Python dependencies** imported lazily inside `ffcx_backend.py` only when compiling `ufl.Form` objects (or selecting `backend="ffcx"`). FFCx's generated C code templates are public domain.
