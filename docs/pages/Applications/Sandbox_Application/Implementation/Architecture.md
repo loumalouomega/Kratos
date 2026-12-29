@@ -15,7 +15,7 @@ An immutable runtime descriptor (once registered) storing:
 - `geom_basix_to_kratos` and `ufc_to_kratos_dof` permutation vectors (identity for the pure-BSD `native` backend)
 - Cell residual & Jacobian function pointers (`SandboxTabulateTensorFloat64`, optional `SandboxTabulateTensorComplex128` / `SandboxTabulateBatchFloat64`) + independent `SandboxKernelInputSpec` tables
 - Exterior (`ds` / `ds(tag)`) and interior (`dS`) facet kernel maps (`subdomain_id -> SandboxFacetKernelPair`)
-- Optional Gauss-point state layout (`num_gauss_points`, `state_scalars_per_gp`) and `ConstitutiveLaw::Pointer` prototype
+- Optional Gauss-point state layout (`num_gauss_points`, `state_stride`, auto-populated by `dsl.GaussPointState` / `gp_state_updates`) and `ConstitutiveLaw::Pointer` prototype
 - `std::shared_ptr<SandboxDynamicLibrary>` keeping the `.so`/`.dylib`/`.dll` mapped for the lifetime of the bundle
 
 ### `KernelRegistry` (`custom_utilities/kernel_registry.h/.cpp`)
@@ -25,17 +25,17 @@ Process-wide singleton guarded by `std::shared_mutex`:
 - `RegisterElementAlias(name, geometry)` and `RegisterConditionAlias(name, boundary_geometry)` register user-chosen prototype names into `KratosComponents<Element>` / `KratosComponents<Condition>`.
 
 ### `SandboxElement` (`custom_elements/sandbox_element.h/.cpp`)
-Single non-templated `Element` class instantiated for all 8 geometries:
+Single non-templated `Element` class instantiated for all 20 geometries:
 - `Initialize()` resolves and caches `mpBundle` so assembly never touches `KernelRegistry` or any mutex; initializes per-element `SandboxElementState` buffers and cloned `ConstitutiveLaw`s if configured.
 - `CalculateLocalSystem` uses stack-allocated buffers (`constexpr std::size_t` fast path up to 27 nodes / 81 DOFs, heap fallback for larger mixed spaces) for zero-allocation OpenMP assembly.
 - `SetDofTransform(signs, perm)` applies $H(\mathrm{div})$ / $H(\mathrm{curl})$ edge/facet orientation transforms cleanly in C++.
-- `InitializeSolutionStep()` / `FinalizeSolutionStep()` commit trial Gauss-point state and forward lifecycle calls to cloned `ConstitutiveLaw`s.
+- `InitializeSolutionStep()` / `FinalizeSolutionStep()` commit trial Gauss-point state (including Dynamic Subgrid-Scale VMS subscales) and forward lifecycle calls to cloned `ConstitutiveLaw`s.
 - `Check()` validates all required DOF variables, historical/non-historical coefficient variables, buffer sizes, and `Properties`/`ProcessInfo` constants.
 
 ### `SandboxCondition` (`custom_conditions/sandbox_condition.h/.cpp`)
-Single non-templated `Condition` class supporting both exterior (`ds` / `ds(tag)`) and paired interior (`dS`) facets:
+Single non-templated `Condition` class supporting both exterior (`ds` / `ds(tag)`) and paired interior (`dS`) facets across all 10 boundary geometries:
 - For exterior facets, delegates `EquationIdVector`, `GetDofList`, and `GetValuesVector` to `mpParentElement`.
-- For interior facets (`SetInteriorFacetParents`), combines `(+)` and `(-)` adjacent elements' DOF lists, coordinates, and coefficients and calls the interior facet kernel with `entity_local_index = {facet_plus, facet_minus}`.
+- For interior facets (`SetInteriorFacetParents`), combines `(+)` and `(-)` adjacent elements' DOF lists, coordinates, and coefficients and calls the interior facet kernel with `entity_local_index = {facet_plus, facet_minus}` (used by DG SIPG and continuous-mesh CIP).
 
 ### `SandboxBatchEvaluator` (`custom_utilities/batch_evaluator.h/.cpp`)
 OpenMP-parallel contiguous chunk evaluator over homogeneous `SandboxElement` ranges using preallocated per-thread scratch workspaces (supports optional `SandboxTabulateBatchFloat64` SIMD kernels).
@@ -45,7 +45,7 @@ OpenMP-parallel contiguous chunk evaluator over homogeneous `SandboxElement` ran
 `python_scripts/compile_cache.py`, `native_backend.py`, and `ffcx_backend.py` implement a two-level content-addressed cache:
 
 1. **Pre-compilation form-signature cache**:
-   - Native backend hashes `(ABI version, F.signature(), J.signature(), metadata, sympy/numpy versions)` into `native_meta_<hash>.json`.
+   - Native backend hashes `(ABI version, F.signature(), J.signature(), gp_state_updates, metadata, sympy/numpy versions)` into `native_meta_<hash>.json`.
    - FFCx fallback hashes `(ABI version, F.signature(), J.signature(), metadata, ufl/ffcx/basix versions)` into `ffcx_meta_<hash>.json`.
    - On a warm hit, symbolic differentiation / FFCx codegen AND C compilation are skipped completely (~1–3 ms).
 2. **Cross-platform C source compile cache**: hashes `(ABI version, backend, compiler, flags, platform, package versions, C source SHA-256)` into `<key>.so` (Linux GCC/Clang), `<key>.dylib` (macOS Apple Clang), or `<key>.dll` (Windows MSVC `cl.exe` with `/EXPORT`) plus `<key>.sha256`.
@@ -59,10 +59,11 @@ OpenMP-parallel contiguous chunk evaluator over homogeneous `SandboxElement` ran
 
 `python_scripts/cpp_exporter.py` converts any prototyped `SandboxForm` into self-contained Kratos C++20 source files with **zero runtime dependency on `SandboxApplication`, `ufcx.h`, `KernelRegistry`, or Python**:
 - `form.export_cpp(out_dir, "MyElement", mode="kernel")`: embeds sanitized C99 kernels in an anonymous namespace inside a clean `MyElement.h/.cpp` (plus `MyElementCondition.h/.cpp` when `ds` integrals are present), `registration_snippet.inc`, `CMakeLists.txt`, and a standalone GTest.
-- `form.export_cpp(out_dir, "MyElement", mode="sympy_gauss")`: emits pure BSD Kratos-classic symbolic Gauss-point loops (`ComputeGaussPointLHSContribution` / `ComputeGaussPointRHSContribution`).
+- `form.export_cpp(out_dir, "MyElement", mode="sympy_gauss")`: emits pure BSD Kratos-classic symbolic Gauss-point loops (`ComputeGaussPointLHSContribution` / `ComputeGaussPointRHSContribution`) from both `dsl.Form` and `SymPyFormSpec`.
 - `SandboxForm.export_templated_cpp(forms, out_dir, "MyElement", ...)`: emits a single templated `MyElement<TDim, TNumNodes>` class with explicit instantiations across geometries.
 
-## 4. `SandboxSolver` / `SandboxAnalysis` & Restart
+## 4. `SandboxSolver` / `SandboxAnalysis`, OSS / DSS & Restart
 
 - `python_scripts/sandbox_solver.py` (`SandboxSolver`) and `sandbox_analysis.py` (`SandboxAnalysis`, subclassing `AnalysisStage`) enable standard Kratos `ProjectParameters.json` workflows.
-- `SandboxElement::save/load` and `SandboxCondition::save/load` persist `Properties` (`SANDBOX_KERNEL_ID`, `SANDBOX_KERNEL_KEY`), DOF transforms, Gauss-point state, and parent element(s)/facet indices. On restart in a new process, calling `form.compile()` (millisecond cache hit) before `FileSerializer.Load(...)` allows `ResolveBundle()` to reconnect via `SANDBOX_KERNEL_KEY` even if integer IDs change.
+- `python_scripts/stabilization.py` provides `L2ProjectionProcess` (compiling two lightweight C99 lumped-mass projection kernels via `SandboxForm` to populate non-historical nodal OSS projections) and `navier_stokes_dss` (wiring dynamic subscales onto `SandboxElement`'s `SandboxElementState` buffers).
+- `SandboxElement::save/load` and `SandboxCondition::save/load` persist `Properties` (`SANDBOX_KERNEL_ID`, `SANDBOX_KERNEL_KEY`), DOF transforms, Gauss-point state (including DSS subscales), and parent element(s)/facet indices. On restart in a new process, calling `form.compile()` (millisecond cache hit) before `FileSerializer.Load(...)` allows `ResolveBundle()` to reconnect via `SANDBOX_KERNEL_KEY` even if integer IDs change.
