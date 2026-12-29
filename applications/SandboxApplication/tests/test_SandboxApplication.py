@@ -12,6 +12,7 @@ from test_neumann_robin import TestNeumannAndRobinConditions
 from test_transient_heat import TestTransientHeatAndCoefficients
 from test_restart import TestSerializationAndRestart
 from test_mpi_cache import TestCompileCacheAndRobustness
+from test_stokes_ns import TestStabilisedFlow
 
 
 def AssembleTestSuites():
@@ -31,6 +32,7 @@ def AssembleTestSuites():
             TestTransientHeatAndCoefficients,
             TestSerializationAndRestart,
             TestCompileCacheAndRobustness,
+            TestStabilisedFlow,
         ])
     )
 
