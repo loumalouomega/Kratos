@@ -10,6 +10,8 @@ from test_elasticity import TestLinearElasticity
 from test_nonlinear_tangent import TestNonlinearTangentAndNewton
 from test_neumann_robin import TestNeumannAndRobinConditions
 from test_transient_heat import TestTransientHeatAndCoefficients
+from test_restart import TestSerializationAndRestart
+from test_mpi_cache import TestCompileCacheAndRobustness
 
 
 def AssembleTestSuites():
@@ -27,6 +29,8 @@ def AssembleTestSuites():
             TestNonlinearTangentAndNewton,
             TestNeumannAndRobinConditions,
             TestTransientHeatAndCoefficients,
+            TestSerializationAndRestart,
+            TestCompileCacheAndRobustness,
         ])
     )
 
