@@ -52,3 +52,66 @@ Allow users to graduate any prototyped `SandboxForm` into permanent, zero-depend
 - [x] **Distributed MPI verification**: added `tests/test_mpi_distributed.py` and `test_mpirun_shared_and_node_local_cache` running `mpirun --oversubscribe -np 2` across both shared-filesystem and node-local cache directories, plus `DataCommunicator` rank-0 compile + `Barrier()` support for `-DUSE_MPI=ON` builds.
 - [x] **Cross-platform support**: extended `compile_cache.py` with `shared_library_suffix`, `build_compile_command` (Linux GCC/Clang `-shared -lm`, macOS Apple Clang `-dynamiclib` `.dylib`, Windows MSVC `cl.exe /LD /Drestrict=__restrict /EXPORT:...` `.dll`), Windows `msvcrt` file locking, and DLL symbol export lists from both `ffcx_backend.py` and `sympy_backend.py` (unit-tested in `test_cross_platform_compile_commands`).
 - [x] **Kratos `AnalysisStage` / `ProjectParameters.json` integration**: implemented `SandboxSolver` (`python_scripts/sandbox_solver.py`) and `SandboxAnalysis` (`python_scripts/sandbox_analysis.py`) compatible with standard Kratos `ProjectParameters.json`, `constraints_process_list`, `python_linear_solver_factory`, and `CoSimulationApplication` stage interfaces (verified in `tests/test_sandbox_analysis.py`).
+
+---
+
+## 5. Closing Remaining Pure-BSD Native Parity Gaps & Additional Geometries
+
+Bring `dsl.py` + `native_backend.py` + `reference_elements.py` to 100% parity with all Section 3 features currently handled by the optional `ffcx` fallback, and expand geometric coverage:
+
+- [ ] **Native BSD DG & interior facets (`dS`)**: add `jump`, `avg`, `u('+')` / `u('-')`, and paired interior facet (`dS`) compilation directly in `dsl.py` and `native_backend.py` (enabling pure-BSD SIPG, Nitsche, and CIP methods).
+- [ ] **Native BSD `complex128` forms**: support complex constants and expressions in `dsl.py` with real/imaginary block splitting in C99 codegen.
+- [ ] **Native BSD $H(\mathrm{div})$ (`RT1`) & $H(\mathrm{curl})$ (`N1curl`)**: implement Piola-mapped reference bases in `reference_elements.py` so mixed-orientation edge/face spaces run without Basix/FFCx.
+- [ ] **Additional Kratos geometries**:
+  - 1D curves (`Line2D2`, `Line2D3`, `Line3D2`, `Line3D3`), 3D prisms/wedges (`Prism3D6`, `Prism3D15`), and pyramids (`Pyramid3D5`, `Pyramid3D13`).
+  - **Embedded manifolds / shells / membranes** (`Triangle3D3`, `Triangle3D6`, `Quadrilateral3D4`, `Quadrilateral3D9` in $\mathbb{R}^3$, where $g_{\text{dim}} = 3 > t_{\text{dim}} = 2$ and surface covariant metric tensors / tangential gradients are required).
+- [ ] **Direct `dsl.Form` export in `"sympy_gauss"` mode**: extend `cpp_exporter.py` so `form.export_cpp(..., mode="sympy_gauss")` works directly from `dsl.Form` (in addition to `SymPyFormSpec` and `mode="kernel"`).
+
+---
+
+## 6. Stabilized Formulations, VMS Subscales & Discontinuity Capturing
+
+Provide first-class variational primitives and reusable Kratos-consistent stabilization building blocks so users can prototype advection-dominated, incompressible, locking-prone, and coupled multiphysics formulations cleanly:
+
+- [ ] **DSL stabilization & metric primitives (`dsl.py` + `native_backend.py`)**:
+  - **Covariant metric tensor $\mathbf{G} = \mathbf{J}^{-T}\mathbf{J}^{-1}$** (`dsl.MetricTensor(mesh)`) and anisotropic streamline element length $h_{\mathbf{a}} = 2 / \sqrt{\mathbf{a}^T \mathbf{G} \mathbf{a}}$ for stretched boundary-layer and curved P2/Q2 meshes (beyond isotropic `CellDiameter`).
+  - **Second-order spatial derivatives** (`dsl.hessian(u)`, `dsl.laplacian(u)`) so strong-form element residuals $R(u)$ remain variationally consistent on P2/Q2 and bilinear/trilinear Q1/Q2 elements where $\Delta u \neq 0$.
+  - **Facet metric primitives** (`FacetArea(mesh)`, `FacetDiameter(mesh)`, normal element length $h_n$) for Nitsche weak Dirichlet enforcement, Ghost-Penalty stabilization, and Continuous Interior Penalty (CIP) edge-gradient jumps $\gamma h_F^2 \int_{\mathcal{F}_I} \llbracket \nabla u \rrbracket \cdot \llbracket \nabla v \rrbracket\,dS$.
+  - **Differentiation control (`dsl.stop_grad(expr)`) & smooth regularization helpers**: freeze stabilization parameters $\tau$, shock-capturing viscosities $\nu_{\text{sc}}$, or lagged convective velocities during automatic Gateaux linearization `dsl.derivative(F, u)` — preserving residual consistency while preventing noisy second derivatives from degrading Newton convergence.
+- [ ] **Composable stabilization library (`python_scripts/stabilization.py`)**:
+  - **Advection–diffusion–reaction**: SUPG, GLS, and nonlinear shock / discontinuity capturing (YZβ, Codina crosswind DC, entropy viscosity) for high-Péclet ($Pe \gg 1$) flows and sharp internal layers.
+  - **Incompressible Stokes & Navier–Stokes**: ASGS / PSPG / SUPG / grad-div stabilization with Shakib–Hughes / Codina $\tau_1, \tau_2$ definitions (including time-step term $c_t/\Delta t$ and metric-tensor scaling).
+  - **Nearly incompressible & locking-prone solids**: mixed $\mathbf{u}$–$p$ pressure stabilization (FIC / Barbosa–Hughes / polynomial pressure projection) and $\bar{F}$ / $\bar{B}$ volumetric-locking-free formulations ($\nu \to 0.5$, Cook's membrane benchmark).
+  - **Poromechanics & coupled fields**: Biot consolidation undrained-limit stabilization (pressure-jump / OSGS) and Darcy–Brinkman / Helmholtz GLS stabilization.
+- [ ] **Orthogonal Subgrid Scales (OSS) & Dynamic Subgrid Scales (DSS)**:
+  - **OSS**: provide a lightweight nodal $L^2$-projection process storing $\Pi_h(R(u))$ as non-historical nodal variables (`("non_historical", PROJ_VAR)`) for quasi-static OSS formulations.
+  - **DSS**: wire time-dependent Gauss-point subscales $\tilde{\mathbf{u}}_n$ directly onto `SandboxElementState` per-Gauss-point history buffers for space–time dynamic VMS (matching `FluidDynamicsApplication`'s dynamic subgrid-scale elements).
+- [ ] **Stabilization verification suite**: high-Péclet skew advection & shock-capturing tests, nearly incompressible ($\nu = 0.4999$) Cook's membrane vs `StructuralMechanicsApplication`, and high-Re cavity / vortex-shedding ASGS/OSS/DSS comparisons against `FluidDynamicsApplication`.
+
+---
+
+## 7. Deep Kratos Physics, Post-Processing & Sensitivity Integration
+
+- [ ] **Elemental post-processing & `CalculateOnIntegrationPoints`**: allow `SandboxForm(..., postprocess={KM.CAUCHY_STRESS_VECTOR: sigma, KM.VON_MISES_STRESS: vm})` to compile lightweight Gauss-point evaluation kernels hooked into `SandboxElement::CalculateOnIntegrationPoints` (enabling direct GiD / VTK / HDF5 output and a posteriori error estimators).
+- [ ] **Separate Mass & Damping kernels (`CalculateMassMatrix` / `CalculateDampingMatrix`)**: accept optional `mass_form` / `damping_form` in `SandboxForm` so `SandboxElement` plugs seamlessly into Kratos dynamic schemes (`ResidualBasedBossakDisplacementScheme`, `ResidualBasedNewmarkScheme`, explicit central-difference schemes) and generalized eigenvalue solvers (`EigenSolversApplication`).
+- [ ] **High-level `dsl.ConstitutiveLaw` bridge**: expose a DSL operator (e.g. `sigma, D = dsl.constitutive_law(eps)`) that emits direct C++ calls to `SandboxElementState::constitutive_laws[gp]->CalculateMaterialResponseCauchy(...)`, letting users couple arbitrary Kratos or MFront/MGIS plasticity and damage laws inside variational forms without writing custom C kernels.
+- [ ] **Automatic Adjoint & Shape/Parameter Sensitivities**: auto-differentiate $F$ with respect to `Properties` parameters or nodal coordinates ($\partial F / \partial \mathbf{X}$) and assemble the discrete adjoint Jacobian $\mathbf{J}^T$ for `OptimizationApplication` and `ShapeOptimizationApplication`.
+
+---
+
+## 8. Assembly Throughput, Multiphysics Coupling & Advanced Methods
+
+- [ ] **SIMD batched assembly wired into Kratos `BuilderAndSolver` / `Scheme`**: emit vectorized `SandboxBatchTabulateTensorFloat64` kernels from `native_backend.py` and wire `SandboxBatchEvaluator` into a dedicated `SandboxBlockBuilderAndSolver` for batched SIMD throughput during `strategy.Solve()`.
+- [ ] **Updated Lagrangian / ALE & FSI workflows**: expose `use_current_coordinates=True` with ALE mesh-velocity convective terms and add verified `CoSimulationApplication` FSI coupling benchmarks.
+- [ ] **Non-matching interfaces (Mortar / Nitsche) & Cut-FEM**: support dual-parent interface conditions across non-matching meshes and runtime custom quadrature weights/points passed via `custom_data` for cut cells (`ModifiedShapeFunctions` / level-set immersed boundaries).
+- [ ] **Field-split DOF index sets for block / Schur preconditioners**: export per-subspace equation ID ranges from `SandboxForm` to automate AMG and Schur-complement preconditioning (`TrilinosApplication` / `LinearSolversApplication`) on large mixed systems.
+
+---
+
+## 9. Production Hardening, HPC Operations & Ecosystem
+
+- [ ] **HPC ahead-of-time (AOT) pre-compilation & cache management**: add `inspect_cache()`, `clear_cache()`, LRU cache size quotas, and an AOT manifest CLI so forms can be pre-compiled on login nodes and loaded read-only on compiler-free compute nodes.
+- [ ] **CI/CD matrix & nightly performance tracking**: add GitHub Actions workflows covering Linux (GCC/Clang), macOS (Apple Clang), Windows (MSVC), MPI (`mpirun`), and a strict **FEniCSx-free pure-BSD** test job.
+- [ ] **Pure-BSD `dsl` demos in `Examples`**: add pure-BSD `dsl` versions (and `export_cpp` workflows) alongside the 8 multiphysics demos in the `KratosMultiphysics/Examples` repository.
+- [ ] **Long-term GPU / Kokkos / SYCL codegen**: emit device-callable kernels from `native_backend.py` / `cpp_exporter.py` for massively parallel batched assembly on GPUs.
+
