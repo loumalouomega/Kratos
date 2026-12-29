@@ -8,6 +8,8 @@ from test_permutations import TestGeometryPermutations
 from test_poisson_mms import TestPoissonMMS
 from test_elasticity import TestLinearElasticity
 from test_nonlinear_tangent import TestNonlinearTangentAndNewton
+from test_neumann_robin import TestNeumannAndRobinConditions
+from test_transient_heat import TestTransientHeatAndCoefficients
 
 
 def AssembleTestSuites():
@@ -23,6 +25,8 @@ def AssembleTestSuites():
             TestPoissonMMS,
             TestLinearElasticity,
             TestNonlinearTangentAndNewton,
+            TestNeumannAndRobinConditions,
+            TestTransientHeatAndCoefficients,
         ])
     )
 
