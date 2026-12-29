@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import sympy as sp
 
-from .geometry_maps import GEOMETRY_SPECS, GeometryMapSpec, get_geometry_spec_for_basix
+from .geometry_maps import ALL_GEOMETRY_SPECS, GEOMETRY_SPECS, GeometryMapSpec, get_geometry_spec_for_basix
 
 
 _COUNTER = itertools.count(0)
@@ -54,18 +54,18 @@ class Mesh:
     """Reference mesh domain identifying a supported Kratos cell geometry."""
 
     def __init__(self, geometry_or_cell: str, degree: Optional[int] = None):
-        if geometry_or_cell in GEOMETRY_SPECS:
-            self.spec: GeometryMapSpec = GEOMETRY_SPECS[geometry_or_cell]
+        if geometry_or_cell in ALL_GEOMETRY_SPECS:
+            self.spec: GeometryMapSpec = ALL_GEOMETRY_SPECS[geometry_or_cell]
         elif degree is not None:
             self.spec = get_geometry_spec_for_basix(geometry_or_cell, int(degree))
         else:
             raise ValueError(
                 f"Unknown geometry '{geometry_or_cell}'. Pass a Kratos geometry name "
-                f"({sorted(GEOMETRY_SPECS.keys())}) or (cell_name, degree)."
+                f"({sorted(ALL_GEOMETRY_SPECS.keys())}) or (cell_name, degree)."
             )
         self.geometry_name: str = self.spec.kratos_name
         self.dim: int = self.spec.dim
-        self.tdim: int = getattr(self.spec, "tdim", self.spec.dim)
+        self.tdim: int = self.spec.topological_dim
         self.degree: int = self.spec.degree
         self.num_nodes: int = self.spec.num_nodes
 
@@ -112,6 +112,18 @@ def _normalize_family(family: str) -> str:
     )
 
 
+def _find_lower_degree_geometry(mesh_spec: GeometryMapSpec, degree: int) -> GeometryMapSpec:
+    for cand in ALL_GEOMETRY_SPECS.values():
+        if (
+            cand.basix_cell == mesh_spec.basix_cell
+            and cand.dim == mesh_spec.dim
+            and cand.topological_dim == mesh_spec.topological_dim
+            and cand.degree == degree
+        ):
+            return cand
+    return get_geometry_spec_for_basix(mesh_spec.basix_cell, degree)
+
+
 @dataclass(frozen=True)
 class SubSpaceSpec:
     """Describes one scalar or vector sub-block within a FunctionSpace / MixedFunctionSpace."""
@@ -151,7 +163,7 @@ class SubSpaceSpec:
             return f"DG0_{self.mesh.geometry_name}"
         if self.is_piola or self.degree == self.mesh.degree:
             return self.mesh.geometry_name
-        return get_geometry_spec_for_basix(self.mesh.spec.basix_cell, self.degree).kratos_name
+        return _find_lower_degree_geometry(self.mesh.spec, self.degree).kratos_name
 
 
 class FunctionSpace:
@@ -191,7 +203,7 @@ class FunctionSpace:
                 kratos_nodes = tuple(range(mesh.num_nodes))
             else:
                 # Corner vertices in Kratos P2/Q2 geometries always occupy indices 0..num_vertices-1
-                sub_spec = get_geometry_spec_for_basix(mesh.spec.basix_cell, deg)
+                sub_spec = _find_lower_degree_geometry(mesh.spec, deg)
                 kratos_nodes = tuple(range(sub_spec.num_nodes))
 
         self.mesh = mesh

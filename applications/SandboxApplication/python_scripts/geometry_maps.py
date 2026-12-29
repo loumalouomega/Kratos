@@ -20,7 +20,7 @@ class GeometryMapSpec:
     kratos_name: str
     basix_cell: str
     degree: int
-    dim: int
+    dim: int  # geometric embedding dimension (gdim: 2 or 3)
     num_nodes: int
     num_vertices: int
     kratos_element_name: str
@@ -30,6 +30,11 @@ class GeometryMapSpec:
     basix_to_kratos: Tuple[int, ...]
     kratos_to_basix: Tuple[int, ...]
     basix_facets_kratos_verts: Tuple[Tuple[int, ...], ...]
+    tdim: int = 0  # topological dimension (defaults to dim when 0)
+
+    @property
+    def topological_dim(self) -> int:
+        return self.tdim if self.tdim > 0 else self.dim
 
 
 GEOMETRY_SPECS: Dict[str, GeometryMapSpec] = {
@@ -177,18 +182,220 @@ GEOMETRY_SPECS: Dict[str, GeometryMapSpec] = {
     ),
 }
 
+EXTENDED_GEOMETRY_SPECS: Dict[str, GeometryMapSpec] = {
+    "Line2D2": GeometryMapSpec(
+        kratos_name="Line2D2",
+        basix_cell="interval",
+        degree=1,
+        dim=2,
+        tdim=1,
+        num_nodes=2,
+        num_vertices=2,
+        kratos_element_name="SandboxElementLine2D2N",
+        boundary_geometry_name="Point2D",
+        kratos_condition_name="SandboxConditionPoint2D1N",
+        kratos_ref_shift_unit=True,
+        basix_to_kratos=(0, 1),
+        kratos_to_basix=(0, 1),
+        basix_facets_kratos_verts=((0,), (1,)),
+    ),
+    "Line2D3": GeometryMapSpec(
+        kratos_name="Line2D3",
+        basix_cell="interval",
+        degree=2,
+        dim=2,
+        tdim=1,
+        num_nodes=3,
+        num_vertices=2,
+        kratos_element_name="SandboxElementLine2D3N",
+        boundary_geometry_name="Point2D",
+        kratos_condition_name="SandboxConditionPoint2D1N",
+        kratos_ref_shift_unit=True,
+        basix_to_kratos=(0, 1, 2),
+        kratos_to_basix=(0, 1, 2),
+        basix_facets_kratos_verts=((0,), (1,)),
+    ),
+    "Line3D2": GeometryMapSpec(
+        kratos_name="Line3D2",
+        basix_cell="interval",
+        degree=1,
+        dim=3,
+        tdim=1,
+        num_nodes=2,
+        num_vertices=2,
+        kratos_element_name="SandboxElementLine3D2N",
+        boundary_geometry_name="Point3D",
+        kratos_condition_name="SandboxConditionPoint3D1N",
+        kratos_ref_shift_unit=True,
+        basix_to_kratos=(0, 1),
+        kratos_to_basix=(0, 1),
+        basix_facets_kratos_verts=((0,), (1,)),
+    ),
+    "Line3D3": GeometryMapSpec(
+        kratos_name="Line3D3",
+        basix_cell="interval",
+        degree=2,
+        dim=3,
+        tdim=1,
+        num_nodes=3,
+        num_vertices=2,
+        kratos_element_name="SandboxElementLine3D3N",
+        boundary_geometry_name="Point3D",
+        kratos_condition_name="SandboxConditionPoint3D1N",
+        kratos_ref_shift_unit=True,
+        basix_to_kratos=(0, 1, 2),
+        kratos_to_basix=(0, 1, 2),
+        basix_facets_kratos_verts=((0,), (1,)),
+    ),
+    "Prism3D6": GeometryMapSpec(
+        kratos_name="Prism3D6",
+        basix_cell="prism",
+        degree=1,
+        dim=3,
+        tdim=3,
+        num_nodes=6,
+        num_vertices=6,
+        kratos_element_name="SandboxElementPrism3D6N",
+        boundary_geometry_name="Triangle3D3",
+        kratos_condition_name="SandboxCondition3D3N",
+        kratos_ref_shift_unit=False,
+        basix_to_kratos=(0, 1, 2, 3, 4, 5),
+        kratos_to_basix=(0, 1, 2, 3, 4, 5),
+        basix_facets_kratos_verts=((0, 1, 2), (3, 4, 5), (0, 1, 3, 4), (1, 2, 4, 5), (2, 0, 5, 3)),
+    ),
+    "Prism3D15": GeometryMapSpec(
+        kratos_name="Prism3D15",
+        basix_cell="prism",
+        degree=2,
+        dim=3,
+        tdim=3,
+        num_nodes=15,
+        num_vertices=6,
+        kratos_element_name="SandboxElementPrism3D15N",
+        boundary_geometry_name="Triangle3D6",
+        kratos_condition_name="SandboxCondition3D6N",
+        kratos_ref_shift_unit=False,
+        basix_to_kratos=tuple(range(15)),
+        kratos_to_basix=tuple(range(15)),
+        basix_facets_kratos_verts=((0, 1, 2), (3, 4, 5), (0, 1, 3, 4), (1, 2, 4, 5), (2, 0, 5, 3)),
+    ),
+    "Pyramid3D5": GeometryMapSpec(
+        kratos_name="Pyramid3D5",
+        basix_cell="pyramid",
+        degree=1,
+        dim=3,
+        tdim=3,
+        num_nodes=5,
+        num_vertices=5,
+        kratos_element_name="SandboxElementPyramid3D5N",
+        boundary_geometry_name="Quadrilateral3D4",
+        kratos_condition_name="SandboxCondition3D4N",
+        kratos_ref_shift_unit=True,
+        basix_to_kratos=(0, 1, 2, 3, 4),
+        kratos_to_basix=(0, 1, 2, 3, 4),
+        basix_facets_kratos_verts=((0, 1, 3, 2), (0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)),
+    ),
+    "Pyramid3D13": GeometryMapSpec(
+        kratos_name="Pyramid3D13",
+        basix_cell="pyramid",
+        degree=2,
+        dim=3,
+        tdim=3,
+        num_nodes=13,
+        num_vertices=5,
+        kratos_element_name="SandboxElementPyramid3D13N",
+        boundary_geometry_name="Quadrilateral3D9",
+        kratos_condition_name="SandboxCondition3D9N",
+        kratos_ref_shift_unit=True,
+        basix_to_kratos=tuple(range(13)),
+        kratos_to_basix=tuple(range(13)),
+        basix_facets_kratos_verts=((0, 1, 3, 2), (0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)),
+    ),
+    "Triangle3D3": GeometryMapSpec(
+        kratos_name="Triangle3D3",
+        basix_cell="triangle",
+        degree=1,
+        dim=3,
+        tdim=2,
+        num_nodes=3,
+        num_vertices=3,
+        kratos_element_name="SandboxElementTriangle3D3N",
+        boundary_geometry_name="Line3D2",
+        kratos_condition_name="SandboxConditionLine3D2N",
+        kratos_ref_shift_unit=False,
+        basix_to_kratos=(0, 1, 2),
+        kratos_to_basix=(0, 1, 2),
+        basix_facets_kratos_verts=((1, 2), (0, 2), (0, 1)),
+    ),
+    "Triangle3D6": GeometryMapSpec(
+        kratos_name="Triangle3D6",
+        basix_cell="triangle",
+        degree=2,
+        dim=3,
+        tdim=2,
+        num_nodes=6,
+        num_vertices=3,
+        kratos_element_name="SandboxElementTriangle3D6N",
+        boundary_geometry_name="Line3D3",
+        kratos_condition_name="SandboxConditionLine3D3N",
+        kratos_ref_shift_unit=False,
+        basix_to_kratos=(0, 1, 2, 4, 5, 3),
+        kratos_to_basix=(0, 1, 2, 5, 3, 4),
+        basix_facets_kratos_verts=((1, 2), (0, 2), (0, 1)),
+    ),
+    "Quadrilateral3D4": GeometryMapSpec(
+        kratos_name="Quadrilateral3D4",
+        basix_cell="quadrilateral",
+        degree=1,
+        dim=3,
+        tdim=2,
+        num_nodes=4,
+        num_vertices=4,
+        kratos_element_name="SandboxElementQuad3D4N",
+        boundary_geometry_name="Line3D2",
+        kratos_condition_name="SandboxConditionLine3D2N",
+        kratos_ref_shift_unit=True,
+        basix_to_kratos=(0, 1, 3, 2),
+        kratos_to_basix=(0, 1, 3, 2),
+        basix_facets_kratos_verts=((0, 1), (0, 3), (1, 2), (3, 2)),
+    ),
+    "Quadrilateral3D9": GeometryMapSpec(
+        kratos_name="Quadrilateral3D9",
+        basix_cell="quadrilateral",
+        degree=2,
+        dim=3,
+        tdim=2,
+        num_nodes=9,
+        num_vertices=4,
+        kratos_element_name="SandboxElementQuad3D9N",
+        boundary_geometry_name="Line3D3",
+        kratos_condition_name="SandboxConditionLine3D3N",
+        kratos_ref_shift_unit=True,
+        basix_to_kratos=(0, 1, 3, 2, 4, 7, 5, 6, 8),
+        kratos_to_basix=(0, 1, 3, 2, 4, 6, 7, 5, 8),
+        basix_facets_kratos_verts=((0, 1), (0, 3), (1, 2), (3, 2)),
+    ),
+}
+
+ALL_GEOMETRY_SPECS: Dict[str, GeometryMapSpec] = {
+    **GEOMETRY_SPECS,
+    **EXTENDED_GEOMETRY_SPECS,
+}
+
 BY_BASIX_CELL_DEGREE: Dict[Tuple[str, int], GeometryMapSpec] = {
-    (spec.basix_cell, spec.degree): spec for spec in GEOMETRY_SPECS.values()
+    (spec.basix_cell, spec.degree): spec
+    for spec in ALL_GEOMETRY_SPECS.values()
+    if spec.topological_dim == spec.dim
 }
 
 
 def get_geometry_spec(kratos_name: str) -> GeometryMapSpec:
-    if kratos_name not in GEOMETRY_SPECS:
+    if kratos_name not in ALL_GEOMETRY_SPECS:
         raise ValueError(
             f"Unsupported Kratos geometry '{kratos_name}'. "
-            f"Supported: {sorted(GEOMETRY_SPECS.keys())}"
+            f"Supported: {sorted(ALL_GEOMETRY_SPECS.keys())}"
         )
-    return GEOMETRY_SPECS[kratos_name]
+    return ALL_GEOMETRY_SPECS[kratos_name]
 
 
 def get_geometry_spec_for_basix(basix_cell: str, degree: int) -> GeometryMapSpec:
@@ -235,14 +442,21 @@ def link_boundary_conditions(
     if facet_lookup is None:
         facet_lookup = build_facet_lookup(model_part, spec)
 
-    n_facet_verts = len(spec.basix_facets_kratos_verts[0])
+    facet_vert_counts = sorted({len(f) for f in spec.basix_facets_kratos_verts}, reverse=True)
     coord_lookup = None
     linked = 0
     for cond in boundary_sub_model_part.Conditions:
         geom = cond.GetGeometry()
-        # Vertex nodes are always the first n_facet_verts nodes in Kratos line/tri/quad geometries.
-        key = frozenset(geom[i].Id for i in range(n_facet_verts))
-        match = facet_lookup.get(key)
+        # Vertex nodes are always the first k nodes in Kratos point/line/tri/quad geometries.
+        match = None
+        last_key = frozenset()
+        for k in facet_vert_counts:
+            if k <= len(geom):
+                key = frozenset(geom[i].Id for i in range(k))
+                last_key = key
+                match = facet_lookup.get(key)
+                if match is not None:
+                    break
         if match is None:
             # Fallback to initial-coordinate matching (useful for DG meshes with unshared nodes).
             if coord_lookup is None:
@@ -254,11 +468,15 @@ def link_boundary_conditions(
                     for facet_idx, kratos_vert_indices in enumerate(spec.basix_facets_kratos_verts):
                         ckey = frozenset(_vertex_coord_key(egeom[v]) for v in kratos_vert_indices)
                         coord_lookup[ckey] = (elem, facet_idx)
-            ckey = frozenset(_vertex_coord_key(geom[i]) for i in range(n_facet_verts))
-            match = coord_lookup.get(ckey)
+            for k in facet_vert_counts:
+                if k <= len(geom):
+                    ckey = frozenset(_vertex_coord_key(geom[i]) for i in range(k))
+                    match = coord_lookup.get(ckey)
+                    if match is not None:
+                        break
         if match is None:
             raise RuntimeError(
-                f"SandboxCondition #{cond.Id} with vertex node IDs {sorted(key)} "
+                f"SandboxCondition #{cond.Id} with vertex node IDs {sorted(last_key)} "
                 f"did not match any facet of any {spec.kratos_name} element in "
                 f"ModelPart '{model_part.Name}'."
             )

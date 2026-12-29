@@ -778,6 +778,463 @@ class TestNativeBSDPipeline(KratosUnittest.TestCase):
                 max_nc_err = max(max_nc_err, float(np.max(np.abs(E_phys - E_ref_ex))))
             self.assertLess(max_nc_err, 1e-11)
 
+    def test_extended_geometries_shape_functions_and_measures(self):
+        from KratosMultiphysics.SandboxApplication.geometry_maps import EXTENDED_GEOMETRY_SPECS
+        from KratosMultiphysics.SandboxApplication.reference_elements import (
+            KRATOS_LOCAL_COORDS,
+            evaluate_shape_functions,
+            make_cell_quadrature,
+        )
+
+        self.assertEqual(len(EXTENDED_GEOMETRY_SPECS), 12)
+        eps = 1e-7
+        rng = np.random.default_rng(123)
+
+        for gname, spec in EXTENDED_GEOMETRY_SPECS.items():
+            tdim = spec.topological_dim
+            coords = KRATOS_LOCAL_COORDS[gname]
+            self.assertEqual(coords.shape, (spec.num_nodes, tdim), msg=gname)
+
+            # 1. Kronecker delta at all reference nodes
+            N_nodes, _ = evaluate_shape_functions(gname, coords)
+            self.assertLess(
+                float(np.max(np.abs(N_nodes - np.eye(spec.num_nodes)))),
+                1e-12,
+                msg=f"Kronecker delta failed for {gname}",
+            )
+
+            # 2. Partition of unity + FD gradient check at interior points
+            if spec.basix_cell == "interval":
+                pts = rng.uniform(-0.8, 0.8, size=(4, 1))
+            elif spec.basix_cell == "triangle":
+                pts = np.array([[0.2, 0.3], [0.5, 0.15], [0.1, 0.65], [0.33, 0.33]])
+            elif spec.basix_cell == "quadrilateral":
+                pts = rng.uniform(-0.8, 0.8, size=(4, 2))
+            elif spec.basix_cell == "prism":
+                pts = np.array([[0.2, 0.3, 0.25], [0.5, 0.15, 0.7], [0.1, 0.6, 0.5]])
+            elif spec.basix_cell == "pyramid":
+                pts = rng.uniform(-0.6, 0.6, size=(4, 3))
+            else:
+                raise AssertionError(f"Unexpected basix_cell {spec.basix_cell}")
+
+            N_p, dN_p = evaluate_shape_functions(gname, pts)
+            self.assertLess(float(np.max(np.abs(np.sum(N_p, axis=1) - 1.0))), 1e-12, msg=gname)
+            self.assertLess(float(np.max(np.abs(np.sum(dN_p, axis=1)))), 1e-12, msg=gname)
+
+            for d in range(tdim):
+                p_plus = pts.copy()
+                p_minus = pts.copy()
+                p_plus[:, d] += eps
+                p_minus[:, d] -= eps
+                N_pl, _ = evaluate_shape_functions(gname, p_plus)
+                N_mn, _ = evaluate_shape_functions(gname, p_minus)
+                fd = (N_pl - N_mn) / (2.0 * eps)
+                self.assertLess(
+                    float(np.max(np.abs(fd - dN_p[:, :, d]))),
+                    1e-7,
+                    msg=f"FD gradient mismatch for {gname} axis {d}",
+                )
+
+            # 3. Verify C++ element & condition prototypes can be instantiated
+            qpts, qwts = make_cell_quadrature(gname, 2 * spec.degree + 2)
+            self.assertGreater(len(qwts), 0)
+            model = KM.Model()
+            mp = model.CreateModelPart(f"Proto_{gname}")
+            props = mp.GetProperties()[1]
+            for idx in range(spec.num_nodes):
+                pt = coords[idx]
+                px = float(pt[0]) if tdim >= 1 else 0.0
+                py = float(pt[1]) if tdim >= 2 else 0.0
+                pz = float(pt[2]) if tdim >= 3 else 0.0
+                mp.CreateNewNode(idx + 1, px, py, pz)
+            elem = mp.CreateNewElement(spec.kratos_element_name, 1, list(range(1, spec.num_nodes + 1)), props)
+            self.assertEqual(len(elem.GetGeometry()), spec.num_nodes)
+            # Determine condition node count from boundary_geometry_name
+            bname = spec.boundary_geometry_name
+            if bname.startswith("Point"):
+                n_cn = 1
+            elif bname.endswith("2"):
+                n_cn = 2
+            elif bname.endswith("3"):
+                n_cn = 3
+            elif bname.endswith("4"):
+                n_cn = 4
+            elif bname.endswith("6"):
+                n_cn = 6
+            else:
+                n_cn = 9
+            if n_cn <= spec.num_nodes:
+                cond = mp.CreateNewCondition(spec.kratos_condition_name, 1, list(range(1, n_cn + 1)), props)
+                self.assertEqual(len(cond.GetGeometry()), n_cn)
+
+    def test_extended_geometries_1d_curves_poisson_and_neumann(self):
+        if not _has_sympy():
+            self.skipTest("sympy not installed")
+
+        blocked = {
+            "ufl": None, "ffcx": None, "ffcx.codegeneration": None,
+            "basix": None, "basix.ufl": None,
+        }
+        with mock.patch.dict(sys.modules, blocked):
+            # Solve -u''(s) = f(s) on a tilted straight 1D curve of arc length L = 5:
+            #   2D: p(s) = (0.6*s, 0.8*s, 0), s in [0, 5]
+            #   3D: p(s) = (0.6*s, 0.0, 0.8*s), s in [0, 5]
+            # Exact solution:
+            #   degree 1: u(s) = 1 + 2*s (f = 0, Neumann at s=5: du/ds = 2)
+            #   degree 2: u(s) = 1 + 2*s - 0.3*s^2 (f = 0.6, Neumann at s=5: du/ds = -1)
+            L = 5.0
+            n_el = 4
+            cases = [
+                ("Line2D2", "SandboxElementLine2D2N", "SandboxConditionPoint2D1N", 1, (0.6, 0.8, 0.0)),
+                ("Line2D3", "SandboxElementLine2D3N", "SandboxConditionPoint2D1N", 2, (0.6, 0.8, 0.0)),
+                ("Line3D2", "SandboxElementLine3D2N", "SandboxConditionPoint3D1N", 1, (0.6, 0.0, 0.8)),
+                ("Line3D3", "SandboxElementLine3D3N", "SandboxConditionPoint3D1N", 2, (0.6, 0.0, 0.8)),
+            ]
+            for gname, elem_name, cond_name, deg, tvec in cases:
+                with self.subTest(geometry=gname):
+                    mesh = dsl.Mesh(gname)
+                    V = dsl.FunctionSpace(mesh)
+                    u, v = dsl.Coefficient(V), dsl.TestFunction(V)
+                    f_val = 0.0 if deg == 1 else 0.6
+                    g_neu = 2.0 if deg == 1 else (2.0 - 0.6 * L)
+                    F = (dsl.inner(dsl.grad(u), dsl.grad(v)) - f_val * v) * dsl.dx - g_neu * v * dsl.ds(1)
+
+                    model = KM.Model()
+                    mp = model.CreateModelPart(f"Curve_{gname}")
+                    mp.AddNodalSolutionStepVariable(KM.TEMPERATURE)
+                    props = mp.GetProperties()[1]
+
+                    n_pts = n_el * deg + 1
+                    for i in range(n_pts):
+                        s = L * i / (n_pts - 1)
+                        nd = mp.CreateNewNode(i + 1, tvec[0] * s, tvec[1] * s, tvec[2] * s)
+                        nd.AddDof(KM.TEMPERATURE)
+                    for e in range(n_el):
+                        if deg == 1:
+                            nids = [e + 1, e + 2]
+                        else:
+                            nids = [2 * e + 1, 2 * e + 3, 2 * e + 2]
+                        mp.CreateNewElement(elem_name, e + 1, nids, props)
+
+                    right_mp = mp.CreateSubModelPart("RightEnd")
+                    right_mp.AddNodes([n_pts])
+                    right_mp.CreateNewCondition(cond_name, 1, [n_pts], props)
+
+                    form = SandboxForm(F, unknown=u, variables={u: KM.TEMPERATURE}, name=f"curve_{gname}")
+                    form.register(mp, properties=props, boundary_sub_model_parts={1: right_mp})
+                    self.assertEqual(form.compile_stats["backend"], "native")
+
+                    # Fix Dirichlet at s=0: u(0) = 1.0
+                    n0 = mp.GetNode(1)
+                    n0.Fix(KM.TEMPERATURE)
+                    n0.SetSolutionStepValue(KM.TEMPERATURE, 1.0)
+
+                    create_newton_raphson_strategy(mp, max_iterations=5, rel_tol=1e-11, abs_tol=1e-12).Solve()
+
+                    max_err = 0.0
+                    for nd in mp.Nodes:
+                        s = tvec[0] * nd.X0 + tvec[1] * nd.Y0 + tvec[2] * nd.Z0
+                        u_ex = (1.0 + 2.0 * s) if deg == 1 else (1.0 + 2.0 * s - 0.3 * s * s)
+                        max_err = max(max_err, abs(nd.GetSolutionStepValue(KM.TEMPERATURE) - u_ex))
+                    self.assertLess(max_err, 1e-10, msg=f"{gname} max_err={max_err}")
+
+    def test_extended_geometries_3d_prisms_and_pyramids_poisson(self):
+        if not _has_sympy():
+            self.skipTest("sympy not installed")
+
+        blocked = {
+            "ufl": None, "ffcx": None, "ffcx.codegeneration": None,
+            "basix": None, "basix.ufl": None,
+        }
+
+        def _get_or_create_node(mp, coord_map, xyz):
+            key = (round(xyz[0], 9), round(xyz[1], 9), round(xyz[2], 9))
+            if key not in coord_map:
+                nid = len(coord_map) + 1
+                nd = mp.CreateNewNode(nid, xyz[0], xyz[1], xyz[2])
+                nd.AddDof(KM.TEMPERATURE)
+                coord_map[key] = nid
+            return coord_map[key]
+
+        def _mid(a, b):
+            return (0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]), 0.5 * (a[2] + b[2]))
+
+        with mock.patch.dict(sys.modules, blocked):
+            # Exact solutions in the verified polynomial subspaces of Kratos's Prism/Pyramid bases:
+            #   Prism3D6 / Pyramid3D5: u = 1 + 2x - 3y + 4z  (-lap u = 0)
+            #   Prism3D15 (kratos/geometries/prism_3d_15.h): spans {1, x, y, z, xz, yz, z^2}
+            #     u = 1 + 2x - 3y + 4z + 2xz - 1.5yz + 3z^2  (-lap u = -6)
+            #   Pyramid3D13 (kratos/geometries/pyramid_3d_13.h): spans {1, x, y, z, xy, xz, yz, z_local^2}
+            #     On a 6-pyramid cube mesh (rotated axes), {1, x, y, z, xy, xz, yz} is exact on all 6!
+            u_lin = lambda x, y, z: 1.0 + 2.0 * x - 3.0 * y + 4.0 * z
+            u_prism15 = lambda x, y, z: 1.0 + 2.0 * x - 3.0 * y + 4.0 * z + 2.0 * x * z - 1.5 * y * z + 3.0 * z * z
+            u_pyr13 = lambda x, y, z: 1.0 + 2.0 * x - 3.0 * y + 4.0 * z + 2.0 * x * y - x * z + 3.0 * y * z
+
+            # 1. Prism3D6 & Prism3D15: 2x2x2 grid of cubes, each split into 2 triangular prisms
+            for gname, elem_name, deg, u_fn, f_val in (
+                ("Prism3D6", "SandboxElementPrism3D6N", 1, u_lin, 0.0),
+                ("Prism3D15", "SandboxElementPrism3D15N", 2, u_prism15, -6.0),
+            ):
+                with self.subTest(geometry=gname):
+                    mesh = dsl.Mesh(gname)
+                    V = dsl.FunctionSpace(mesh)
+                    u, v = dsl.Coefficient(V), dsl.TestFunction(V)
+                    F = (dsl.inner(dsl.grad(u), dsl.grad(v)) - f_val * v) * dsl.dx
+
+                    model = KM.Model()
+                    mp = model.CreateModelPart(f"Mesh_{gname}")
+                    mp.AddNodalSolutionStepVariable(KM.TEMPERATURE)
+                    props = mp.GetProperties()[1]
+                    cmap = {}
+                    eid = 1
+                    nc = 2
+                    for iz in range(nc):
+                        z0, z1 = iz / nc, (iz + 1) / nc
+                        for iy in range(nc):
+                            y0, y1 = iy / nc, (iy + 1) / nc
+                            for ix in range(nc):
+                                x0, x1 = ix / nc, (ix + 1) / nc
+                                tris = [
+                                    ((x0, y0), (x1, y0), (x1, y1)),
+                                    ((x0, y0), (x1, y1), (x0, y1)),
+                                ]
+                                for (ax, ay), (bx, by), (cx, cy) in tris:
+                                    p = [
+                                        (ax, ay, z0), (bx, by, z0), (cx, cy, z0),
+                                        (ax, ay, z1), (bx, by, z1), (cx, cy, z1),
+                                    ]
+                                    if deg == 2:
+                                        p += [
+                                            _mid(p[0], p[1]), _mid(p[1], p[2]), _mid(p[2], p[0]),
+                                            _mid(p[0], p[3]), _mid(p[1], p[4]), _mid(p[2], p[5]),
+                                            _mid(p[3], p[4]), _mid(p[4], p[5]), _mid(p[5], p[3]),
+                                        ]
+                                    nids = [_get_or_create_node(mp, cmap, pt) for pt in p]
+                                    mp.CreateNewElement(elem_name, eid, nids, props)
+                                    eid += 1
+
+                    form = SandboxForm(F, unknown=u, variables={u: KM.TEMPERATURE}, name=f"poisson_{gname}")
+                    form.register(mp, properties=props)
+                    self.assertEqual(form.compile_stats["backend"], "native")
+
+                    for nd in mp.Nodes:
+                        on_b = (
+                            nd.X0 < 1e-12 or nd.X0 > 1.0 - 1e-12
+                            or nd.Y0 < 1e-12 or nd.Y0 > 1.0 - 1e-12
+                            or nd.Z0 < 1e-12 or nd.Z0 > 1.0 - 1e-12
+                        )
+                        if on_b:
+                            nd.Fix(KM.TEMPERATURE)
+                            nd.SetSolutionStepValue(KM.TEMPERATURE, u_fn(nd.X0, nd.Y0, nd.Z0))
+
+                    create_newton_raphson_strategy(mp, max_iterations=5, rel_tol=1e-11, abs_tol=1e-12).Solve()
+                    max_err = max(
+                        abs(nd.GetSolutionStepValue(KM.TEMPERATURE) - u_fn(nd.X0, nd.Y0, nd.Z0))
+                        for nd in mp.Nodes
+                    )
+                    self.assertLess(max_err, 1e-10, msg=f"{gname} max_err={max_err}")
+
+            # 2. Pyramid3D5 & Pyramid3D13: unit cube [0,1]^3 split into 6 pyramids sharing apex (0.5, 0.5, 0.5)
+            # (with interior apex & edge midpoints unconstrained so all 6 rotated pyramids are exercised!)
+            c000, c100, c110, c010 = (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)
+            c001, c101, c111, c011 = (0.0, 0.0, 1.0), (1.0, 0.0, 1.0), (1.0, 1.0, 1.0), (0.0, 1.0, 1.0)
+            apex = (0.5, 0.5, 0.5)
+            pyr_bases = [
+                (c000, c100, c110, c010),  # bottom z=0
+                (c001, c011, c111, c101),  # top z=1
+                (c000, c001, c101, c100),  # front y=0
+                (c010, c110, c111, c011),  # back y=1
+                (c000, c010, c011, c001),  # left x=0
+                (c100, c101, c111, c110),  # right x=1
+            ]
+            for gname, elem_name, deg, u_fn in (
+                ("Pyramid3D5", "SandboxElementPyramid3D5N", 1, u_lin),
+                ("Pyramid3D13", "SandboxElementPyramid3D13N", 2, u_pyr13),
+            ):
+                with self.subTest(geometry=gname):
+                    mesh = dsl.Mesh(gname)
+                    V = dsl.FunctionSpace(mesh)
+                    u, v = dsl.Coefficient(V), dsl.TestFunction(V)
+                    F = dsl.inner(dsl.grad(u), dsl.grad(v)) * dsl.dx
+
+                    model = KM.Model()
+                    mp = model.CreateModelPart(f"Mesh_{gname}")
+                    mp.AddNodalSolutionStepVariable(KM.TEMPERATURE)
+                    props = mp.GetProperties()[1]
+                    cmap = {}
+                    for eid, (b0, b1, b2, b3) in enumerate(pyr_bases, start=1):
+                        p = [b0, b1, b2, b3, apex]
+                        if deg == 2:
+                            p += [
+                                _mid(b0, b1), _mid(b1, b2), _mid(b2, b3), _mid(b3, b0),
+                                _mid(b0, apex), _mid(b1, apex), _mid(b2, apex), _mid(b3, apex),
+                            ]
+                        nids = [_get_or_create_node(mp, cmap, pt) for pt in p]
+                        mp.CreateNewElement(elem_name, eid, nids, props)
+
+                    form = SandboxForm(F, unknown=u, variables={u: KM.TEMPERATURE}, name=f"poisson_{gname}")
+                    form.register(mp, properties=props)
+                    self.assertEqual(form.compile_stats["backend"], "native")
+
+                    for nd in mp.Nodes:
+                        on_b = (
+                            nd.X0 < 1e-12 or nd.X0 > 1.0 - 1e-12
+                            or nd.Y0 < 1e-12 or nd.Y0 > 1.0 - 1e-12
+                            or nd.Z0 < 1e-12 or nd.Z0 > 1.0 - 1e-12
+                        )
+                        if on_b:
+                            nd.Fix(KM.TEMPERATURE)
+                            nd.SetSolutionStepValue(KM.TEMPERATURE, u_fn(nd.X0, nd.Y0, nd.Z0))
+
+                    create_newton_raphson_strategy(mp, max_iterations=5, rel_tol=1e-11, abs_tol=1e-12).Solve()
+                    max_err = max(
+                        abs(nd.GetSolutionStepValue(KM.TEMPERATURE) - u_fn(nd.X0, nd.Y0, nd.Z0))
+                        for nd in mp.Nodes
+                    )
+                    self.assertLess(max_err, 1e-10, msg=f"{gname} max_err={max_err}")
+
+    def test_extended_geometries_3d_embedded_surfaces_laplace_beltrami(self):
+        if not _has_sympy():
+            self.skipTest("sympy not installed")
+
+        blocked = {
+            "ufl": None, "ffcx": None, "ffcx.codegeneration": None,
+            "basix": None, "basix.ufl": None,
+        }
+        with mock.patch.dict(sys.modules, blocked):
+            # Orthonormal tangent frame (e1, e2) in R^3 for an embedded tilted plane:
+            #   e1 = (3/5, 4/5, 0), e2 = (-4/15, 3/15, 5*sqrt(something)) -> use exact rational frame:
+            #   e1 = (0.6, 0.8, 0.0), e2 = (-0.48, 0.36, 0.8)  (|e1|=1, |e2|=1, e1.e2=0!)
+            e1 = np.array([0.6, 0.8, 0.0])
+            e2 = np.array([-0.48, 0.36, 0.8])
+            origin = np.array([0.1, -0.2, 0.3])
+
+            # Solve -Delta_Gamma u + u = f on [0, 1]^2 mapped isometrically into R^3 via
+            #   x(s, t) = origin + s*e1 + t*e2, with Neumann co-normal flux on s = 1.
+            # Exact solution in intrinsic coordinates (s, t):
+            #   degree 1: u(s, t) = 1 + 2*s - 3*t  => -Delta_Gamma u + u = u, du/ds|_{s=1} = 2
+            #   degree 2: u(s, t) = 1 + 2*s - 3*t + 1.5*s^2 - 0.5*t^2 + s*t
+            #             => -Delta_Gamma u + u = -2 + u, du/ds|_{s=1} = 5 + t
+            def _map_pt(s, t):
+                p = origin + s * e1 + t * e2
+                return float(p[0]), float(p[1]), float(p[2])
+
+            cases = [
+                ("Triangle3D3", "SandboxElementTriangle3D3N", "SandboxConditionLine3D2N", 1, False),
+                ("Triangle3D6", "SandboxElementTriangle3D6N", "SandboxConditionLine3D3N", 2, False),
+                ("Quadrilateral3D4", "SandboxElementQuad3D4N", "SandboxConditionLine3D2N", 1, True),
+                ("Quadrilateral3D9", "SandboxElementQuad3D9N", "SandboxConditionLine3D3N", 2, True),
+            ]
+
+            for gname, elem_name, cond_name, deg, is_quad in cases:
+                with self.subTest(geometry=gname):
+                    mesh = dsl.Mesh(gname)
+                    V = dsl.FunctionSpace(mesh)
+                    u, v = dsl.Coefficient(V), dsl.TestFunction(V)
+                    x = dsl.SpatialCoordinate(mesh)
+                    s_sym = e1[0] * (x[0] - origin[0]) + e1[1] * (x[1] - origin[1]) + e1[2] * (x[2] - origin[2])
+                    t_sym = e2[0] * (x[0] - origin[0]) + e2[1] * (x[1] - origin[1]) + e2[2] * (x[2] - origin[2])
+                    if deg == 1:
+                        u_sym = 1.0 + 2.0 * s_sym - 3.0 * t_sym
+                        f_sym = u_sym
+                        g_neu = 2.0
+                    else:
+                        u_sym = 1.0 + 2.0 * s_sym - 3.0 * t_sym + 1.5 * s_sym ** 2 - 0.5 * t_sym ** 2 + s_sym * t_sym
+                        f_sym = -2.0 + u_sym
+                        g_neu = 5.0 + t_sym
+
+                    F = (
+                        (dsl.inner(dsl.grad(u), dsl.grad(v)) + u * v - f_sym * v) * dsl.dx
+                        - g_neu * v * dsl.ds(1)
+                    )
+
+                    model = KM.Model()
+                    mp = model.CreateModelPart(f"Surf_{gname}")
+                    mp.AddNodalSolutionStepVariable(KM.TEMPERATURE)
+                    props = mp.GetProperties()[1]
+
+                    nx = ny = 2
+                    npx = nx * deg + 1
+                    npy = ny * deg + 1
+                    grid = {}
+                    nid = 1
+                    for j in range(npy):
+                        t_v = j / (npy - 1)
+                        for i in range(npx):
+                            s_v = i / (npx - 1)
+                            px, py, pz = _map_pt(s_v, t_v)
+                            nd = mp.CreateNewNode(nid, px, py, pz)
+                            nd.AddDof(KM.TEMPERATURE)
+                            grid[(i, j)] = (nid, s_v, t_v)
+                            nid += 1
+
+                    eid = 1
+                    for j in range(ny):
+                        for i in range(nx):
+                            i0, j0 = i * deg, j * deg
+                            if not is_quad:
+                                if deg == 1:
+                                    n00, n10, n11, n01 = grid[(i0, j0)][0], grid[(i0 + 1, j0)][0], grid[(i0 + 1, j0 + 1)][0], grid[(i0, j0 + 1)][0]
+                                    mp.CreateNewElement(elem_name, eid, [n00, n10, n11], props); eid += 1
+                                    mp.CreateNewElement(elem_name, eid, [n00, n11, n01], props); eid += 1
+                                else:
+                                    n00, n20, n22, n02 = grid[(i0, j0)][0], grid[(i0 + 2, j0)][0], grid[(i0 + 2, j0 + 2)][0], grid[(i0, j0 + 2)][0]
+                                    n10, n21, n11, n12, n01 = grid[(i0 + 1, j0)][0], grid[(i0 + 2, j0 + 1)][0], grid[(i0 + 1, j0 + 1)][0], grid[(i0 + 1, j0 + 2)][0], grid[(i0, j0 + 1)][0]
+                                    mp.CreateNewElement(elem_name, eid, [n00, n20, n22, n10, n21, n11], props); eid += 1
+                                    mp.CreateNewElement(elem_name, eid, [n00, n22, n02, n11, n12, n01], props); eid += 1
+                            else:
+                                if deg == 1:
+                                    nids = [grid[(i0, j0)][0], grid[(i0 + 1, j0)][0], grid[(i0 + 1, j0 + 1)][0], grid[(i0, j0 + 1)][0]]
+                                else:
+                                    nids = [
+                                        grid[(i0, j0)][0], grid[(i0 + 2, j0)][0], grid[(i0 + 2, j0 + 2)][0], grid[(i0, j0 + 2)][0],
+                                        grid[(i0 + 1, j0)][0], grid[(i0 + 2, j0 + 1)][0], grid[(i0 + 1, j0 + 2)][0], grid[(i0, j0 + 1)][0],
+                                        grid[(i0 + 1, j0 + 1)][0],
+                                    ]
+                                mp.CreateNewElement(elem_name, eid, nids, props); eid += 1
+
+                    # Neumann edge s = 1
+                    right_mp = mp.CreateSubModelPart("RightEdge")
+                    cid = 1
+                    for j in range(ny):
+                        j0 = j * deg
+                        if deg == 1:
+                            cnids = [grid[(npx - 1, j0)][0], grid[(npx - 1, j0 + 1)][0]]
+                        else:
+                            cnids = [grid[(npx - 1, j0)][0], grid[(npx - 1, j0 + 2)][0], grid[(npx - 1, j0 + 1)][0]]
+                        right_mp.AddNodes(cnids)
+                        right_mp.CreateNewCondition(cond_name, cid, cnids, props)
+                        cid += 1
+
+                    form = SandboxForm(F, unknown=u, variables={u: KM.TEMPERATURE}, name=f"lb_{gname}")
+                    form.register(mp, properties=props, boundary_sub_model_parts={1: right_mp})
+                    self.assertEqual(form.compile_stats["backend"], "native")
+
+                    # Dirichlet on s = 0, t = 0, t = 1 (leave s = 1 free for Neumann!)
+                    for (i, j), (node_id, s_v, t_v) in grid.items():
+                        if i == 0 or j == 0 or j == npy - 1:
+                            nd = mp.GetNode(node_id)
+                            u_ex = (
+                                (1.0 + 2.0 * s_v - 3.0 * t_v)
+                                if deg == 1
+                                else (1.0 + 2.0 * s_v - 3.0 * t_v + 1.5 * s_v * s_v - 0.5 * t_v * t_v + s_v * t_v)
+                            )
+                            nd.Fix(KM.TEMPERATURE)
+                            nd.SetSolutionStepValue(KM.TEMPERATURE, u_ex)
+
+                    create_newton_raphson_strategy(mp, max_iterations=5, rel_tol=1e-11, abs_tol=1e-12).Solve()
+
+                    max_err = 0.0
+                    for (_, _), (node_id, s_v, t_v) in grid.items():
+                        u_ex = (
+                            (1.0 + 2.0 * s_v - 3.0 * t_v)
+                            if deg == 1
+                            else (1.0 + 2.0 * s_v - 3.0 * t_v + 1.5 * s_v * s_v - 0.5 * t_v * t_v + s_v * t_v)
+                        )
+                        err = abs(mp.GetNode(node_id).GetSolutionStepValue(KM.TEMPERATURE) - u_ex)
+                        max_err = max(max_err, err)
+                    self.assertLess(max_err, 1e-10, msg=f"{gname} max_err={max_err}")
+
 
 if __name__ == "__main__":
     KratosUnittest.main()

@@ -273,15 +273,41 @@ def _format_c_array_5d(arr: np.ndarray) -> str:
 
 
 def _emit_jacobian_and_grad_c(
-    dim: int,
+    gdim: int,
+    tdim: int,
     nn_geom: int,
     dn_expr: str,
     coord_ptr: str = "coordinate_dofs",
     sfx: str = "",
 ) -> List[str]:
-    """Emit C99 code computing J, detJ, inv_det, iJT at quadrature point `q`."""
+    """Emit C99 code computing J[gdim][tdim], detJ, inv_det, and iJT[gdim][tdim] = J (J^T J)^{-1}.
+
+    For full-dimensional cells (`tdim == gdim`), `detJ = det(J)` and `iJT = J^{-T}`.
+    For embedded manifolds (`tdim < gdim`, i.e., 1D curves in 2D/3D and 2D surfaces in 3D),
+    `detJ = sqrt(det(J^T J))` is the exact curve/surface measure element and `iJT = J (J^T J)^{-1}`
+    maps reference derivatives directly to tangential physical gradients in R^gdim.
+    """
     lines: List[str] = []
-    if dim == 2:
+    if tdim == 1:
+        lines.append(f"    double J{sfx}[{gdim}][1] = {{{{0}}}};")
+        lines.append(f"    for (int a = 0; a < {nn_geom}; ++a) {{")
+        lines.append(f"      const double d0 = {dn_expr}[a][0];")
+        for r in range(gdim):
+            lines.append(f"      J{sfx}[{r}][0] += {coord_ptr}[3 * a + {r}] * d0;")
+        lines.append("    }")
+        g00_terms = " + ".join(f"J{sfx}[{r}][0]*J{sfx}[{r}][0]" for r in range(gdim))
+        lines.extend([
+            f"    const double g00{sfx} = {g00_terms};",
+            f"    const double detJ{sfx} = sqrt(g00{sfx});",
+            f"    const double inv_det{sfx} = 1.0 / detJ{sfx};",
+            f"    const double inv_g00{sfx} = 1.0 / g00{sfx};",
+        ])
+        ijt_rows = ", ".join(f"{{J{sfx}[{r}][0] * inv_g00{sfx}}}" for r in range(gdim))
+        lines.append(f"    const double iJT{sfx}[{gdim}][1] = {{{ijt_rows}}};")
+        lines.append(f"    (void)iJT{sfx}; (void)inv_det{sfx};")
+        return lines
+
+    if tdim == 2 and gdim == 2:
         lines.extend([
             f"    double J{sfx}[2][2] = {{{{0.0, 0.0}}, {{0.0, 0.0}}}};",
             f"    for (int a = 0; a < {nn_geom}; ++a) {{",
@@ -297,7 +323,41 @@ def _emit_jacobian_and_grad_c(
             f"    const double iJT{sfx}[2][2] = {{{{ J{sfx}[1][1] * inv_det{sfx}, -J{sfx}[1][0] * inv_det{sfx} }}, {{ -J{sfx}[0][1] * inv_det{sfx}, J{sfx}[0][0] * inv_det{sfx} }}}};",
             f"    (void)iJT{sfx}; (void)inv_det{sfx};",
         ])
-    else:
+        return lines
+
+    if tdim == 2 and gdim == 3:
+        lines.extend([
+            f"    double J{sfx}[3][2] = {{{{0}}}};",
+            f"    for (int a = 0; a < {nn_geom}; ++a) {{",
+            f"      const double xa = {coord_ptr}[3 * a + 0];",
+            f"      const double ya = {coord_ptr}[3 * a + 1];",
+            f"      const double za = {coord_ptr}[3 * a + 2];",
+            f"      const double d0 = {dn_expr}[a][0];",
+            f"      const double d1 = {dn_expr}[a][1];",
+            f"      J{sfx}[0][0] += xa * d0; J{sfx}[0][1] += xa * d1;",
+            f"      J{sfx}[1][0] += ya * d0; J{sfx}[1][1] += ya * d1;",
+            f"      J{sfx}[2][0] += za * d0; J{sfx}[2][1] += za * d1;",
+            "    }",
+            f"    const double g00{sfx} = J{sfx}[0][0]*J{sfx}[0][0] + J{sfx}[1][0]*J{sfx}[1][0] + J{sfx}[2][0]*J{sfx}[2][0];",
+            f"    const double g01{sfx} = J{sfx}[0][0]*J{sfx}[0][1] + J{sfx}[1][0]*J{sfx}[1][1] + J{sfx}[2][0]*J{sfx}[2][1];",
+            f"    const double g11{sfx} = J{sfx}[0][1]*J{sfx}[0][1] + J{sfx}[1][1]*J{sfx}[1][1] + J{sfx}[2][1]*J{sfx}[2][1];",
+            f"    const double det_g{sfx} = g00{sfx}*g11{sfx} - g01{sfx}*g01{sfx};",
+            f"    const double detJ{sfx} = sqrt(det_g{sfx});",
+            f"    const double inv_det{sfx} = 1.0 / detJ{sfx};",
+            f"    const double inv_det_g{sfx} = 1.0 / det_g{sfx};",
+            f"    const double ig00{sfx} = g11{sfx} * inv_det_g{sfx};",
+            f"    const double ig01{sfx} = -g01{sfx} * inv_det_g{sfx};",
+            f"    const double ig11{sfx} = g00{sfx} * inv_det_g{sfx};",
+            f"    const double iJT{sfx}[3][2] = {{",
+            f"      {{ J{sfx}[0][0]*ig00{sfx} + J{sfx}[0][1]*ig01{sfx}, J{sfx}[0][0]*ig01{sfx} + J{sfx}[0][1]*ig11{sfx} }},",
+            f"      {{ J{sfx}[1][0]*ig00{sfx} + J{sfx}[1][1]*ig01{sfx}, J{sfx}[1][0]*ig01{sfx} + J{sfx}[1][1]*ig11{sfx} }},",
+            f"      {{ J{sfx}[2][0]*ig00{sfx} + J{sfx}[2][1]*ig01{sfx}, J{sfx}[2][0]*ig01{sfx} + J{sfx}[2][1]*ig11{sfx} }}",
+            "    };",
+            f"    (void)iJT{sfx}; (void)inv_det{sfx};",
+        ])
+        return lines
+
+    if tdim == 3 and gdim == 3:
         lines.extend([
             f"    double J{sfx}[3][3] = {{{{0}}}};",
             f"    for (int a = 0; a < {nn_geom}; ++a) {{",
@@ -327,7 +387,9 @@ def _emit_jacobian_and_grad_c(
             "    };",
             f"    (void)iJT{sfx}; (void)inv_det{sfx};",
         ])
-    return lines
+        return lines
+
+    raise ValueError(f"Unsupported manifold dimensions (gdim={gdim}, tdim={tdim}).")
 
 
 def _emit_cell_diameter_c(
@@ -380,6 +442,7 @@ def _generate_integral_c_kernels(
     and Piola vector bases (RT1, N1curl). Returns `(c_code, has_residual, has_jacobian)`.
     """
     dim = spec.dim
+    tdim = spec.topological_dim
     gname = spec.kratos_name
     nn_geom = spec.num_nodes
     is_facet = integral_type == "exterior_facet"
@@ -536,7 +599,7 @@ def _generate_integral_c_kernels(
         nf = facet_tbl.num_facets
         for sg, nn_s in space_geoms.items():
             N_all = np.zeros((nf, nq, nn_s), dtype=np.float64)
-            dN_all = np.zeros((nf, nq, nn_s, dim), dtype=np.float64)
+            dN_all = np.zeros((nf, nq, nn_s, tdim), dtype=np.float64)
             for f_i in range(nf):
                 Nf, dNf = evaluate_shape_functions(sg, facet_tbl.xi_pts[f_i])
                 N_all[f_i] = Nf
@@ -636,7 +699,7 @@ def _generate_integral_c_kernels(
                 lines.append(f"  static const double N_{sg}[{nq}][{nn_s}] = {_format_c_array_2d(tab_N[sg])};")
                 if sg == gname or sg in needed_grad_geoms:
                     lines.append(
-                        f"  static const double DN_{sg}[{nq}][{nn_s}][{dim}] = {_format_c_array_3d(tab_dN[sg])};"
+                        f"  static const double DN_{sg}[{nq}][{nn_s}][{tdim}] = {_format_c_array_3d(tab_dN[sg])};"
                     )
             for fam, nn_p in piola_fams.items():
                 lines.append(
@@ -650,14 +713,14 @@ def _generate_integral_c_kernels(
             nf_cnt = facet_tbl.num_facets
             lines.append("  const int fi = entity_local_index[0];")
             lines.append(f"  static const double RW[{nf_cnt}][{nq}] = {_format_c_array_2d(facet_tbl.ref_weights)};")
-            lines.append(f"  static const double RN[{nf_cnt}][{dim}] = {_format_c_array_2d(facet_tbl.ref_normals)};")
+            lines.append(f"  static const double RN[{nf_cnt}][{tdim}] = {_format_c_array_2d(facet_tbl.ref_normals)};")
             for sg, nn_s in space_geoms.items():
                 lines.append(
                     f"  static const double N_{sg}[{nf_cnt}][{nq}][{nn_s}] = {_format_c_array_3d(tab_N[sg])};"
                 )
                 if sg == gname or sg in needed_grad_geoms:
                     lines.append(
-                        f"  static const double DN_{sg}[{nf_cnt}][{nq}][{nn_s}][{dim}] = {_format_c_array_4d(tab_dN[sg])};"
+                        f"  static const double DN_{sg}[{nf_cnt}][{nq}][{nn_s}][{tdim}] = {_format_c_array_4d(tab_dN[sg])};"
                     )
             for fam, nn_p in piola_fams.items():
                 lines.append(
@@ -681,30 +744,22 @@ def _generate_integral_c_kernels(
         lines.append(f"  for (int q = 0; q < {nq}; ++q) {{")
         dn_geom_expr = f"DN_{gname}[fi][q]" if is_facet else f"DN_{gname}[q]"
         n_geom_expr = f"N_{gname}[fi][q]" if is_facet else f"N_{gname}[q]"
-        lines.extend(_emit_jacobian_and_grad_c(dim, nn_geom, dn_geom_expr))
+        lines.extend(_emit_jacobian_and_grad_c(dim, tdim, nn_geom, dn_geom_expr))
 
         if not is_facet:
             lines.append("    const double wq = fabs(detJ) * QW[q];")
         else:
-            if dim == 2:
-                lines.extend([
-                    "    const double mn0 = iJT[0][0]*RN[fi][0] + iJT[0][1]*RN[fi][1];",
-                    "    const double mn1 = iJT[1][0]*RN[fi][0] + iJT[1][1]*RN[fi][1];",
-                    "    const double mnorm = sqrt(mn0*mn0 + mn1*mn1);",
-                    "    const double nf[2] = { mn0 / mnorm, mn1 / mnorm };",
-                    "    (void)nf;",
-                    "    const double wq = fabs(detJ) * mnorm * RW[fi][q];",
-                ])
-            else:
-                lines.extend([
-                    "    const double mn0 = iJT[0][0]*RN[fi][0] + iJT[0][1]*RN[fi][1] + iJT[0][2]*RN[fi][2];",
-                    "    const double mn1 = iJT[1][0]*RN[fi][0] + iJT[1][1]*RN[fi][1] + iJT[1][2]*RN[fi][2];",
-                    "    const double mn2 = iJT[2][0]*RN[fi][0] + iJT[2][1]*RN[fi][1] + iJT[2][2]*RN[fi][2];",
-                    "    const double mnorm = sqrt(mn0*mn0 + mn1*mn1 + mn2*mn2);",
-                    "    const double nf[3] = { mn0 / mnorm, mn1 / mnorm, mn2 / mnorm };",
-                    "    (void)nf;",
-                    "    const double wq = fabs(detJ) * mnorm * RW[fi][q];",
-                ])
+            for r in range(dim):
+                mn_terms = " + ".join(f"iJT[{r}][{s}]*RN[fi][{s}]" for s in range(tdim))
+                lines.append(f"    const double mn{r} = {mn_terms};")
+            mnorm_terms = " + ".join(f"mn{r}*mn{r}" for r in range(dim))
+            nf_init = ", ".join(f"mn{r} / mnorm" for r in range(dim))
+            lines.extend([
+                f"    const double mnorm = sqrt({mnorm_terms});",
+                f"    const double nf[{dim}] = {{ {nf_init} }};",
+                "    (void)nf;",
+                "    const double wq = fabs(detJ) * mnorm * RW[fi][q];",
+            ])
 
         # Physical coordinate xq if needed
         if needs_x:
@@ -722,7 +777,7 @@ def _generate_integral_c_kernels(
             lines.append(f"    double dNdx_{sg}[{nn_s}][{dim}];")
             lines.append(f"    for (int a = 0; a < {nn_s}; ++a) {{")
             for r in range(dim):
-                terms = " + ".join(f"iJT[{r}][{s}] * {dn_s_expr}[a][{s}]" for s in range(dim))
+                terms = " + ".join(f"iJT[{r}][{s}] * {dn_s_expr}[a][{s}]" for s in range(tdim))
                 lines.append(f"      dNdx_{sg}[a][{r}] = {terms};")
             lines.append("    }")
 
@@ -1184,9 +1239,9 @@ def _generate_interior_facet_c_kernels(
             lines.extend(_emit_cell_diameter_c(dim, spec.num_vertices, "coords_m", "h_cell_m"))
 
         lines.append(f"  for (int q = 0; q < {nq}; ++q) {{")
-        lines.extend(_emit_jacobian_and_grad_c(dim, nn_geom, f"DN_{gname}[fp][pp][q]", "coords_p", "_p"))
+        lines.extend(_emit_jacobian_and_grad_c(dim, spec.topological_dim, nn_geom, f"DN_{gname}[fp][pp][q]", "coords_p", "_p"))
         if needed_grad_geoms_side["-"]:
-            lines.extend(_emit_jacobian_and_grad_c(dim, nn_geom, f"DN_{gname}[fm][pm][q]", "coords_m", "_m"))
+            lines.extend(_emit_jacobian_and_grad_c(dim, spec.topological_dim, nn_geom, f"DN_{gname}[fm][pm][q]", "coords_m", "_m"))
 
         if dim == 2:
             lines.extend([
@@ -1539,7 +1594,7 @@ def compile_native_form_to_bundle(
     sig_payload = json.dumps(
         {
             "abi_version": int(Sandbox.SANDBOX_KERNEL_ABI_VERSION),
-            "backend": "native_bsd_v2",
+            "backend": "native_bsd_v3",
             "scalar_type": scalar_type,
             "F_sig": F.signature(),
             "metadata": metadata,

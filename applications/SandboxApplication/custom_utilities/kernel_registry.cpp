@@ -24,6 +24,14 @@
 #include "geometries/hexahedra_3d_8.h"
 #include "geometries/line_2d_2.h"
 #include "geometries/line_2d_3.h"
+#include "geometries/line_3d_2.h"
+#include "geometries/line_3d_3.h"
+#include "geometries/point_2d.h"
+#include "geometries/point_3d.h"
+#include "geometries/prism_3d_15.h"
+#include "geometries/prism_3d_6.h"
+#include "geometries/pyramid_3d_13.h"
+#include "geometries/pyramid_3d_5.h"
 #include "geometries/quadrilateral_2d_4.h"
 #include "geometries/quadrilateral_2d_9.h"
 #include "geometries/quadrilateral_3d_4.h"
@@ -67,10 +75,26 @@ Geometry<Node>::Pointer MakePrototypeGeometry(const std::string& rGeometryName)
         return Kratos::make_shared<Hexahedra3D8<Node>>(PointsArrayType(8));
     } else if (rGeometryName == "Hexahedra3D27") {
         return Kratos::make_shared<Hexahedra3D27<Node>>(PointsArrayType(27));
+    } else if (rGeometryName == "Point2D") {
+        return Kratos::make_shared<Point2D<Node>>(PointsArrayType(1));
+    } else if (rGeometryName == "Point3D") {
+        return Kratos::make_shared<Point3D<Node>>(PointsArrayType(1));
     } else if (rGeometryName == "Line2D2") {
         return Kratos::make_shared<Line2D2<Node>>(PointsArrayType(2));
     } else if (rGeometryName == "Line2D3") {
         return Kratos::make_shared<Line2D3<Node>>(PointsArrayType(3));
+    } else if (rGeometryName == "Line3D2") {
+        return Kratos::make_shared<Line3D2<Node>>(PointsArrayType(2));
+    } else if (rGeometryName == "Line3D3") {
+        return Kratos::make_shared<Line3D3<Node>>(PointsArrayType(3));
+    } else if (rGeometryName == "Prism3D6") {
+        return Kratos::make_shared<Prism3D6<Node>>(PointsArrayType(6));
+    } else if (rGeometryName == "Prism3D15") {
+        return Kratos::make_shared<Prism3D15<Node>>(PointsArrayType(15));
+    } else if (rGeometryName == "Pyramid3D5") {
+        return Kratos::make_shared<Pyramid3D5<Node>>(PointsArrayType(5));
+    } else if (rGeometryName == "Pyramid3D13") {
+        return Kratos::make_shared<Pyramid3D13<Node>>(PointsArrayType(13));
     } else if (rGeometryName == "Triangle3D3") {
         return Kratos::make_shared<Triangle3D3<Node>>(PointsArrayType(3));
     } else if (rGeometryName == "Triangle3D6") {

@@ -13,13 +13,22 @@ from typing import Dict, List, Tuple
 import math
 import numpy as np
 
-from .geometry_maps import GEOMETRY_SPECS
+from .geometry_maps import ALL_GEOMETRY_SPECS, GEOMETRY_SPECS
 
 
 # Verified Kratos PointsLocalCoordinates() from kratos/geometries/*.h
 KRATOS_LOCAL_COORDS: Dict[str, np.ndarray] = {
+    "Line2D2": np.array([[-1.0], [1.0]], dtype=np.float64),
+    "Line2D3": np.array([[-1.0], [1.0], [0.0]], dtype=np.float64),
+    "Line3D2": np.array([[-1.0], [1.0]], dtype=np.float64),
+    "Line3D3": np.array([[-1.0], [1.0], [0.0]], dtype=np.float64),
     "Triangle2D3": np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], dtype=np.float64),
     "Triangle2D6": np.array(
+        [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.5, 0.0], [0.5, 0.5], [0.0, 0.5]],
+        dtype=np.float64,
+    ),
+    "Triangle3D3": np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], dtype=np.float64),
+    "Triangle3D6": np.array(
         [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.5, 0.0], [0.5, 0.5], [0.0, 0.5]],
         dtype=np.float64,
     ),
@@ -27,6 +36,17 @@ KRATOS_LOCAL_COORDS: Dict[str, np.ndarray] = {
         [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]], dtype=np.float64
     ),
     "Quadrilateral2D9": np.array(
+        [
+            [-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0],
+            [0.0, -1.0], [1.0, 0.0], [0.0, 1.0], [-1.0, 0.0],
+            [0.0, 0.0],
+        ],
+        dtype=np.float64,
+    ),
+    "Quadrilateral3D4": np.array(
+        [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]], dtype=np.float64
+    ),
+    "Quadrilateral3D9": np.array(
         [
             [-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0],
             [0.0, -1.0], [1.0, 0.0], [0.0, 1.0], [-1.0, 0.0],
@@ -43,6 +63,39 @@ KRATOS_LOCAL_COORDS: Dict[str, np.ndarray] = {
             [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0],
             [0.5, 0.0, 0.0], [0.5, 0.5, 0.0], [0.0, 0.5, 0.0],
             [0.0, 0.0, 0.5], [0.5, 0.0, 0.5], [0.0, 0.5, 0.5],
+        ],
+        dtype=np.float64,
+    ),
+    "Prism3D6": np.array(
+        [
+            [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0],
+        ],
+        dtype=np.float64,
+    ),
+    "Prism3D15": np.array(
+        [
+            [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0],
+            [0.5, 0.0, 0.0], [0.5, 0.5, 0.0], [0.0, 0.5, 0.0],
+            [0.0, 0.0, 0.5], [1.0, 0.0, 0.5], [0.0, 1.0, 0.5],
+            [0.5, 0.0, 1.0], [0.5, 0.5, 1.0], [0.0, 0.5, 1.0],
+        ],
+        dtype=np.float64,
+    ),
+    "Pyramid3D5": np.array(
+        [
+            [-1.0, -1.0, -1.0], [1.0, -1.0, -1.0], [1.0, 1.0, -1.0], [-1.0, 1.0, -1.0],
+            [0.0, 0.0, 1.0],
+        ],
+        dtype=np.float64,
+    ),
+    "Pyramid3D13": np.array(
+        [
+            [-1.0, -1.0, -1.0], [1.0, -1.0, -1.0], [1.0, 1.0, -1.0], [-1.0, 1.0, -1.0],
+            [0.0, 0.0, 1.0],
+            [0.0, -1.0, -1.0], [1.0, 0.0, -1.0], [0.0, 1.0, -1.0], [-1.0, 0.0, -1.0],
+            [-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 1.0, 0.0],
         ],
         dtype=np.float64,
     ),
@@ -99,10 +152,32 @@ def evaluate_shape_functions(geometry_name: str, xi_pts: np.ndarray) -> Tuple[np
 
     if geometry_name.startswith("DG0_"):
         base_name = geometry_name[4:]
-        tdim = GEOMETRY_SPECS[base_name].dim
+        tdim = ALL_GEOMETRY_SPECS[base_name].topological_dim
         return np.ones((nq, 1), dtype=np.float64), np.zeros((nq, 1, tdim), dtype=np.float64)
 
-    if geometry_name == "Triangle2D3":
+    if geometry_name in ("Line2D2", "Line3D2"):
+        r = pts[:, 0]
+        N = np.zeros((nq, 2), dtype=np.float64)
+        dN = np.zeros((nq, 2, 1), dtype=np.float64)
+        N[:, 0] = 0.5 * (1.0 - r)
+        N[:, 1] = 0.5 * (1.0 + r)
+        dN[:, 0, 0] = -0.5
+        dN[:, 1, 0] = 0.5
+        return N, dN
+
+    if geometry_name in ("Line2D3", "Line3D3"):
+        r = pts[:, 0]
+        N = np.zeros((nq, 3), dtype=np.float64)
+        dN = np.zeros((nq, 3, 1), dtype=np.float64)
+        N[:, 0] = 0.5 * r * (r - 1.0)
+        N[:, 1] = 0.5 * r * (r + 1.0)
+        N[:, 2] = 1.0 - r * r
+        dN[:, 0, 0] = r - 0.5
+        dN[:, 1, 0] = r + 0.5
+        dN[:, 2, 0] = -2.0 * r
+        return N, dN
+
+    if geometry_name in ("Triangle2D3", "Triangle3D3"):
         N = np.zeros((nq, 3), dtype=np.float64)
         dN = np.zeros((nq, 3, 2), dtype=np.float64)
         r, s = pts[:, 0], pts[:, 1]
@@ -114,7 +189,7 @@ def evaluate_shape_functions(geometry_name: str, xi_pts: np.ndarray) -> Tuple[np
         dN[:, 2, 0], dN[:, 2, 1] = 0.0, 1.0
         return N, dN
 
-    if geometry_name == "Triangle2D6":
+    if geometry_name in ("Triangle2D6", "Triangle3D6"):
         N = np.zeros((nq, 6), dtype=np.float64)
         dN = np.zeros((nq, 6, 2), dtype=np.float64)
         r, s = pts[:, 0], pts[:, 1]
@@ -178,24 +253,179 @@ def evaluate_shape_functions(geometry_name: str, xi_pts: np.ndarray) -> Tuple[np
                 dN[:, idx, d] = 4.0 * (dl[a][d] * l[b] + l[a] * dl[b][d])
         return N, dN
 
-    if geometry_name in ("Quadrilateral2D4", "Quadrilateral2D9", "Hexahedra3D8", "Hexahedra3D27"):
-        spec = GEOMETRY_SPECS[geometry_name]
+    if geometry_name == "Prism3D6":
+        # Verified against kratos/geometries/prism_3d_6.h:676 (reference: T_2 x [0, 1])
+        r, s, t = pts[:, 0], pts[:, 1], pts[:, 2]
+        l0 = 1.0 - r - s
+        N = np.zeros((nq, 6), dtype=np.float64)
+        dN = np.zeros((nq, 6, 3), dtype=np.float64)
+        N[:, 0] = l0 * (1.0 - t)
+        N[:, 1] = r * (1.0 - t)
+        N[:, 2] = s * (1.0 - t)
+        N[:, 3] = l0 * t
+        N[:, 4] = r * t
+        N[:, 5] = s * t
+        dN[:, 0, 0], dN[:, 0, 1], dN[:, 0, 2] = -(1.0 - t), -(1.0 - t), -l0
+        dN[:, 1, 0], dN[:, 1, 1], dN[:, 1, 2] = (1.0 - t), 0.0, -r
+        dN[:, 2, 0], dN[:, 2, 1], dN[:, 2, 2] = 0.0, (1.0 - t), -s
+        dN[:, 3, 0], dN[:, 3, 1], dN[:, 3, 2] = -t, -t, l0
+        dN[:, 4, 0], dN[:, 4, 1], dN[:, 4, 2] = t, 0.0, r
+        dN[:, 5, 0], dN[:, 5, 1], dN[:, 5, 2] = 0.0, t, s
+        return N, dN
+
+    if geometry_name == "Prism3D15":
+        # Verified against kratos/geometries/prism_3d_15.h:799-826 (reference: T_2 x [0, 1])
+        r, s, t = pts[:, 0], pts[:, 1], pts[:, 2]
+        N_t6, dN_t6 = evaluate_shape_functions("Triangle2D6", pts[:, :2])
+        N_t3, dN_t3 = evaluate_shape_functions("Triangle2D3", pts[:, :2])
+        b0 = (t - 1.0) * (2.0 * t - 1.0)
+        db0 = 4.0 * t - 3.0
+        b1 = t * (2.0 * t - 1.0)
+        db1 = 4.0 * t - 1.0
+        bm = 4.0 * t * (1.0 - t)
+        dbm = 4.0 - 8.0 * t
+
+        N = np.zeros((nq, 15), dtype=np.float64)
+        dN = np.zeros((nq, 15, 3), dtype=np.float64)
+        # Bottom triangle P2 nodes -> Kratos indices (0, 1, 2, 6, 7, 8)
+        for t6_i, k_i in ((0, 0), (1, 1), (2, 2), (3, 6), (4, 7), (5, 8)):
+            N[:, k_i] = b0 * N_t6[:, t6_i]
+            dN[:, k_i, 0] = b0 * dN_t6[:, t6_i, 0]
+            dN[:, k_i, 1] = b0 * dN_t6[:, t6_i, 1]
+            dN[:, k_i, 2] = db0 * N_t6[:, t6_i]
+        # Top triangle P2 nodes -> Kratos indices (3, 4, 5, 12, 13, 14)
+        for t6_i, k_i in ((0, 3), (1, 4), (2, 5), (3, 12), (4, 13), (5, 14)):
+            N[:, k_i] = b1 * N_t6[:, t6_i]
+            dN[:, k_i, 0] = b1 * dN_t6[:, t6_i, 0]
+            dN[:, k_i, 1] = b1 * dN_t6[:, t6_i, 1]
+            dN[:, k_i, 2] = db1 * N_t6[:, t6_i]
+        # Mid-height vertical edge nodes -> Kratos indices (9, 10, 11)
+        for t3_i, k_i in ((0, 9), (1, 10), (2, 11)):
+            N[:, k_i] = bm * N_t3[:, t3_i]
+            dN[:, k_i, 0] = bm * dN_t3[:, t3_i, 0]
+            dN[:, k_i, 1] = bm * dN_t3[:, t3_i, 1]
+            dN[:, k_i, 2] = dbm * N_t3[:, t3_i]
+        return N, dN
+
+    if geometry_name == "Pyramid3D5":
+        # Verified against kratos/geometries/pyramid_3d_5.h:799-820 (collapsed cube [-1, 1]^3)
+        r, s, t = pts[:, 0], pts[:, 1], pts[:, 2]
+        N = np.zeros((nq, 5), dtype=np.float64)
+        dN = np.zeros((nq, 5, 3), dtype=np.float64)
+        N[:, 0] = 0.125 * (1.0 - r) * (1.0 - s) * (1.0 - t)
+        N[:, 1] = 0.125 * (1.0 + r) * (1.0 - s) * (1.0 - t)
+        N[:, 2] = 0.125 * (1.0 + r) * (1.0 + s) * (1.0 - t)
+        N[:, 3] = 0.125 * (1.0 - r) * (1.0 + s) * (1.0 - t)
+        N[:, 4] = 0.5 * (1.0 + t)
+
+        dN[:, 0, 0] = -0.125 * (1.0 - s) * (1.0 - t)
+        dN[:, 0, 1] = -0.125 * (1.0 - r) * (1.0 - t)
+        dN[:, 0, 2] = -0.125 * (1.0 - r) * (1.0 - s)
+        dN[:, 1, 0] = +0.125 * (1.0 - s) * (1.0 - t)
+        dN[:, 1, 1] = -0.125 * (1.0 + r) * (1.0 - t)
+        dN[:, 1, 2] = -0.125 * (1.0 + r) * (1.0 - s)
+        dN[:, 2, 0] = +0.125 * (1.0 + s) * (1.0 - t)
+        dN[:, 2, 1] = +0.125 * (1.0 + r) * (1.0 - t)
+        dN[:, 2, 2] = -0.125 * (1.0 + r) * (1.0 + s)
+        dN[:, 3, 0] = -0.125 * (1.0 + s) * (1.0 - t)
+        dN[:, 3, 1] = +0.125 * (1.0 - r) * (1.0 - t)
+        dN[:, 3, 2] = -0.125 * (1.0 - r) * (1.0 + s)
+        dN[:, 4, 2] = 0.5
+        return N, dN
+
+    if geometry_name == "Pyramid3D13":
+        # Verified against kratos/geometries/pyramid_3d_13.h:598-650 and 753-790
+        r, s, t = pts[:, 0], pts[:, 1], pts[:, 2]
+        N = np.zeros((nq, 13), dtype=np.float64)
+        dN = np.zeros((nq, 13, 3), dtype=np.float64)
+
+        N[:, 0] = -0.0625 * (1 - r) * (1 - s) * (1 - t) * (4 + 3*r + 3*s + 2*r*s + 2*t + r*t + s*t + 2*r*s*t)
+        N[:, 1] = -0.0625 * (1 + r) * (1 - s) * (1 - t) * (4 - 3*r + 3*s - 2*r*s + 2*t - r*t + s*t - 2*r*s*t)
+        N[:, 2] = -0.0625 * (1 + r) * (1 + s) * (1 - t) * (4 - 3*r - 3*s + 2*r*s + 2*t - r*t - s*t + 2*r*s*t)
+        N[:, 3] = -0.0625 * (1 - r) * (1 + s) * (1 - t) * (4 + 3*r - 3*s - 2*r*s + 2*t + r*t - s*t - 2*r*s*t)
+        N[:, 4] = 0.5 * t * (1 + t)
+        N[:, 5] = 0.125 * (1 - r*r) * (1 - s) * (1 - t) * (2 + s + s*t)
+        N[:, 6] = 0.125 * (1 + r) * (1 - s*s) * (1 - t) * (2 - r - r*t)
+        N[:, 7] = 0.125 * (1 - r*r) * (1 + s) * (1 - t) * (2 - s - s*t)
+        N[:, 8] = 0.125 * (1 - r) * (1 - s*s) * (1 - t) * (2 + r + r*t)
+        N[:, 9] = 0.25 * (1 - r) * (1 - s) * (1 - t*t)
+        N[:, 10] = 0.25 * (1 + r) * (1 - s) * (1 - t*t)
+        N[:, 11] = 0.25 * (1 + r) * (1 + s) * (1 - t*t)
+        N[:, 12] = 0.25 * (1 - r) * (1 + s) * (1 - t*t)
+
+        dN[:, 0, 0] = +0.0625 * (1 - s) * (1 - t) * (1 + 6*r + s + 4*r*s + t + 2*r*t - s*t + 4*r*s*t)
+        dN[:, 0, 1] = +0.0625 * (1 - r) * (1 - t) * (1 + r + 6*s + 4*r*s + t - r*t + 2*s*t + 4*r*s*t)
+        dN[:, 0, 2] = +0.125 * (1 - r) * (1 - s) * (1 + r + s + 2*t + r*t + s*t + 2*r*s*t)
+
+        dN[:, 1, 0] = -0.0625 * (1 - s) * (1 - t) * (1 - 6*r + s - 4*r*s + t - 2*r*t - s*t - 4*r*s*t)
+        dN[:, 1, 1] = +0.0625 * (1 + r) * (1 - t) * (1 - r + 6*s - 4*r*s + t + r*t + 2*s*t - 4*r*s*t)
+        dN[:, 1, 2] = +0.125 * (1 + r) * (1 - s) * (1 - r + s + 2*t - r*t + s*t - 2*r*s*t)
+
+        dN[:, 2, 0] = -0.0625 * (1 + s) * (1 - t) * (1 - 6*r - s + 4*r*s + t - 2*r*t + s*t + 4*r*s*t)
+        dN[:, 2, 1] = -0.0625 * (1 + r) * (1 - t) * (1 - r - 6*s + 4*r*s + t + r*t - 2*s*t + 4*r*s*t)
+        dN[:, 2, 2] = +0.125 * (1 + r) * (1 + s) * (1 - r - s + 2*t - r*t - s*t + 2*r*s*t)
+
+        dN[:, 3, 0] = +0.0625 * (1 + s) * (1 - t) * (1 + 6*r - s - 4*r*s + t + 2*r*t + s*t - 4*r*s*t)
+        dN[:, 3, 1] = -0.0625 * (1 - r) * (1 - t) * (1 + r - 6*s - 4*r*s + t - r*t - 2*s*t - 4*r*s*t)
+        dN[:, 3, 2] = +0.125 * (1 - r) * (1 + s) * (1 + r - s + 2*t + r*t - s*t - 2*r*s*t)
+
+        dN[:, 4, 2] = 0.5 + t
+
+        dN[:, 5, 0] = -0.25 * r * (1 - s) * (1 - t) * (2 + s + s*t)
+        dN[:, 5, 1] = -0.125 * (1 - r*r) * (1 - t) * (1 + 2*s - t + 2*s*t)
+        dN[:, 5, 2] = -0.25 * (1 - r*r) * (1 - s) * (1 + s*t)
+
+        dN[:, 6, 0] = +0.125 * (1 - s*s) * (1 - t) * (1 - 2*r - t - 2*r*t)
+        dN[:, 6, 1] = -0.25 * (1 + r) * s * (1 - t) * (2 - r - r*t)
+        dN[:, 6, 2] = -0.25 * (1 + r) * (1 - s*s) * (1 - r*t)
+
+        dN[:, 7, 0] = -0.25 * r * (1 + s) * (1 - t) * (2 - s - s*t)
+        dN[:, 7, 1] = +0.125 * (1 - r*r) * (1 - t) * (1 - 2*s - t - 2*s*t)
+        dN[:, 7, 2] = -0.25 * (1 - r*r) * (1 + s) * (1 - s*t)
+
+        dN[:, 8, 0] = -0.125 * (1 - s*s) * (1 - t) * (1 + 2*r - t + 2*r*t)
+        dN[:, 8, 1] = -0.25 * (1 - r) * s * (1 - t) * (2 + r + r*t)
+        dN[:, 8, 2] = -0.25 * (1 - r) * (1 - s*s) * (1 + r*t)
+
+        dN[:, 9, 0] = -0.25 * (1 - s) * (1 - t*t)
+        dN[:, 9, 1] = -0.25 * (1 - r) * (1 - t*t)
+        dN[:, 9, 2] = -0.5 * (1 - r) * (1 - s) * t
+
+        dN[:, 10, 0] = +0.25 * (1 - s) * (1 - t*t)
+        dN[:, 10, 1] = -0.25 * (1 + r) * (1 - t*t)
+        dN[:, 10, 2] = -0.5 * (1 + r) * (1 - s) * t
+
+        dN[:, 11, 0] = +0.25 * (1 + s) * (1 - t*t)
+        dN[:, 11, 1] = +0.25 * (1 + r) * (1 - t*t)
+        dN[:, 11, 2] = -0.5 * (1 + r) * (1 + s) * t
+
+        dN[:, 12, 0] = -0.25 * (1 + s) * (1 - t*t)
+        dN[:, 12, 1] = +0.25 * (1 - r) * (1 - t*t)
+        dN[:, 12, 2] = -0.5 * (1 - r) * (1 + s) * t
+        return N, dN
+
+    if geometry_name in (
+        "Quadrilateral2D4", "Quadrilateral2D9",
+        "Quadrilateral3D4", "Quadrilateral3D9",
+        "Hexahedra3D8", "Hexahedra3D27",
+    ):
+        spec = ALL_GEOMETRY_SPECS[geometry_name]
         coords = KRATOS_LOCAL_COORDS[geometry_name]
-        dim = spec.dim
+        tdim = spec.topological_dim
         deg = spec.degree
         nn = spec.num_nodes
         N = np.zeros((nq, nn), dtype=np.float64)
-        dN = np.zeros((nq, nn, dim), dtype=np.float64)
+        dN = np.zeros((nq, nn, tdim), dtype=np.float64)
         for q in range(nq):
             for a in range(nn):
-                vals = [_lagrange_1d(float(pts[q, d]), float(coords[a, d]), deg) for d in range(dim)]
+                vals = [_lagrange_1d(float(pts[q, d]), float(coords[a, d]), deg) for d in range(tdim)]
                 prod_val = 1.0
                 for v, _ in vals:
                     prod_val *= v
                 N[q, a] = prod_val
-                for d in range(dim):
+                for d in range(tdim):
                     dp = vals[d][1]
-                    for od in range(dim):
+                    for od in range(tdim):
                         if od != d:
                             dp *= vals[od][0]
                     dN[q, a, d] = dp
@@ -296,8 +526,11 @@ def _tetrahedron_quadrature(degree: int) -> Tuple[np.ndarray, np.ndarray]:
 
 
 def make_cell_quadrature(geometry_name: str, degree: int) -> Tuple[np.ndarray, np.ndarray]:
-    """Return `(qpts, qwts)` in Kratos reference coordinates for any of the 8 cell geometries."""
-    spec = GEOMETRY_SPECS[geometry_name]
+    """Return `(qpts, qwts)` in Kratos reference coordinates for any supported Kratos geometry."""
+    spec = ALL_GEOMETRY_SPECS[geometry_name]
+    if spec.basix_cell == "interval":
+        x1, w1 = _gauss_legendre_1d(degree)
+        return x1[:, None].astype(np.float64), w1.astype(np.float64)
     if spec.basix_cell == "triangle":
         return _triangle_quadrature(degree)
     if spec.basix_cell == "tetrahedron":
@@ -306,6 +539,30 @@ def make_cell_quadrature(geometry_name: str, degree: int) -> Tuple[np.ndarray, n
         x1, w1 = _gauss_legendre_1d(degree)
         pts = np.array([[xi, eta] for eta in x1 for xi in x1], dtype=np.float64)
         wts = np.array([wi * wj for wj in w1 for wi in w1], dtype=np.float64)
+        return pts, wts
+    if spec.basix_cell == "prism":
+        t_pts, t_wts = _triangle_quadrature(degree)
+        x1, w1 = _gauss_legendre_1d(degree)
+        z_pts = 0.5 * (x1 + 1.0)
+        z_wts = 0.5 * w1
+        pts = np.array(
+            [[tp[0], tp[1], zv] for zv in z_pts for tp in t_pts],
+            dtype=np.float64,
+        )
+        wts = np.array([tw * zw for zw in z_wts for tw in t_wts], dtype=np.float64)
+        return pts, wts
+    if spec.basix_cell == "pyramid":
+        # Collapsed-cube [-1, 1]^3 map carries (1 - t)^2 Jacobian; add +2 degree in z
+        x_xy, w_xy = _gauss_legendre_1d(degree)
+        x_z, w_z = _gauss_legendre_1d(degree + 2)
+        pts = np.array(
+            [[xi, eta, zeta] for zeta in x_z for eta in x_xy for xi in x_xy],
+            dtype=np.float64,
+        )
+        wts = np.array(
+            [wi * wj * wk for wk in w_z for wj in w_xy for wi in w_xy],
+            dtype=np.float64,
+        )
         return pts, wts
     if spec.basix_cell == "hexahedron":
         x1, w1 = _gauss_legendre_1d(degree)
@@ -332,16 +589,27 @@ class FacetQuadratureTable:
 def make_facet_quadrature_tables(geometry_name: str, degree: int) -> FacetQuadratureTable:
     """Build facet quadrature points, reference surface weights, and outward reference normals.
 
-    Facet indices strictly match `GEOMETRY_SPECS[geometry_name].basix_facets_kratos_verts`
+    Facet indices strictly match `ALL_GEOMETRY_SPECS[geometry_name].basix_facets_kratos_verts`
     so `SandboxCondition` and `link_boundary_conditions` work identically for native and FFCx backends.
     """
-    spec = GEOMETRY_SPECS[geometry_name]
+    spec = ALL_GEOMETRY_SPECS[geometry_name]
     coords = KRATOS_LOCAL_COORDS[geometry_name]
-    dim = spec.dim
+    tdim = spec.topological_dim
     facets = spec.basix_facets_kratos_verts
     centroid = np.mean(coords[: spec.num_vertices], axis=0)
 
-    if dim == 2:
+    if tdim == 1:
+        # 0D point facets (endpoints of Line2D2/2D3/3D2/3D3 at xi = -1 and xi = +1)
+        xi_all = np.zeros((len(facets), 1, 1), dtype=np.float64)
+        w_all = np.ones((len(facets), 1), dtype=np.float64)
+        n_all = np.zeros((len(facets), 1), dtype=np.float64)
+        for f_idx, (va,) in enumerate(facets):
+            p0 = coords[va]
+            xi_all[f_idx, 0, 0] = p0[0]
+            n_all[f_idx, 0] = 1.0 if (p0[0] - centroid[0]) >= 0.0 else -1.0
+        return FacetQuadratureTable(len(facets), 1, xi_all, w_all, n_all)
+
+    if tdim == 2:
         # Line facet parameterized on [-1, 1]: xi(s) = 0.5*(1-s)*v0 + 0.5*(1+s)*v1
         s_pts, s_wts = _gauss_legendre_1d(degree)
         nq = len(s_wts)
