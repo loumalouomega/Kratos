@@ -73,6 +73,7 @@ struct SandboxCoeffBinding {
     SandboxCoeffSource source = SandboxCoeffSource::NodalHistorical;
     std::size_t buffer_step = 0;
     std::size_t w_offset = 0;
+    bool apply_dof_transform = false;
     std::vector<SandboxCoeffBlock> blocks;
 };
 
@@ -105,12 +106,22 @@ struct SandboxKernelInputSpec {
 };
 
 /**
- * @brief Pair of exterior-facet kernels (residual + optional Jacobian) for a subdomain tag.
+ * @brief Explicit (Kratos node index, scalar DOF variable) entry for mixed-order spaces (e.g. Taylor-Hood P2-P1).
+ */
+struct SandboxDofEntry {
+    std::size_t kratos_node = 0;
+    const Variable<double>* p_var = nullptr;
+};
+
+/**
+ * @brief Pair of facet kernels (exterior ds or interior dS) for a subdomain tag.
  */
 struct SandboxFacetKernelPair {
     int subdomain_id = -1;
     SandboxTabulateTensorFloat64 residual_fn = nullptr;
     SandboxTabulateTensorFloat64 jacobian_fn = nullptr;
+    SandboxTabulateTensorComplex128 residual_complex_fn = nullptr;
+    SandboxTabulateTensorComplex128 jacobian_complex_fn = nullptr;
     SandboxKernelInputSpec residual_inputs;
     SandboxKernelInputSpec jacobian_inputs;
 };
@@ -128,24 +139,43 @@ struct SandboxKernelBundle {
     std::size_t num_nodes = 0;
     std::size_t num_dofs = 0;
     bool use_current_coordinates = false;
+    bool is_complex = false;
+    bool needs_facet_permutations = false;
 
-    /// Per-node ordered scalar DOF variables (e.g. [TEMPERATURE], [DISPLACEMENT_X, DISPLACEMENT_Y], ...).
+    /// Gauss-point history state / ConstitutiveLaw hook configuration (passed via custom_data).
+    std::size_t num_gauss_points = 0;
+    std::size_t state_stride = 0;
+    bool use_constitutive_law = false;
+
+    /// Per-node ordered scalar DOF variables (used for equal-order spaces when dof_entries is empty).
     std::vector<const Variable<double>*> dof_vars;
+
+    /// Optional explicit per-DOF table (used for mixed-order spaces such as Taylor-Hood P2-P1 / Q2-Q1,
+    /// H(div)/H(curl) edge DOFs, and complex128 split real/imag DOFs).
+    /// For complex128 kernels, num_dofs = 2 * num_complex_dofs with entries paired (re_0, im_0, ...).
+    std::vector<SandboxDofEntry> dof_entries;
 
     /// Node permutation: Basix node index b -> Kratos geometry node index k.
     std::vector<std::size_t> geom_basix_to_kratos;
 
     /// DOF permutation: UFCx elemental DOF index u -> Kratos elemental DOF index k_dof.
+    /// For complex128, maps UFCx complex DOF index u -> Kratos complex pair index k_pair
+    /// (so real DOF is 2*k_pair and imag DOF is 2*k_pair + 1).
     std::vector<std::size_t> ufc_to_kratos_dof;
 
-    /// Cell integral (dx) kernels and input specs.
+    /// Cell integral (dx) kernels and input specs (float64 and optional complex128).
     SandboxTabulateTensorFloat64 cell_residual_fn = nullptr;
     SandboxTabulateTensorFloat64 cell_jacobian_fn = nullptr;
+    SandboxTabulateTensorComplex128 cell_residual_complex_fn = nullptr;
+    SandboxTabulateTensorComplex128 cell_jacobian_complex_fn = nullptr;
     SandboxKernelInputSpec cell_residual_inputs;
     SandboxKernelInputSpec cell_jacobian_inputs;
 
     /// Exterior facet integral (ds) kernels keyed by subdomain_id (-1 = default ds).
     std::unordered_map<int, SandboxFacetKernelPair> facet_kernels;
+
+    /// Interior facet integral (dS) kernels keyed by subdomain_id (-1 = default dS).
+    std::unordered_map<int, SandboxFacetKernelPair> interior_facet_kernels;
 
     /// Optional RAII handle keeping a dynamically loaded .so alive.
     std::shared_ptr<SandboxDynamicLibrary> p_library;
@@ -200,6 +230,47 @@ struct SandboxKernelBundle {
                     }
                 }
             }
+        }
+    }
+
+    /// Pack nodal coefficients for an interior facet (dS) pair: per coefficient, [cell+, cell-].
+    static void PackInteriorFacetCoefficients(
+        const Geometry<Node>& rGeomPlus,
+        const Geometry<Node>& rGeomMinus,
+        const SandboxKernelInputSpec& rSpec,
+        double* pW)
+    {
+        auto pack_one = [](const Geometry<Node>& rGeom, const SandboxCoeffBinding& rCoeff, double* pOut) -> std::size_t {
+            std::size_t written = 0;
+            if (rCoeff.source == SandboxCoeffSource::NodalHistorical) {
+                const std::size_t step = rCoeff.buffer_step;
+                for (const auto& r_block : rCoeff.blocks) {
+                    const std::size_t n_comp = r_block.scalar_vars.size();
+                    for (std::size_t b = 0; b < r_block.basix_to_kratos.size(); ++b) {
+                        const auto& r_node = rGeom[r_block.basix_to_kratos[b]];
+                        for (std::size_t c = 0; c < n_comp; ++c) {
+                            pOut[written++] = r_node.FastGetSolutionStepValue(*r_block.scalar_vars[c], step);
+                        }
+                    }
+                }
+            } else {
+                for (const auto& r_block : rCoeff.blocks) {
+                    const std::size_t n_comp = r_block.scalar_vars.size();
+                    for (std::size_t b = 0; b < r_block.basix_to_kratos.size(); ++b) {
+                        const auto& r_node = rGeom[r_block.basix_to_kratos[b]];
+                        for (std::size_t c = 0; c < n_comp; ++c) {
+                            pOut[written++] = r_node.GetValue(*r_block.scalar_vars[c]);
+                        }
+                    }
+                }
+            }
+            return written;
+        };
+
+        std::size_t cursor = 0;
+        for (const auto& r_coeff : rSpec.coeffs) {
+            cursor += pack_one(rGeomPlus, r_coeff, pW + cursor);
+            cursor += pack_one(rGeomMinus, r_coeff, pW + cursor);
         }
     }
 

@@ -114,9 +114,22 @@ public:
         int LocalFacetIndex,
         int SubdomainId = -1);
 
+    /// Link this condition as an interior facet (dS) pairing cell+ and cell- with Basix facet orientations.
+    void SetInteriorFacetParents(
+        Element::Pointer pParentPlus,
+        int LocalFacetPlus,
+        Element::Pointer pParentMinus,
+        int LocalFacetMinus,
+        std::uint8_t QuadPermPlus = 0,
+        std::uint8_t QuadPermMinus = 0,
+        int SubdomainId = -1);
+
+    bool IsInteriorFacet() const { return mpParentElementMinus != nullptr; }
     int GetLocalFacetIndex() const { return mLocalFacetIndex; }
+    int GetLocalFacetIndexMinus() const { return mLocalFacetIndexMinus; }
     int GetSubdomainId() const { return mSubdomainId; }
     Element::Pointer pGetParentElement() const;
+    Element::Pointer pGetParentElementMinus() const { return mpParentElementMinus; }
 
     ///@}
     ///@name Input and output
@@ -132,6 +145,10 @@ private:
 
     Element::Pointer mpParentElement = nullptr;
     int mLocalFacetIndex = -1;
+    Element::Pointer mpParentElementMinus = nullptr;
+    int mLocalFacetIndexMinus = -1;
+    std::uint8_t mQuadPermPlus = 0;
+    std::uint8_t mQuadPermMinus = 0;
     int mSubdomainId = -1;
     mutable std::shared_ptr<const SandboxKernelBundle> mpBundle;
     mutable int mCachedKernelId = -1;
@@ -146,6 +163,15 @@ private:
     const SandboxFacetKernelPair* FindFacetKernels(const SandboxKernelBundle& rBundle) const;
 
     void CalculateAll(
+        MatrixType& rLeftHandSideMatrix,
+        VectorType& rRightHandSideVector,
+        const ProcessInfo& rCurrentProcessInfo,
+        bool ComputeLHS,
+        bool ComputeRHS) const;
+
+    void CalculateInteriorFacetAll(
+        const SandboxKernelBundle& rBundle,
+        const SandboxFacetKernelPair& rPair,
         MatrixType& rLeftHandSideMatrix,
         VectorType& rRightHandSideVector,
         const ProcessInfo& rCurrentProcessInfo,

@@ -28,6 +28,7 @@
 
 // Application includes
 #include "custom_conditions/sandbox_condition.h"
+#include "custom_elements/sandbox_element.h"
 #include "custom_utilities/batch_evaluator.h"
 #include "custom_utilities/kernel_abi.h"
 #include "custom_utilities/kernel_bundle.h"
@@ -115,6 +116,83 @@ void BuiltinPoisson2D3NJacobian(
     }
 }
 
+// Built-in stateful P1 2D3N kernel demonstrating Gauss-point history via SandboxElementState.
+// Tracks irreversible scalar damage d = max(d_old, min(0.8, 0.25 * |grad(u)|)) at each GP.
+void BuiltinStateful2D3NResidual(
+    double* A,
+    const double* w,
+    const double* c,
+    const double* coords,
+    const int* /*entity_local_index*/,
+    const std::uint8_t* /*quadrature_permutation*/,
+    void* custom_data)
+{
+    const double x0 = coords[0], y0 = coords[1];
+    const double x1 = coords[3], y1 = coords[4];
+    const double x2 = coords[6], y2 = coords[7];
+    const double detJ = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
+    const double area = 0.5 * std::abs(detJ);
+    const double inv_detJ = 1.0 / detJ;
+    const double dNdx[3] = {(y1 - y2) * inv_detJ, (y2 - y0) * inv_detJ, (y0 - y1) * inv_detJ};
+    const double dNdy[3] = {(x2 - x1) * inv_detJ, (x0 - x2) * inv_detJ, (x1 - x0) * inv_detJ};
+
+    const double dudx = w[0] * dNdx[0] + w[1] * dNdx[1] + w[2] * dNdx[2];
+    const double dudy = w[0] * dNdy[0] + w[1] * dNdy[1] + w[2] * dNdy[2];
+    const double gnorm = std::sqrt(dudx * dudx + dudy * dudy);
+
+    double d_eff = 0.0;
+    if (custom_data != nullptr) {
+        auto* p_st = static_cast<SandboxElementState*>(custom_data);
+        if (p_st->trial_state != nullptr && p_st->committed_state != nullptr &&
+            p_st->num_gauss_points > 0 && p_st->state_stride > 0) {
+            const double d_old = p_st->committed_state[0];
+            d_eff = std::max(d_old, std::min(0.8, 0.25 * gnorm));
+            for (std::size_t gp = 0; gp < p_st->num_gauss_points; ++gp) {
+                p_st->trial_state[gp * p_st->state_stride] = d_eff;
+            }
+        }
+    }
+
+    const double k_eff = (1.0 - d_eff) * c[0];
+    const double f = c[1];
+    for (int i = 0; i < 3; ++i) {
+        A[i] += area * (k_eff * (dudx * dNdx[i] + dudy * dNdy[i]) - f / 3.0);
+    }
+}
+
+void BuiltinStateful2D3NJacobian(
+    double* A,
+    const double* /*w*/,
+    const double* c,
+    const double* coords,
+    const int* /*entity_local_index*/,
+    const std::uint8_t* /*quadrature_permutation*/,
+    void* custom_data)
+{
+    const double x0 = coords[0], y0 = coords[1];
+    const double x1 = coords[3], y1 = coords[4];
+    const double x2 = coords[6], y2 = coords[7];
+    const double detJ = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
+    const double area = 0.5 * std::abs(detJ);
+    const double inv_detJ = 1.0 / detJ;
+    const double dNdx[3] = {(y1 - y2) * inv_detJ, (y2 - y0) * inv_detJ, (y0 - y1) * inv_detJ};
+    const double dNdy[3] = {(x2 - x1) * inv_detJ, (x0 - x2) * inv_detJ, (x1 - x0) * inv_detJ};
+
+    double d_eff = 0.0;
+    if (custom_data != nullptr) {
+        auto* p_st = static_cast<SandboxElementState*>(custom_data);
+        if (p_st->trial_state != nullptr && p_st->num_gauss_points > 0 && p_st->state_stride > 0) {
+            d_eff = p_st->trial_state[0];
+        }
+    }
+    const double k_eff = (1.0 - d_eff) * c[0];
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            A[3 * i + j] += area * k_eff * (dNdx[i] * dNdx[j] + dNdy[i] * dNdy[j]);
+        }
+    }
+}
+
 } // anonymous namespace
 
 void AddCustomUtilitiesToPython(pybind11::module& m)
@@ -171,6 +249,7 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def_readwrite("source", &SandboxCoeffBinding::source)
         .def_readwrite("buffer_step", &SandboxCoeffBinding::buffer_step)
         .def_readwrite("w_offset", &SandboxCoeffBinding::w_offset)
+        .def_readwrite("apply_dof_transform", &SandboxCoeffBinding::apply_dof_transform)
         .def_readwrite("blocks", &SandboxCoeffBinding::blocks)
         .def("add_block",
              [](SandboxCoeffBinding& rSelf, const SandboxCoeffBlock& rBlock) {
@@ -235,7 +314,7 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
              "Append a constant binding.");
 
     py::class_<SandboxFacetKernelPair>(m, "SandboxFacetKernelPair",
-        "Residual and Jacobian exterior-facet kernels for a subdomain tag.")
+        "Residual and Jacobian facet (ds or dS) kernels for a subdomain tag.")
         .def(py::init<>())
         .def_readwrite("subdomain_id", &SandboxFacetKernelPair::subdomain_id)
         .def_readwrite("residual_inputs", &SandboxFacetKernelPair::residual_inputs)
@@ -245,13 +324,25 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
                  rSelf.residual_fn = reinterpret_cast<SandboxTabulateTensorFloat64>(Addr);
              },
              py::arg("address"),
-             "Set the exterior-facet residual kernel function pointer.")
+             "Set the facet residual float64 kernel function pointer.")
         .def("set_jacobian_ptr",
              [](SandboxFacetKernelPair& rSelf, std::uintptr_t Addr) {
                  rSelf.jacobian_fn = reinterpret_cast<SandboxTabulateTensorFloat64>(Addr);
              },
              py::arg("address"),
-             "Set the exterior-facet Jacobian kernel function pointer.");
+             "Set the facet Jacobian float64 kernel function pointer.")
+        .def("set_residual_complex_ptr",
+             [](SandboxFacetKernelPair& rSelf, std::uintptr_t Addr) {
+                 rSelf.residual_complex_fn = reinterpret_cast<SandboxTabulateTensorComplex128>(Addr);
+             },
+             py::arg("address"),
+             "Set the facet residual complex128 kernel function pointer.")
+        .def("set_jacobian_complex_ptr",
+             [](SandboxFacetKernelPair& rSelf, std::uintptr_t Addr) {
+                 rSelf.jacobian_complex_fn = reinterpret_cast<SandboxTabulateTensorComplex128>(Addr);
+             },
+             py::arg("address"),
+             "Set the facet Jacobian complex128 kernel function pointer.");
 
     py::class_<SandboxKernelBundle, std::shared_ptr<SandboxKernelBundle>>(
         m, "SandboxKernelBundle",
@@ -263,6 +354,11 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def_readwrite("num_nodes", &SandboxKernelBundle::num_nodes)
         .def_readwrite("num_dofs", &SandboxKernelBundle::num_dofs)
         .def_readwrite("use_current_coordinates", &SandboxKernelBundle::use_current_coordinates)
+        .def_readwrite("is_complex", &SandboxKernelBundle::is_complex)
+        .def_readwrite("needs_facet_permutations", &SandboxKernelBundle::needs_facet_permutations)
+        .def_readwrite("num_gauss_points", &SandboxKernelBundle::num_gauss_points)
+        .def_readwrite("state_stride", &SandboxKernelBundle::state_stride)
+        .def_readwrite("use_constitutive_law", &SandboxKernelBundle::use_constitutive_law)
         .def_readwrite("geom_basix_to_kratos", &SandboxKernelBundle::geom_basix_to_kratos)
         .def_readwrite("ufc_to_kratos_dof", &SandboxKernelBundle::ufc_to_kratos_dof)
         .def_readwrite("cell_residual_inputs", &SandboxKernelBundle::cell_residual_inputs)
@@ -273,24 +369,48 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
              },
              py::arg("variable"),
              "Append a per-node scalar DOF variable in Kratos nodal order.")
+        .def("add_dof_entry",
+             [](SandboxKernelBundle& rSelf, std::size_t KratosNode, const Variable<double>& rVar) {
+                 rSelf.dof_entries.push_back(SandboxDofEntry{KratosNode, &rVar});
+             },
+             py::arg("kratos_node"), py::arg("variable"),
+             "Append an explicit (kratos_node, variable) DOF entry for mixed-order/edge/complex spaces.")
         .def("set_cell_residual_ptr",
              [](SandboxKernelBundle& rSelf, std::uintptr_t Addr) {
                  rSelf.cell_residual_fn = reinterpret_cast<SandboxTabulateTensorFloat64>(Addr);
              },
              py::arg("address"),
-             "Set the cell residual kernel function pointer.")
+             "Set the cell residual float64 kernel function pointer.")
         .def("set_cell_jacobian_ptr",
              [](SandboxKernelBundle& rSelf, std::uintptr_t Addr) {
                  rSelf.cell_jacobian_fn = reinterpret_cast<SandboxTabulateTensorFloat64>(Addr);
              },
              py::arg("address"),
-             "Set the cell Jacobian kernel function pointer.")
+             "Set the cell Jacobian float64 kernel function pointer.")
+        .def("set_cell_residual_complex_ptr",
+             [](SandboxKernelBundle& rSelf, std::uintptr_t Addr) {
+                 rSelf.cell_residual_complex_fn = reinterpret_cast<SandboxTabulateTensorComplex128>(Addr);
+             },
+             py::arg("address"),
+             "Set the cell residual complex128 kernel function pointer.")
+        .def("set_cell_jacobian_complex_ptr",
+             [](SandboxKernelBundle& rSelf, std::uintptr_t Addr) {
+                 rSelf.cell_jacobian_complex_fn = reinterpret_cast<SandboxTabulateTensorComplex128>(Addr);
+             },
+             py::arg("address"),
+             "Set the cell Jacobian complex128 kernel function pointer.")
         .def("add_facet_kernel",
              [](SandboxKernelBundle& rSelf, const SandboxFacetKernelPair& rPair) {
                  rSelf.facet_kernels[rPair.subdomain_id] = rPair;
              },
              py::arg("facet_pair"),
-             "Register an exterior-facet kernel pair for its subdomain_id.")
+             "Register an exterior-facet (ds) kernel pair for its subdomain_id.")
+        .def("add_interior_facet_kernel",
+             [](SandboxKernelBundle& rSelf, const SandboxFacetKernelPair& rPair) {
+                 rSelf.interior_facet_kernels[rPair.subdomain_id] = rPair;
+             },
+             py::arg("facet_pair"),
+             "Register an interior-facet (dS) kernel pair for its subdomain_id.")
         .def("set_library",
              [](SandboxKernelBundle& rSelf, std::shared_ptr<SandboxDynamicLibrary> pLib) {
                  rSelf.p_library = std::move(pLib);
@@ -349,6 +469,82 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
           py::arg("local_facet_index"), py::arg("subdomain_id") = -1,
           "Link a SandboxCondition to its parent cell Element, Basix facet index, and subdomain tag.");
 
+    m.def("set_condition_interior_parents",
+          [](Condition::Pointer pCond,
+             Element::Pointer pElemPlus, int LocalFacetPlus,
+             Element::Pointer pElemMinus, int LocalFacetMinus,
+             int QuadPermPlus, int QuadPermMinus, int SubdomainId) {
+              auto p_sc = Kratos::dynamic_pointer_cast<SandboxCondition>(pCond);
+              KRATOS_ERROR_IF(p_sc == nullptr)
+                  << "Condition #" << pCond->Id() << " is not a SandboxCondition." << std::endl;
+              p_sc->SetInteriorFacetParents(
+                  pElemPlus, LocalFacetPlus, pElemMinus, LocalFacetMinus,
+                  static_cast<std::uint8_t>(QuadPermPlus),
+                  static_cast<std::uint8_t>(QuadPermMinus),
+                  SubdomainId);
+          },
+          py::arg("condition"),
+          py::arg("parent_plus"), py::arg("local_facet_plus"),
+          py::arg("parent_minus"), py::arg("local_facet_minus"),
+          py::arg("quad_perm_plus") = 0, py::arg("quad_perm_minus") = 0,
+          py::arg("subdomain_id") = -1,
+          "Link a SandboxCondition as an interior facet (dS) pairing cell+ and cell-.");
+
+    m.def("set_element_dof_transform",
+          [](Element::Pointer pElem,
+             const std::vector<double>& rDofSigns,
+             const std::vector<std::size_t>& rDofPerm,
+             int CellPermutation) {
+              auto p_se = Kratos::dynamic_pointer_cast<SandboxElement>(pElem);
+              KRATOS_ERROR_IF(p_se == nullptr)
+                  << "Element #" << pElem->Id() << " is not a SandboxElement." << std::endl;
+              p_se->SetDofTransform(rDofSigns, rDofPerm, static_cast<std::uint8_t>(CellPermutation));
+          },
+          py::arg("element"), py::arg("dof_signs"),
+          py::arg("dof_perm") = std::vector<std::size_t>{},
+          py::arg("cell_permutation") = 0,
+          "Set per-element DOF orientation signs / local permutation for H(div), H(curl), and p>=3 spaces.");
+
+    m.def("get_element_committed_state",
+          [](Element::Pointer pElem) {
+              auto p_se = Kratos::dynamic_pointer_cast<SandboxElement>(pElem);
+              KRATOS_ERROR_IF(p_se == nullptr)
+                  << "Element #" << pElem->Id() << " is not a SandboxElement." << std::endl;
+              return p_se->GetCommittedState();
+          },
+          py::arg("element"),
+          "Return a copy of the element's committed Gauss-point state buffer.");
+
+    m.def("get_element_trial_state",
+          [](Element::Pointer pElem) {
+              auto p_se = Kratos::dynamic_pointer_cast<SandboxElement>(pElem);
+              KRATOS_ERROR_IF(p_se == nullptr)
+                  << "Element #" << pElem->Id() << " is not a SandboxElement." << std::endl;
+              return p_se->GetTrialState();
+          },
+          py::arg("element"),
+          "Return a copy of the element's trial Gauss-point state buffer.");
+
+    m.def("set_element_committed_state",
+          [](Element::Pointer pElem, const std::vector<double>& rState) {
+              auto p_se = Kratos::dynamic_pointer_cast<SandboxElement>(pElem);
+              KRATOS_ERROR_IF(p_se == nullptr)
+                  << "Element #" << pElem->Id() << " is not a SandboxElement." << std::endl;
+              p_se->SetCommittedState(rState);
+          },
+          py::arg("element"), py::arg("state"),
+          "Overwrite the element's committed and trial Gauss-point state buffers.");
+
+    m.def("get_element_num_constitutive_laws",
+          [](Element::Pointer pElem) {
+              auto p_se = Kratos::dynamic_pointer_cast<SandboxElement>(pElem);
+              KRATOS_ERROR_IF(p_se == nullptr)
+                  << "Element #" << pElem->Id() << " is not a SandboxElement." << std::endl;
+              return p_se->GetNumberOfConstitutiveLaws();
+          },
+          py::arg("element"),
+          "Return the number of cloned Kratos ConstitutiveLaw instances attached to the element.");
+
     m.def("evaluate_cell_batch",
           [](const ModelPart& rModelPart, const SandboxKernelBundle& rBundle, std::size_t ChunkSize) {
               std::vector<double> lhs_batch;
@@ -367,6 +563,12 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
     m.def("_builtin_poisson_2d3n_jacobian_ptr",
           []() { return reinterpret_cast<std::uintptr_t>(&BuiltinPoisson2D3NJacobian); },
           "Return function pointer to built-in C P1 Poisson 2D3N Jacobian kernel (tests only).");
+    m.def("_builtin_stateful_2d3n_residual_ptr",
+          []() { return reinterpret_cast<std::uintptr_t>(&BuiltinStateful2D3NResidual); },
+          "Return function pointer to built-in C stateful 2D3N residual kernel (tests only).");
+    m.def("_builtin_stateful_2d3n_jacobian_ptr",
+          []() { return reinterpret_cast<std::uintptr_t>(&BuiltinStateful2D3NJacobian); },
+          "Return function pointer to built-in C stateful 2D3N Jacobian kernel (tests only).");
 }
 
 } // namespace Kratos::Python

@@ -58,7 +58,12 @@ SandboxElement::SandboxElement(const SandboxElement& rOther)
     : BaseType(rOther),
       mpBundle(rOther.mpBundle),
       mCachedKernelId(rOther.mCachedKernelId),
-      mSavedKernelKey(rOther.mSavedKernelKey)
+      mSavedKernelKey(rOther.mSavedKernelKey),
+      mDofSigns(rOther.mDofSigns),
+      mDofPerm(rOther.mDofPerm),
+      mCellPermutation(rOther.mCellPermutation),
+      mTrialState(rOther.mTrialState),
+      mCommittedState(rOther.mCommittedState)
 {
 }
 
@@ -68,6 +73,11 @@ SandboxElement& SandboxElement::operator=(const SandboxElement& rOther)
     mpBundle = rOther.mpBundle;
     mCachedKernelId = rOther.mCachedKernelId;
     mSavedKernelKey = rOther.mSavedKernelKey;
+    mDofSigns = rOther.mDofSigns;
+    mDofPerm = rOther.mDofPerm;
+    mCellPermutation = rOther.mCellPermutation;
+    mTrialState = rOther.mTrialState;
+    mCommittedState = rOther.mCommittedState;
     return *this;
 }
 
@@ -104,16 +114,80 @@ Element::Pointer SandboxElement::Clone(
     p_new->mpBundle = mpBundle;
     p_new->mCachedKernelId = mCachedKernelId;
     p_new->mSavedKernelKey = mSavedKernelKey;
+    p_new->mDofSigns = mDofSigns;
+    p_new->mDofPerm = mDofPerm;
+    p_new->mCellPermutation = mCellPermutation;
+    p_new->mTrialState = mTrialState;
+    p_new->mCommittedState = mCommittedState;
     return p_new;
     KRATOS_CATCH("")
+}
+
+void SandboxElement::SetDofTransform(
+    const std::vector<double>& rDofSigns,
+    const std::vector<std::size_t>& rDofPerm,
+    std::uint8_t CellPermutation)
+{
+    mDofSigns = rDofSigns;
+    mDofPerm = rDofPerm;
+    mCellPermutation = CellPermutation;
+}
+
+void SandboxElement::SetCommittedState(const std::vector<double>& rState)
+{
+    mCommittedState = rState;
+    mTrialState = rState;
 }
 
 void SandboxElement::Initialize(const ProcessInfo& rCurrentProcessInfo)
 {
     KRATOS_TRY
+    const auto& r_bundle = ResolveBundle();
+
+    const std::size_t total_state = r_bundle.num_gauss_points * r_bundle.state_stride;
+    if (total_state > 0) {
+        if (mCommittedState.size() != total_state) {
+            mCommittedState.assign(total_state, 0.0);
+        }
+        mTrialState = mCommittedState;
+    }
+
+    if (r_bundle.use_constitutive_law && r_bundle.num_gauss_points > 0 &&
+        this->HasProperties() && this->GetProperties().Has(CONSTITUTIVE_LAW)) {
+        if (mConstitutiveLawVector.size() != r_bundle.num_gauss_points) {
+            const auto& r_proto_cl = this->GetProperties().GetValue(CONSTITUTIVE_LAW);
+            mConstitutiveLawVector.resize(r_bundle.num_gauss_points);
+            const auto& r_geom = GetGeometry();
+            const Matrix& r_N = r_geom.ShapeFunctionsValues();
+            for (std::size_t gp = 0; gp < r_bundle.num_gauss_points; ++gp) {
+                mConstitutiveLawVector[gp] = r_proto_cl->Clone();
+                Vector n_gp = (gp < r_N.size1()) ? Vector(row(r_N, gp)) : Vector(r_geom.size(), 1.0 / r_geom.size());
+                mConstitutiveLawVector[gp]->InitializeMaterial(
+                    this->GetProperties(), r_geom, n_gp);
+            }
+        }
+    }
     (void)rCurrentProcessInfo;
-    // Eagerly resolve and cache the kernel bundle before OpenMP assembly begins.
-    (void)ResolveBundle();
+    KRATOS_CATCH("")
+}
+
+void SandboxElement::InitializeSolutionStep(const ProcessInfo& rCurrentProcessInfo)
+{
+    KRATOS_TRY
+    (void)rCurrentProcessInfo;
+    if (!mCommittedState.empty()) {
+        mTrialState = mCommittedState;
+    }
+    KRATOS_CATCH("")
+}
+
+void SandboxElement::FinalizeSolutionStep(const ProcessInfo& rCurrentProcessInfo)
+{
+    KRATOS_TRY
+    (void)rCurrentProcessInfo;
+    if (!mTrialState.empty()) {
+        mCommittedState = mTrialState;
+    }
     KRATOS_CATCH("")
 }
 
@@ -192,6 +266,124 @@ void SandboxElement::CalculateAll(
     }
     r_bundle.PackCoordinates(r_geom, p_coords);
 
+    // Optional per-element Gauss-point state / ConstitutiveLaw custom_data
+    SandboxElementState state_view{};
+    void* p_custom_data = nullptr;
+    if (r_bundle.state_stride > 0 || r_bundle.use_constitutive_law) {
+        const std::size_t total_state = r_bundle.num_gauss_points * r_bundle.state_stride;
+        if (total_state > 0 && mTrialState.size() != total_state) {
+            mTrialState.assign(total_state, 0.0);
+        }
+        state_view.num_gauss_points = r_bundle.num_gauss_points;
+        state_view.state_stride = r_bundle.state_stride;
+        state_view.trial_state = mTrialState.empty() ? nullptr : mTrialState.data();
+        state_view.committed_state = mCommittedState.empty() ? nullptr : mCommittedState.data();
+        state_view.constitutive_laws =
+            mConstitutiveLawVector.empty() ? nullptr : static_cast<void*>(&mConstitutiveLawVector);
+        p_custom_data = &state_view;
+    }
+
+    const std::uint8_t* p_quad_perm =
+        r_bundle.needs_facet_permutations ? &mCellPermutation : nullptr;
+    const bool has_signs = !mDofSigns.empty();
+    const bool has_perm = !mDofPerm.empty();
+
+    auto apply_w_transform = [&](double* pW, const SandboxKernelInputSpec& rSpec) {
+        if ((!has_signs && !has_perm) || rSpec.num_w == 0) {
+            return;
+        }
+        const std::size_t n_u = r_bundle.ufc_to_kratos_dof.size();
+        for (const auto& r_coeff : rSpec.coeffs) {
+            if (!r_coeff.apply_dof_transform) {
+                continue;
+            }
+            if (r_coeff.w_offset + n_u > rSpec.num_w) {
+                continue;
+            }
+            double* p_sub = pW + r_coeff.w_offset;
+            if (has_perm) {
+                std::vector<double> tmp(n_u);
+                for (std::size_t u = 0; u < n_u; ++u) {
+                    const double s = has_signs ? mDofSigns[u] : 1.0;
+                    tmp[u] = s * p_sub[mDofPerm[u]];
+                }
+                for (std::size_t u = 0; u < n_u; ++u) {
+                    p_sub[u] = tmp[u];
+                }
+            } else if (has_signs) {
+                for (std::size_t u = 0; u < n_u; ++u) {
+                    p_sub[u] *= mDofSigns[u];
+                }
+            }
+        }
+    };
+
+    // --- Complex128 path (maps complex linear/nonlinear system to real 2x2 block Kratos system) ---
+    if (r_bundle.is_complex) {
+        const SizeType n_cdofs = r_bundle.ufc_to_kratos_dof.size();
+        if (ComputeRHS) {
+            if (rRightHandSideVector.size() != n_dofs) {
+                rRightHandSideVector.resize(n_dofs, false);
+            }
+            if (r_bundle.cell_residual_complex_fn != nullptr) {
+                const auto& r_spec = r_bundle.cell_residual_inputs;
+                std::vector<double> w_buf(std::max<std::size_t>(1, r_spec.num_w), 0.0);
+                std::vector<double> c_buf(std::max<std::size_t>(1, r_spec.num_c), 0.0);
+                if (r_spec.num_w > 0) {
+                    SandboxKernelBundle::PackCoefficients(r_geom, r_spec, w_buf.data());
+                }
+                if (r_spec.num_c > 0) {
+                    SandboxKernelBundle::PackConstants(r_props, rCurrentProcessInfo, r_spec, c_buf.data());
+                }
+                std::vector<double> b_cplx(2 * n_cdofs, 0.0);
+                r_bundle.cell_residual_complex_fn(
+                    b_cplx.data(), w_buf.data(), c_buf.data(), p_coords, nullptr, p_quad_perm, p_custom_data);
+                for (SizeType i = 0; i < n_cdofs; ++i) {
+                    const SizeType kp = r_bundle.ufc_to_kratos_dof[i];
+                    rRightHandSideVector[2 * kp + 0] = -b_cplx[2 * i + 0];
+                    rRightHandSideVector[2 * kp + 1] = -b_cplx[2 * i + 1];
+                }
+            } else {
+                noalias(rRightHandSideVector) = ZeroVector(n_dofs);
+            }
+        }
+        if (ComputeLHS) {
+            if (rLeftHandSideMatrix.size1() != n_dofs || rLeftHandSideMatrix.size2() != n_dofs) {
+                rLeftHandSideMatrix.resize(n_dofs, n_dofs, false);
+            }
+            if (r_bundle.cell_jacobian_complex_fn != nullptr) {
+                const auto& r_spec = r_bundle.cell_jacobian_inputs;
+                std::vector<double> w_buf(std::max<std::size_t>(1, r_spec.num_w), 0.0);
+                std::vector<double> c_buf(std::max<std::size_t>(1, r_spec.num_c), 0.0);
+                if (r_spec.num_w > 0) {
+                    SandboxKernelBundle::PackCoefficients(r_geom, r_spec, w_buf.data());
+                }
+                if (r_spec.num_c > 0) {
+                    SandboxKernelBundle::PackConstants(r_props, rCurrentProcessInfo, r_spec, c_buf.data());
+                }
+                std::vector<double> a_cplx(2 * n_cdofs * n_cdofs, 0.0);
+                r_bundle.cell_jacobian_complex_fn(
+                    a_cplx.data(), w_buf.data(), c_buf.data(), p_coords, nullptr, p_quad_perm, p_custom_data);
+                for (SizeType i = 0; i < n_cdofs; ++i) {
+                    const SizeType ki = r_bundle.ufc_to_kratos_dof[i];
+                    for (SizeType j = 0; j < n_cdofs; ++j) {
+                        const SizeType kj = r_bundle.ufc_to_kratos_dof[j];
+                        const double jr = a_cplx[2 * (i * n_cdofs + j) + 0];
+                        const double ji = a_cplx[2 * (i * n_cdofs + j) + 1];
+                        rLeftHandSideMatrix(2 * ki + 0, 2 * kj + 0) = jr;
+                        rLeftHandSideMatrix(2 * ki + 0, 2 * kj + 1) = -ji;
+                        rLeftHandSideMatrix(2 * ki + 1, 2 * kj + 0) = ji;
+                        rLeftHandSideMatrix(2 * ki + 1, 2 * kj + 1) = jr;
+                    }
+                }
+            } else {
+                noalias(rLeftHandSideMatrix) = ZeroMatrix(n_dofs, n_dofs);
+            }
+        }
+        return;
+    }
+
+    // --- Standard float64 path ---
     // 2. Residual (RHS = -F).
     if (ComputeRHS) {
         if (rRightHandSideVector.size() != n_dofs) {
@@ -209,6 +401,7 @@ void SandboxElement::CalculateAll(
             }
             if (r_spec.num_w > 0) {
                 SandboxKernelBundle::PackCoefficients(r_geom, r_spec, p_w);
+                apply_w_transform(p_w, r_spec);
             }
 
             std::array<double, kStackC> c_stack{};
@@ -232,11 +425,13 @@ void SandboxElement::CalculateAll(
                 std::fill_n(p_b, n_dofs, 0.0);
             }
 
-            r_bundle.cell_residual_fn(p_b, p_w, p_c, p_coords, nullptr, nullptr, nullptr);
+            r_bundle.cell_residual_fn(p_b, p_w, p_c, p_coords, nullptr, p_quad_perm, p_custom_data);
 
             // Kratos residual-based convention: RHS = -F(u)
             for (SizeType i = 0; i < n_dofs; ++i) {
-                rRightHandSideVector[r_bundle.ufc_to_kratos_dof[i]] = -p_b[i];
+                const SizeType src_i = has_perm ? mDofPerm[i] : i;
+                const double s_i = has_signs ? mDofSigns[i] : 1.0;
+                rRightHandSideVector[r_bundle.ufc_to_kratos_dof[src_i]] = -s_i * p_b[i];
             }
         } else {
             noalias(rRightHandSideVector) = ZeroVector(n_dofs);
@@ -260,6 +455,7 @@ void SandboxElement::CalculateAll(
             }
             if (r_spec.num_w > 0) {
                 SandboxKernelBundle::PackCoefficients(r_geom, r_spec, p_w);
+                apply_w_transform(p_w, r_spec);
             }
 
             std::array<double, kStackC> c_stack{};
@@ -276,14 +472,18 @@ void SandboxElement::CalculateAll(
             const SizeType mat_entries = n_dofs * n_dofs;
             std::vector<double> a_buf(mat_entries, 0.0);
 
-            r_bundle.cell_jacobian_fn(a_buf.data(), p_w, p_c, p_coords, nullptr, nullptr, nullptr);
+            r_bundle.cell_jacobian_fn(a_buf.data(), p_w, p_c, p_coords, nullptr, p_quad_perm, p_custom_data);
 
             // Row-major A[i * n_dofs + j] = dF_i / du_j
             for (SizeType i = 0; i < n_dofs; ++i) {
-                const SizeType ki = r_bundle.ufc_to_kratos_dof[i];
+                const SizeType src_i = has_perm ? mDofPerm[i] : i;
+                const SizeType ki = r_bundle.ufc_to_kratos_dof[src_i];
+                const double s_i = has_signs ? mDofSigns[i] : 1.0;
                 const double* p_row = a_buf.data() + i * n_dofs;
                 for (SizeType j = 0; j < n_dofs; ++j) {
-                    rLeftHandSideMatrix(ki, r_bundle.ufc_to_kratos_dof[j]) = p_row[j];
+                    const SizeType src_j = has_perm ? mDofPerm[j] : j;
+                    const double s_j = has_signs ? mDofSigns[j] : 1.0;
+                    rLeftHandSideMatrix(ki, r_bundle.ufc_to_kratos_dof[src_j]) = s_i * s_j * p_row[j];
                 }
             }
         } else {
@@ -326,6 +526,19 @@ void SandboxElement::EquationIdVector(
     (void)rCurrentProcessInfo;
     const auto& r_bundle = ResolveBundle();
     const auto& r_geom = GetGeometry();
+
+    if (!r_bundle.dof_entries.empty()) {
+        const SizeType total_dofs = r_bundle.dof_entries.size();
+        if (rResult.size() != total_dofs) {
+            rResult.resize(total_dofs);
+        }
+        for (SizeType idx = 0; idx < total_dofs; ++idx) {
+            const auto& r_entry = r_bundle.dof_entries[idx];
+            rResult[idx] = r_geom[r_entry.kratos_node].GetDof(*r_entry.p_var).EquationId();
+        }
+        return;
+    }
+
     const SizeType n_nodes = r_geom.size();
     const SizeType n_dofs_per_node = r_bundle.dof_vars.size();
     const SizeType total_dofs = n_nodes * n_dofs_per_node;
@@ -352,6 +565,19 @@ void SandboxElement::GetDofList(
     (void)rCurrentProcessInfo;
     const auto& r_bundle = ResolveBundle();
     const auto& r_geom = GetGeometry();
+
+    if (!r_bundle.dof_entries.empty()) {
+        const SizeType total_dofs = r_bundle.dof_entries.size();
+        if (rElementalDofList.size() != total_dofs) {
+            rElementalDofList.resize(total_dofs);
+        }
+        for (SizeType idx = 0; idx < total_dofs; ++idx) {
+            const auto& r_entry = r_bundle.dof_entries[idx];
+            rElementalDofList[idx] = r_geom[r_entry.kratos_node].pGetDof(*r_entry.p_var);
+        }
+        return;
+    }
+
     const SizeType n_nodes = r_geom.size();
     const SizeType n_dofs_per_node = r_bundle.dof_vars.size();
     const SizeType total_dofs = n_nodes * n_dofs_per_node;
@@ -375,6 +601,19 @@ void SandboxElement::GetValuesVector(Vector& rValues, int Step) const
     KRATOS_TRY
     const auto& r_bundle = ResolveBundle();
     const auto& r_geom = GetGeometry();
+
+    if (!r_bundle.dof_entries.empty()) {
+        const SizeType total_dofs = r_bundle.dof_entries.size();
+        if (rValues.size() != total_dofs) {
+            rValues.resize(total_dofs, false);
+        }
+        for (SizeType idx = 0; idx < total_dofs; ++idx) {
+            const auto& r_entry = r_bundle.dof_entries[idx];
+            rValues[idx] = r_geom[r_entry.kratos_node].FastGetSolutionStepValue(*r_entry.p_var, Step);
+        }
+        return;
+    }
+
     const SizeType n_nodes = r_geom.size();
     const SizeType n_dofs_per_node = r_bundle.dof_vars.size();
     const SizeType total_dofs = n_nodes * n_dofs_per_node;
@@ -410,30 +649,40 @@ int SandboxElement::Check(const ProcessInfo& rCurrentProcessInfo) const
         << " nodes, expected " << r_bundle.num_nodes << " for kernel bundle '"
         << r_bundle.key << "'." << std::endl;
 
-    KRATOS_ERROR_IF(r_bundle.ufc_to_kratos_dof.size() != r_bundle.num_dofs)
+    const SizeType expected_map_size = r_bundle.is_complex ? (r_bundle.num_dofs / 2) : r_bundle.num_dofs;
+    KRATOS_ERROR_IF(r_bundle.ufc_to_kratos_dof.size() != expected_map_size)
         << "SandboxElement #" << this->Id() << " ufc_to_kratos_dof size mismatch." << std::endl;
 
-    // Verify all DOF variables exist on all nodes.
-    for (SizeType i = 0; i < r_geom.size(); ++i) {
-        const auto& r_node = r_geom[i];
-        for (const auto* p_var : r_bundle.dof_vars) {
-            const auto& r_var = *p_var;
+    // Verify all DOF variables exist on their respective nodes.
+    if (!r_bundle.dof_entries.empty()) {
+        for (const auto& r_entry : r_bundle.dof_entries) {
+            const auto& r_node = r_geom[r_entry.kratos_node];
+            const auto& r_var = *r_entry.p_var;
             KRATOS_CHECK_VARIABLE_IN_NODAL_DATA(r_var, r_node);
             KRATOS_CHECK_DOF_IN_NODE(r_var, r_node);
         }
+    } else {
+        for (SizeType i = 0; i < r_geom.size(); ++i) {
+            const auto& r_node = r_geom[i];
+            for (const auto* p_var : r_bundle.dof_vars) {
+                const auto& r_var = *p_var;
+                KRATOS_CHECK_VARIABLE_IN_NODAL_DATA(r_var, r_node);
+                KRATOS_CHECK_DOF_IN_NODE(r_var, r_node);
+            }
+        }
     }
 
-    // Verify coefficient variables and buffer sizes on all nodes.
+    // Verify coefficient variables and buffer sizes on the nodes actually referenced by each block.
     auto check_spec = [&](const SandboxKernelInputSpec& rSpec) {
         for (const auto& r_coeff : rSpec.coeffs) {
             if (r_coeff.source == SandboxCoeffSource::NodalHistorical) {
-                for (SizeType i = 0; i < r_geom.size(); ++i) {
-                    const auto& r_node = r_geom[i];
-                    KRATOS_ERROR_IF(r_coeff.buffer_step >= r_node.GetBufferSize())
-                        << "SandboxElement #" << this->Id() << " requires buffer step "
-                        << r_coeff.buffer_step << " but node #" << r_node.Id()
-                        << " has buffer size " << r_node.GetBufferSize() << "." << std::endl;
-                    for (const auto& r_block : r_coeff.blocks) {
+                for (const auto& r_block : r_coeff.blocks) {
+                    for (std::size_t k_node : r_block.basix_to_kratos) {
+                        const auto& r_node = r_geom[k_node];
+                        KRATOS_ERROR_IF(r_coeff.buffer_step >= r_node.GetBufferSize())
+                            << "SandboxElement #" << this->Id() << " requires buffer step "
+                            << r_coeff.buffer_step << " but node #" << r_node.Id()
+                            << " has buffer size " << r_node.GetBufferSize() << "." << std::endl;
                         for (const auto* p_var : r_block.scalar_vars) {
                             const auto& r_var = *p_var;
                             KRATOS_CHECK_VARIABLE_IN_NODAL_DATA(r_var, r_node);
@@ -466,10 +715,10 @@ int SandboxElement::Check(const ProcessInfo& rCurrentProcessInfo) const
         }
     };
 
-    if (r_bundle.cell_residual_fn != nullptr) {
+    if (r_bundle.cell_residual_fn != nullptr || r_bundle.cell_residual_complex_fn != nullptr) {
         check_spec(r_bundle.cell_residual_inputs);
     }
-    if (r_bundle.cell_jacobian_fn != nullptr) {
+    if (r_bundle.cell_jacobian_fn != nullptr || r_bundle.cell_jacobian_complex_fn != nullptr) {
         check_spec(r_bundle.cell_jacobian_inputs);
     }
 
@@ -529,12 +778,24 @@ void SandboxElement::save(Serializer& rSerializer) const
         key_to_save = this->GetProperties().GetValue(SANDBOX_KERNEL_KEY);
     }
     rSerializer.save("SavedKernelKey", key_to_save);
+    rSerializer.save("DofSigns", mDofSigns);
+    rSerializer.save("DofPerm", mDofPerm);
+    int cell_perm_int = static_cast<int>(mCellPermutation);
+    rSerializer.save("CellPermutation", cell_perm_int);
+    rSerializer.save("CommittedState", mCommittedState);
 }
 
 void SandboxElement::load(Serializer& rSerializer)
 {
     KRATOS_SERIALIZE_LOAD_BASE_CLASS(rSerializer, Element);
     rSerializer.load("SavedKernelKey", mSavedKernelKey);
+    rSerializer.load("DofSigns", mDofSigns);
+    rSerializer.load("DofPerm", mDofPerm);
+    int cell_perm_int = 0;
+    rSerializer.load("CellPermutation", cell_perm_int);
+    mCellPermutation = static_cast<std::uint8_t>(cell_perm_int);
+    rSerializer.load("CommittedState", mCommittedState);
+    mTrialState = mCommittedState;
     mpBundle.reset();
     mCachedKernelId = -1;
 }

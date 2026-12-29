@@ -58,6 +58,10 @@ SandboxCondition::SandboxCondition(const SandboxCondition& rOther)
     : BaseType(rOther),
       mpParentElement(rOther.mpParentElement),
       mLocalFacetIndex(rOther.mLocalFacetIndex),
+      mpParentElementMinus(rOther.mpParentElementMinus),
+      mLocalFacetIndexMinus(rOther.mLocalFacetIndexMinus),
+      mQuadPermPlus(rOther.mQuadPermPlus),
+      mQuadPermMinus(rOther.mQuadPermMinus),
       mSubdomainId(rOther.mSubdomainId),
       mpBundle(rOther.mpBundle),
       mCachedKernelId(rOther.mCachedKernelId),
@@ -70,6 +74,10 @@ SandboxCondition& SandboxCondition::operator=(const SandboxCondition& rOther)
     BaseType::operator=(rOther);
     mpParentElement = rOther.mpParentElement;
     mLocalFacetIndex = rOther.mLocalFacetIndex;
+    mpParentElementMinus = rOther.mpParentElementMinus;
+    mLocalFacetIndexMinus = rOther.mLocalFacetIndexMinus;
+    mQuadPermPlus = rOther.mQuadPermPlus;
+    mQuadPermMinus = rOther.mQuadPermMinus;
     mSubdomainId = rOther.mSubdomainId;
     mpBundle = rOther.mpBundle;
     mCachedKernelId = rOther.mCachedKernelId;
@@ -109,6 +117,10 @@ Condition::Pointer SandboxCondition::Clone(
     p_new->Set(Flags(*this));
     p_new->mpParentElement = mpParentElement;
     p_new->mLocalFacetIndex = mLocalFacetIndex;
+    p_new->mpParentElementMinus = mpParentElementMinus;
+    p_new->mLocalFacetIndexMinus = mLocalFacetIndexMinus;
+    p_new->mQuadPermPlus = mQuadPermPlus;
+    p_new->mQuadPermMinus = mQuadPermMinus;
     p_new->mSubdomainId = mSubdomainId;
     p_new->mpBundle = mpBundle;
     p_new->mCachedKernelId = mCachedKernelId;
@@ -129,6 +141,34 @@ void SandboxCondition::SetParentElement(
         << "SandboxCondition #" << this->Id() << " received negative LocalFacetIndex." << std::endl;
     mpParentElement = pParentElement;
     mLocalFacetIndex = LocalFacetIndex;
+    mpParentElementMinus = nullptr;
+    mLocalFacetIndexMinus = -1;
+    mQuadPermPlus = 0;
+    mQuadPermMinus = 0;
+    mSubdomainId = SubdomainId;
+    KRATOS_CATCH("")
+}
+
+void SandboxCondition::SetInteriorFacetParents(
+    Element::Pointer pParentPlus,
+    int LocalFacetPlus,
+    Element::Pointer pParentMinus,
+    int LocalFacetMinus,
+    std::uint8_t QuadPermPlus,
+    std::uint8_t QuadPermMinus,
+    int SubdomainId)
+{
+    KRATOS_TRY
+    KRATOS_ERROR_IF(pParentPlus == nullptr || pParentMinus == nullptr)
+        << "SandboxCondition #" << this->Id() << " interior facet received null parent Element." << std::endl;
+    KRATOS_ERROR_IF(LocalFacetPlus < 0 || LocalFacetMinus < 0)
+        << "SandboxCondition #" << this->Id() << " interior facet received negative local facet index." << std::endl;
+    mpParentElement = pParentPlus;
+    mLocalFacetIndex = LocalFacetPlus;
+    mpParentElementMinus = pParentMinus;
+    mLocalFacetIndexMinus = LocalFacetMinus;
+    mQuadPermPlus = QuadPermPlus;
+    mQuadPermMinus = QuadPermMinus;
     mSubdomainId = SubdomainId;
     KRATOS_CATCH("")
 }
@@ -200,17 +240,107 @@ const SandboxKernelBundle& SandboxCondition::ResolveBundle() const
 const SandboxFacetKernelPair* SandboxCondition::FindFacetKernels(
     const SandboxKernelBundle& rBundle) const
 {
-    auto it = rBundle.facet_kernels.find(mSubdomainId);
-    if (it != rBundle.facet_kernels.end()) {
+    const auto& r_map = IsInteriorFacet() ? rBundle.interior_facet_kernels : rBundle.facet_kernels;
+    auto it = r_map.find(mSubdomainId);
+    if (it != r_map.end()) {
         return &(it->second);
     }
     if (mSubdomainId != -1) {
-        auto it_def = rBundle.facet_kernels.find(-1);
-        if (it_def != rBundle.facet_kernels.end()) {
+        auto it_def = r_map.find(-1);
+        if (it_def != r_map.end()) {
             return &(it_def->second);
         }
     }
     return nullptr;
+}
+
+void SandboxCondition::CalculateInteriorFacetAll(
+    const SandboxKernelBundle& rBundle,
+    const SandboxFacetKernelPair& rPair,
+    MatrixType& rLeftHandSideMatrix,
+    VectorType& rRightHandSideVector,
+    const ProcessInfo& rCurrentProcessInfo,
+    bool ComputeLHS,
+    bool ComputeRHS) const
+{
+    KRATOS_TRY
+
+    const SizeType n_dofs = rBundle.num_dofs;
+    const SizeType total_dofs = 2 * n_dofs;
+    const SizeType n_nodes = rBundle.num_nodes;
+
+    const auto& r_geom_p = mpParentElement->GetGeometry();
+    const auto& r_geom_m = mpParentElementMinus->GetGeometry();
+    const auto& r_props = this->HasProperties() ? GetProperties() : mpParentElement->GetProperties();
+
+    std::vector<double> coords(2 * 3 * n_nodes, 0.0);
+    rBundle.PackCoordinates(r_geom_p, coords.data());
+    rBundle.PackCoordinates(r_geom_m, coords.data() + 3 * n_nodes);
+
+    const int entity_idx[2] = {mLocalFacetIndex, mLocalFacetIndexMinus};
+    const std::uint8_t quad_perm[2] = {mQuadPermPlus, mQuadPermMinus};
+
+    // Map UFCx index u in [0, 2*n_dofs) -> Kratos paired DOF index in [0, 2*n_dofs)
+    auto map_dof = [&](SizeType u) -> SizeType {
+        return (u < n_dofs) ? rBundle.ufc_to_kratos_dof[u]
+                            : (n_dofs + rBundle.ufc_to_kratos_dof[u - n_dofs]);
+    };
+
+    if (ComputeRHS) {
+        if (rRightHandSideVector.size() != total_dofs) {
+            rRightHandSideVector.resize(total_dofs, false);
+        }
+        if (rPair.residual_fn != nullptr) {
+            const auto& r_spec = rPair.residual_inputs;
+            std::vector<double> w_buf(std::max<std::size_t>(1, 2 * r_spec.num_w), 0.0);
+            std::vector<double> c_buf(std::max<std::size_t>(1, r_spec.num_c), 0.0);
+            if (r_spec.num_w > 0) {
+                SandboxKernelBundle::PackInteriorFacetCoefficients(r_geom_p, r_geom_m, r_spec, w_buf.data());
+            }
+            if (r_spec.num_c > 0) {
+                SandboxKernelBundle::PackConstants(r_props, rCurrentProcessInfo, r_spec, c_buf.data());
+            }
+            std::vector<double> b_buf(total_dofs, 0.0);
+            rPair.residual_fn(
+                b_buf.data(), w_buf.data(), c_buf.data(), coords.data(), entity_idx, quad_perm, nullptr);
+            for (SizeType i = 0; i < total_dofs; ++i) {
+                rRightHandSideVector[map_dof(i)] = -b_buf[i];
+            }
+        } else {
+            noalias(rRightHandSideVector) = ZeroVector(total_dofs);
+        }
+    }
+
+    if (ComputeLHS) {
+        if (rLeftHandSideMatrix.size1() != total_dofs || rLeftHandSideMatrix.size2() != total_dofs) {
+            rLeftHandSideMatrix.resize(total_dofs, total_dofs, false);
+        }
+        if (rPair.jacobian_fn != nullptr) {
+            const auto& r_spec = rPair.jacobian_inputs;
+            std::vector<double> w_buf(std::max<std::size_t>(1, 2 * r_spec.num_w), 0.0);
+            std::vector<double> c_buf(std::max<std::size_t>(1, r_spec.num_c), 0.0);
+            if (r_spec.num_w > 0) {
+                SandboxKernelBundle::PackInteriorFacetCoefficients(r_geom_p, r_geom_m, r_spec, w_buf.data());
+            }
+            if (r_spec.num_c > 0) {
+                SandboxKernelBundle::PackConstants(r_props, rCurrentProcessInfo, r_spec, c_buf.data());
+            }
+            std::vector<double> a_buf(total_dofs * total_dofs, 0.0);
+            rPair.jacobian_fn(
+                a_buf.data(), w_buf.data(), c_buf.data(), coords.data(), entity_idx, quad_perm, nullptr);
+            for (SizeType i = 0; i < total_dofs; ++i) {
+                const SizeType ki = map_dof(i);
+                const double* p_row = a_buf.data() + i * total_dofs;
+                for (SizeType j = 0; j < total_dofs; ++j) {
+                    rLeftHandSideMatrix(ki, map_dof(j)) = p_row[j];
+                }
+            }
+        } else {
+            noalias(rLeftHandSideMatrix) = ZeroMatrix(total_dofs, total_dofs);
+        }
+    }
+
+    KRATOS_CATCH("")
 }
 
 void SandboxCondition::CalculateAll(
@@ -224,21 +354,22 @@ void SandboxCondition::CalculateAll(
 
     const auto& r_bundle = ResolveBundle();
     const SizeType n_dofs = r_bundle.num_dofs;
+    const SizeType total_dofs = IsInteriorFacet() ? (2 * n_dofs) : n_dofs;
     const SizeType n_nodes = r_bundle.num_nodes;
 
     const auto* p_pair = FindFacetKernels(r_bundle);
     if (p_pair == nullptr) {
         if (ComputeLHS) {
-            if (rLeftHandSideMatrix.size1() != n_dofs || rLeftHandSideMatrix.size2() != n_dofs) {
-                rLeftHandSideMatrix.resize(n_dofs, n_dofs, false);
+            if (rLeftHandSideMatrix.size1() != total_dofs || rLeftHandSideMatrix.size2() != total_dofs) {
+                rLeftHandSideMatrix.resize(total_dofs, total_dofs, false);
             }
-            noalias(rLeftHandSideMatrix) = ZeroMatrix(n_dofs, n_dofs);
+            noalias(rLeftHandSideMatrix) = ZeroMatrix(total_dofs, total_dofs);
         }
         if (ComputeRHS) {
-            if (rRightHandSideVector.size() != n_dofs) {
-                rRightHandSideVector.resize(n_dofs, false);
+            if (rRightHandSideVector.size() != total_dofs) {
+                rRightHandSideVector.resize(total_dofs, false);
             }
-            noalias(rRightHandSideVector) = ZeroVector(n_dofs);
+            noalias(rRightHandSideVector) = ZeroVector(total_dofs);
         }
         return;
     }
@@ -246,6 +377,13 @@ void SandboxCondition::CalculateAll(
     KRATOS_ERROR_IF(mpParentElement == nullptr || mLocalFacetIndex < 0)
         << "SandboxCondition #" << this->Id()
         << " has no parent Element or invalid local facet index (" << mLocalFacetIndex << ")." << std::endl;
+
+    if (IsInteriorFacet()) {
+        CalculateInteriorFacetAll(
+            r_bundle, *p_pair, rLeftHandSideMatrix, rRightHandSideVector,
+            rCurrentProcessInfo, ComputeLHS, ComputeRHS);
+        return;
+    }
 
     const auto& r_parent_geom = mpParentElement->GetGeometry();
     const auto& r_props = this->HasProperties() ? GetProperties() : mpParentElement->GetProperties();
@@ -261,6 +399,72 @@ void SandboxCondition::CalculateAll(
     }
     r_bundle.PackCoordinates(r_parent_geom, p_coords);
 
+    // --- Complex128 exterior facet path ---
+    if (r_bundle.is_complex) {
+        const SizeType n_cdofs = r_bundle.ufc_to_kratos_dof.size();
+        if (ComputeRHS) {
+            if (rRightHandSideVector.size() != n_dofs) {
+                rRightHandSideVector.resize(n_dofs, false);
+            }
+            if (p_pair->residual_complex_fn != nullptr) {
+                const auto& r_spec = p_pair->residual_inputs;
+                std::vector<double> w_buf(std::max<std::size_t>(1, r_spec.num_w), 0.0);
+                std::vector<double> c_buf(std::max<std::size_t>(1, r_spec.num_c), 0.0);
+                if (r_spec.num_w > 0) {
+                    SandboxKernelBundle::PackCoefficients(r_parent_geom, r_spec, w_buf.data());
+                }
+                if (r_spec.num_c > 0) {
+                    SandboxKernelBundle::PackConstants(r_props, rCurrentProcessInfo, r_spec, c_buf.data());
+                }
+                std::vector<double> b_cplx(2 * n_cdofs, 0.0);
+                p_pair->residual_complex_fn(
+                    b_cplx.data(), w_buf.data(), c_buf.data(), p_coords, &facet_idx, nullptr, nullptr);
+                for (SizeType i = 0; i < n_cdofs; ++i) {
+                    const SizeType kp = r_bundle.ufc_to_kratos_dof[i];
+                    rRightHandSideVector[2 * kp + 0] = -b_cplx[2 * i + 0];
+                    rRightHandSideVector[2 * kp + 1] = -b_cplx[2 * i + 1];
+                }
+            } else {
+                noalias(rRightHandSideVector) = ZeroVector(n_dofs);
+            }
+        }
+        if (ComputeLHS) {
+            if (rLeftHandSideMatrix.size1() != n_dofs || rLeftHandSideMatrix.size2() != n_dofs) {
+                rLeftHandSideMatrix.resize(n_dofs, n_dofs, false);
+            }
+            if (p_pair->jacobian_complex_fn != nullptr) {
+                const auto& r_spec = p_pair->jacobian_inputs;
+                std::vector<double> w_buf(std::max<std::size_t>(1, r_spec.num_w), 0.0);
+                std::vector<double> c_buf(std::max<std::size_t>(1, r_spec.num_c), 0.0);
+                if (r_spec.num_w > 0) {
+                    SandboxKernelBundle::PackCoefficients(r_parent_geom, r_spec, w_buf.data());
+                }
+                if (r_spec.num_c > 0) {
+                    SandboxKernelBundle::PackConstants(r_props, rCurrentProcessInfo, r_spec, c_buf.data());
+                }
+                std::vector<double> a_cplx(2 * n_cdofs * n_cdofs, 0.0);
+                p_pair->jacobian_complex_fn(
+                    a_cplx.data(), w_buf.data(), c_buf.data(), p_coords, &facet_idx, nullptr, nullptr);
+                for (SizeType i = 0; i < n_cdofs; ++i) {
+                    const SizeType ki = r_bundle.ufc_to_kratos_dof[i];
+                    for (SizeType j = 0; j < n_cdofs; ++j) {
+                        const SizeType kj = r_bundle.ufc_to_kratos_dof[j];
+                        const double jr = a_cplx[2 * (i * n_cdofs + j) + 0];
+                        const double ji = a_cplx[2 * (i * n_cdofs + j) + 1];
+                        rLeftHandSideMatrix(2 * ki + 0, 2 * kj + 0) = jr;
+                        rLeftHandSideMatrix(2 * ki + 0, 2 * kj + 1) = -ji;
+                        rLeftHandSideMatrix(2 * ki + 1, 2 * kj + 0) = ji;
+                        rLeftHandSideMatrix(2 * ki + 1, 2 * kj + 1) = jr;
+                    }
+                }
+            } else {
+                noalias(rLeftHandSideMatrix) = ZeroMatrix(n_dofs, n_dofs);
+            }
+        }
+        return;
+    }
+
+    // --- Standard float64 exterior facet path ---
     // 2. Residual (RHS = -F).
     if (ComputeRHS) {
         if (rRightHandSideVector.size() != n_dofs) {
@@ -390,7 +594,16 @@ void SandboxCondition::EquationIdVector(
     KRATOS_TRY
     KRATOS_ERROR_IF(mpParentElement == nullptr)
         << "SandboxCondition #" << this->Id() << " has no parent Element assigned." << std::endl;
-    mpParentElement->EquationIdVector(rResult, rCurrentProcessInfo);
+    if (!IsInteriorFacet()) {
+        mpParentElement->EquationIdVector(rResult, rCurrentProcessInfo);
+        return;
+    }
+    EquationIdVectorType eq_p, eq_m;
+    mpParentElement->EquationIdVector(eq_p, rCurrentProcessInfo);
+    mpParentElementMinus->EquationIdVector(eq_m, rCurrentProcessInfo);
+    rResult.resize(eq_p.size() + eq_m.size());
+    std::copy(eq_p.begin(), eq_p.end(), rResult.begin());
+    std::copy(eq_m.begin(), eq_m.end(), rResult.begin() + static_cast<std::ptrdiff_t>(eq_p.size()));
     KRATOS_CATCH("")
 }
 
@@ -401,7 +614,16 @@ void SandboxCondition::GetDofList(
     KRATOS_TRY
     KRATOS_ERROR_IF(mpParentElement == nullptr)
         << "SandboxCondition #" << this->Id() << " has no parent Element assigned." << std::endl;
-    mpParentElement->GetDofList(rConditionDofList, rCurrentProcessInfo);
+    if (!IsInteriorFacet()) {
+        mpParentElement->GetDofList(rConditionDofList, rCurrentProcessInfo);
+        return;
+    }
+    DofsVectorType d_p, d_m;
+    mpParentElement->GetDofList(d_p, rCurrentProcessInfo);
+    mpParentElementMinus->GetDofList(d_m, rCurrentProcessInfo);
+    rConditionDofList.resize(d_p.size() + d_m.size());
+    std::copy(d_p.begin(), d_p.end(), rConditionDofList.begin());
+    std::copy(d_m.begin(), d_m.end(), rConditionDofList.begin() + static_cast<std::ptrdiff_t>(d_p.size()));
     KRATOS_CATCH("")
 }
 
@@ -421,6 +643,11 @@ int SandboxCondition::Check(const ProcessInfo& rCurrentProcessInfo) const
     KRATOS_ERROR_IF(mLocalFacetIndex < 0)
         << "SandboxCondition #" << this->Id() << " has invalid local facet index "
         << mLocalFacetIndex << "." << std::endl;
+    if (IsInteriorFacet()) {
+        KRATOS_ERROR_IF(mLocalFacetIndexMinus < 0)
+            << "SandboxCondition #" << this->Id() << " interior facet has invalid minus facet index "
+            << mLocalFacetIndexMinus << "." << std::endl;
+    }
 
     return 0;
 
@@ -455,7 +682,7 @@ const Parameters SandboxCondition::GetSpecifications() const
             "strain_size" : []
         },
         "required_polynomial_degree_of_geometry" : -1,
-        "documentation"   : "Runtime-compiled exterior-facet condition (SandboxApplication)"
+        "documentation"   : "Runtime-compiled exterior/interior facet condition (SandboxApplication)"
     })json");
     return specifications;
 }
@@ -472,6 +699,12 @@ void SandboxCondition::save(Serializer& rSerializer) const
     KRATOS_SERIALIZE_SAVE_BASE_CLASS(rSerializer, Condition);
     rSerializer.save("ParentElement", mpParentElement);
     rSerializer.save("LocalFacetIndex", mLocalFacetIndex);
+    rSerializer.save("ParentElementMinus", mpParentElementMinus);
+    rSerializer.save("LocalFacetIndexMinus", mLocalFacetIndexMinus);
+    int qp_p = static_cast<int>(mQuadPermPlus);
+    int qp_m = static_cast<int>(mQuadPermMinus);
+    rSerializer.save("QuadPermPlus", qp_p);
+    rSerializer.save("QuadPermMinus", qp_m);
     rSerializer.save("SubdomainId", mSubdomainId);
     std::string key_to_save = mSavedKernelKey;
     if (key_to_save.empty() && mpBundle != nullptr) {
@@ -487,6 +720,14 @@ void SandboxCondition::load(Serializer& rSerializer)
     KRATOS_SERIALIZE_LOAD_BASE_CLASS(rSerializer, Condition);
     rSerializer.load("ParentElement", mpParentElement);
     rSerializer.load("LocalFacetIndex", mLocalFacetIndex);
+    rSerializer.load("ParentElementMinus", mpParentElementMinus);
+    rSerializer.load("LocalFacetIndexMinus", mLocalFacetIndexMinus);
+    int qp_p = 0;
+    int qp_m = 0;
+    rSerializer.load("QuadPermPlus", qp_p);
+    rSerializer.load("QuadPermMinus", qp_m);
+    mQuadPermPlus = static_cast<std::uint8_t>(qp_p);
+    mQuadPermMinus = static_cast<std::uint8_t>(qp_m);
     rSerializer.load("SubdomainId", mSubdomainId);
     rSerializer.load("SavedKernelKey", mSavedKernelKey);
     mpBundle.reset();

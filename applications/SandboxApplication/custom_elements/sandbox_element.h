@@ -13,10 +13,13 @@
 #pragma once
 
 // System includes
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 // Project includes
+#include "includes/constitutive_law.h"
 #include "includes/element.h"
 #include "custom_utilities/kernel_bundle.h"
 
@@ -81,6 +84,10 @@ public:
 
     void Initialize(const ProcessInfo& rCurrentProcessInfo) override;
 
+    void InitializeSolutionStep(const ProcessInfo& rCurrentProcessInfo) override;
+
+    void FinalizeSolutionStep(const ProcessInfo& rCurrentProcessInfo) override;
+
     void CalculateLocalSystem(
         MatrixType& rLeftHandSideMatrix,
         VectorType& rRightHandSideVector,
@@ -108,6 +115,24 @@ public:
 
     const Parameters GetSpecifications() const override;
 
+    /// Set per-element DOF orientation signs / local permutation for H(div), H(curl), and p>=3 spaces.
+    void SetDofTransform(
+        const std::vector<double>& rDofSigns,
+        const std::vector<std::size_t>& rDofPerm = {},
+        std::uint8_t CellPermutation = 0);
+
+    const std::vector<double>& GetDofSigns() const { return mDofSigns; }
+    const std::vector<std::size_t>& GetDofPerm() const { return mDofPerm; }
+    std::uint8_t GetCellPermutation() const { return mCellPermutation; }
+
+    /// Access Gauss-point history state buffers (committed and trial).
+    const std::vector<double>& GetCommittedState() const { return mCommittedState; }
+    const std::vector<double>& GetTrialState() const { return mTrialState; }
+    void SetCommittedState(const std::vector<double>& rState);
+
+    /// Number of cloned ConstitutiveLaw instances attached to this element.
+    std::size_t GetNumberOfConstitutiveLaws() const { return mConstitutiveLawVector.size(); }
+
     ///@}
     ///@name Input and output
     ///@{
@@ -123,6 +148,16 @@ private:
     mutable std::shared_ptr<const SandboxKernelBundle> mpBundle;
     mutable int mCachedKernelId = -1;
     std::string mSavedKernelKey;
+
+    /// Per-element DOF orientation signs (+1 / -1) and optional local permutation (H(div), H(curl), p>=3).
+    std::vector<double> mDofSigns;
+    std::vector<std::size_t> mDofPerm;
+    std::uint8_t mCellPermutation = 0;
+
+    /// Per-element Gauss-point history state buffers and optional Kratos ConstitutiveLaws.
+    mutable std::vector<double> mTrialState;
+    std::vector<double> mCommittedState;
+    mutable std::vector<ConstitutiveLaw::Pointer> mConstitutiveLawVector;
 
     ///@}
     ///@name Private Operations

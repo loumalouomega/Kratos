@@ -65,6 +65,32 @@ typedef void (*SandboxBatchTabulateTensorFloat64)(
     const double* /*c_batch*/,
     const double* /*coord_batch*/,
     void* /*custom_data*/);
+
+/**
+ * @brief Complex-valued (complex128) UFCx-compatible C kernel calling convention.
+ *
+ * `A`, `w`, and `c` store interleaved `[re, im]` double pairs, which is
+ * guaranteed binary-compatible with C99 `double _Complex` and C++ `std::complex<double>`.
+ */
+typedef void (*SandboxTabulateTensorComplex128)(
+    double* /*A_complex_interleaved*/,
+    const double* /*w_complex_interleaved*/,
+    const double* /*c_complex_interleaved*/,
+    const double* /*coordinate_dofs*/,
+    const int* /*entity_local_index*/,
+    const std::uint8_t* /*quadrature_permutation*/,
+    void* /*custom_data*/);
+
+/**
+ * @brief Per-element Gauss-point history state and ConstitutiveLaw hook passed via custom_data.
+ */
+struct SandboxElementState {
+    std::size_t num_gauss_points;
+    std::size_t state_stride;
+    double* trial_state;
+    const double* committed_state;
+    void* constitutive_laws;
+};
 }
 
 /**

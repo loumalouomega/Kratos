@@ -479,4 +479,176 @@ KRATOS_TEST_CASE_IN_SUITE(SandboxBatchEvaluator_MatchesSingleElement, KratosSand
     }
 }
 
+namespace {
+
+extern "C" void TestStateful2D3NResidual(
+    double* A, const double* w, const double* c, const double* coords,
+    const int* /*entity_local_index*/, const std::uint8_t* /*perm*/, void* custom_data)
+{
+    auto* p_st = static_cast<SandboxElementState*>(custom_data);
+    double d_eff = 0.0;
+    if (p_st != nullptr && p_st->trial_state != nullptr && p_st->committed_state != nullptr) {
+        const double d_old = p_st->committed_state[0];
+        const double drive = std::min(0.8, 0.1 * std::abs(w[1] - w[0]));
+        d_eff = std::max(d_old, drive);
+        for (std::size_t gp = 0; gp < p_st->num_gauss_points; ++gp) {
+            p_st->trial_state[gp * p_st->state_stride] = d_eff;
+        }
+    }
+    const double c_eff[2] = {(1.0 - d_eff) * c[0], c[1]};
+    TestPoisson2D3NResidual(A, w, c_eff, coords, nullptr, nullptr, nullptr);
+}
+
+extern "C" void TestStateful2D3NJacobian(
+    double* A, const double* /*w*/, const double* c, const double* coords,
+    const int* /*entity_local_index*/, const std::uint8_t* /*perm*/, void* custom_data)
+{
+    auto* p_st = static_cast<SandboxElementState*>(custom_data);
+    const double d_eff = (p_st != nullptr && p_st->trial_state != nullptr) ? p_st->trial_state[0] : 0.0;
+    const double c_eff[1] = {(1.0 - d_eff) * c[0]};
+    TestPoisson2D3NJacobian(A, nullptr, c_eff, coords, nullptr, nullptr, nullptr);
+}
+
+} // anonymous namespace
+
+KRATOS_TEST_CASE_IN_SUITE(SandboxElement_GaussPointStateLifecycleAndSerialization, KratosSandboxFastSuite)
+{
+    Model model;
+    auto& r_mp = model.CreateModelPart("StatePart", 2);
+    r_mp.AddNodalSolutionStepVariable(TEMPERATURE);
+    auto n1 = r_mp.CreateNewNode(1, 0.0, 0.0, 0.0);
+    auto n2 = r_mp.CreateNewNode(2, 1.0, 0.0, 0.0);
+    auto n3 = r_mp.CreateNewNode(3, 0.0, 1.0, 0.0);
+    n1->AddDof(TEMPERATURE);
+    n2->AddDof(TEMPERATURE);
+    n3->AddDof(TEMPERATURE);
+
+    auto p_bundle = MakePoisson2D3NBundle("cpp_test_stateful_2d3n");
+    p_bundle->num_gauss_points = 3;
+    p_bundle->state_stride = 2;
+    p_bundle->cell_residual_fn = &TestStateful2D3NResidual;
+    p_bundle->cell_jacobian_fn = &TestStateful2D3NJacobian;
+
+    const int kid = KernelRegistry::Instance().Register(p_bundle);
+    auto p_props = r_mp.CreateNewProperties(1);
+    p_props->SetValue(CONDUCTIVITY, 4.0);
+    p_props->SetValue(HEAT_FLUX, 0.0);
+    p_props->SetValue(SANDBOX_KERNEL_ID, kid);
+    p_props->SetValue(SANDBOX_KERNEL_KEY, std::string("cpp_test_stateful_2d3n"));
+
+    auto p_elem = r_mp.CreateNewElement("SandboxElement2D3N", 1, {1, 2, 3}, p_props);
+    auto p_se = Kratos::dynamic_pointer_cast<SandboxElement>(p_elem);
+    KRATOS_EXPECT_NE(p_se, nullptr);
+
+    p_se->Initialize(r_mp.GetProcessInfo());
+    KRATOS_EXPECT_EQ(p_se->GetCommittedState().size(), 6u);
+    KRATOS_EXPECT_NEAR(p_se->GetCommittedState()[0], 0.0, 1e-15);
+
+    // Step 1: |u1 - u0| = 5.0 -> trial damage d = 0.5
+    n1->FastGetSolutionStepValue(TEMPERATURE) = 0.0;
+    n2->FastGetSolutionStepValue(TEMPERATURE) = 5.0;
+    p_se->InitializeSolutionStep(r_mp.GetProcessInfo());
+    Matrix lhs;
+    Vector rhs;
+    p_se->CalculateLocalSystem(lhs, rhs, r_mp.GetProcessInfo());
+    KRATOS_EXPECT_NEAR(p_se->GetTrialState()[0], 0.5, 1e-12);
+    KRATOS_EXPECT_NEAR(p_se->GetCommittedState()[0], 0.0, 1e-12);
+    // Effective k = (1 - 0.5) * 4.0 = 2.0 => lhs(0,0) = 2.0
+    KRATOS_EXPECT_NEAR(lhs(0, 0), 2.0, 1e-12);
+
+    // Commit step 1
+    p_se->FinalizeSolutionStep(r_mp.GetProcessInfo());
+    KRATOS_EXPECT_NEAR(p_se->GetCommittedState()[0], 0.5, 1e-12);
+
+    // Step 2: unload u1 -> 1.0 (drive = 0.1 < committed 0.5), damage must stay 0.5
+    n2->FastGetSolutionStepValue(TEMPERATURE) = 1.0;
+    p_se->InitializeSolutionStep(r_mp.GetProcessInfo());
+    p_se->CalculateLocalSystem(lhs, rhs, r_mp.GetProcessInfo());
+    KRATOS_EXPECT_NEAR(p_se->GetTrialState()[0], 0.5, 1e-12);
+    KRATOS_EXPECT_NEAR(lhs(0, 0), 2.0, 1e-12);
+
+    // Serialize and reload: committed state 0.5 must survive restart
+    StreamSerializer serializer;
+    serializer.save("ModelPart", r_mp);
+    Model loaded_model;
+    auto& r_loaded = loaded_model.CreateModelPart("StatePart", 2);
+    serializer.load("ModelPart", r_loaded);
+    auto p_loaded_se = Kratos::dynamic_pointer_cast<SandboxElement>(r_loaded.pGetElement(1));
+    KRATOS_EXPECT_NE(p_loaded_se, nullptr);
+    KRATOS_EXPECT_EQ(p_loaded_se->GetCommittedState().size(), 6u);
+    KRATOS_EXPECT_NEAR(p_loaded_se->GetCommittedState()[0], 0.5, 1e-12);
+}
+
+KRATOS_TEST_CASE_IN_SUITE(SandboxElement_DofTransformSignAndPerm, KratosSandboxFastSuite)
+{
+    Model model;
+    auto& r_mp = model.CreateModelPart("DofTransformPart", 2);
+    r_mp.AddNodalSolutionStepVariable(TEMPERATURE);
+    auto n1 = r_mp.CreateNewNode(1, 0.0, 0.0, 0.0);
+    auto n2 = r_mp.CreateNewNode(2, 1.0, 0.0, 0.0);
+    auto n3 = r_mp.CreateNewNode(3, 0.0, 1.0, 0.0);
+    n1->AddDof(TEMPERATURE);
+    n2->AddDof(TEMPERATURE);
+    n3->AddDof(TEMPERATURE);
+    n1->FastGetSolutionStepValue(TEMPERATURE) = 1.0;
+    n2->FastGetSolutionStepValue(TEMPERATURE) = 2.0;
+    n3->FastGetSolutionStepValue(TEMPERATURE) = 4.0;
+
+    auto p_bundle = MakePoisson2D3NBundle("cpp_test_dof_transform_2d3n");
+    p_bundle->cell_residual_inputs.coeffs[0].apply_dof_transform = true;
+    const int kid = KernelRegistry::Instance().Register(p_bundle);
+    auto p_props = r_mp.CreateNewProperties(1);
+    p_props->SetValue(CONDUCTIVITY, 2.0);
+    p_props->SetValue(HEAT_FLUX, 0.0);
+    p_props->SetValue(SANDBOX_KERNEL_ID, kid);
+    p_props->SetValue(SANDBOX_KERNEL_KEY, std::string("cpp_test_dof_transform_2d3n"));
+
+    auto p_elem = r_mp.CreateNewElement("SandboxElement2D3N", 1, {1, 2, 3}, p_props);
+    auto p_se = Kratos::dynamic_pointer_cast<SandboxElement>(p_elem);
+    KRATOS_EXPECT_NE(p_se, nullptr);
+
+    // Reference untransformed K_0
+    Matrix lhs0;
+    Vector rhs0;
+    p_se->CalculateLocalSystem(lhs0, rhs0, r_mp.GetProcessInfo());
+
+    // Apply sign flip on local DOF 1 and swap local DOFs (1 <-> 2):
+    // u_local[i] = signs[i] * u_global[perm[i]], so T(i, perm[i]) = signs[i]
+    const std::vector<double> signs = {1.0, -1.0, 1.0};
+    const std::vector<std::size_t> perm = {0, 2, 1};
+    p_se->SetDofTransform(signs, perm, 1);
+
+    Matrix lhs_t;
+    Vector rhs_t;
+    p_se->CalculateLocalSystem(lhs_t, rhs_t, r_mp.GetProcessInfo());
+
+    // Expected: K_t = T^T K_0 T and RHS_t = -K_t u_global
+    Matrix T(3, 3, 0.0);
+    for (std::size_t i = 0; i < 3; ++i) {
+        T(i, perm[i]) = signs[i];
+    }
+    Matrix expected_K = prod(trans(T), Matrix(prod(lhs0, T)));
+    Vector u_g(3);
+    u_g[0] = 1.0; u_g[1] = 2.0; u_g[2] = 4.0;
+    Vector expected_rhs = -prod(expected_K, u_g);
+
+    KRATOS_EXPECT_MATRIX_NEAR(lhs_t, expected_K, 1e-12);
+    KRATOS_EXPECT_VECTOR_NEAR(rhs_t, expected_rhs, 1e-12);
+
+    // Serialization preserves DofSigns, DofPerm, CellPermutation
+    StreamSerializer serializer;
+    serializer.save("ModelPart", r_mp);
+    Model loaded_model;
+    auto& r_loaded = loaded_model.CreateModelPart("DofTransformPart", 2);
+    serializer.load("ModelPart", r_loaded);
+    auto p_loaded = Kratos::dynamic_pointer_cast<SandboxElement>(r_loaded.pGetElement(1));
+    KRATOS_EXPECT_NE(p_loaded, nullptr);
+    KRATOS_EXPECT_EQ(p_loaded->GetCellPermutation(), 1u);
+    Matrix lhs_reloaded;
+    Vector rhs_reloaded;
+    p_loaded->CalculateLocalSystem(lhs_reloaded, rhs_reloaded, r_loaded.GetProcessInfo());
+    KRATOS_EXPECT_MATRIX_NEAR(lhs_reloaded, expected_K, 1e-12);
+    KRATOS_EXPECT_VECTOR_NEAR(rhs_reloaded, expected_rhs, 1e-12);
+}
+
 } // namespace Kratos::Testing
