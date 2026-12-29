@@ -36,10 +36,22 @@ from .compile_cache import (
     compile_c_library,
     get_default_cache_dir,
 )
-from .dsl import Coefficient, Constant, Form, Integral, SubSpaceSpec, TestFunction
+from .dsl import (
+    Coefficient,
+    Constant,
+    Form,
+    GaussPointState,
+    Integral,
+    SubSpaceSpec,
+    TestFunction,
+    _SYMBOL_OWNER_MAP,
+    _to_sympy,
+    unwrap_stop_grad,
+)
 from .geometry_maps import GeometryMapSpec
 from .reference_elements import (
     evaluate_piola_basis,
+    evaluate_shape_function_hessians,
     evaluate_shape_functions,
     make_cell_quadrature,
     make_facet_quadrature_tables,
@@ -419,6 +431,61 @@ def _emit_cell_diameter_c(
     return lines
 
 
+def _emit_metric_tensor_c(gdim: int, tdim: int, sfx: str = "") -> List[str]:
+    """Emit symmetric covariant metric tensor `G{sfx}[gdim][gdim] = iJT{sfx} * iJT{sfx}^T`."""
+    lines = [f"    double G{sfx}[{gdim}][{gdim}];"]
+    for i in range(gdim):
+        for j in range(i, gdim):
+            terms = " + ".join(f"iJT{sfx}[{i}][{k}]*iJT{sfx}[{j}][{k}]" for k in range(tdim))
+            lines.append(f"    G{sfx}[{i}][{j}] = {terms};")
+            if j != i:
+                lines.append(f"    G{sfx}[{j}][{i}] = G{sfx}[{i}][{j}];")
+    lines.append(f"    (void)G{sfx};")
+    return lines
+
+
+def _emit_facet_diameter_c(
+    dim: int,
+    spec: GeometryMapSpec,
+    coord_ptr: str = "coordinate_dofs",
+    fi_var: str = "fi",
+    var_name: str = "facet_diam",
+) -> List[str]:
+    """Emit maximum vertex-to-vertex distance among vertices of facet `fi_var`."""
+    facets = spec.basix_facets_kratos_verts
+    nf = len(facets)
+    max_fv = max(len(f) for f in facets)
+    fverts_rows = ", ".join(
+        "{" + ", ".join(str(f[k] if k < len(f) else 0) for k in range(max_fv)) + "}"
+        for f in facets
+    )
+    fvcnt_str = ", ".join(str(len(f)) for f in facets)
+    lines = [
+        f"  static const int FVERTS[{nf}][{max_fv}] = {{{fverts_rows}}};",
+        f"  static const int FVERT_CNT[{nf}] = {{{fvcnt_str}}};",
+        f"  double {var_name} = 0.0;",
+        f"  const int fvc = FVERT_CNT[{fi_var}];",
+        "  for (int ia = 0; ia < fvc; ++ia) {",
+        f"    const int va = FVERTS[{fi_var}][ia];",
+        "    for (int ib = ia + 1; ib < fvc; ++ib) {",
+        f"      const int vb = FVERTS[{fi_var}][ib];",
+        f"      const double dx0 = {coord_ptr}[3*vb + 0] - {coord_ptr}[3*va + 0];",
+        f"      const double dx1 = {coord_ptr}[3*vb + 1] - {coord_ptr}[3*va + 1];",
+    ]
+    if dim == 3:
+        lines.append(f"      const double dx2 = {coord_ptr}[3*vb + 2] - {coord_ptr}[3*va + 2];")
+        lines.append("      const double d2 = dx0*dx0 + dx1*dx1 + dx2*dx2;")
+    else:
+        lines.append("      const double d2 = dx0*dx0 + dx1*dx1;")
+    lines.extend([
+        f"      if (d2 > {var_name}) {var_name} = d2;",
+        "    }",
+        "  }",
+        f"  {var_name} = sqrt({var_name});",
+    ])
+    return lines
+
+
 def _generate_integral_c_kernels(
     fn_res_name: str,
     fn_jac_name: str,
@@ -435,17 +502,26 @@ def _generate_integral_c_kernels(
     num_scalar_dofs: int,
     quad_degree: int,
     is_complex: bool = False,
-) -> Tuple[str, bool, bool]:
+    gp_states: Optional[List[GaussPointState]] = None,
+    gp_update_slots: Optional[List[Tuple[int, sp.Expr]]] = None,
+) -> Tuple[str, bool, bool, int]:
     """Generate C99 residual & Jacobian functions for one cell or exterior_facet integral.
 
-    Supports float64, complex128 (interleaved real/imag double arrays), Lagrange/DG/DG0,
-    and Piola vector bases (RT1, N1curl). Returns `(c_code, has_residual, has_jacobian)`.
+    Supports float64, complex128, Lagrange/DG/DG0, Piola vector bases (RT1, N1curl),
+    MetricTensor, FacetArea/FacetDiameter, exact isoparametric Hessians/Laplacian,
+    `stop_grad`, and `GaussPointState` reads/writes (DSS).
+    Returns `(c_code, has_residual, has_jacobian, num_qpts)`.
     """
     dim = spec.dim
     tdim = spec.topological_dim
     gname = spec.kratos_name
     nn_geom = spec.num_nodes
     is_facet = integral_type == "exterior_facet"
+    gp_states = list(gp_states or [])
+    gp_update_slots = list(gp_update_slots or [])
+
+    sym_pairs: List[Tuple[int, int]] = [(d1, d2) for d1 in range(dim) for d2 in range(d1, dim)]
+    P = len(sym_pairs)
 
     # Collect unique scalar space geometries and Piola families
     space_geoms: Dict[str, int] = {gname: nn_geom}
@@ -463,26 +539,28 @@ def _generate_integral_c_kernels(
                 space_geoms[blk.geometry_name] = blk.num_nodes
 
     # Flatten pointwise test and unknown component descriptors
-    v_comps: List[Tuple[int, int, sp.Symbol, Tuple[sp.Symbol, ...], SubSpaceSpec]] = []
-    u_comps: List[Tuple[int, int, sp.Symbol, Tuple[sp.Symbol, ...], SubSpaceSpec]] = []
+    v_comps = []
+    u_comps = []
     for b_idx, blk in enumerate(unknown.space.blocks):
         for c_idx in range(blk.value_size):
             v_comps.append((
                 b_idx, c_idx,
                 test_fn._block_val_syms[b_idx][c_idx],
                 test_fn._block_grad_syms[b_idx][c_idx],
+                test_fn._block_hess_syms[b_idx][c_idx],
                 blk,
             ))
             u_comps.append((
                 b_idx, c_idx,
                 unknown._block_val_syms[b_idx][c_idx],
                 unknown._block_grad_syms[b_idx][c_idx],
+                unknown._block_hess_syms[b_idx][c_idx],
                 blk,
             ))
     M = len(v_comps)
 
     # Pointwise variational differentiation:
-    #   I(u, gu; v, gv) = sum_i r0[i]*v_i + sum_{i,d} r1[i,d]*gv_{i,d}
+    #   I(u, gu, hu; v, gv, hv) = sum_i r0[i]*v_i + sum_{i,d} r1[i,d]*gv_{i,d} + sum_{i,p} r2[i,p]*hv_{i,p}
     free = integrand.free_symbols
     r0: List[sp.Expr] = [
         sp.diff(integrand, v_comps[i][2]) if v_comps[i][2] in free else sp.S.Zero
@@ -495,11 +573,23 @@ def _generate_integral_c_kernels(
         ]
         for i in range(M)
     ]
+    r2: List[List[sp.Expr]] = [
+        [
+            sp.diff(integrand, v_comps[i][4][d1][d2]) if v_comps[i][4][d1][d2] in free else sp.S.Zero
+            for d1, d2 in sym_pairs
+        ]
+        for i in range(M)
+    ]
 
     K00 = [[sp.S.Zero for _ in range(M)] for _ in range(M)]
     K01 = [[[sp.S.Zero for _ in range(dim)] for _ in range(M)] for _ in range(M)]
+    K02 = [[[sp.S.Zero for _ in range(P)] for _ in range(M)] for _ in range(M)]
     K10 = [[[sp.S.Zero for _ in range(M)] for _ in range(dim)] for _ in range(M)]
     K11 = [[[[sp.S.Zero for _ in range(dim)] for _ in range(M)] for _ in range(dim)] for _ in range(M)]
+    K12 = [[[[sp.S.Zero for _ in range(P)] for _ in range(M)] for _ in range(dim)] for _ in range(M)]
+    K20 = [[[sp.S.Zero for _ in range(M)] for _ in range(P)] for _ in range(M)]
+    K21 = [[[[sp.S.Zero for _ in range(dim)] for _ in range(M)] for _ in range(P)] for _ in range(M)]
+    K22 = [[[[sp.S.Zero for _ in range(P)] for _ in range(M)] for _ in range(P)] for _ in range(M)]
 
     for i in range(M):
         if r0[i] != 0:
@@ -510,6 +600,9 @@ def _generate_integral_c_kernels(
                 for d2 in range(dim):
                     if u_comps[j][3][d2] in f0:
                         K01[i][j][d2] = sp.diff(r0[i], u_comps[j][3][d2])
+                for p2, (d2a, d2b) in enumerate(sym_pairs):
+                    if u_comps[j][4][d2a][d2b] in f0:
+                        K02[i][j][p2] = sp.diff(r0[i], u_comps[j][4][d2a][d2b])
         for d1 in range(dim):
             if r1[i][d1] != 0:
                 f1 = r1[i][d1].free_symbols
@@ -519,6 +612,21 @@ def _generate_integral_c_kernels(
                     for d2 in range(dim):
                         if u_comps[j][3][d2] in f1:
                             K11[i][d1][j][d2] = sp.diff(r1[i][d1], u_comps[j][3][d2])
+                    for p2, (d2a, d2b) in enumerate(sym_pairs):
+                        if u_comps[j][4][d2a][d2b] in f1:
+                            K12[i][d1][j][p2] = sp.diff(r1[i][d1], u_comps[j][4][d2a][d2b])
+        for p1 in range(P):
+            if r2[i][p1] != 0:
+                f2 = r2[i][p1].free_symbols
+                for j in range(M):
+                    if u_comps[j][2] in f2:
+                        K20[i][p1][j] = sp.diff(r2[i][p1], u_comps[j][2])
+                    for d2 in range(dim):
+                        if u_comps[j][3][d2] in f2:
+                            K21[i][p1][j][d2] = sp.diff(r2[i][p1], u_comps[j][3][d2])
+                    for p2, (d2a, d2b) in enumerate(sym_pairs):
+                        if u_comps[j][4][d2a][d2b] in f2:
+                            K22[i][p1][j][p2] = sp.diff(r2[i][p1], u_comps[j][4][d2a][d2b])
 
     # Build symbol -> C variable substitution map
     mesh = unknown.mesh
@@ -527,6 +635,15 @@ def _generate_integral_c_kernels(
         c_subs[mesh._x_syms[d]] = sp.Symbol(f"xq[{d}]", real=True)
         c_subs[mesh._n_syms[d]] = sp.Symbol(f"nf[{d}]", real=True)
     c_subs[mesh._h_sym] = sp.Symbol("h_cell", real=True)
+    c_subs[mesh._facet_area_sym] = sp.Symbol("facet_area", real=True)
+    c_subs[mesh._facet_diam_sym] = sp.Symbol("facet_diam", real=True)
+    for gi in range(dim):
+        for gj in range(gi, dim):
+            c_subs[mesh._G_syms[gi][gj]] = sp.Symbol(f"G[{gi}][{gj}]", real=True)
+
+    for st_idx, st in enumerate(gp_states):
+        for ci, ssym in enumerate(st._syms):
+            c_subs[ssym] = sp.Symbol(f"gps_{st_idx}_{ci}", real=True)
 
     for const in ordered_consts:
         off = const_c_offsets[const.count()]
@@ -540,15 +657,18 @@ def _generate_integral_c_kernels(
             for i, ks in enumerate(const._syms):
                 c_subs[ks] = sp.Symbol(f"c[{off + i}]", real=True)
 
-    # Track per-coefficient C variable names for pointwise value and gradient
+    # Track per-coefficient C variable names for pointwise value, gradient, and Hessian
     coeff_val_cnames: Dict[int, List[List[str]]] = {}
     coeff_grad_cnames: Dict[int, List[List[List[str]]]] = {}
+    coeff_hess_cnames: Dict[int, List[List[List[str]]]] = {}
     for c_idx, coeff in enumerate(ordered_coeffs):
         b_vnames = []
         b_gnames = []
+        b_hnames = []
         for b_i, blk in enumerate(coeff.space.blocks):
             vn = []
             gn = []
+            hn = []
             for comp in range(blk.value_size):
                 vname = f"cf{c_idx}_b{b_i}_c{comp}"
                 vn.append(vname)
@@ -570,14 +690,29 @@ def _generate_integral_c_kernels(
                     else:
                         c_subs[coeff._block_grad_syms[b_i][comp][d]] = sp.Symbol(grad_cname, real=True)
                 gn.append(g_row)
+                h_row = []
+                for p, (d1, d2) in enumerate(sym_pairs):
+                    h_cname = f"hcf{c_idx}_b{b_i}_c{comp}_p{p}"
+                    h_row.append(h_cname)
+                    if is_complex:
+                        c_subs[coeff._block_hess_syms[b_i][comp][d1][d2]] = (
+                            sp.Symbol(f"{h_cname}_re", real=True)
+                            + sp.I * sp.Symbol(f"{h_cname}_im", real=True)
+                        )
+                    else:
+                        c_subs[coeff._block_hess_syms[b_i][comp][d1][d2]] = sp.Symbol(h_cname, real=True)
+                hn.append(h_row)
             b_vnames.append(vn)
             b_gnames.append(gn)
+            b_hnames.append(hn)
         coeff_val_cnames[coeff.count()] = b_vnames
         coeff_grad_cnames[coeff.count()] = b_gnames
+        coeff_hess_cnames[coeff.count()] = b_hnames
 
-    # Build quadrature tables
+    # Build quadrature tables (Hessian tables built lazily only if needed)
     tab_N: Dict[str, np.ndarray] = {}
     tab_dN: Dict[str, np.ndarray] = {}
+    tab_ddN: Dict[str, np.ndarray] = {}
     tab_pphi: Dict[str, np.ndarray] = {}
     tab_pdphi: Dict[str, np.ndarray] = {}
 
@@ -616,20 +751,48 @@ def _generate_integral_c_kernels(
             tab_pphi[fam] = P_all
             tab_pdphi[fam] = dP_all
 
+    def _ensure_ddn_table(sg: str):
+        if sg in tab_ddN:
+            return
+        if not is_facet:
+            tab_ddN[sg] = evaluate_shape_function_hessians(sg, qpts)
+        else:
+            assert facet_tbl is not None
+            nn_s = space_geoms[sg]
+            dd_all = np.zeros((facet_tbl.num_facets, nq, nn_s, tdim, tdim), dtype=np.float64)
+            for f_i in range(facet_tbl.num_facets):
+                dd_all[f_i] = evaluate_shape_function_hessians(sg, facet_tbl.xi_pts[f_i])
+            tab_ddN[sg] = dd_all
+
     def _emit_one_kernel(fn_name: str, expr_entries: List[Tuple[str, sp.Expr]], is_jacobian: bool) -> str:
         nonzero_entries = [(k, ex) for k, ex in expr_entries if ex != 0]
-        if not nonzero_entries:
+        extra_updates = gp_update_slots if (not is_jacobian and not is_facet and gp_update_slots) else []
+        if not nonzero_entries and not extra_updates:
             return ""
 
         used_syms = set()
         for _, ex in nonzero_entries:
             used_syms |= ex.free_symbols
+        for _, uex in extra_updates:
+            used_syms |= uex.free_symbols
 
         needs_x = any(mesh._x_syms[d] in used_syms for d in range(dim))
         needs_h = mesh._h_sym in used_syms
+        needs_G = any(mesh._G_syms[gi][gj] in used_syms for gi in range(dim) for gj in range(gi, dim))
+        needs_farea = is_facet and (mesh._facet_area_sym in used_syms)
+        needs_fdiam = is_facet and (mesh._facet_diam_sym in used_syms)
+
+        needed_gp_reads = [
+            (st_idx, ci, st.offset + ci)
+            for st_idx, st in enumerate(gp_states)
+            for ci in range(st.size)
+            if st._syms[ci] in used_syms
+        ]
+        needs_state_ptr = bool(needed_gp_reads) or bool(extra_updates)
 
         needed_coeff_vals: set = set()
         needed_coeff_grads: set = set()
+        needed_coeff_hesses: set = set()
         for coeff in ordered_coeffs:
             cid = coeff.count()
             for b_i, blk in enumerate(coeff.space.blocks):
@@ -639,35 +802,77 @@ def _generate_integral_c_kernels(
                     for d in range(dim):
                         if coeff._block_grad_syms[b_i][comp][d] in used_syms:
                             needed_coeff_grads.add((cid, b_i, comp, d))
+                    for p, (d1, d2) in enumerate(sym_pairs):
+                        if coeff._block_hess_syms[b_i][comp][d1][d2] in used_syms:
+                            needed_coeff_hesses.add((cid, b_i, comp, p))
 
         needed_grad_geoms: set = set()
+        needed_hess_geoms: set = set()
         for cid, b_i, _, _ in needed_coeff_grads:
             for c_obj in ordered_coeffs:
                 if c_obj.count() == cid and not c_obj.space.blocks[b_i].is_piola:
                     needed_grad_geoms.add(c_obj.space.blocks[b_i].geometry_name)
+        for cid, b_i, _, _ in needed_coeff_hesses:
+            for c_obj in ordered_coeffs:
+                if c_obj.count() == cid and not c_obj.space.blocks[b_i].is_piola:
+                    needed_hess_geoms.add(c_obj.space.blocks[b_i].geometry_name)
         if not is_jacobian:
             for i in range(M):
-                if not v_comps[i][4].is_piola and any(r1[i][d] != 0 for d in range(dim)):
-                    needed_grad_geoms.add(v_comps[i][4].geometry_name)
+                blk_i = v_comps[i][5]
+                if not blk_i.is_piola and any(r1[i][d] != 0 for d in range(dim)):
+                    needed_grad_geoms.add(blk_i.geometry_name)
+                if not blk_i.is_piola and any(r2[i][p] != 0 for p in range(P)):
+                    needed_hess_geoms.add(blk_i.geometry_name)
         else:
             for i in range(M):
+                blk_i = v_comps[i][5]
                 for j in range(M):
-                    if not u_comps[j][4].is_piola and any(K01[i][j][d] != 0 for d in range(dim)):
-                        needed_grad_geoms.add(u_comps[j][4].geometry_name)
-                    if not v_comps[i][4].is_piola and any(K10[i][d][j] != 0 for d in range(dim)):
-                        needed_grad_geoms.add(v_comps[i][4].geometry_name)
+                    blk_j = u_comps[j][5]
+                    if not blk_j.is_piola and any(K01[i][j][d] != 0 for d in range(dim)):
+                        needed_grad_geoms.add(blk_j.geometry_name)
+                    if not blk_j.is_piola and any(K02[i][j][p] != 0 for p in range(P)):
+                        needed_hess_geoms.add(blk_j.geometry_name)
+                    if not blk_i.is_piola and any(K10[i][d][j] != 0 for d in range(dim)):
+                        needed_grad_geoms.add(blk_i.geometry_name)
                     if any(K11[i][d1][j][d2] != 0 for d1 in range(dim) for d2 in range(dim)):
-                        if not v_comps[i][4].is_piola:
-                            needed_grad_geoms.add(v_comps[i][4].geometry_name)
-                        if not u_comps[j][4].is_piola:
-                            needed_grad_geoms.add(u_comps[j][4].geometry_name)
+                        if not blk_i.is_piola:
+                            needed_grad_geoms.add(blk_i.geometry_name)
+                        if not blk_j.is_piola:
+                            needed_grad_geoms.add(blk_j.geometry_name)
+                    if any(K12[i][d1][j][p2] != 0 for d1 in range(dim) for p2 in range(P)):
+                        if not blk_i.is_piola:
+                            needed_grad_geoms.add(blk_i.geometry_name)
+                        if not blk_j.is_piola:
+                            needed_hess_geoms.add(blk_j.geometry_name)
+                    if not blk_i.is_piola and any(K20[i][p1][j] != 0 for p1 in range(P)):
+                        needed_hess_geoms.add(blk_i.geometry_name)
+                    if any(K21[i][p1][j][d2] != 0 for p1 in range(P) for d2 in range(dim)):
+                        if not blk_i.is_piola:
+                            needed_hess_geoms.add(blk_i.geometry_name)
+                        if not blk_j.is_piola:
+                            needed_grad_geoms.add(blk_j.geometry_name)
+                    if any(K22[i][p1][j][p2] != 0 for p1 in range(P) for p2 in range(P)):
+                        if not blk_i.is_piola:
+                            needed_hess_geoms.add(blk_i.geometry_name)
+                        if not blk_j.is_piola:
+                            needed_hess_geoms.add(blk_j.geometry_name)
 
-        # Substitute DSL symbols -> C names, split Re/Im when complex, and run CSE
+        # Isoparametric physical Hessian requires dNdx for each Hessian geometry and DDN for gname
+        if needed_hess_geoms:
+            needed_grad_geoms |= needed_hess_geoms
+            _ensure_ddn_table(gname)
+            for sg in needed_hess_geoms:
+                _ensure_ddn_table(sg)
+
+        # Substitute DSL symbols -> C names, unwrap _StopGrad, split Re/Im when complex, and run CSE
+        all_cse_entries = list(nonzero_entries) + [
+            (f"gp_upd_{u_i}", uex) for u_i, (_, uex) in enumerate(extra_updates)
+        ]
         if is_complex:
             split_keys: List[str] = []
             split_exprs: List[sp.Expr] = []
-            for k, ex in nonzero_entries:
-                subbed = sp.expand(ex.xreplace(c_subs), complex=True)
+            for k, ex in all_cse_entries:
+                subbed = sp.expand(unwrap_stop_grad(ex.xreplace(c_subs)), complex=True)
                 re_p = sp.re(subbed)
                 im_p = sp.im(subbed)
                 if re_p != 0:
@@ -681,15 +886,15 @@ def _generate_integral_c_kernels(
             cse_repls, cse_reduced = sp.cse(split_exprs, symbols=sp.numbered_symbols("t"))
             reduced_map = dict(zip(split_keys, cse_reduced))
         else:
-            subbed_exprs = [ex.xreplace(c_subs) for _, ex in nonzero_entries]
+            subbed_exprs = [unwrap_stop_grad(ex.xreplace(c_subs)) for _, ex in all_cse_entries]
             cse_repls, cse_reduced = sp.cse(subbed_exprs, symbols=sp.numbered_symbols("t"))
-            reduced_map = {k: red for (k, _), red in zip(nonzero_entries, cse_reduced)}
+            reduced_map = {k: red for (k, _), red in zip(all_cse_entries, cse_reduced)}
 
         lines = [
             f"void {fn_name}(double* A, const double* w, const double* c,",
             "    const double* coordinate_dofs, const int* entity_local_index,",
             "    const uint8_t* quadrature_permutation, void* custom_data) {",
-            "  (void)w; (void)c; (void)entity_local_index; (void)quadrature_permutation; (void)custom_data;",
+            "  (void)A; (void)w; (void)c; (void)entity_local_index; (void)quadrature_permutation; (void)custom_data;",
         ]
 
         # Static reference tables
@@ -700,6 +905,10 @@ def _generate_integral_c_kernels(
                 if sg == gname or sg in needed_grad_geoms:
                     lines.append(
                         f"  static const double DN_{sg}[{nq}][{nn_s}][{tdim}] = {_format_c_array_3d(tab_dN[sg])};"
+                    )
+                if needed_hess_geoms and (sg == gname or sg in needed_hess_geoms):
+                    lines.append(
+                        f"  static const double DDN_{sg}[{nq}][{nn_s}][{tdim}][{tdim}] = {_format_c_array_4d(tab_ddN[sg])};"
                     )
             for fam, nn_p in piola_fams.items():
                 lines.append(
@@ -722,6 +931,10 @@ def _generate_integral_c_kernels(
                     lines.append(
                         f"  static const double DN_{sg}[{nf_cnt}][{nq}][{nn_s}][{tdim}] = {_format_c_array_4d(tab_dN[sg])};"
                     )
+                if needed_hess_geoms and (sg == gname or sg in needed_hess_geoms):
+                    lines.append(
+                        f"  static const double DDN_{sg}[{nf_cnt}][{nq}][{nn_s}][{tdim}][{tdim}] = {_format_c_array_5d(tab_ddN[sg])};"
+                    )
             for fam, nn_p in piola_fams.items():
                 lines.append(
                     f"  static const double RPHI_{fam}[{nf_cnt}][{nq}][{nn_p}][{dim}] = {_format_c_array_4d(tab_pphi[fam])};"
@@ -739,12 +952,29 @@ def _generate_integral_c_kernels(
 
         if needs_h:
             lines.extend(_emit_cell_diameter_c(dim, spec.num_vertices))
+        if needs_fdiam:
+            lines.extend(_emit_facet_diameter_c(dim, spec, "coordinate_dofs", "fi", "facet_diam"))
+        if needs_farea:
+            lines.append("  double facet_area = 0.0;")
+            lines.append(f"  for (int qf = 0; qf < {nq}; ++qf) {{")
+            lines.extend(_emit_jacobian_and_grad_c(dim, tdim, nn_geom, f"DN_{gname}[fi][qf]", "coordinate_dofs", "_fa"))
+            for r in range(dim):
+                mn_terms = " + ".join(f"iJT_fa[{r}][{s}]*RN[fi][{s}]" for s in range(tdim))
+                lines.append(f"    const double mn_fa{r} = {mn_terms};")
+            mnorm_terms = " + ".join(f"mn_fa{r}*mn_fa{r}" for r in range(dim))
+            lines.append(f"    facet_area += fabs(detJ_fa) * sqrt({mnorm_terms}) * RW[fi][qf];")
+            lines.append("  }")
+        if needs_state_ptr:
+            lines.append("  const SandboxElementStateC* sb_st = (const SandboxElementStateC*)custom_data;")
 
         # Quadrature loop
         lines.append(f"  for (int q = 0; q < {nq}; ++q) {{")
         dn_geom_expr = f"DN_{gname}[fi][q]" if is_facet else f"DN_{gname}[q]"
+        ddn_geom_expr = f"DDN_{gname}[fi][q]" if is_facet else f"DDN_{gname}[q]"
         n_geom_expr = f"N_{gname}[fi][q]" if is_facet else f"N_{gname}[q]"
         lines.extend(_emit_jacobian_and_grad_c(dim, tdim, nn_geom, dn_geom_expr))
+        if needs_G:
+            lines.extend(_emit_metric_tensor_c(dim, tdim))
 
         if not is_facet:
             lines.append("    const double wq = fabs(detJ) * QW[q];")
@@ -760,6 +990,13 @@ def _generate_integral_c_kernels(
                 "    (void)nf;",
                 "    const double wq = fabs(detJ) * mnorm * RW[fi][q];",
             ])
+
+        # Load committed Gauss-point history state if referenced
+        for st_idx, ci, slot in needed_gp_reads:
+            lines.append(
+                f"    const double gps_{st_idx}_{ci} = (sb_st && sb_st->committed_state && (size_t)q < sb_st->num_gauss_points) "
+                f"? sb_st->committed_state[(size_t)q * sb_st->state_stride + {slot}] : 0.0;"
+            )
 
         # Physical coordinate xq if needed
         if needs_x:
@@ -780,6 +1017,39 @@ def _generate_integral_c_kernels(
                 terms = " + ".join(f"iJT[{r}][{s}] * {dn_s_expr}[a][{s}]" for s in range(tdim))
                 lines.append(f"      dNdx_{sg}[a][{r}] = {terms};")
             lines.append("    }")
+
+        # Exact isoparametric physical Hessians ddNdx_{sg}[nn_s][dim][dim] if needed
+        if needed_hess_geoms:
+            lines.append(f"    double d2x[{dim}][{tdim}][{tdim}] = {{{{{{0}}}}}};")
+            lines.append(f"    for (int b = 0; b < {nn_geom}; ++b) {{")
+            for k in range(dim):
+                lines.append(f"      const double xbk{k} = coordinate_dofs[3 * b + {k}];")
+            for r in range(tdim):
+                for s in range(tdim):
+                    lines.append(f"      const double ddn_b_{r}_{s} = {ddn_geom_expr}[b][{r}][{s}];")
+                    for k in range(dim):
+                        lines.append(f"      d2x[{k}][{r}][{s}] += xbk{k} * ddn_b_{r}_{s};")
+            lines.append("    }")
+            for sg in sorted(needed_hess_geoms):
+                nn_s = space_geoms[sg]
+                ddn_s_expr = f"DDN_{sg}[fi][q]" if is_facet else f"DDN_{sg}[q]"
+                lines.append(f"    double ddNdx_{sg}[{nn_s}][{dim}][{dim}];")
+                lines.append(f"    for (int a = 0; a < {nn_s}; ++a) {{")
+                lines.append(f"      double corr[{tdim}][{tdim}];")
+                for r in range(tdim):
+                    for s in range(tdim):
+                        sub_terms = " - ".join(f"d2x[{k}][{r}][{s}] * dNdx_{sg}[a][{k}]" for k in range(dim))
+                        lines.append(f"      corr[{r}][{s}] = {ddn_s_expr}[a][{r}][{s}] - {sub_terms};")
+                for gi in range(dim):
+                    for gj in range(gi, dim):
+                        h_terms = " + ".join(
+                            f"iJT[{gi}][{r}] * iJT[{gj}][{s}] * corr[{r}][{s}]"
+                            for r in range(tdim) for s in range(tdim)
+                        )
+                        lines.append(f"      ddNdx_{sg}[a][{gi}][{gj}] = {h_terms};")
+                        if gj != gi:
+                            lines.append(f"      ddNdx_{sg}[a][{gj}][{gi}] = ddNdx_{sg}[a][{gi}][{gj}];")
+                lines.append("    }")
 
         # Physical Piola basis PHI & DPHI for RT / N1curl spaces
         for fam, nn_p in sorted(piola_fams.items()):
@@ -823,11 +1093,15 @@ def _generate_integral_c_kernels(
                 return f"DPHI_{blk.family}[{idx_var}][{comp_idx}][{d_idx}]"
             return f"dNdx_{blk.geometry_name}[{idx_var}][{d_idx}]"
 
+        def _hess_b(blk: SubSpaceSpec, idx_var: str, p_idx_sym: int) -> str:
+            d1, d2 = sym_pairs[p_idx_sym]
+            return f"ddNdx_{blk.geometry_name}[{idx_var}][{d1}][{d2}]"
+
         def _dmap_e(b_idx: int, idx_var: str, comp_idx: int, blk: SubSpaceSpec) -> str:
             slot = 0 if blk.is_piola else comp_idx
             return f"DMAP_{b_idx}[{idx_var}][{slot}]"
 
-        # Interpolate needed coefficient values & gradients at Gauss point q
+        # Interpolate needed coefficient values, gradients, & Hessians at Gauss point q
         stride = 2 if is_complex else 1
         for coeff in ordered_coeffs:
             cid = coeff.count()
@@ -868,23 +1142,51 @@ def _generate_integral_c_kernels(
                                 lines.append(
                                     f"    for (int a = 0; a < {nn_b}; ++a) {gname_c} += {gb_expr} * w[{off} + a * {dofs_pn} + {c_slot}];"
                                 )
+                    for p in range(P):
+                        if (cid, b_i, comp, p) in needed_coeff_hesses:
+                            hname_c = coeff_hess_cnames[cid][b_i][comp][p]
+                            hb_expr = _hess_b(blk, "a", p)
+                            if is_complex:
+                                lines.append(f"    double {hname_c}_re = 0.0, {hname_c}_im = 0.0;")
+                                lines.append(f"    for (int a = 0; a < {nn_b}; ++a) {{")
+                                lines.append(f"      const double hbv = {hb_expr};")
+                                lines.append(f"      {hname_c}_re += hbv * w[{off} + (a * {dofs_pn} + {c_slot}) * 2 + 0];")
+                                lines.append(f"      {hname_c}_im += hbv * w[{off} + (a * {dofs_pn} + {c_slot}) * 2 + 1];")
+                                lines.append("    }")
+                            else:
+                                lines.append(f"    double {hname_c} = 0.0;")
+                                lines.append(
+                                    f"    for (int a = 0; a < {nn_b}; ++a) {hname_c} += {hb_expr} * w[{off} + a * {dofs_pn} + {c_slot}];"
+                                )
                 off += nn_b * dofs_pn * stride
 
         # CSE temporaries
         for sym, ex in cse_repls:
             lines.append(f"    const double {sym} = {sp.ccode(ex)};")
 
+        # Write trial Gauss-point state updates (e.g. DSS subscales) during cell residual pass
+        if extra_updates:
+            lines.append("    if (sb_st && sb_st->trial_state && (size_t)q < sb_st->num_gauss_points) {")
+            for u_i, (slot, _) in enumerate(extra_updates):
+                ukey = f"gp_upd_{u_i}"
+                if ukey in reduced_map:
+                    lines.append(
+                        f"      sb_st->trial_state[(size_t)q * sb_st->state_stride + {slot}] = {sp.ccode(reduced_map[ukey])};"
+                    )
+            lines.append("    }")
+
         # Pointwise evaluation & contraction into A[]
         part_tags = ("__re", "__im") if is_complex else ("",)
         if not is_jacobian:
             for i in range(M):
-                b_i, c_i, _, _, blk_i = v_comps[i]
+                b_i, c_i, _, _, _, blk_i = v_comps[i]
                 nn_i = blk_i.num_nodes
                 for p_idx, ptag in enumerate(part_tags):
                     r0_k = f"r0_{i}{ptag}"
                     has_r0 = r0_k in reduced_map
                     r1_dims = [d for d in range(dim) if f"r1_{i}_{d}{ptag}" in reduced_map]
-                    if not has_r0 and not r1_dims:
+                    r2_pairs = [p for p in range(P) if f"r2_{i}_{p}{ptag}" in reduced_map]
+                    if not has_r0 and not r1_dims and not r2_pairs:
                         continue
                     if has_r0:
                         lines.append(f"    const double val_r0_{i}_{p_idx} = wq * ({sp.ccode(reduced_map[r0_k])});")
@@ -892,33 +1194,56 @@ def _generate_integral_c_kernels(
                         lines.append(
                             f"    const double val_r1_{i}_{d}_{p_idx} = wq * ({sp.ccode(reduced_map[f'r1_{i}_{d}{ptag}'])});"
                         )
+                    for p in r2_pairs:
+                        lines.append(
+                            f"    const double val_r2_{i}_{p}_{p_idx} = wq * ({sp.ccode(reduced_map[f'r2_{i}_{p}{ptag}'])});"
+                        )
                     lines.append(f"    for (int a = 0; a < {nn_i}; ++a) {{")
                     terms = []
                     if has_r0:
                         terms.append(f"val_r0_{i}_{p_idx} * {_val_b(blk_i, 'a', c_i)}")
                     for d in r1_dims:
                         terms.append(f"val_r1_{i}_{d}_{p_idx} * {_grad_b(blk_i, 'a', c_i, d)}")
+                    for p in r2_pairs:
+                        terms.append(f"val_r2_{i}_{p}_{p_idx} * {_hess_b(blk_i, 'a', p)}")
                     dm = _dmap_e(b_i, "a", c_i, blk_i)
                     target = f"A[2 * ({dm}) + {p_idx}]" if is_complex else f"A[{dm}]"
                     lines.append(f"      {target} += {' + '.join(terms)};")
                     lines.append("    }")
         else:
             for i in range(M):
-                b_i, c_i, _, _, blk_i = v_comps[i]
+                b_i, c_i, _, _, _, blk_i = v_comps[i]
                 nn_i = blk_i.num_nodes
                 for j in range(M):
-                    b_j, c_j, _, _, blk_j = u_comps[j]
+                    b_j, c_j, _, _, _, blk_j = u_comps[j]
                     nn_j = blk_j.num_nodes
                     for p_idx, ptag in enumerate(part_tags):
                         k00_k = f"k00_{i}_{j}{ptag}"
                         has_00 = k00_k in reduced_map
                         d01_list = [d2 for d2 in range(dim) if f"k01_{i}_{j}_{d2}{ptag}" in reduced_map]
+                        p02_list = [p2 for p2 in range(P) if f"k02_{i}_{j}_{p2}{ptag}" in reduced_map]
                         d10_list = [d1 for d1 in range(dim) if f"k10_{i}_{d1}_{j}{ptag}" in reduced_map]
                         d11_list = [
                             (d1, d2) for d1 in range(dim) for d2 in range(dim)
                             if f"k11_{i}_{d1}_{j}_{d2}{ptag}" in reduced_map
                         ]
-                        if not (has_00 or d01_list or d10_list or d11_list):
+                        dp12_list = [
+                            (d1, p2) for d1 in range(dim) for p2 in range(P)
+                            if f"k12_{i}_{d1}_{j}_{p2}{ptag}" in reduced_map
+                        ]
+                        p20_list = [p1 for p1 in range(P) if f"k20_{i}_{p1}_{j}{ptag}" in reduced_map]
+                        pd21_list = [
+                            (p1, d2) for p1 in range(P) for d2 in range(dim)
+                            if f"k21_{i}_{p1}_{j}_{d2}{ptag}" in reduced_map
+                        ]
+                        pp22_list = [
+                            (p1, p2) for p1 in range(P) for p2 in range(P)
+                            if f"k22_{i}_{p1}_{j}_{p2}{ptag}" in reduced_map
+                        ]
+                        if not (
+                            has_00 or d01_list or p02_list or d10_list or d11_list
+                            or dp12_list or p20_list or pd21_list or pp22_list
+                        ):
                             continue
 
                         if has_00:
@@ -926,6 +1251,10 @@ def _generate_integral_c_kernels(
                         for d2 in d01_list:
                             lines.append(
                                 f"    const double v01_{i}_{j}_{d2}_{p_idx} = wq * ({sp.ccode(reduced_map[f'k01_{i}_{j}_{d2}{ptag}'])});"
+                            )
+                        for p2 in p02_list:
+                            lines.append(
+                                f"    const double v02_{i}_{j}_{p2}_{p_idx} = wq * ({sp.ccode(reduced_map[f'k02_{i}_{j}_{p2}{ptag}'])});"
                             )
                         for d1 in d10_list:
                             lines.append(
@@ -935,18 +1264,37 @@ def _generate_integral_c_kernels(
                             lines.append(
                                 f"    const double v11_{i}_{d1}_{j}_{d2}_{p_idx} = wq * ({sp.ccode(reduced_map[f'k11_{i}_{d1}_{j}_{d2}{ptag}'])});"
                             )
+                        for d1, p2 in dp12_list:
+                            lines.append(
+                                f"    const double v12_{i}_{d1}_{j}_{p2}_{p_idx} = wq * ({sp.ccode(reduced_map[f'k12_{i}_{d1}_{j}_{p2}{ptag}'])});"
+                            )
+                        for p1 in p20_list:
+                            lines.append(
+                                f"    const double v20_{i}_{p1}_{j}_{p_idx} = wq * ({sp.ccode(reduced_map[f'k20_{i}_{p1}_{j}{ptag}'])});"
+                            )
+                        for p1, d2 in pd21_list:
+                            lines.append(
+                                f"    const double v21_{i}_{p1}_{j}_{d2}_{p_idx} = wq * ({sp.ccode(reduced_map[f'k21_{i}_{p1}_{j}_{d2}{ptag}'])});"
+                            )
+                        for p1, p2 in pp22_list:
+                            lines.append(
+                                f"    const double v22_{i}_{p1}_{j}_{p2}_{p_idx} = wq * ({sp.ccode(reduced_map[f'k22_{i}_{p1}_{j}_{p2}{ptag}'])});"
+                            )
 
                         lines.append(f"    for (int a = 0; a < {nn_i}; ++a) {{")
                         dm_i = _dmap_e(b_i, "a", c_i, blk_i)
                         lines.append(f"      const int row_a = ({dm_i}) * {num_scalar_dofs};")
-                        if has_00 or d10_list:
+                        has_u_col = bool(has_00 or d10_list or p20_list)
+                        if has_u_col:
                             p_terms = []
                             if has_00:
                                 p_terms.append(f"v00_{i}_{j}_{p_idx} * {_val_b(blk_i, 'a', c_i)}")
                             for d1 in d10_list:
                                 p_terms.append(f"v10_{i}_{d1}_{j}_{p_idx} * {_grad_b(blk_i, 'a', c_i, d1)}")
+                            for p1 in p20_list:
+                                p_terms.append(f"v20_{i}_{p1}_{j}_{p_idx} * {_hess_b(blk_i, 'a', p1)}")
                             lines.append(f"      const double fa_u = {' + '.join(p_terms)};")
-                        g_d2s = sorted(set(d01_list) | {d2 for _, d2 in d11_list})
+                        g_d2s = sorted(set(d01_list) | {d2 for _, d2 in d11_list} | {d2 for _, d2 in pd21_list})
                         for d2 in g_d2s:
                             g_terms = []
                             if d2 in d01_list:
@@ -954,13 +1302,30 @@ def _generate_integral_c_kernels(
                             for d1, d2_ in d11_list:
                                 if d2_ == d2:
                                     g_terms.append(f"v11_{i}_{d1}_{j}_{d2}_{p_idx} * {_grad_b(blk_i, 'a', c_i, d1)}")
+                            for p1, d2_ in pd21_list:
+                                if d2_ == d2:
+                                    g_terms.append(f"v21_{i}_{p1}_{j}_{d2}_{p_idx} * {_hess_b(blk_i, 'a', p1)}")
                             lines.append(f"      const double fa_g{d2} = {' + '.join(g_terms)};")
+                        h_p2s = sorted(set(p02_list) | {p2 for _, p2 in dp12_list} | {p2 for _, p2 in pp22_list})
+                        for p2 in h_p2s:
+                            h_terms = []
+                            if p2 in p02_list:
+                                h_terms.append(f"v02_{i}_{j}_{p2}_{p_idx} * {_val_b(blk_i, 'a', c_i)}")
+                            for d1, p2_ in dp12_list:
+                                if p2_ == p2:
+                                    h_terms.append(f"v12_{i}_{d1}_{j}_{p2}_{p_idx} * {_grad_b(blk_i, 'a', c_i, d1)}")
+                            for p1, p2_ in pp22_list:
+                                if p2_ == p2:
+                                    h_terms.append(f"v22_{i}_{p1}_{j}_{p2}_{p_idx} * {_hess_b(blk_i, 'a', p1)}")
+                            lines.append(f"      const double fa_h{p2} = {' + '.join(h_terms)};")
                         lines.append(f"      for (int b = 0; b < {nn_j}; ++b) {{")
                         b_terms = []
-                        if has_00 or d10_list:
+                        if has_u_col:
                             b_terms.append(f"fa_u * {_val_b(blk_j, 'b', c_j)}")
                         for d2 in g_d2s:
                             b_terms.append(f"fa_g{d2} * {_grad_b(blk_j, 'b', c_j, d2)}")
+                        for p2 in h_p2s:
+                            b_terms.append(f"fa_h{p2} * {_hess_b(blk_j, 'b', p2)}")
                         dm_j = _dmap_e(b_j, "b", c_j, blk_j)
                         target = f"A[2 * (row_a + ({dm_j})) + {p_idx}]" if is_complex else f"A[row_a + ({dm_j})]"
                         lines.append(f"        {target} += {' + '.join(b_terms)};")
@@ -976,6 +1341,8 @@ def _generate_integral_c_kernels(
         res_entries.append((f"r0_{i}", r0[i]))
         for d in range(dim):
             res_entries.append((f"r1_{i}_{d}", r1[i][d]))
+        for p in range(P):
+            res_entries.append((f"r2_{i}_{p}", r2[i][p]))
 
     jac_entries: List[Tuple[str, sp.Expr]] = []
     for i in range(M):
@@ -983,15 +1350,25 @@ def _generate_integral_c_kernels(
             jac_entries.append((f"k00_{i}_{j}", K00[i][j]))
             for d2 in range(dim):
                 jac_entries.append((f"k01_{i}_{j}_{d2}", K01[i][j][d2]))
+            for p2 in range(P):
+                jac_entries.append((f"k02_{i}_{j}_{p2}", K02[i][j][p2]))
             for d1 in range(dim):
                 jac_entries.append((f"k10_{i}_{d1}_{j}", K10[i][d1][j]))
                 for d2 in range(dim):
                     jac_entries.append((f"k11_{i}_{d1}_{j}_{d2}", K11[i][d1][j][d2]))
+                for p2 in range(P):
+                    jac_entries.append((f"k12_{i}_{d1}_{j}_{p2}", K12[i][d1][j][p2]))
+            for p1 in range(P):
+                jac_entries.append((f"k20_{i}_{p1}_{j}", K20[i][p1][j]))
+                for d2 in range(dim):
+                    jac_entries.append((f"k21_{i}_{p1}_{j}_{d2}", K21[i][p1][j][d2]))
+                for p2 in range(P):
+                    jac_entries.append((f"k22_{i}_{p1}_{j}_{p2}", K22[i][p1][j][p2]))
 
     c_res = _emit_one_kernel(fn_res_name, res_entries, is_jacobian=False)
     c_jac = _emit_one_kernel(fn_jac_name, jac_entries, is_jacobian=True)
     code = "\n\n".join(part for part in (c_res, c_jac) if part)
-    return code, bool(c_res), bool(c_jac)
+    return code, bool(c_res), bool(c_jac), int(nq)
 
 
 def _generate_interior_facet_c_kernels(
@@ -1098,6 +1475,13 @@ def _generate_interior_facet_c_kernels(
     c_subs[mesh._h_plus_sym] = sp.Symbol("h_cell_p", real=True)
     c_subs[mesh._h_minus_sym] = sp.Symbol("h_cell_m", real=True)
     c_subs[mesh._h_sym] = sp.Symbol("h_cell_p", real=True)
+    c_subs[mesh._facet_area_sym] = sp.Symbol("facet_area", real=True)
+    c_subs[mesh._facet_diam_sym] = sp.Symbol("facet_diam", real=True)
+    for gi in range(dim):
+        for gj in range(gi, dim):
+            c_subs[mesh._G_syms[gi][gj]] = sp.Symbol(f"G_p[{gi}][{gj}]", real=True)
+            c_subs[mesh._G_plus_syms[gi][gj]] = sp.Symbol(f"G_p[{gi}][{gj}]", real=True)
+            c_subs[mesh._G_minus_syms[gi][gj]] = sp.Symbol(f"G_m[{gi}][{gj}]", real=True)
 
     for const in ordered_consts:
         off = const_c_offsets[const.count()]
@@ -1158,6 +1542,13 @@ def _generate_interior_facet_c_kernels(
         needs_x = any(mesh._x_syms[d] in used_syms for d in range(dim))
         needs_hp = (mesh._h_plus_sym in used_syms) or (mesh._h_sym in used_syms)
         needs_hm = mesh._h_minus_sym in used_syms
+        needs_farea = mesh._facet_area_sym in used_syms
+        needs_fdiam = mesh._facet_diam_sym in used_syms
+        needs_Gp = any(
+            (mesh._G_syms[gi][gj] in used_syms) or (mesh._G_plus_syms[gi][gj] in used_syms)
+            for gi in range(dim) for gj in range(gi, dim)
+        )
+        needs_Gm = any(mesh._G_minus_syms[gi][gj] in used_syms for gi in range(dim) for gj in range(gi, dim))
 
         needed_cvals: set = set()
         needed_cgrads: set = set()
@@ -1194,7 +1585,7 @@ def _generate_interior_facet_c_kernels(
                         needed_grad_geoms_side[side_str[v_comps[i][0]]].add(v_comps[i][5].geometry_name)
                         needed_grad_geoms_side[side_str[u_comps[j][0]]].add(u_comps[j][5].geometry_name)
 
-        subbed = [ex.xreplace(c_subs) for _, ex in nonzero]
+        subbed = [unwrap_stop_grad(ex.xreplace(c_subs)) for _, ex in nonzero]
         cse_repls, cse_reduced = sp.cse(subbed, symbols=sp.numbered_symbols("t"))
         reduced_map = {k: red for (k, _), red in zip(nonzero, cse_reduced)}
 
@@ -1237,11 +1628,27 @@ def _generate_interior_facet_c_kernels(
             lines.extend(_emit_cell_diameter_c(dim, spec.num_vertices, "coords_p", "h_cell_p"))
         if needs_hm:
             lines.extend(_emit_cell_diameter_c(dim, spec.num_vertices, "coords_m", "h_cell_m"))
+        if needs_fdiam:
+            lines.extend(_emit_facet_diameter_c(dim, spec, "coords_p", "fp", "facet_diam"))
+        if needs_farea:
+            lines.append("  double facet_area = 0.0;")
+            lines.append(f"  for (int qf = 0; qf < {nq}; ++qf) {{")
+            lines.extend(_emit_jacobian_and_grad_c(dim, spec.topological_dim, nn_geom, f"DN_{gname}[fp][pp][qf]", "coords_p", "_fa"))
+            for r in range(dim):
+                mn_terms = " + ".join(f"iJT_fa[{r}][{s}]*RN[fp][{s}]" for s in range(dim))
+                lines.append(f"    const double mn_fa{r} = {mn_terms};")
+            mnorm_terms = " + ".join(f"mn_fa{r}*mn_fa{r}" for r in range(dim))
+            lines.append(f"    facet_area += fabs(detJ_fa) * sqrt({mnorm_terms}) * RW[fp][qf];")
+            lines.append("  }")
 
         lines.append(f"  for (int q = 0; q < {nq}; ++q) {{")
         lines.extend(_emit_jacobian_and_grad_c(dim, spec.topological_dim, nn_geom, f"DN_{gname}[fp][pp][q]", "coords_p", "_p"))
-        if needed_grad_geoms_side["-"]:
+        if needs_Gp:
+            lines.extend(_emit_metric_tensor_c(dim, spec.topological_dim, "_p"))
+        if needed_grad_geoms_side["-"] or needs_Gm:
             lines.extend(_emit_jacobian_and_grad_c(dim, spec.topological_dim, nn_geom, f"DN_{gname}[fm][pm][q]", "coords_m", "_m"))
+            if needs_Gm:
+                lines.extend(_emit_metric_tensor_c(dim, spec.topological_dim, "_m"))
 
         if dim == 2:
             lines.extend([
@@ -1440,6 +1847,7 @@ def compile_native_form_to_bundle(
     num_gauss_points: int = 0,
     state_stride: int = 0,
     use_constitutive_law: bool = False,
+    gp_state_updates: Optional[Dict[GaussPointState, Any]] = None,
     cache_dir: Optional[Path] = None,
     data_communicator=None,
     form_name: str = "",
@@ -1453,6 +1861,7 @@ def compile_native_form_to_bundle(
 
     constants = constants or {}
     metadata = dict(metadata or {})
+    gp_state_updates = dict(gp_state_updates or {})
 
     mesh = F.mesh
     spec = mesh.spec
@@ -1463,6 +1872,47 @@ def compile_native_form_to_bundle(
 
     if unknown not in variables:
         raise ValueError("The `unknown` dsl.Coefficient must be present in `variables`.")
+
+    # Flatten gp_state_updates -> [(slot_index, scalar_sympy_expr), ...]
+    gp_update_slots: List[Tuple[int, sp.Expr]] = []
+    gp_states_map: Dict[int, GaussPointState] = {st.count(): st for st in F.gp_states()}
+    extra_update_syms: set = set()
+    for st_obj, upd_expr in gp_state_updates.items():
+        if not isinstance(st_obj, GaussPointState):
+            raise TypeError(f"gp_state_updates keys must be dsl.GaussPointState, got {type(st_obj).__name__}.")
+        gp_states_map[st_obj.count()] = st_obj
+        ue = _to_sympy(upd_expr)
+        if st_obj.size == 1:
+            if isinstance(ue, sp.MatrixBase):
+                if ue.shape != (1, 1):
+                    raise ValueError(f"GaussPointState '{st_obj.name}' is scalar but update has shape {ue.shape}.")
+                ue = ue[0, 0]
+            gp_update_slots.append((st_obj.offset, ue))
+            if hasattr(ue, "free_symbols"):
+                extra_update_syms |= ue.free_symbols
+        else:
+            if not isinstance(ue, sp.MatrixBase):
+                raise ValueError(
+                    f"GaussPointState '{st_obj.name}' has shape {st_obj.shape}, expected vector/matrix update."
+                )
+            flat_entries = [ue[r, c] for r in range(ue.rows) for c in range(ue.cols)]
+            if len(flat_entries) != st_obj.size:
+                raise ValueError(
+                    f"GaussPointState '{st_obj.name}' size {st_obj.size} != update size {len(flat_entries)}."
+                )
+            for ci, fe in enumerate(flat_entries):
+                gp_update_slots.append((st_obj.offset + ci, fe))
+                if hasattr(fe, "free_symbols"):
+                    extra_update_syms |= fe.free_symbols
+    for sym in extra_update_syms:
+        owner = _SYMBOL_OWNER_MAP.get(sym)
+        if isinstance(owner, GaussPointState):
+            gp_states_map[owner.count()] = owner
+    ordered_gp_states = [gp_states_map[k] for k in sorted(gp_states_map.keys())]
+    effective_state_stride = max(
+        int(state_stride),
+        max((st.offset + st.size for st in ordered_gp_states), default=0),
+    )
 
     # Build Kratos DOF table (equal-order fast path, mixed-order / Piola / complex128 dof_entries)
     u_blocks = unknown.space.blocks
@@ -1555,9 +2005,17 @@ def compile_native_form_to_bundle(
             ]
             dof_map_per_block.append(bmap)
 
-    # Build coefficient and constant packing specs
-    ordered_coeffs = F.coefficients()
-    ordered_consts = F.constants()
+    # Build coefficient and constant packing specs (including any referenced in gp_state_updates)
+    coeffs_map = {c.count(): c for c in F.coefficients()}
+    consts_map = {k.count(): k for k in F.constants()}
+    for sym in extra_update_syms:
+        owner = _SYMBOL_OWNER_MAP.get(sym)
+        if isinstance(owner, Coefficient):
+            coeffs_map[owner.count()] = owner
+        elif isinstance(owner, Constant):
+            consts_map[owner.count()] = owner
+    ordered_coeffs = [coeffs_map[k] for k in sorted(coeffs_map.keys())]
+    ordered_consts = [consts_map[k] for k in sorted(consts_map.keys())]
 
     in_spec = Sandbox.SandboxKernelInputSpec()
     meta_coeffs = []
@@ -1591,12 +2049,38 @@ def compile_native_form_to_bundle(
     resolved_cache_dir = Path(cache_dir) if cache_dir is not None else get_default_cache_dir()
     _ensure_secure_cache_dir(resolved_cache_dir)
 
+    # Canonical signature for gp_state_updates (if any)
+    gp_upd_sig = ""
+    if gp_update_slots:
+        upd_subs: Dict[sp.Symbol, sp.Symbol] = {}
+        for new_i, c in enumerate(ordered_coeffs):
+            for b_i, (vs_l, gs_l, hs_l) in enumerate(zip(c._block_val_syms, c._block_grad_syms, c._block_hess_syms)):
+                for ci, vs in enumerate(vs_l):
+                    upd_subs[vs] = sp.Symbol(f"UC{new_i}_b{b_i}_c{ci}", real=True)
+                for ci, gs in enumerate(gs_l):
+                    for d, gsym in enumerate(gs):
+                        upd_subs[gsym] = sp.Symbol(f"UGC{new_i}_b{b_i}_c{ci}_d{d}", real=True)
+                for ci, hs in enumerate(hs_l):
+                    for d1 in range(spec.dim):
+                        for d2 in range(d1, spec.dim):
+                            upd_subs[hs[d1][d2]] = sp.Symbol(f"UHC{new_i}_b{b_i}_c{ci}_d{d1}_{d2}", real=True)
+        for new_i, k in enumerate(ordered_consts):
+            for ci, ks in enumerate(k._syms):
+                upd_subs[ks] = sp.Symbol(f"UK{new_i}_{ci}", real=True)
+        for new_i, st in enumerate(ordered_gp_states):
+            for ci, ss in enumerate(st._syms):
+                upd_subs[ss] = sp.Symbol(f"US{new_i}_off{st.offset}_{ci}", real=True)
+        gp_upd_sig = hashlib.sha256(
+            "|".join(f"{slot}:{sp.srepr(uex.xreplace(upd_subs))}" for slot, uex in gp_update_slots).encode("utf-8")
+        ).hexdigest()
+
     sig_payload = json.dumps(
         {
             "abi_version": int(Sandbox.SANDBOX_KERNEL_ABI_VERSION),
-            "backend": "native_bsd_v3",
+            "backend": "native_bsd_v4",
             "scalar_type": scalar_type,
             "F_sig": F.signature(),
+            "gp_upd_sig": gp_upd_sig,
             "metadata": metadata,
             "unknown_blocks": [(b.family, b.geometry_name, b.value_size) for b in u_blocks],
             "dof_map": dof_map_per_block,
@@ -1613,6 +2097,7 @@ def compile_native_form_to_bundle(
     cache_key = None
     cache_hit = False
     compile_time = 0.0
+    cell_nq = 0
 
     if meta_path.is_file():
         try:
@@ -1622,6 +2107,7 @@ def compile_native_form_to_bundle(
                 kernel_syms = cached["kernel_syms"]
                 so_path = cand_so
                 cache_key = cached["cache_key"]
+                cell_nq = int(cached.get("cell_nq", 0))
                 cache_hit = True
                 compile_time = time.perf_counter() - t0
         except (KeyError, ValueError, OSError):
@@ -1641,7 +2127,21 @@ def compile_native_form_to_bundle(
             else:
                 grouped[key] = (itg.integrand, merged_md)
 
-        c_parts = ["#include <math.h>", "#include <stdint.h>"]
+        c_parts = [
+            "#include <math.h>",
+            "#include <stddef.h>",
+            "#include <stdint.h>",
+        ]
+        if ordered_gp_states or gp_update_slots:
+            c_parts.append(
+                "typedef struct {\n"
+                "  size_t num_gauss_points;\n"
+                "  size_t state_stride;\n"
+                "  double* trial_state;\n"
+                "  const double* committed_state;\n"
+                "  void* constitutive_laws;\n"
+                "} SandboxElementStateC;"
+            )
         export_syms: List[str] = []
         cell_res_sym = None
         cell_jac_sym = None
@@ -1657,11 +2157,13 @@ def compile_native_form_to_bundle(
             if itype == "cell":
                 rname = "sandbox_native_cell_residual"
                 jname = "sandbox_native_cell_jacobian"
-                code, has_r, has_j = _generate_integral_c_kernels(
+                code, has_r, has_j, nq_c = _generate_integral_c_kernels(
                     rname, jname, itype, expr, spec, unknown, test_fn,
                     ordered_coeffs, coeff_w_offsets, ordered_consts, const_c_offsets,
                     dof_map_per_block, num_scalar_dofs, qdeg, is_complex=is_complex,
+                    gp_states=ordered_gp_states, gp_update_slots=gp_update_slots,
                 )
+                cell_nq = nq_c
                 if code:
                     c_parts.append(code)
                 if has_r:
@@ -1674,7 +2176,7 @@ def compile_native_form_to_bundle(
                 tsuf = "default" if sid == -1 else f"tag_{sid}"
                 rname = f"sandbox_native_facet_residual_{tsuf}"
                 jname = f"sandbox_native_facet_jacobian_{tsuf}"
-                code, has_r, has_j = _generate_integral_c_kernels(
+                code, has_r, has_j, _ = _generate_integral_c_kernels(
                     rname, jname, itype, expr, spec, unknown, test_fn,
                     ordered_coeffs, coeff_w_offsets, ordered_consts, const_c_offsets,
                     dof_map_per_block, num_scalar_dofs, qdeg, is_complex=is_complex,
@@ -1733,7 +2235,12 @@ def compile_native_form_to_bundle(
         if rank == 0:
             tmp_meta = resolved_cache_dir / f".native_meta_{sig_hash}.{os.getpid()}.tmp"
             tmp_meta.write_text(
-                json.dumps({"cache_key": cache_key, "so_path": str(so_path), "kernel_syms": kernel_syms}),
+                json.dumps({
+                    "cache_key": cache_key,
+                    "so_path": str(so_path),
+                    "kernel_syms": kernel_syms,
+                    "cell_nq": int(cell_nq),
+                }),
                 encoding="utf-8",
             )
             os.replace(tmp_meta, meta_path)
@@ -1742,6 +2249,8 @@ def compile_native_form_to_bundle(
 
     dyn_lib = Sandbox.SandboxDynamicLibrary(str(so_path))
 
+    effective_num_gps = int(num_gauss_points) if int(num_gauss_points) > 0 else (cell_nq if effective_state_stride > 0 else 0)
+
     bundle = Sandbox.SandboxKernelBundle()
     bundle.key = f"native_{cache_key}"
     bundle.geometry_name = spec.kratos_name
@@ -1749,8 +2258,8 @@ def compile_native_form_to_bundle(
     bundle.num_dofs = num_dofs
     bundle.use_current_coordinates = bool(use_current_coordinates)
     bundle.is_complex = bool(is_complex)
-    bundle.num_gauss_points = int(num_gauss_points)
-    bundle.state_stride = int(state_stride)
+    bundle.num_gauss_points = effective_num_gps
+    bundle.state_stride = effective_state_stride
     bundle.use_constitutive_law = bool(use_constitutive_law)
 
     for dv in dof_vars:

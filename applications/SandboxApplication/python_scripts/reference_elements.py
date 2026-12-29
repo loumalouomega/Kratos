@@ -844,3 +844,133 @@ def evaluate_piola_basis(
 
     raise ValueError(f"Unsupported Piola space family '{family}' on geometry '{geometry_name}'.")
 
+
+def _lagrange_1d_d2(xi: float, c: float, degree: int) -> Tuple[float, float, float]:
+    """Return `(L(xi), L'(xi), L''(xi))` for 1D Lagrange basis on [-1, 1] centered at node `c`."""
+    if degree == 1:
+        return 0.5 * (1.0 + c * xi), 0.5 * c, 0.0
+    if degree == 2:
+        if c < -0.5:
+            return 0.5 * xi * (xi - 1.0), xi - 0.5, 1.0
+        if c > 0.5:
+            return 0.5 * xi * (xi + 1.0), xi + 0.5, 1.0
+        return 1.0 - xi * xi, -2.0 * xi, -2.0
+    raise ValueError(f"Unsupported 1D Lagrange degree {degree}.")
+
+
+def evaluate_shape_function_hessians(geometry_name: str, xi_pts: np.ndarray) -> np.ndarray:
+    """Evaluate exact second reference derivatives `d^2 N_a / (d xi_r d xi_s)` for any supported geometry.
+
+    Returns:
+        ddN: Array of shape `(nq, num_nodes, tdim, tdim)`.
+    """
+    pts = np.asarray(xi_pts, dtype=np.float64)
+    if pts.ndim == 1:
+        pts = pts[None, :]
+    nq = pts.shape[0]
+
+    if geometry_name.startswith("DG0_"):
+        base_name = geometry_name[4:]
+        tdim = ALL_GEOMETRY_SPECS[base_name].topological_dim
+        return np.zeros((nq, 1, tdim, tdim), dtype=np.float64)
+
+    if geometry_name in ("Line2D2", "Line3D2"):
+        return np.zeros((nq, 2, 1, 1), dtype=np.float64)
+
+    if geometry_name in ("Line2D3", "Line3D3"):
+        ddN = np.zeros((nq, 3, 1, 1), dtype=np.float64)
+        ddN[:, 0, 0, 0] = 1.0
+        ddN[:, 1, 0, 0] = 1.0
+        ddN[:, 2, 0, 0] = -2.0
+        return ddN
+
+    if geometry_name in ("Triangle2D3", "Triangle3D3"):
+        return np.zeros((nq, 3, 2, 2), dtype=np.float64)
+
+    if geometry_name in ("Triangle2D6", "Triangle3D6"):
+        ddN = np.zeros((nq, 6, 2, 2), dtype=np.float64)
+        dl = [np.array([-1.0, -1.0]), np.array([1.0, 0.0]), np.array([0.0, 1.0])]
+        for i in range(3):
+            for r in range(2):
+                for s in range(2):
+                    ddN[:, i, r, s] = 4.0 * dl[i][r] * dl[i][s]
+        for idx, (a, b) in ((3, (0, 1)), (4, (1, 2)), (5, (2, 0))):
+            for r in range(2):
+                for s in range(2):
+                    ddN[:, idx, r, s] = 4.0 * (dl[a][r] * dl[b][s] + dl[b][r] * dl[a][s])
+        return ddN
+
+    if geometry_name == "Tetrahedra3D4":
+        return np.zeros((nq, 4, 3, 3), dtype=np.float64)
+
+    if geometry_name == "Tetrahedra3D10":
+        ddN = np.zeros((nq, 10, 3, 3), dtype=np.float64)
+        dl = [
+            np.array([-1.0, -1.0, -1.0]),
+            np.array([1.0, 0.0, 0.0]),
+            np.array([0.0, 1.0, 0.0]),
+            np.array([0.0, 0.0, 1.0]),
+        ]
+        for i in range(4):
+            for r in range(3):
+                for s in range(3):
+                    ddN[:, i, r, s] = 4.0 * dl[i][r] * dl[i][s]
+        edges = [(0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3)]
+        for idx, (a, b) in enumerate(edges, start=4):
+            for r in range(3):
+                for s in range(3):
+                    ddN[:, idx, r, s] = 4.0 * (dl[a][r] * dl[b][s] + dl[b][r] * dl[a][s])
+        return ddN
+
+    if geometry_name in (
+        "Quadrilateral2D4", "Quadrilateral2D9",
+        "Quadrilateral3D4", "Quadrilateral3D9",
+        "Hexahedra3D8", "Hexahedra3D27",
+    ):
+        spec = ALL_GEOMETRY_SPECS[geometry_name]
+        coords = KRATOS_LOCAL_COORDS[geometry_name]
+        tdim = spec.topological_dim
+        deg = spec.degree
+        nn = spec.num_nodes
+        ddN = np.zeros((nq, nn, tdim, tdim), dtype=np.float64)
+        for q in range(nq):
+            for a in range(nn):
+                vals = [_lagrange_1d_d2(float(pts[q, d]), float(coords[a, d]), deg) for d in range(tdim)]
+                for r in range(tdim):
+                    for s in range(r, tdim):
+                        if r == s:
+                            prod = vals[r][2]
+                            for k in range(tdim):
+                                if k != r:
+                                    prod *= vals[k][0]
+                        else:
+                            prod = vals[r][1] * vals[s][1]
+                            for k in range(tdim):
+                                if k != r and k != s:
+                                    prod *= vals[k][0]
+                        ddN[q, a, r, s] = prod
+                        ddN[q, a, s, r] = prod
+        return ddN
+
+    if geometry_name in ("Prism3D6", "Prism3D15", "Pyramid3D5", "Pyramid3D13"):
+        # 4th-order central difference on exact analytic dN is exact to ~1e-12 for degree <= 4 polynomials
+        spec = ALL_GEOMETRY_SPECS[geometry_name]
+        nn = spec.num_nodes
+        ddN = np.zeros((nq, nn, 3, 3), dtype=np.float64)
+        h = 1e-4
+        for s in range(3):
+            p_p1 = pts.copy(); p_p1[:, s] += h
+            p_m1 = pts.copy(); p_m1[:, s] -= h
+            p_p2 = pts.copy(); p_p2[:, s] += 2.0 * h
+            p_m2 = pts.copy(); p_m2[:, s] -= 2.0 * h
+            _, d_p1 = evaluate_shape_functions(geometry_name, p_p1)
+            _, d_m1 = evaluate_shape_functions(geometry_name, p_m1)
+            _, d_p2 = evaluate_shape_functions(geometry_name, p_p2)
+            _, d_m2 = evaluate_shape_functions(geometry_name, p_m2)
+            ddN[:, :, :, s] = (d_m2 - 8.0 * d_m1 + 8.0 * d_p1 - d_p2) / (12.0 * h)
+        # Symmetrize minor floating-point asymmetry
+        return 0.5 * (ddN + np.swapaxes(ddN, -1, -2))
+
+    raise ValueError(f"Unsupported geometry '{geometry_name}'.")
+
+

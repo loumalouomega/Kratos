@@ -32,6 +32,7 @@ class SandboxForm:
         num_gauss_points: int = 0,
         state_stride: int = 0,
         use_constitutive_law: bool = False,
+        gp_state_updates: Optional[Dict[Any, Any]] = None,
         backend: str = "auto",
         cache_dir: Optional[Path] = None,
         name: str = "",
@@ -47,6 +48,7 @@ class SandboxForm:
         self.num_gauss_points = num_gauss_points
         self.state_stride = state_stride
         self.use_constitutive_law = use_constitutive_law
+        self.gp_state_updates = dict(gp_state_updates or {})
         self.backend = backend.lower()
         self.cache_dir = cache_dir
         self.name = name
@@ -84,6 +86,7 @@ class SandboxForm:
                 num_gauss_points=self.num_gauss_points,
                 state_stride=self.state_stride,
                 use_constitutive_law=self.use_constitutive_law,
+                gp_state_updates=self.gp_state_updates or None,
                 cache_dir=self.cache_dir,
                 data_communicator=data_communicator,
                 form_name=self.name,

@@ -76,6 +76,29 @@ class Mesh:
         self._h_sym = sp.Symbol("__sb_h", real=True)
         self._h_plus_sym = sp.Symbol("__sb_hp", real=True)
         self._h_minus_sym = sp.Symbol("__sb_hm", real=True)
+        self._facet_area_sym = sp.Symbol("__sb_farea", real=True)
+        self._facet_diam_sym = sp.Symbol("__sb_fdiam", real=True)
+        # Symmetric metric tensor G = J^{-T} J^{-1} = iJT * iJT^T
+        g_mat = [[None] * self.dim for _ in range(self.dim)]
+        gp_mat = [[None] * self.dim for _ in range(self.dim)]
+        gm_mat = [[None] * self.dim for _ in range(self.dim)]
+        for i in range(self.dim):
+            for j in range(i, self.dim):
+                gs = sp.Symbol(f"__sb_G_{i}_{j}", real=True)
+                gps = sp.Symbol(f"__sb_Gp_{i}_{j}", real=True)
+                gms = sp.Symbol(f"__sb_Gm_{i}_{j}", real=True)
+                g_mat[i][j] = g_mat[j][i] = gs
+                gp_mat[i][j] = gp_mat[j][i] = gps
+                gm_mat[i][j] = gm_mat[j][i] = gms
+                _SYMBOL_MESH_MAP[gs] = self
+                _SYMBOL_MESH_MAP[gps] = self
+                _SYMBOL_MESH_MAP[gms] = self
+                _SYMBOL_RESTRICT_MAP[(gs, "+")] = gps
+                _SYMBOL_RESTRICT_MAP[(gs, "-")] = gms
+        self._G_syms = tuple(tuple(row) for row in g_mat)
+        self._G_plus_syms = tuple(tuple(row) for row in gp_mat)
+        self._G_minus_syms = tuple(tuple(row) for row in gm_mat)
+
         for d, xs in enumerate(self._x_syms):
             _SYMBOL_MESH_MAP[xs] = self
             _SYMBOL_RESTRICT_MAP[(xs, "+")] = xs
@@ -85,6 +108,10 @@ class Mesh:
             _SYMBOL_MESH_MAP[nps] = self
             _SYMBOL_RESTRICT_MAP[(ns, "+")] = nps
             _SYMBOL_RESTRICT_MAP[(ns, "-")] = -nps
+        for sym_f in (self._facet_area_sym, self._facet_diam_sym):
+            _SYMBOL_MESH_MAP[sym_f] = self
+            _SYMBOL_RESTRICT_MAP[(sym_f, "+")] = sym_f
+            _SYMBOL_RESTRICT_MAP[(sym_f, "-")] = sym_f
         _SYMBOL_MESH_MAP[self._h_sym] = self
         _SYMBOL_MESH_MAP[self._h_plus_sym] = self
         _SYMBOL_MESH_MAP[self._h_minus_sym] = self
@@ -269,58 +296,90 @@ class _FieldBase:
 
         self._block_val_syms: List[List[sp.Symbol]] = []
         self._block_grad_syms: List[List[Tuple[sp.Symbol, ...]]] = []
+        self._block_hess_syms: List[List[Tuple[Tuple[sp.Symbol, ...], ...]]] = []
         self._block_val_syms_side: Dict[str, List[List[sp.Symbol]]] = {}
         self._block_grad_syms_side: Dict[str, List[List[Tuple[sp.Symbol, ...]]]] = {}
+        self._block_hess_syms_side: Dict[str, List[List[Tuple[Tuple[sp.Symbol, ...], ...]]]] = {}
 
         for b_idx, blk in enumerate(space.blocks):
             b_vals: List[sp.Symbol] = []
             b_grads: List[Tuple[sp.Symbol, ...]] = []
+            b_hesses: List[Tuple[Tuple[sp.Symbol, ...], ...]] = []
             for c in range(blk.value_size):
                 vs = sp.Symbol(f"__sb_{prefix}_{self._id}_b{b_idx}_c{c}", real=True)
                 gs = tuple(
                     sp.Symbol(f"__sb_g{prefix}_{self._id}_b{b_idx}_c{c}_d{d}", real=True)
                     for d in range(dim)
                 )
+                h_grid = [[None] * dim for _ in range(dim)]
+                for d1 in range(dim):
+                    for d2 in range(d1, dim):
+                        hs = sp.Symbol(f"__sb_h{prefix}_{self._id}_b{b_idx}_c{c}_d{d1}_{d2}", real=True)
+                        h_grid[d1][d2] = h_grid[d2][d1] = hs
+                        _SYMBOL_MESH_MAP[hs] = self.mesh
+                        _SYMBOL_OWNER_MAP[hs] = self
+                hs_tup = tuple(tuple(row) for row in h_grid)
+
                 _SYMBOL_GRAD_MAP[vs] = gs
                 _SYMBOL_MESH_MAP[vs] = self.mesh
                 _SYMBOL_OWNER_MAP[vs] = self
-                for gsym in gs:
+                for d1, gsym in enumerate(gs):
+                    _SYMBOL_GRAD_MAP[gsym] = hs_tup[d1]
                     _SYMBOL_MESH_MAP[gsym] = self.mesh
                     _SYMBOL_OWNER_MAP[gsym] = self
                 b_vals.append(vs)
                 b_grads.append(gs)
+                b_hesses.append(hs_tup)
             self._block_val_syms.append(b_vals)
             self._block_grad_syms.append(b_grads)
+            self._block_hess_syms.append(b_hesses)
 
         # Pre-create paired '+' and '-' symbols for interior facet (dS) restrictions
         for side, tag in (("+", "p"), ("-", "m")):
             s_vals_all: List[List[sp.Symbol]] = []
             s_grads_all: List[List[Tuple[sp.Symbol, ...]]] = []
+            s_hesses_all: List[List[Tuple[Tuple[sp.Symbol, ...], ...]]] = []
             for b_idx, blk in enumerate(space.blocks):
                 sb_vals: List[sp.Symbol] = []
                 sb_grads: List[Tuple[sp.Symbol, ...]] = []
+                sb_hesses: List[Tuple[Tuple[sp.Symbol, ...], ...]] = []
                 for c in range(blk.value_size):
                     vs_orig = self._block_val_syms[b_idx][c]
                     gs_orig = self._block_grad_syms[b_idx][c]
+                    hs_orig = self._block_hess_syms[b_idx][c]
                     vs = sp.Symbol(f"__sb_{prefix}{tag}_{self._id}_b{b_idx}_c{c}", real=True)
                     gs = tuple(
                         sp.Symbol(f"__sb_g{prefix}{tag}_{self._id}_b{b_idx}_c{c}_d{d}", real=True)
                         for d in range(dim)
                     )
+                    h_grid = [[None] * dim for _ in range(dim)]
+                    for d1 in range(dim):
+                        for d2 in range(d1, dim):
+                            hs = sp.Symbol(f"__sb_h{prefix}{tag}_{self._id}_b{b_idx}_c{c}_d{d1}_{d2}", real=True)
+                            h_grid[d1][d2] = h_grid[d2][d1] = hs
+                            _SYMBOL_MESH_MAP[hs] = self.mesh
+                            _SYMBOL_OWNER_MAP[hs] = self
+                            _SYMBOL_RESTRICT_MAP[(hs_orig[d1][d2], side)] = hs
+                    hs_tup = tuple(tuple(row) for row in h_grid)
+
                     _SYMBOL_GRAD_MAP[vs] = gs
                     _SYMBOL_MESH_MAP[vs] = self.mesh
                     _SYMBOL_OWNER_MAP[vs] = self
                     _SYMBOL_RESTRICT_MAP[(vs_orig, side)] = vs
                     for d_i, (g_orig, gsym) in enumerate(zip(gs_orig, gs)):
+                        _SYMBOL_GRAD_MAP[gsym] = hs_tup[d_i]
                         _SYMBOL_MESH_MAP[gsym] = self.mesh
                         _SYMBOL_OWNER_MAP[gsym] = self
                         _SYMBOL_RESTRICT_MAP[(g_orig, side)] = gsym
                     sb_vals.append(vs)
                     sb_grads.append(gs)
+                    sb_hesses.append(hs_tup)
                 s_vals_all.append(sb_vals)
                 s_grads_all.append(sb_grads)
+                s_hesses_all.append(sb_hesses)
             self._block_val_syms_side[side] = s_vals_all
             self._block_grad_syms_side[side] = s_grads_all
+            self._block_hess_syms_side[side] = s_hesses_all
 
         if not space.is_mixed:
             self._expr = _as_expr_object(self._block_val_syms[0], space.blocks[0].shape)
@@ -468,8 +527,86 @@ class Constant:
         return -_to_sympy(self)
 
 
+class GaussPointState:
+    """Committed per-Gauss-point history variable read from `SandboxElementState::committed_state`.
+
+    Used for Dynamic Subgrid Scales (DSS) and local GP history variables. Pair with
+    `SandboxForm(..., gp_state_updates={state_var: updated_expr})` to write trial updates
+    into `SandboxElementState::trial_state` (committed automatically on `FinalizeSolutionStep()`).
+    """
+
+    def __init__(
+        self,
+        mesh: Mesh,
+        shape: Tuple[int, ...] = (),
+        offset: int = 0,
+        name: Optional[str] = None,
+    ):
+        self._id = _next_id()
+        self.mesh = mesh
+        self.shape = tuple(int(s) for s in shape)
+        self.offset = int(offset)
+        self.name = name or f"gpstate{self._id}"
+        self.size = 1
+        for d in self.shape:
+            self.size *= d
+
+        self._syms = [sp.Symbol(f"__sb_gps_{self._id}_{i}", real=True) for i in range(self.size)]
+        for s in self._syms:
+            _SYMBOL_MESH_MAP[s] = mesh
+            _SYMBOL_OWNER_MAP[s] = self
+        self._expr = _as_expr_object(self._syms, self.shape)
+
+    def count(self) -> int:
+        return self._id
+
+    def as_sympy(self):
+        return self._expr
+
+    def __hash__(self) -> int:
+        return hash(("GaussPointState", self._id))
+
+    def __eq__(self, other: object) -> bool:
+        return self is other
+
+    def __getitem__(self, idx):
+        return self._expr[idx]
+
+    def __add__(self, other):
+        return _to_sympy(self) + _to_sympy(other)
+
+    def __radd__(self, other):
+        return _to_sympy(other) + _to_sympy(self)
+
+    def __sub__(self, other):
+        return _to_sympy(self) - _to_sympy(other)
+
+    def __rsub__(self, other):
+        return _to_sympy(other) - _to_sympy(self)
+
+    def __mul__(self, other):
+        if isinstance(other, Measure):
+            return other._make_form(self)
+        return _to_sympy(self) * _to_sympy(other)
+
+    def __rmul__(self, other):
+        return _to_sympy(other) * _to_sympy(self)
+
+    def __truediv__(self, other):
+        return _to_sympy(self) / _to_sympy(other)
+
+    def __rtruediv__(self, other):
+        return _to_sympy(other) / _to_sympy(self)
+
+    def __pow__(self, other):
+        return _to_sympy(self) ** _to_sympy(other)
+
+    def __neg__(self):
+        return -_to_sympy(self)
+
+
 def _to_sympy(obj):
-    if isinstance(obj, (_FieldBase, Constant)):
+    if isinstance(obj, (_FieldBase, Constant, GaussPointState)):
         return obj.as_sympy()
     if isinstance(obj, complex):
         return sp.Float(obj.real) + sp.I * sp.Float(obj.imag)
@@ -551,6 +688,21 @@ def FacetNormal(mesh: Mesh) -> _DslMatrix:
 def CellDiameter(mesh: Mesh) -> sp.Symbol:
     """Cell diameter `h` (maximum vertex-to-vertex distance)."""
     return mesh._h_sym
+
+
+def MetricTensor(mesh: Mesh) -> _DslMatrix:
+    """Covariant element metric tensor `G = J^{-T} J^{-1} = iJT * iJT^T` (symmetric dim x dim)."""
+    return _DslMatrix(mesh.dim, mesh.dim, lambda i, j: mesh._G_syms[i][j])
+
+
+def FacetArea(mesh: Mesh) -> sp.Symbol:
+    """Physical facet measure (edge length in 2D, face area in 3D) for `ds` and `dS` integrals."""
+    return mesh._facet_area_sym
+
+
+def FacetDiameter(mesh: Mesh) -> sp.Symbol:
+    """Maximum vertex-to-vertex distance of the current facet for `ds` and `dS` integrals."""
+    return mesh._facet_diam_sym
 
 
 def Identity(dim: int) -> _DslMatrix:
@@ -738,6 +890,106 @@ def conditional(cond, true_val, false_val):
     return sp.Piecewise((_to_sympy(true_val), cond), (_to_sympy(false_val), True))
 
 
+def hessian(expr):
+    """Second-order spatial derivative tensor (Hessian):
+      - scalar -> symmetric `(dim, dim)` `_DslMatrix` with `H[i, j] = d^2 expr / (dx_i dx_j)`
+      - vector `(m, 1)` -> tuple of `m` symmetric `(dim, dim)` `_DslMatrix` tensors
+    """
+    e = _to_sympy(expr)
+    mesh = _infer_mesh_from_expr(e)
+    dim = mesh.dim
+    if isinstance(e, sp.MatrixBase) and e.cols == 1:
+        return tuple(
+            _DslMatrix(
+                dim, dim,
+                lambda i, j, comp=c: _scalar_spatial_deriv(_scalar_spatial_deriv(e[comp, 0], i, mesh), j, mesh),
+            )
+            for c in range(e.rows)
+        )
+    if isinstance(e, sp.MatrixBase):
+        raise ValueError(f"hessian() expects a scalar or column vector, got shape {e.shape}.")
+    return _DslMatrix(
+        dim, dim,
+        lambda i, j: _scalar_spatial_deriv(_scalar_spatial_deriv(e, i, mesh), j, mesh),
+    )
+
+
+def laplacian(expr):
+    """Spatial Laplacian `div(grad(expr))`: scalar for scalars, `(m, 1)` vector for vectors."""
+    e = _to_sympy(expr)
+    mesh = _infer_mesh_from_expr(e)
+    dim = mesh.dim
+    if isinstance(e, sp.MatrixBase) and e.cols == 1:
+        return _DslMatrix(
+            e.rows, 1,
+            lambda c, _: sum(_scalar_spatial_deriv(_scalar_spatial_deriv(e[c, 0], d, mesh), d, mesh) for d in range(dim)),
+        )
+    if isinstance(e, sp.MatrixBase):
+        raise ValueError(f"laplacian() expects a scalar or column vector, got shape {e.shape}.")
+    return sum(_scalar_spatial_deriv(_scalar_spatial_deriv(e, d, mesh), d, mesh) for d in range(dim))
+
+
+class _StopGrad(sp.Function):
+    """Differentiation barrier: evaluates to its argument in residuals, zero derivative in tangents."""
+
+    is_real = True
+
+    def _eval_derivative(self, s):
+        return sp.S.Zero
+
+
+def stop_grad(expr):
+    """Freeze `expr` during Gateaux / Jacobian differentiation while evaluating it normally at runtime."""
+    e = _to_sympy(expr)
+    if isinstance(e, sp.MatrixBase):
+        return _DslMatrix(e.rows, e.cols, lambda i, j: _StopGrad(e[i, j]))
+    if not hasattr(e, "free_symbols") or not e.free_symbols:
+        return e
+    return _StopGrad(e)
+
+
+def unwrap_stop_grad(expr):
+    """Replace `_StopGrad(arg)` with `arg` prior to CSE and C99 code generation."""
+    if not hasattr(expr, "has") or not expr.has(_StopGrad):
+        return expr
+    return expr.replace(_StopGrad, lambda arg: arg)
+
+
+def smooth_abs(x, eps: float = 1e-12):
+    """Smooth differentiable approximation `sqrt(x^2 + eps^2)` to `|x|`."""
+    ex = _to_sympy(x)
+    ep = _to_sympy(float(eps))
+    return sp.sqrt(ex * ex + ep * ep)
+
+
+def smooth_norm(vec, eps: float = 1e-12):
+    """Smooth differentiable Euclidean/Frobenius norm `sqrt(inner(v, v) + eps^2)`."""
+    ev = _to_sympy(vec)
+    ep = _to_sympy(float(eps))
+    if isinstance(ev, sp.MatrixBase):
+        sq = sum(ev[i, j] * ev[i, j] for i in range(ev.rows) for j in range(ev.cols))
+        return sp.sqrt(sq + ep * ep)
+    return sp.sqrt(ev * ev + ep * ep)
+
+
+def smooth_max(a, b, eps: float = 1e-12):
+    """Smooth differentiable approximation to `max(a, b)`."""
+    ea, eb = _to_sympy(a), _to_sympy(b)
+    return sp.Rational(1, 2) * (ea + eb + smooth_abs(ea - eb, eps=eps))
+
+
+def smooth_min(a, b, eps: float = 1e-12):
+    """Smooth differentiable approximation to `min(a, b)`."""
+    ea, eb = _to_sympy(a), _to_sympy(b)
+    return sp.Rational(1, 2) * (ea + eb - smooth_abs(ea - eb, eps=eps))
+
+
+def pos_part(x, eps: float = 1e-12):
+    """Smooth positive part `max(x, 0)`."""
+    ex = _to_sympy(x)
+    return sp.Rational(1, 2) * (ex + smooth_abs(ex, eps=eps))
+
+
 @dataclass(frozen=True)
 class Integral:
     """Single cell (`dx`), exterior facet (`ds`), or interior facet (`dS`) integral term."""
@@ -782,6 +1034,15 @@ class Form:
                     found[owner.count()] = owner
         return [found[k] for k in sorted(found.keys())]
 
+    def gp_states(self) -> List[GaussPointState]:
+        found: Dict[int, GaussPointState] = {}
+        for itg in self._integrals:
+            for s in itg.integrand.free_symbols:
+                owner = _SYMBOL_OWNER_MAP.get(s)
+                if isinstance(owner, GaussPointState):
+                    found[owner.count()] = owner
+        return [found[k] for k in sorted(found.keys())]
+
     def test_functions(self) -> List[TestFunction]:
         found: Dict[int, TestFunction] = {}
         for itg in self._integrals:
@@ -795,31 +1056,52 @@ class Form:
         """Deterministic SHA-256 signature independent of Python object memory addresses."""
         coeffs = self.coefficients()
         consts = self.constants()
+        states = self.gp_states()
         tests = self.test_functions()
         subs: Dict[sp.Symbol, sp.Symbol] = {}
+        dim = self.mesh.dim
 
         def _canon_field(f_obj: _FieldBase, tag_prefix: str, new_i: int):
-            for b_i, (vs_list, gs_list) in enumerate(zip(f_obj._block_val_syms, f_obj._block_grad_syms)):
+            for b_i, (vs_list, gs_list, hs_list) in enumerate(
+                zip(f_obj._block_val_syms, f_obj._block_grad_syms, f_obj._block_hess_syms)
+            ):
                 for ci, vs in enumerate(vs_list):
                     subs[vs] = sp.Symbol(f"{tag_prefix}{new_i}_b{b_i}_c{ci}", real=True)
                 for ci, gs in enumerate(gs_list):
                     for d, gsym in enumerate(gs):
                         subs[gsym] = sp.Symbol(f"G{tag_prefix}{new_i}_b{b_i}_c{ci}_d{d}", real=True)
+                for ci, hs in enumerate(hs_list):
+                    for d1 in range(dim):
+                        for d2 in range(d1, dim):
+                            subs[hs[d1][d2]] = sp.Symbol(f"H{tag_prefix}{new_i}_b{b_i}_c{ci}_d{d1}_{d2}", real=True)
             for side, stag in (("+", "P"), ("-", "M")):
-                for b_i, (vs_list, gs_list) in enumerate(
-                    zip(f_obj._block_val_syms_side[side], f_obj._block_grad_syms_side[side])
+                for b_i, (vs_list, gs_list, hs_list) in enumerate(
+                    zip(
+                        f_obj._block_val_syms_side[side],
+                        f_obj._block_grad_syms_side[side],
+                        f_obj._block_hess_syms_side[side],
+                    )
                 ):
                     for ci, vs in enumerate(vs_list):
                         subs[vs] = sp.Symbol(f"{tag_prefix}{stag}{new_i}_b{b_i}_c{ci}", real=True)
                     for ci, gs in enumerate(gs_list):
                         for d, gsym in enumerate(gs):
                             subs[gsym] = sp.Symbol(f"G{tag_prefix}{stag}{new_i}_b{b_i}_c{ci}_d{d}", real=True)
+                    for ci, hs in enumerate(hs_list):
+                        for d1 in range(dim):
+                            for d2 in range(d1, dim):
+                                subs[hs[d1][d2]] = sp.Symbol(
+                                    f"H{tag_prefix}{stag}{new_i}_b{b_i}_c{ci}_d{d1}_{d2}", real=True
+                                )
 
         for new_i, c in enumerate(coeffs):
             _canon_field(c, "C", new_i)
         for new_i, k in enumerate(consts):
             for ci, ks in enumerate(k._syms):
                 subs[ks] = sp.Symbol(f"K{new_i}_{ci}", real=True)
+        for new_i, st in enumerate(states):
+            for ci, ss in enumerate(st._syms):
+                subs[ss] = sp.Symbol(f"S{new_i}_off{st.offset}_{ci}", real=True)
         for new_i, t in enumerate(tests):
             _canon_field(t, "V", new_i)
 
@@ -909,15 +1191,18 @@ def derivative(form: Form, coefficient: Coefficient, argument: Union[TestFunctio
     if len(coefficient._block_val_syms) != len(argument._block_val_syms):
         raise ValueError("coefficient and argument must belong to matching FunctionSpaces.")
 
+    dim = form.mesh.dim
     new_integrals: List[Integral] = []
     for itg in form.integrals():
         expr = itg.integrand
         free = expr.free_symbols
         d_expr = sp.S.Zero
 
-        def _accum_pairs(c_vblocks, c_gblocks, a_vblocks, a_gblocks):
+        def _accum_pairs(c_vblocks, c_gblocks, c_hblocks, a_vblocks, a_gblocks, a_hblocks):
             nonlocal d_expr
-            for c_vals, c_grads, a_vals, a_grads in zip(c_vblocks, c_gblocks, a_vblocks, a_gblocks):
+            for c_vals, c_grads, c_hesses, a_vals, a_grads, a_hesses in zip(
+                c_vblocks, c_gblocks, c_hblocks, a_vblocks, a_gblocks, a_hblocks
+            ):
                 for cv, av in zip(c_vals, a_vals):
                     if cv in free:
                         d_expr += sp.diff(expr, cv) * av
@@ -925,19 +1210,29 @@ def derivative(form: Form, coefficient: Coefficient, argument: Union[TestFunctio
                     for cg, ag in zip(cg_tup, ag_tup):
                         if cg in free:
                             d_expr += sp.diff(expr, cg) * ag
+                for ch_mat, ah_mat in zip(c_hesses, a_hesses):
+                    for d1 in range(dim):
+                        for d2 in range(d1, dim):
+                            ch = ch_mat[d1][d2]
+                            if ch in free:
+                                d_expr += sp.diff(expr, ch) * ah_mat[d1][d2]
 
         _accum_pairs(
             coefficient._block_val_syms,
             coefficient._block_grad_syms,
+            coefficient._block_hess_syms,
             argument._block_val_syms,
             argument._block_grad_syms,
+            argument._block_hess_syms,
         )
         for side in ("+", "-"):
             _accum_pairs(
                 coefficient._block_val_syms_side[side],
                 coefficient._block_grad_syms_side[side],
+                coefficient._block_hess_syms_side[side],
                 argument._block_val_syms_side[side],
                 argument._block_grad_syms_side[side],
+                argument._block_hess_syms_side[side],
             )
 
         new_integrals.append(
