@@ -6,7 +6,7 @@ This document tracks planned work and future milestones for `SandboxApplication`
 
 ## 1. Pure BSD-3-Clause Native Pipeline (FEniCSx Retained as Optional Fallback)
 
-`SandboxApplication` now provides a **self-contained, pure BSD-3-Clause variational form compiler pipeline** with full v1 feature parity and zero dependency on `ufl`, `ffcx`, or `basix`, while retaining the `ffcx` backend intact as an optional fallback for legacy UFL scripts and FFCx-only extensions (`complex128`, `dS` DG, `RT1`/`N1curl`):
+`SandboxApplication` now provides a **self-contained, pure BSD-3-Clause variational form compiler pipeline** with **100% feature parity** across all v1 and Section 3 features and **20 Kratos geometries** — zero dependency on `ufl`, `ffcx`, or `basix` — while retaining the `ffcx` backend intact as an optional fallback for legacy UFL scripts:
 
 - [x] **Pure BSD pointwise variational compiler (`python_scripts/native_backend.py`) & upgraded `sympy_backend.py`**:
   - Supports all **8 Kratos geometries** (`Triangle2D3/2D6`, `Quadrilateral2D4/2D9`, `Tetrahedra3D4/3D10`, `Hexahedra3D8/3D27`).
@@ -57,15 +57,15 @@ Allow users to graduate any prototyped `SandboxForm` into permanent, zero-depend
 
 ## 5. Closing Remaining Pure-BSD Native Parity Gaps & Additional Geometries
 
-Bring `dsl.py` + `native_backend.py` + `reference_elements.py` to 100% parity with all Section 3 features currently handled by the optional `ffcx` fallback, and expand geometric coverage:
+All Section 3 features now run natively in `dsl.py` + `native_backend.py` + `reference_elements.py` with zero FEniCSx dependency, geometric coverage has been expanded from 8 to **20 Kratos geometries**, and `dsl.Form` exports directly in Kratos-classic `"sympy_gauss"` mode:
 
-- [ ] **Native BSD DG & interior facets (`dS`)**: add `jump`, `avg`, `u('+')` / `u('-')`, and paired interior facet (`dS`) compilation directly in `dsl.py` and `native_backend.py` (enabling pure-BSD SIPG, Nitsche, and CIP methods).
-- [ ] **Native BSD `complex128` forms**: support complex constants and expressions in `dsl.py` with real/imaginary block splitting in C99 codegen.
-- [ ] **Native BSD $H(\mathrm{div})$ (`RT1`) & $H(\mathrm{curl})$ (`N1curl`)**: implement Piola-mapped reference bases in `reference_elements.py` so mixed-orientation edge/face spaces run without Basix/FFCx.
-- [ ] **Additional Kratos geometries**:
-  - 1D curves (`Line2D2`, `Line2D3`, `Line3D2`, `Line3D3`), 3D prisms/wedges (`Prism3D6`, `Prism3D15`), and pyramids (`Pyramid3D5`, `Pyramid3D13`).
-  - **Embedded manifolds / shells / membranes** (`Triangle3D3`, `Triangle3D6`, `Quadrilateral3D4`, `Quadrilateral3D9` in $\mathbb{R}^3$, where $g_{\text{dim}} = 3 > t_{\text{dim}} = 2$ and surface covariant metric tensors / tangential gradients are required).
-- [ ] **Direct `dsl.Form` export in `"sympy_gauss"` mode**: extend `cpp_exporter.py` so `form.export_cpp(..., mode="sympy_gauss")` works directly from `dsl.Form` (in addition to `SymPyFormSpec` and `mode="kernel"`).
+- [x] **Native BSD DG & interior facets (`dS`)**: added `family="DG"` (including `DG0`), `restrict`, `avg`, `jump`, `dS`, `u('+')` / `u('-')`, `InteriorFacetQuadratureTable` (`reference_elements.py`), and paired `interior_facet` C99 codegen in `native_backend.py` (verified on pure-BSD DG2 SIPG Poisson in `test_native_dg_sipg_interior_facets_dS` to `< 1e-10` with `ufl`/`ffcx`/`basix` blocked).
+- [x] **Native BSD `complex128` forms**: added complex literals, `conj`, sesquilinear `inner`, interleaved `(re, im)` variable/constant packing, and real/imaginary split C99 codegen (without `<complex.h>`) in `dsl.py` and `native_backend.py` (verified on complex Helmholtz with absorbing Robin `ds(1)` in `test_native_complex128_helmholtz_absorbing_robin` to `< 1e-11`).
+- [x] **Native BSD $H(\mathrm{div})$ (`RT1`) & $H(\mathrm{curl})$ (`N1curl`)**: added `family="RT"|"N1curl"`, `curl`, contravariant/covariant Piola reference bases in `reference_elements.py`, and physical Piola mapping + automatic edge orientation transforms in `native_backend.py` (verified in `test_native_hdiv_rt1_and_hcurl_n1curl_mixed_orientation` to `< 1e-11`).
+- [x] **Additional Kratos geometries (12 new geometries → 20 total)**:
+  - Registered C++ prototypes (`sandbox_application.h/.cpp`, `kernel_registry.cpp`) and pure-BSD reference bases/quadratures (`geometry_maps.py`, `reference_elements.py`) for 1D curves (`Line2D2`, `Line2D3`, `Line3D2`, `Line3D3` + `Point2D1N`/`Point3D1N` conditions), 3D prisms (`Prism3D6`, `Prism3D15`), 3D pyramids (`Pyramid3D5`, `Pyramid3D13`), and 3D embedded manifolds (`Triangle3D3`, `Triangle3D6`, `Quadrilateral3D4`, `Quadrilateral3D9` + `Line3D2N`/`Line3D3N` conditions).
+  - Generalized `native_backend.py` with unified first-fundamental-form manifold Jacobians ($\mathbf{g} = \mathbf{J}^T \mathbf{J}$, $d\Omega = \sqrt{\det\mathbf{g}}$, tangential gradients $\mathbf{J}\mathbf{g}^{-1}$, and universal Nanson co-normal boundary integrals for $1 \le t_{\text{dim}} \le g_{\text{dim}} \le 3$), verified across all 12 geometries in `test_native_dsl.py` (1D curves + Neumann, 3D prisms & 6-pyramid cube meshes, and 3D tilted-surface Laplace–Beltrami + Neumann to `< 1e-10`).
+- [x] **Direct `dsl.Form` export in `"sympy_gauss"` mode**: added `_generate_dsl_gauss_point_bodies` in `cpp_exporter.py` and wired `dsl.Form` into both `form.export_cpp(..., mode="sympy_gauss")` and `SandboxForm.export_templated_cpp(..., mode="sympy_gauss")` (compiled against `KratosCore` and verified to `< 1e-12` against runtime `SandboxElement` for single nonlinear `Quadrilateral2D4` and templated 2D/3D elasticity in `test_cpp_exporter.py`).
 
 ---
 

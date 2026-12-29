@@ -13,17 +13,18 @@ Traditionally, new formulations in Kratos are generated offline via SymPy script
 ## Features
 
 - **Runtime JIT variational-form compilation (no Kratos rebuild)**
-  - *Primary pure BSD-3-Clause backend (`native` + `dsl.py`)*: pointwise variational compiler with SymPy CSE + C99 quadrature-loop codegen covering all 8 geometries, scalar/vector/mixed & Taylor–Hood spaces, nonlinear Gateaux `dsl.derivative`, `dx` + tagged `ds(tag)` + `FacetNormal` + `CellDiameter`, previous buffer steps, non-historical nodal data, `ProcessInfo`/`Properties` constants, and pre-SymPy SHA-256 caching — **zero dependency on FEniCSx**.
-  - *Optional FEniCSx fallback backend (`ffcx`)*: compiles full **UFL** forms via **FFCx** and **Basix**, also supporting `complex128` frequency-domain forms, DG interior facets (`dS`), and $H(\mathrm{div})$ (`RT1`) / $H(\mathrm{curl})$ (`N1curl`) spaces.
-  - *Declarative BSD SymPy spec (`sympy`)*: `SymPyFormSpec` delegates to the pointwise native compiler (all 8 geometries) and supports Kratos-classic `export_cpp(..., mode="sympy_gauss")`.
+  - *Primary pure BSD-3-Clause backend (`native` + `dsl.py`)*: pointwise variational compiler with SymPy CSE + C99 quadrature-loop codegen covering **all 20 Kratos geometries** (1D curves, 2D/3D volumes, prisms, pyramids, and 3D embedded surfaces), scalar/vector/mixed & Taylor–Hood spaces, DG interior facets (`dS`, `jump`/`avg`), `complex128` frequency-domain forms, $H(\mathrm{div})$ (`RT1`) & $H(\mathrm{curl})$ (`N1curl`) Piola spaces, nonlinear Gateaux `dsl.derivative`, `dx` + tagged `ds(tag)` + `FacetNormal` + `CellDiameter`, previous buffer steps, non-historical nodal data, `ProcessInfo`/`Properties` constants, and pre-SymPy SHA-256 caching — **zero dependency on FEniCSx**.
+  - *Optional FEniCSx fallback backend (`ffcx`)*: compiles legacy **UFL** forms via **FFCx** and **Basix** across the 8 core volume geometries.
+  - *Declarative BSD SymPy spec (`sympy`)*: `SymPyFormSpec` delegates to the pointwise native compiler and supports Kratos-classic `export_cpp(..., mode="sympy_gauss")`.
   - *Reference backend (`reference_backend.py`)*: pure BSD NumPy single-element evaluator (`reference_elements.py`, zero Basix dependency) for unit-test cross-verification.
-- **8 isoparametric Lagrange cell geometries + 6 boundary geometries**
+- **20 Kratos cell geometries + 10 boundary condition geometries**
+  - 1D curves in 2D/3D: `Line2D2`, `Line2D3`, `Line3D2`, `Line3D3` (tangent/arc-length metric, `Point2D1N`/`Point3D1N` boundary conditions)
   - 2D simplices & quads: `Triangle2D3` (P1), `Triangle2D6` (P2), `Quadrilateral2D4` (Q1), `Quadrilateral2D9` (Q2)
-  - 3D simplices & hexes: `Tetrahedra3D4` (P1), `Tetrahedra3D10` (P2), `Hexahedra3D8` (Q1), `Hexahedra3D27` (Q2)
-  - Matching exterior facet conditions: `Line2D2`, `Line2D3`, `Triangle3D3`, `Triangle3D6`, `Quadrilateral3D4`, `Quadrilateral3D9`
-  - Verified two-way **Basix ↔ Kratos** node and facet permutation tables (`geometry_maps.py`, tested across all 8 geometries to `1e-12`).
+  - 3D embedded surfaces / manifolds: `Triangle3D3`, `Triangle3D6`, `Quadrilateral3D4`, `Quadrilateral3D9` (first-fundamental-form metric $\mathbf{g} = \mathbf{J}^T\mathbf{J}$, tangential gradients, Laplace–Beltrami, co-normal `ds` via `Line3D2N`/`Line3D3N`)
+  - 3D volumes: `Tetrahedra3D4` (P1), `Tetrahedra3D10` (P2), `Hexahedra3D8` (Q1), `Hexahedra3D27` (Q2), `Prism3D6`, `Prism3D15`, `Pyramid3D5`, `Pyramid3D13`
+  - Verified two-way **Basix ↔ Kratos** node and facet permutation tables (`geometry_maps.py`, tested across all core and extended geometries to `1e-12`).
 - **Spaces, integrals, and nonlinearities**
-  - $H^1$ Lagrange (P1/P2, Q1/Q2), discontinuous Galerkin (`DG` / `DG0`–`DG2`), equal-order mixed spaces (P1–P1 with PSPG/SUPG), **mixed-order Taylor–Hood** spaces (P2–P1, Q2–Q1), **$H(\mathrm{div})$ (`RT1`) & $H(\mathrm{curl})$ (`N1curl`)** Piola spaces with automatic edge orientation transforms, and **`complex128` frequency-domain forms** mapped to Kratos's real $2 \times 2$ block system.
+  - $H^1$ Lagrange (P1/P2, Q1/Q2), discontinuous Galerkin (`DG` / `DG0`–`DG2`), equal-order mixed spaces (P1–P1 with PSPG/SUPG), **mixed-order Taylor–Hood** spaces (P2–P1, Q2–Q1), **$H(\mathrm{div})$ (`RT1`) & $H(\mathrm{curl})$ (`N1curl`)** Piola spaces with automatic edge orientation transforms, and **`complex128` frequency-domain forms** mapped to Kratos's real $2 \times 2$ block system — all available natively in pure BSD-3-Clause `dsl` as well as in the optional FFCx fallback.
   - Automatic consistent tangent linearization (`dsl.derivative` / `ufl.derivative`) with configurable quadrature degree (`metadata={"quadrature_degree": q}`).
   - Cell (`dx`), tagged exterior facet (`ds`, `ds(tag)`), and paired **interior facet (`dS`)** integrals supporting Neumann, Robin, Nitsche, SIPG jump/average operators, and `FacetNormal`.
   - Per-element **Gauss-point history buffers (`SandboxElementState`)** and optional cloned Kratos **`ConstitutiveLaw`** hooks passed through `custom_data`, with `InitializeSolutionStep` / `FinalizeSolutionStep` commit lifecycle and restart serialization.
@@ -45,9 +46,9 @@ Traditionally, new formulations in Kratos are generated offline via SymPy script
   - Full Kratos `StreamSerializer` / `FileSerializer` restart via `SANDBOX_KERNEL_KEY` fallback resolution even when integer `SANDBOX_KERNEL_ID` changes across runs.
 - **Standalone C++ export ("baking" to permanent Kratos code)**
   - `form.export_cpp(out_dir, "MyElement", mode="kernel")` emits zero-dependency Kratos C++20 `Element` & `Condition` `.h`/`.cpp` files (sanitized kernels in an anonymous namespace, zero `ufcx.h`, zero `SandboxApplication`), `registration_snippet.inc`, `CMakeLists.txt`, and a standalone Google Test.
-  - `form.export_cpp(..., mode="sympy_gauss")` emits pure BSD Kratos-classic symbolic Gauss-point loops (`ComputeGaussPointLHSContribution` / `ComputeGaussPointRHSContribution`).
-  - `SandboxForm.export_templated_cpp(forms, ...)` emits a multi-geometry templated `MyElement<TDim, TNumNodes>` class with explicit instantiations.
-- **Verified test suite**: **8 C++ Google Tests** (`KratosSandboxCoreTest`, FEniCS-free) and **41 Python `KratosUnittest` tests** across 16 test modules (including zero-FEniCSx guard tests, all 8 geometries, MMS orders, FD tangent checks, mixed-order Taylor–Hood, DG2 SIPG, `RT1`/`N1curl`, `complex128` Helmholtz, Gauss-point state/CL hooks, standalone C++ compile-and-run export tests, `SandboxAnalysis`, batch evaluator, MPI cache, and live comparisons against `LaplacianElement2D3N`, `SmallDisplacementElement2D3N`, and `SymbolicStokes2D3N`).
+  - `form.export_cpp(..., mode="sympy_gauss")` emits pure BSD Kratos-classic symbolic Gauss-point loops (`ComputeGaussPointLHSContribution` / `ComputeGaussPointRHSContribution`) directly from both `dsl.Form` and `SymPyFormSpec`.
+  - `SandboxForm.export_templated_cpp(forms, ...)` emits a multi-geometry templated `MyElement<TDim, TNumNodes>` class with explicit instantiations in both `"kernel"` and `"sympy_gauss"` modes.
+- **Verified test suite**: **8 C++ Google Tests** (`KratosSandboxCoreTest`, FEniCS-free) and **49 Python `KratosUnittest` tests** across 16 test modules (including blocked-`sys.modules` zero-FEniCSx tests across all 20 geometries, MMS orders, FD tangent checks, mixed-order Taylor–Hood, pure-BSD & FFCx DG2 SIPG, `RT1`/`N1curl`, `complex128` Helmholtz, Gauss-point state/CL hooks, standalone C++ compile-and-run export tests, `SandboxAnalysis`, batch evaluator, MPI cache, and live comparisons against `LaplacianElement2D3N`, `SmallDisplacementElement2D3N`, and `SymbolicStokes2D3N`).
 
 ---
 
@@ -57,32 +58,44 @@ Traditionally, new formulations in Kratos are generated offline via SymPy script
 
 | Backend | Optional Python deps | Dependency license | Supported features | Use case |
 | :--- | :--- | :--- | :--- | :--- |
-| `native` (`dsl.py`, auto for `dsl.Form`) | `sympy`, `numpy` | **BSD-3-Clause** | All 8 geometries, scalar/vector/mixed & Taylor–Hood (P2–P1, Q2–Q1), `dsl.derivative`, `dx` + `ds(tag)` + `FacetNormal` + `CellDiameter`, buffer steps, non-historical data, `export_cpp` | **Primary pure-BSD workflow (no FEniCSx required)** |
-| `sympy` (auto for `SymPyFormSpec`) | `sympy`, `numpy` | **BSD-3-Clause** | All 8 geometries, scalar & vector cell integrals, `export_cpp(mode="sympy_gauss")` | Declarative Gauss-point specs & Kratos-classic symbolic export |
-| `ffcx` (optional fallback, auto for `ufl.Form`) | `fenics-ufl`, `fenics-ffcx`, `fenics-basix` | LGPL-3.0-or-later (`ufl`/`ffcx`), MIT (`basix`); generated C is public domain | All 8 geometries, UFL forms, DG + `dS`, `RT1`/`N1curl`, `complex128` frequency-domain forms | Optional FEniCSx/UFL compatibility & extended spaces |
-| `reference` (tests) | `numpy` | **BSD-3-Clause** | Single-element Poisson reference tensors across all 8 geometries (pure BSD, zero Basix) | Automated kernel verification |
+| `native` (`dsl.py`, auto for `dsl.Form`) | `sympy`, `numpy` | **BSD-3-Clause** | **All 20 geometries** (1D curves, 2D/3D volumes, prisms, pyramids, 3D manifolds), scalar/vector/mixed & Taylor–Hood, DG + `dS`, `RT1`/`N1curl`, `complex128`, `dsl.derivative`, `dx`/`ds(tag)`/`dS`, buffer steps, non-historical data, `export_cpp` (`kernel` & `sympy_gauss`) | **Primary pure-BSD workflow (100% parity, zero FEniCSx required)** |
+| `sympy` (auto for `SymPyFormSpec`) | `sympy`, `numpy` | **BSD-3-Clause** | 8 core geometries, scalar & vector cell integrals, `export_cpp(mode="sympy_gauss")` | Declarative Gauss-point specs & Kratos-classic symbolic export |
+| `ffcx` (optional fallback, auto for `ufl.Form`) | `fenics-ufl`, `fenics-ffcx`, `fenics-basix` | LGPL-3.0-or-later (`ufl`/`ffcx`), MIT (`basix`); generated C is public domain | 8 core geometries, UFL forms, DG + `dS`, `RT1`/`N1curl`, `complex128` frequency-domain forms | Optional FEniCSx/UFL compatibility |
+| `reference` (tests) | `numpy` | **BSD-3-Clause** | Single-element Poisson reference tensors across the 8 core geometries (pure BSD, zero Basix) | Automated kernel verification |
 
 ### Supported Geometries and Registered Prototypes
 
-| Kratos Geometry | Dim | Degree | Nodes | Registered Element Prototype | Boundary Geometry | Registered Condition Prototype |
+| Kratos Geometry | gDim / tDim | Degree | Nodes | Registered Element Prototype | Boundary Geometry | Registered Condition Prototype |
 | :--- | :---: | :---: | :---: | :--- | :--- | :--- |
-| `Triangle2D3` | 2 | 1 | 3 | `SandboxElement2D3N` | `Line2D2` | `SandboxCondition2D2N` |
-| `Triangle2D6` | 2 | 2 | 6 | `SandboxElement2D6N` | `Line2D3` | `SandboxCondition2D3N` |
-| `Quadrilateral2D4` | 2 | 1 | 4 | `SandboxElement2D4N` | `Line2D2` | `SandboxCondition2D2N` |
-| `Quadrilateral2D9` | 2 | 2 | 9 | `SandboxElement2D9N` | `Line2D3` | `SandboxCondition2D3N` |
-| `Tetrahedra3D4` | 3 | 1 | 4 | `SandboxElement3D4N` | `Triangle3D3` | `SandboxCondition3D3N` |
-| `Tetrahedra3D10` | 3 | 2 | 10 | `SandboxElement3D10N` | `Triangle3D6` | `SandboxCondition3D6N` |
-| `Hexahedra3D8` | 3 | 1 | 8 | `SandboxElement3D8N` | `Quadrilateral3D4` | `SandboxCondition3D4N` |
-| `Hexahedra3D27` | 3 | 2 | 27 | `SandboxElement3D27N` | `Quadrilateral3D9` | `SandboxCondition3D9N` |
+| `Line2D2` | 2 / 1 | 1 | 2 | `SandboxElementLine2D2N` | `Point2D` | `SandboxConditionPoint2D1N` |
+| `Line2D3` | 2 / 1 | 2 | 3 | `SandboxElementLine2D3N` | `Point2D` | `SandboxConditionPoint2D1N` |
+| `Line3D2` | 3 / 1 | 1 | 2 | `SandboxElementLine3D2N` | `Point3D` | `SandboxConditionPoint3D1N` |
+| `Line3D3` | 3 / 1 | 2 | 3 | `SandboxElementLine3D3N` | `Point3D` | `SandboxConditionPoint3D1N` |
+| `Triangle2D3` | 2 / 2 | 1 | 3 | `SandboxElement2D3N` | `Line2D2` | `SandboxCondition2D2N` |
+| `Triangle2D6` | 2 / 2 | 2 | 6 | `SandboxElement2D6N` | `Line2D3` | `SandboxCondition2D3N` |
+| `Quadrilateral2D4` | 2 / 2 | 1 | 4 | `SandboxElement2D4N` | `Line2D2` | `SandboxCondition2D2N` |
+| `Quadrilateral2D9` | 2 / 2 | 2 | 9 | `SandboxElement2D9N` | `Line2D3` | `SandboxCondition2D3N` |
+| `Triangle3D3` | 3 / 2 | 1 | 3 | `SandboxElementTriangle3D3N` | `Line3D2` | `SandboxConditionLine3D2N` |
+| `Triangle3D6` | 3 / 2 | 2 | 6 | `SandboxElementTriangle3D6N` | `Line3D3` | `SandboxConditionLine3D3N` |
+| `Quadrilateral3D4` | 3 / 2 | 1 | 4 | `SandboxElementQuad3D4N` | `Line3D2` | `SandboxConditionLine3D2N` |
+| `Quadrilateral3D9` | 3 / 2 | 2 | 9 | `SandboxElementQuad3D9N` | `Line3D3` | `SandboxConditionLine3D3N` |
+| `Tetrahedra3D4` | 3 / 3 | 1 | 4 | `SandboxElement3D4N` | `Triangle3D3` | `SandboxCondition3D3N` |
+| `Tetrahedra3D10` | 3 / 3 | 2 | 10 | `SandboxElement3D10N` | `Triangle3D6` | `SandboxCondition3D6N` |
+| `Prism3D6` | 3 / 3 | 1 | 6 | `SandboxElementPrism3D6N` | `Triangle3D3` | `SandboxCondition3D3N` |
+| `Prism3D15` | 3 / 3 | 2 | 15 | `SandboxElementPrism3D15N` | `Triangle3D6` | `SandboxCondition3D6N` |
+| `Pyramid3D5` | 3 / 3 | 1 | 5 | `SandboxElementPyramid3D5N` | `Quadrilateral3D4` | `SandboxCondition3D4N` |
+| `Pyramid3D13` | 3 / 3 | 2 | 13 | `SandboxElementPyramid3D13N` | `Quadrilateral3D9` | `SandboxCondition3D9N` |
+| `Hexahedra3D8` | 3 / 3 | 1 | 8 | `SandboxElement3D8N` | `Quadrilateral3D4` | `SandboxCondition3D4N` |
+| `Hexahedra3D27` | 3 / 3 | 2 | 27 | `SandboxElement3D27N` | `Quadrilateral3D9` | `SandboxCondition3D9N` |
 
 ### Capability Matrix & Scope
 
 | Capability | Status |
 | :--- | :--- |
-| **Pure-BSD native pipeline** | `dsl.py` + `native_backend.py` + `reference_elements.py` (all 8 geometries, mixed & Taylor–Hood, `dx`/`ds(tag)`, nonlinear, transient, zero FEniCSx) |
-| **Optional FEniCSx fallback** | `ffcx_backend.py` retained for `ufl.Form`, DG (`dS`), $H(\mathrm{div})$ `RT1`, $H(\mathrm{curl})$ `N1curl`, `complex128` frequency-domain spaces |
+| **Pure-BSD native pipeline** | `dsl.py` + `native_backend.py` + `reference_elements.py` (all 20 geometries, mixed & Taylor–Hood, DG `dS`, `RT1`/`N1curl`, `complex128`, `dx`/`ds(tag)`/`dS`, nonlinear, transient, zero FEniCSx) |
+| **Optional FEniCSx fallback** | `ffcx_backend.py` retained for legacy `ufl.Form` compatibility |
 | **Material / GP state** | Per-element `SandboxElementState` trial/committed history buffers + cloned Kratos `ConstitutiveLaw` vector via `custom_data` |
-| **Standalone C++ export** | `export_cpp` (`"kernel"` and Kratos-classic `"sympy_gauss"` modes) + multi-geometry `export_templated_cpp<TDim, TNumNodes>` |
+| **Standalone C++ export** | `export_cpp` (`"kernel"` and Kratos-classic `"sympy_gauss"` from both `dsl.Form` and `SymPyFormSpec`) + multi-geometry `export_templated_cpp<TDim, TNumNodes>` |
 | **Sign convention** | Kratos residual-based Newton–Raphson: `LHS = +dF/du`, `RHS = -F(u)` (complex128: `[[Re J, -Im J], [Im J, Re J]]`, `[-Re F, -Im F]`) |
 | **Parallelism** | Lock-free OpenMP assembly & batched chunk evaluation; MPI rank-0 compile + `DataCommunicator::Barrier()` |
 | **Restart** | `StreamSerializer` and `FileSerializer` for `SandboxElement` (including GP state & DOF transforms) and `SandboxCondition` (exterior & interior facets) |

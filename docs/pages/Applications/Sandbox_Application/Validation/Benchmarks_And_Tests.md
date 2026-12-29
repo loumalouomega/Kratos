@@ -3,7 +3,7 @@ title: Benchmarks and Test Suite Reference
 keywords: benchmarks, performance, mms, convergence, verification, tests, gtest, unittest, native, bsd, cpp_exporter
 tags: [sandbox, validation, benchmarks, tests, SandboxApplication]
 sidebar: sandbox_application
-summary: Verification matrix (8 C++ GTests + 41 Python tests across 16 modules) and performance benchmarks comparing Native BSD, FFCx, and native Kratos elements.
+summary: Verification matrix (8 C++ GTests + 49 Python tests across 16 modules) and performance benchmarks comparing Native BSD, FFCx, and native Kratos elements.
 ---
 
 ## 1. Performance Benchmarks
@@ -33,7 +33,7 @@ Because both the pure-BSD pointwise C99 compiler and the optional FFCx backend e
 | `SandboxElement_GaussPointStateLifecycleAndSerialization` | `SandboxElementState` trial/commit lifecycle and `StreamSerializer` persistence. |
 | `SandboxElement_DofTransformSignAndPerm` | `SetDofTransform` sign & permutation scattering for $H(\mathrm{div})$ / $H(\mathrm{curl})$ DOFs (`1e-12`). |
 
-### Python `KratosUnittest` Suite (`test_SandboxApplication.py` — 41 tests across 16 modules)
+### Python `KratosUnittest` Suite (`test_SandboxApplication.py` — 49 tests across 16 modules)
 
 | Module | Count | Verification Criteria |
 | :--- | :---: | :--- |
@@ -51,5 +51,5 @@ Because both the pure-BSD pointwise C99 compiler and the optional FFCx backend e
 | `test_sympy_backend.py` | 2 | Pure BSD `SymPyFormSpec` backend matches `LaplacianElement2D3N` and `SmallDisplacementElement2D3N` (`< 1e-10`). |
 | `test_sandbox_analysis.py` | 1 | `SandboxAnalysis` (`AnalysisStage`) + `SandboxSolver` driven by `ProjectParameters.json`. |
 | `test_extended_spaces.py` | 6 | Mixed-order Taylor–Hood P2–P1 & Q2–Q1 Stokes, Gauss-point `SandboxElementState` & `ConstitutiveLaw` hook, DG2 SIPG interior facets (`dS`), $H(\mathrm{div})$ `RT1` & $H(\mathrm{curl})$ `N1curl` orientation transforms, and `complex128` Helmholtz with absorbing Robin BC. |
-| `test_cpp_exporter.py` | 3 | Standalone C++20 compilation & execution against `KratosCore` for `export_cpp(mode="kernel")`, `export_cpp(mode="sympy_gauss")`, and `export_templated_cpp<TDim, TNumNodes>` (`< 1e-11` match vs runtime `SandboxElement`/`SandboxCondition`). |
-| `test_native_dsl.py` | 6 | Pure BSD-3-Clause `dsl` + `native_backend`: blocked-`sys.modules` zero-FEniCSx guard, all 8 geometries vs exact/reference (`1e-12`), 3D Neo-Hookean `Tetrahedra3D10` FD tangent (`< 1e-6`) + quadratic Newton, BDF2 + non-historical + tagged `ds(tag)` Robin, PSPG & Taylor–Hood P2–P1 Stokes, pre-SymPy warm cache + `export_cpp`. |
+| `test_cpp_exporter.py` | 4 | Standalone C++20 compilation & execution against `KratosCore` for `export_cpp(mode="kernel")`, `export_cpp(mode="sympy_gauss")` (both `SymPyFormSpec` and `dsl.Form`), and `export_templated_cpp<TDim, TNumNodes>` (`< 1e-12` match vs runtime `SandboxElement`/`SandboxCondition`). |
+| `test_native_dsl.py` | 13 | Pure BSD-3-Clause `dsl` + `native_backend` (blocking `ufl`/`ffcx`/`basix`): zero-FEniCSx guard, all 8 core geometries (`1e-12`), 3D Neo-Hookean `Tetrahedra3D10`, BDF2 + `ds(tag)` Robin, PSPG & Taylor–Hood P2–P1 Stokes, DG2 SIPG `dS` (`< 1e-10`), `complex128` Helmholtz (`< 1e-11`), `RT1` & `N1curl` mixed-orientation (`< 1e-11`), and all 12 extended geometries (1D curves, 3D prisms & pyramids, 3D embedded surface Laplace–Beltrami to `< 1e-10`). |

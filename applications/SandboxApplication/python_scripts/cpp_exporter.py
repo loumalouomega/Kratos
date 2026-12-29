@@ -1706,18 +1706,501 @@ def _generate_sympy_gauss_point_bodies(sympy_spec) -> Tuple[str, str, str, str, 
     return "\n    ".join(struct_fields), "\n".join(unpack_lines), lhs_body, rhs_body, export_meta
 
 
+def _select_kratos_gauss_method(degree: int, metadata: Optional[Dict[str, Any]] = None) -> str:
+    """Choose a Kratos GeometryData::IntegrationMethod sufficient for polynomial degree/metadata."""
+    qdeg = int((metadata or {}).get("quadrature_degree", 2 * degree + 1))
+    if qdeg <= 2:
+        return "GI_GAUSS_2"
+    if qdeg <= 4:
+        return "GI_GAUSS_3"
+    return "GI_GAUSS_4"
+
+
+def _generate_dsl_gauss_point_bodies(
+    dsl_form,
+    unknown,
+    variables: Dict[Any, Any],
+    constants: Optional[Dict[Any, Any]] = None,
+    metadata: Optional[Dict[str, Any]] = None,
+) -> Tuple[str, str, str, str, Dict[str, Any]]:
+    """Differentiate a pure-BSD `dsl.Form` at a generic Kratos Gauss point `(rN, rDN_DX, Weight)`.
+
+    Uses pointwise variational differentiation `(r0, r1)` and `(K00, K01, K10, K11)` + SymPy CSE,
+    producing compact, idiomatic Kratos C++ `ComputeGaussPointLHSContribution` and
+    `ComputeGaussPointRHSContribution` bodies matching `SandboxElement` to machine precision.
+    """
+    import sympy as sp
+    from .dsl import Form
+    from .native_backend import _parse_var_spec, _split_kratos_var_components
+
+    if not isinstance(dsl_form, Form):
+        raise TypeError("_generate_dsl_gauss_point_bodies expects a dsl.Form.")
+
+    integrals = dsl_form.integrals()
+    if not integrals:
+        raise ValueError("Cannot export an empty dsl.Form.")
+    non_cell = [itg.integral_type for itg in integrals if itg.integral_type != "cell"]
+    if non_cell:
+        raise ValueError(
+            f"mode='sympy_gauss' supports cell (dx) integrals only; found {sorted(set(non_cell))}. "
+            "Use mode='kernel' for forms with ds/dS boundary or interior facet integrals."
+        )
+
+    mesh = dsl_form.mesh
+    spec = mesh.spec
+    dim = spec.dim
+    n_nodes = spec.num_nodes
+
+    tests = dsl_form.test_functions()
+    if len(tests) != 1:
+        raise ValueError(f"Expected exactly 1 dsl.TestFunction in form, found {len(tests)}.")
+    test_fn = tests[0]
+
+    ordered_coeffs = dsl_form.coefficients()
+    ordered_consts = dsl_form.constants()
+    constants = constants or {}
+
+    if unknown not in variables:
+        raise ValueError("The `unknown` dsl.Coefficient must be present in `variables`.")
+
+    u_blocks = unknown.space.blocks
+    for blk in u_blocks:
+        if blk.is_piola or blk.geometry_name != spec.kratos_name:
+            raise ValueError(
+                f"mode='sympy_gauss' requires equal-order Lagrange spaces matching mesh geometry "
+                f"'{spec.kratos_name}' (got family='{blk.family}', geometry='{blk.geometry_name}'). "
+                "Use mode='kernel' for mixed-order or Piola H(div)/H(curl) forms."
+            )
+    for coeff in ordered_coeffs:
+        for blk in coeff.space.blocks:
+            if blk.is_piola or blk.geometry_name != spec.kratos_name:
+                raise ValueError(
+                    f"mode='sympy_gauss' requires equal-order Lagrange coefficient spaces matching "
+                    f"'{spec.kratos_name}'. Use mode='kernel' instead."
+                )
+
+    # Sum cell integrands
+    integrand = sp.S.Zero
+    for itg in integrals:
+        integrand = integrand + itg.integrand
+
+    # Build unknown DOF layout (interleaved per node, matching Kratos conventions)
+    _, raw_u_vars, _ = _parse_var_spec(variables[unknown])
+    per_block_u_vars = [raw_u_vars] if len(u_blocks) == 1 else list(raw_u_vars)
+    dof_vars: List[Any] = []
+    block_slot_starts: List[int] = []
+    for blk, kvar in zip(u_blocks, per_block_u_vars):
+        block_slot_starts.append(len(dof_vars))
+        dof_vars.extend(_split_kratos_var_components(kvar, blk.value_size, is_complex=False))
+    n_per_node = len(dof_vars)
+    ndof = n_nodes * n_per_node
+
+    # Flatten pointwise test & unknown components
+    v_comps = []
+    u_comps = []
+    for b_idx, blk in enumerate(u_blocks):
+        s0 = block_slot_starts[b_idx]
+        for c_idx in range(blk.value_size):
+            v_comps.append((s0 + c_idx, test_fn._block_val_syms[b_idx][c_idx], test_fn._block_grad_syms[b_idx][c_idx]))
+            u_comps.append((s0 + c_idx, unknown._block_val_syms[b_idx][c_idx], unknown._block_grad_syms[b_idx][c_idx]))
+    M = len(v_comps)
+
+    # Pointwise variational differentiation
+    free = integrand.free_symbols
+    r0 = [sp.diff(integrand, v_comps[i][1]) if v_comps[i][1] in free else sp.S.Zero for i in range(M)]
+    r1 = [
+        [sp.diff(integrand, v_comps[i][2][d]) if v_comps[i][2][d] in free else sp.S.Zero for d in range(dim)]
+        for i in range(M)
+    ]
+    K00 = [[sp.S.Zero for _ in range(M)] for _ in range(M)]
+    K01 = [[[sp.S.Zero for _ in range(dim)] for _ in range(M)] for _ in range(M)]
+    K10 = [[[sp.S.Zero for _ in range(M)] for _ in range(dim)] for _ in range(M)]
+    K11 = [[[[sp.S.Zero for _ in range(dim)] for _ in range(M)] for _ in range(dim)] for _ in range(M)]
+
+    for i in range(M):
+        if r0[i] != 0:
+            f0 = r0[i].free_symbols
+            for j in range(M):
+                if u_comps[j][1] in f0:
+                    K00[i][j] = sp.diff(r0[i], u_comps[j][1])
+                for d2 in range(dim):
+                    if u_comps[j][2][d2] in f0:
+                        K01[i][j][d2] = sp.diff(r0[i], u_comps[j][2][d2])
+        for d1 in range(dim):
+            if r1[i][d1] != 0:
+                f1 = r1[i][d1].free_symbols
+                for j in range(M):
+                    if u_comps[j][1] in f1:
+                        K10[i][d1][j] = sp.diff(r1[i][d1], u_comps[j][1])
+                    for d2 in range(dim):
+                        if u_comps[j][2][d2] in f1:
+                            K11[i][d1][j][d2] = sp.diff(r1[i][d1], u_comps[j][2][d2])
+
+    # Build ElementData struct, UnpackElementData body, and symbol substitution map
+    import KratosMultiphysics.SandboxApplication as Sandbox
+
+    struct_fields: List[str] = []
+    unpack_lines: List[str] = []
+    c_subs: Dict[sp.Symbol, sp.Expr] = {}
+
+    needs_x_any = any(mesh._x_syms[d] in free for d in range(dim))
+    needs_h_any = mesh._h_sym in free
+    if needs_x_any:
+        struct_fields.append(f"std::array<double, {3 * n_nodes}> coords{{}};")
+        unpack_lines.append(f"    for (std::size_t a = 0; a < {n_nodes}; ++a) {{")
+        unpack_lines.append("        const auto& r_x0 = rGeometry[a].GetInitialPosition();")
+        unpack_lines.append("        rData.coords[3 * a + 0] = r_x0[0];")
+        unpack_lines.append("        rData.coords[3 * a + 1] = r_x0[1];")
+        unpack_lines.append("        rData.coords[3 * a + 2] = r_x0[2];")
+        unpack_lines.append("    }")
+        for d in range(dim):
+            c_subs[mesh._x_syms[d]] = sp.Symbol(f"xq[{d}]", real=True)
+    if needs_h_any:
+        struct_fields.append("double h_cell = 0.0;")
+        unpack_lines.append("    double max_d2 = 0.0;")
+        unpack_lines.append(f"    for (std::size_t va = 0; va < {spec.num_vertices}; ++va) {{")
+        unpack_lines.append(f"        for (std::size_t vb = va + 1; vb < {spec.num_vertices}; ++vb) {{")
+        unpack_lines.append("            const auto& pa = rGeometry[va].GetInitialPosition();")
+        unpack_lines.append("            const auto& pb = rGeometry[vb].GetInitialPosition();")
+        if dim == 2:
+            unpack_lines.append("            const double d2 = (pb[0]-pa[0])*(pb[0]-pa[0]) + (pb[1]-pa[1])*(pb[1]-pa[1]);")
+        else:
+            unpack_lines.append("            const double d2 = (pb[0]-pa[0])*(pb[0]-pa[0]) + (pb[1]-pa[1])*(pb[1]-pa[1]) + (pb[2]-pa[2])*(pb[2]-pa[2]);")
+        unpack_lines.append("            if (d2 > max_d2) { max_d2 = d2; }")
+        unpack_lines.append("        }")
+        unpack_lines.append("    }")
+        unpack_lines.append("    rData.h_cell = std::sqrt(max_d2);")
+        c_subs[mesh._h_sym] = sp.Symbol("rData.h_cell", real=True)
+
+    # Coefficients -> ElementData arrays + metadata
+    coeff_field_names: Dict[int, str] = {}
+    coeff_npn_map: Dict[int, int] = {}
+    coeff_blk_slot_map: Dict[int, List[int]] = {}
+    coeff_val_cnames: Dict[int, List[List[str]]] = {}
+    coeff_grad_cnames: Dict[int, List[List[List[str]]]] = {}
+    meta_coeffs: List[Dict[str, Any]] = []
+    w_off = 0
+
+    for c_idx, coeff in enumerate(ordered_coeffs):
+        if coeff not in variables:
+            raise ValueError(f"dsl.Coefficient '{coeff.name}' is missing from `variables`.")
+        cid = coeff.count()
+        field_name = "u" if coeff is unknown else f"cf{c_idx}"
+        coeff_field_names[cid] = field_name
+
+        source, raw_vars, step = _parse_var_spec(variables[coeff])
+        c_blocks = coeff.space.blocks
+        per_blk = [raw_vars] if len(c_blocks) == 1 else list(raw_vars)
+        all_cvars: List[Any] = []
+        blk_starts: List[int] = []
+        meta_blocks: List[Dict[str, Any]] = []
+        for blk, kvar in zip(c_blocks, per_blk):
+            blk_starts.append(len(all_cvars))
+            cvars = _split_kratos_var_components(kvar, blk.value_size, is_complex=False)
+            all_cvars.extend(cvars)
+            meta_blocks.append({"scalar_vars": [cv.Name() for cv in cvars], "basix_to_kratos": list(range(n_nodes))})
+
+        c_npn = len(all_cvars)
+        coeff_npn_map[cid] = c_npn
+        coeff_blk_slot_map[cid] = blk_starts
+        total_c_slots = n_nodes * c_npn
+        struct_fields.append(f"std::array<double, {total_c_slots}> {field_name}{{}};")
+
+        is_hist = source == Sandbox.SandboxCoeffSource.NodalHistorical
+        unpack_lines.append(f"    for (std::size_t a = 0; a < {n_nodes}; ++a) {{")
+        for s_i, cv in enumerate(all_cvars):
+            if is_hist:
+                step_arg = f", {step}" if step > 0 else ""
+                unpack_lines.append(
+                    f"        rData.{field_name}[a * {c_npn} + {s_i}] = rGeometry[a].FastGetSolutionStepValue({cv.Name()}{step_arg});"
+                )
+            else:
+                unpack_lines.append(
+                    f"        rData.{field_name}[a * {c_npn} + {s_i}] = rGeometry[a].GetValue({cv.Name()});"
+                )
+        unpack_lines.append("    }")
+
+        meta_coeffs.append({
+            "source": "NodalHistorical" if is_hist else "NodalNonHistorical",
+            "buffer_step": int(step),
+            "w_offset": int(w_off),
+            "apply_dof_transform": False,
+            "blocks": meta_blocks,
+        })
+        w_off += total_c_slots
+
+        b_vnames = []
+        b_gnames = []
+        for b_i, blk in enumerate(c_blocks):
+            vn = []
+            gn = []
+            for comp in range(blk.value_size):
+                vname = f"{field_name}_b{b_i}_c{comp}"
+                vn.append(vname)
+                c_subs[coeff._block_val_syms[b_i][comp]] = sp.Symbol(vname, real=True)
+                g_row = []
+                for d in range(dim):
+                    gname_c = f"g{field_name}_b{b_i}_c{comp}_d{d}"
+                    g_row.append(gname_c)
+                    c_subs[coeff._block_grad_syms[b_i][comp][d]] = sp.Symbol(gname_c, real=True)
+                gn.append(g_row)
+            b_vnames.append(vn)
+            b_gnames.append(gn)
+        coeff_val_cnames[cid] = b_vnames
+        coeff_grad_cnames[cid] = b_gnames
+
+    # Constants -> ElementData fields or literal substitution
+    meta_consts: List[Dict[str, Any]] = []
+    c_off = 0
+    for k_idx, const in enumerate(ordered_consts):
+        if const not in constants:
+            raise ValueError(f"dsl.Constant '{const.name}' is missing from `constants`.")
+        entry = constants[const]
+        size = const.size
+        cname = f"c{k_idx}"
+        if isinstance(entry, (int, float)):
+            if size != 1:
+                raise ValueError(f"Scalar literal given for constant of size {size}.")
+            c_subs[const._syms[0]] = sp.Float(float(entry))
+            meta_consts.append({
+                "source": "Literal", "value_type": "Double", "var_name": "",
+                "c_offset": c_off, "size": 1, "literal_values": [float(entry)],
+            })
+            c_off += 1
+        elif isinstance(entry, (list, tuple)) and not (len(entry) == 2 and isinstance(entry[0], str)):
+            flat = [float(v) for v in entry]
+            if len(flat) != size:
+                raise ValueError(f"Literal length {len(flat)} != constant size {size}.")
+            for i, ks in enumerate(const._syms):
+                c_subs[ks] = sp.Float(flat[i])
+            meta_consts.append({
+                "source": "Literal", "value_type": "Vector", "var_name": "",
+                "c_offset": c_off, "size": size, "literal_values": flat,
+            })
+            c_off += size
+        elif isinstance(entry, tuple) and len(entry) == 2 and isinstance(entry[0], str):
+            src_name, kvar = entry
+            src_low = src_name.lower()
+            if src_low == "properties":
+                container, src_str = "rProperties", "Properties"
+            elif src_low in ("processinfo", "process_info"):
+                container, src_str = "rProcessInfo", "ProcessInfo"
+            else:
+                raise ValueError(f"Unknown constant source '{src_name}'. Use 'Properties' or 'ProcessInfo'.")
+            vname = kvar.Name()
+            if size == 1:
+                struct_fields.append(f"double {cname} = 0.0;")
+                unpack_lines.append(f"    rData.{cname} = {container}.GetValue({vname});")
+                c_subs[const._syms[0]] = sp.Symbol(f"rData.{cname}", real=True)
+                vt_str = "Double"
+            else:
+                struct_fields.append(f"std::array<double, {size}> {cname}{{}};")
+                unpack_lines.append(f"    {{ const auto& r_c = {container}.GetValue({vname});")
+                for i in range(size):
+                    unpack_lines.append(f"      rData.{cname}[{i}] = r_c[{i}];")
+                    c_subs[const._syms[i]] = sp.Symbol(f"rData.{cname}[{i}]", real=True)
+                unpack_lines.append("    }")
+                vt_str = "Array3" if size <= 3 else "Vector"
+            meta_consts.append({
+                "source": src_str, "value_type": vt_str, "var_name": vname,
+                "c_offset": c_off, "size": size, "literal_values": [],
+            })
+            c_off += size
+        else:
+            raise ValueError(f"Unsupported constant binding {entry!r}.")
+
+    def _emit_gp_body(expr_entries: List[Tuple[str, sp.Expr]], is_jacobian: bool) -> str:
+        nonzero = [(k, ex) for k, ex in expr_entries if ex != 0]
+        if not nonzero:
+            return "    (void)rN; (void)rDN_DX; (void)Weight; (void)rData;"
+
+        used_syms = set()
+        for _, ex in nonzero:
+            used_syms |= ex.free_symbols
+
+        body: List[str] = []
+        if any(mesh._x_syms[d] in used_syms for d in range(dim)):
+            body.append(f"    std::array<double, {dim}> xq{{}};")
+            body.append(f"    for (std::size_t a = 0; a < {n_nodes}; ++a) {{")
+            body.append("        const double na = rN[a];")
+            for d in range(dim):
+                body.append(f"        xq[{d}] += na * rData.coords[3 * a + {d}];")
+            body.append("    }")
+
+        for coeff in ordered_coeffs:
+            cid = coeff.count()
+            fname = coeff_field_names[cid]
+            c_npn = coeff_npn_map[cid]
+            blk_starts = coeff_blk_slot_map[cid]
+            for b_i, blk in enumerate(coeff.space.blocks):
+                s0 = blk_starts[b_i]
+                for comp in range(blk.value_size):
+                    slot = s0 + comp
+                    if coeff._block_val_syms[b_i][comp] in used_syms:
+                        vn = coeff_val_cnames[cid][b_i][comp]
+                        body.append(f"    double {vn} = 0.0;")
+                        body.append(
+                            f"    for (std::size_t a = 0; a < {n_nodes}; ++a) {{ {vn} += rN[a] * rData.{fname}[a * {c_npn} + {slot}]; }}"
+                        )
+                    for d in range(dim):
+                        if coeff._block_grad_syms[b_i][comp][d] in used_syms:
+                            gn = coeff_grad_cnames[cid][b_i][comp][d]
+                            body.append(f"    double {gn} = 0.0;")
+                            body.append(
+                                f"    for (std::size_t a = 0; a < {n_nodes}; ++a) {{ {gn} += rDN_DX(a, {d}) * rData.{fname}[a * {c_npn} + {slot}]; }}"
+                            )
+
+        subbed = [ex.xreplace(c_subs) for _, ex in nonzero]
+        cse_repls, cse_reduced = sp.cse(subbed, symbols=sp.numbered_symbols("t"))
+        reduced_map = {k: red for (k, _), red in zip(nonzero, cse_reduced)}
+
+        for sym, ex in cse_repls:
+            body.append(f"    const double {sym} = {sp.ccode(ex)};")
+
+        if not is_jacobian:
+            for i in range(M):
+                slot_i = v_comps[i][0]
+                has_r0 = f"r0_{i}" in reduced_map
+                r1_dims = [d for d in range(dim) if f"r1_{i}_{d}" in reduced_map]
+                if not has_r0 and not r1_dims:
+                    continue
+                if has_r0:
+                    body.append(f"    const double val_r0_{i} = Weight * ({sp.ccode(reduced_map[f'r0_{i}'])});")
+                for d in r1_dims:
+                    body.append(f"    const double val_r1_{i}_{d} = Weight * ({sp.ccode(reduced_map[f'r1_{i}_{d}'])});")
+                body.append(f"    for (std::size_t a = 0; a < {n_nodes}; ++a) {{")
+                terms = []
+                if has_r0:
+                    terms.append(f"val_r0_{i} * rN[a]")
+                for d in r1_dims:
+                    terms.append(f"val_r1_{i}_{d} * rDN_DX(a, {d})")
+                # Kratos residual convention: RHS = -F
+                body.append(f"        rRHS[a * {n_per_node} + {slot_i}] -= {' + '.join(terms)};")
+                body.append("    }")
+        else:
+            for i in range(M):
+                slot_i = v_comps[i][0]
+                for j in range(M):
+                    slot_j = u_comps[j][0]
+                    has_00 = f"k00_{i}_{j}" in reduced_map
+                    d01_list = [d2 for d2 in range(dim) if f"k01_{i}_{j}_{d2}" in reduced_map]
+                    d10_list = [d1 for d1 in range(dim) if f"k10_{i}_{d1}_{j}" in reduced_map]
+                    d11_list = [
+                        (d1, d2) for d1 in range(dim) for d2 in range(dim)
+                        if f"k11_{i}_{d1}_{j}_{d2}" in reduced_map
+                    ]
+                    if not (has_00 or d01_list or d10_list or d11_list):
+                        continue
+                    if has_00:
+                        body.append(f"    const double v00_{i}_{j} = Weight * ({sp.ccode(reduced_map[f'k00_{i}_{j}'])});")
+                    for d2 in d01_list:
+                        body.append(f"    const double v01_{i}_{j}_{d2} = Weight * ({sp.ccode(reduced_map[f'k01_{i}_{j}_{d2}'])});")
+                    for d1 in d10_list:
+                        body.append(f"    const double v10_{i}_{d1}_{j} = Weight * ({sp.ccode(reduced_map[f'k10_{i}_{d1}_{j}'])});")
+                    for d1, d2 in d11_list:
+                        body.append(f"    const double v11_{i}_{d1}_{j}_{d2} = Weight * ({sp.ccode(reduced_map[f'k11_{i}_{d1}_{j}_{d2}'])});")
+
+                    body.append(f"    for (std::size_t a = 0; a < {n_nodes}; ++a) {{")
+                    body.append(f"        const std::size_t row_a = a * {n_per_node} + {slot_i};")
+                    if has_00 or d10_list:
+                        p_terms = []
+                        if has_00:
+                            p_terms.append(f"v00_{i}_{j} * rN[a]")
+                        for d1 in d10_list:
+                            p_terms.append(f"v10_{i}_{d1}_{j} * rDN_DX(a, {d1})")
+                        body.append(f"        const double fa_u = {' + '.join(p_terms)};")
+                    g_d2s = sorted(set(d01_list) | {d2 for _, d2 in d11_list})
+                    for d2 in g_d2s:
+                        g_terms = []
+                        if d2 in d01_list:
+                            g_terms.append(f"v01_{i}_{j}_{d2} * rN[a]")
+                        for d1, d2_ in d11_list:
+                            if d2_ == d2:
+                                g_terms.append(f"v11_{i}_{d1}_{j}_{d2} * rDN_DX(a, {d1})")
+                        body.append(f"        const double fa_g{d2} = {' + '.join(g_terms)};")
+                    body.append(f"        for (std::size_t b = 0; b < {n_nodes}; ++b) {{")
+                    b_terms = []
+                    if has_00 or d10_list:
+                        b_terms.append("fa_u * rN[b]")
+                    for d2 in g_d2s:
+                        b_terms.append(f"fa_g{d2} * rDN_DX(b, {d2})")
+                    body.append(f"            rLHS(row_a, b * {n_per_node} + {slot_j}) += {' + '.join(b_terms)};")
+                    body.append("        }")
+                    body.append("    }")
+
+        code_str = "\n".join(body)
+        for pname in ("rN", "rDN_DX", "Weight", "rData"):
+            if pname not in code_str:
+                code_str = f"    (void){pname};\n" + code_str
+        return code_str
+
+    res_entries: List[Tuple[str, sp.Expr]] = []
+    for i in range(M):
+        res_entries.append((f"r0_{i}", r0[i]))
+        for d in range(dim):
+            res_entries.append((f"r1_{i}_{d}", r1[i][d]))
+
+    jac_entries: List[Tuple[str, sp.Expr]] = []
+    for i in range(M):
+        for j in range(M):
+            jac_entries.append((f"k00_{i}_{j}", K00[i][j]))
+            for d2 in range(dim):
+                jac_entries.append((f"k01_{i}_{j}_{d2}", K01[i][j][d2]))
+            for d1 in range(dim):
+                jac_entries.append((f"k10_{i}_{d1}_{j}", K10[i][d1][j]))
+                for d2 in range(dim):
+                    jac_entries.append((f"k11_{i}_{d1}_{j}_{d2}", K11[i][d1][j][d2]))
+
+    rhs_body = _emit_gp_body(res_entries, is_jacobian=False)
+    lhs_body = _emit_gp_body(jac_entries, is_jacobian=True)
+
+    export_meta = {
+        "backend": "native",
+        "geometry_name": spec.kratos_name,
+        "boundary_geometry_name": spec.boundary_geometry_name,
+        "dim": int(dim),
+        "num_nodes": int(n_nodes),
+        "num_dofs": int(ndof),
+        "use_current_coordinates": False,
+        "is_complex": False,
+        "integration_method": _select_kratos_gauss_method(spec.degree, metadata),
+        "dof_vars": [dv.Name() for dv in dof_vars],
+        "dof_entries": [],
+        "geom_basix_to_kratos": list(range(n_nodes)),
+        "ufc_to_kratos_dof": list(range(ndof)),
+        "cell_residual_inputs": {
+            "num_w": int(w_off),
+            "num_c": int(c_off),
+            "coeffs": meta_coeffs,
+            "constants": meta_consts,
+        },
+        "cell_jacobian_inputs": {
+            "num_w": int(w_off),
+            "num_c": int(c_off),
+            "coeffs": meta_coeffs,
+            "constants": meta_consts,
+        },
+    }
+    return "\n        ".join(struct_fields), "\n".join(unpack_lines), lhs_body, rhs_body, export_meta
+
+
 def export_element_sympy_gauss_mode(
-    sympy_spec,
-    output_dir: Path,
-    class_name: str,
+    sympy_spec=None,
+    output_dir: Path = Path("."),
+    class_name: str = "ExportedElement",
     application_name: str = "CustomApplication",
     namespace: str = "Kratos",
     api_macro: str = "",
     generate_tests: bool = True,
     generate_cmake: bool = True,
     generate_registration: bool = True,
+    dsl_form=None,
+    unknown=None,
+    variables: Optional[Dict[Any, Any]] = None,
+    constants: Optional[Dict[Any, Any]] = None,
+    metadata: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Path]:
-    """Export a SymPyFormSpec into a Kratos-classic symbolic Gauss-point C++ Element."""
+    """Export a SymPyFormSpec or pure-BSD dsl.Form into a Kratos-classic symbolic Gauss-point C++ Element."""
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     snake = _camel_to_snake(class_name)
@@ -1725,10 +2208,23 @@ def export_element_sympy_gauss_mode(
     cpp_name = f"{snake}.cpp"
     api_prefix = f"{api_macro} " if api_macro else ""
 
-    fields_cpp, unpack_cpp, lhs_gp_cpp, rhs_gp_cpp, export_meta = _generate_sympy_gauss_point_bodies(sympy_spec)
+    if dsl_form is not None:
+        fields_cpp, unpack_cpp, lhs_gp_cpp, rhs_gp_cpp, export_meta = _generate_dsl_gauss_point_bodies(
+            dsl_form=dsl_form,
+            unknown=unknown,
+            variables=variables or {},
+            constants=constants,
+            metadata=metadata,
+        )
+    elif sympy_spec is not None:
+        fields_cpp, unpack_cpp, lhs_gp_cpp, rhs_gp_cpp, export_meta = _generate_sympy_gauss_point_bodies(sympy_spec)
+    else:
+        raise ValueError("export_element_sympy_gauss_mode requires either `sympy_spec` or `dsl_form`.")
+
     gname = export_meta["geometry_name"]
     n_nodes = export_meta["num_nodes"]
     n_dofs = export_meta["num_dofs"]
+    gauss_method = export_meta.get("integration_method", "GI_GAUSS_2")
     req = _collect_required_variables(export_meta)
     spec_json = _emit_specifications_json(
         [gname], req, f"Kratos-classic symbolic Gauss-point Element {class_name}"
@@ -1923,7 +2419,7 @@ Element::Pointer {class_name}::Clone(
 
 Element::IntegrationMethod {class_name}::GetIntegrationMethod() const
 {{
-    return GeometryData::IntegrationMethod::GI_GAUSS_2;
+    return GeometryData::IntegrationMethod::{gauss_method};
 }}
 
 void {class_name}::UnpackElementData(
@@ -2114,12 +2610,24 @@ def export_templated_element_cpp(
             gname = meta["geometry_name"]
             payload = meta
         else:
+            from .dsl import Form as DslForm
             from .sympy_backend import SymPyFormSpec
-            if not isinstance(form.residual_form, SymPyFormSpec):
-                raise TypeError(
-                    "mode='sympy_gauss' requires SandboxForm(SymPyFormSpec(...), backend='sympy')."
+
+            if isinstance(form.residual_form, DslForm):
+                fields_cpp, unpack_cpp, lhs_gp, rhs_gp, meta = _generate_dsl_gauss_point_bodies(
+                    dsl_form=form.residual_form,
+                    unknown=form.unknown,
+                    variables=form.variables,
+                    constants=form.constants,
+                    metadata=form.metadata,
                 )
-            fields_cpp, unpack_cpp, lhs_gp, rhs_gp, meta = _generate_sympy_gauss_point_bodies(form.residual_form)
+            elif isinstance(form.residual_form, SymPyFormSpec):
+                fields_cpp, unpack_cpp, lhs_gp, rhs_gp, meta = _generate_sympy_gauss_point_bodies(form.residual_form)
+            else:
+                raise TypeError(
+                    "mode='sympy_gauss' requires SandboxForm backed by dsl.Form (native BSD) "
+                    "or SymPyFormSpec (backend='sympy')."
+                )
             dim = int(meta["dim"])
             nn = int(meta["num_nodes"])
             gname = meta["geometry_name"]

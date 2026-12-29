@@ -27,18 +27,18 @@ flowchart LR
 
 | Capability | Status |
 | :--- | :--- |
-| **Cell geometries** | `Triangle2D3`, `Triangle2D6`, `Tetrahedra3D4`, `Tetrahedra3D10`, `Quadrilateral2D4`, `Quadrilateral2D9`, `Hexahedra3D8`, `Hexahedra3D27` |
-| **Boundary geometries** | `Line2D2`, `Line2D3`, `Triangle3D3`, `Triangle3D6`, `Quadrilateral3D4`, `Quadrilateral3D9` |
-| **Function spaces** | $H^1$ Lagrange P1/P2 & Q1/Q2 (scalar, vector, equal-order mixed, and **mixed-order Taylor–Hood** P2–P1 / Q2–Q1); plus DG (`DG0`–`DG2`), $H(\mathrm{div})$ `RT1`, $H(\mathrm{curl})$ `N1curl`, and `complex128` frequency-domain spaces via the optional `ffcx` fallback |
-| **Integrals** | Cell (`dx`), tagged exterior facet (`ds`, `ds(tag)` with `FacetNormal`, Neumann, Robin, Nitsche), and paired interior facet (`dS`, DG / SIPG) |
+| **Cell geometries (20)** | 1D curves: `Line2D2`, `Line2D3`, `Line3D2`, `Line3D3`; 2D volumes: `Triangle2D3`, `Triangle2D6`, `Quadrilateral2D4`, `Quadrilateral2D9`; 3D embedded surfaces: `Triangle3D3`, `Triangle3D6`, `Quadrilateral3D4`, `Quadrilateral3D9`; 3D volumes: `Tetrahedra3D4`, `Tetrahedra3D10`, `Prism3D6`, `Prism3D15`, `Pyramid3D5`, `Pyramid3D13`, `Hexahedra3D8`, `Hexahedra3D27` |
+| **Boundary geometries (10)** | `Point2D`, `Point3D`, `Line2D2`, `Line2D3`, `Line3D2`, `Line3D3`, `Triangle3D3`, `Triangle3D6`, `Quadrilateral3D4`, `Quadrilateral3D9` |
+| **Function spaces** | $H^1$ Lagrange P1/P2 & Q1/Q2 (scalar, vector, equal-order mixed, and **mixed-order Taylor–Hood** P2–P1 / Q2–Q1), DG (`DG0`–`DG2`), $H(\mathrm{div})$ `RT1`, $H(\mathrm{curl})$ `N1curl`, and `complex128` frequency-domain spaces — **all supported natively in pure BSD `dsl`** as well as via the optional `ffcx` fallback |
+| **Integrals** | Cell (`dx`), tagged exterior facet (`ds`, `ds(tag)` with `FacetNormal`, Neumann, Robin, Nitsche, and co-normal fluxes on 1D/3D-surface manifolds), and paired interior facet (`dS`, DG / SIPG) |
 | **Nonlinear forms** | Automatic consistent linearization via `dsl.derivative` / `ufl.derivative` and quadrature degree control (`metadata={"quadrature_degree": q}`) |
 | **Material / GP state** | Per-element `SandboxElementState` trial/committed history buffers and cloned Kratos `ConstitutiveLaw` hooks passed via `custom_data` |
 | **Coefficients** | Historical nodal variables at current or previous buffer steps (`(var, step)`), and non-historical nodal data (`("non_historical", var)`) |
 | **Constants** | `Properties`, `ProcessInfo` (e.g. `DELTA_TIME`, `TIME`), and real/complex scalar/vector Python literals |
-| **Standalone C++ export** | `export_cpp(mode="kernel")`, Kratos-classic `export_cpp(mode="sympy_gauss")`, and multi-geometry `export_templated_cpp<TDim, TNumNodes>` |
+| **Standalone C++ export** | `export_cpp(mode="kernel")`, Kratos-classic `export_cpp(mode="sympy_gauss")` (from both `dsl.Form` and `SymPyFormSpec`), and multi-geometry `export_templated_cpp<TDim, TNumNodes>` |
 | **Parallelism & platforms** | Lock-free OpenMP assembly + `SandboxBatchEvaluator`; MPI rank-0 compilation with `DataCommunicator::Barrier()`; Linux (GCC/Clang), macOS (Apple Clang), Windows (MSVC `cl.exe`) |
 | **Serialization / restart** | `StreamSerializer` and `FileSerializer` via `SANDBOX_KERNEL_KEY` fallback lookup (including GP state, DOF transforms, and exterior/interior facets) |
-| **Backends** | Primary: `native` (`dsl.py`, pure BSD) & `sympy` (`SymPyFormSpec`, pure BSD); Optional fallback: `ffcx` (UFL + FFCx + Basix); Reference: pure-BSD NumPy (`reference_elements.py`, tests) |
+| **Backends** | Primary: `native` (`dsl.py`, pure BSD, 100% parity across all 20 geometries) & `sympy` (`SymPyFormSpec`, pure BSD); Optional fallback: `ffcx` (UFL + FFCx + Basix); Reference: pure-BSD NumPy (`reference_elements.py`, tests) |
 
 ## Licensing Boundary
 

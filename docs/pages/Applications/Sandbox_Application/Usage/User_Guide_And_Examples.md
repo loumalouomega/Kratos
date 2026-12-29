@@ -140,15 +140,15 @@ Once validated, bake any `SandboxForm` into standalone C++20 files with zero dep
 # Kernel mode (works with native, sympy, or ffcx forms; includes conditions if ds present)
 form.export_cpp("generated_cpp/", "MyPoissonElement", mode="kernel")
 
-# Kratos-classic symbolic Gauss-point mode (from SymPyFormSpec)
-sympy_form.export_cpp("generated_cpp/", "MySymbolicElement", mode="sympy_gauss")
+# Kratos-classic symbolic Gauss-point mode (directly from dsl.Form OR SymPyFormSpec)
+form.export_cpp("generated_cpp/", "MySymbolicElement", mode="sympy_gauss")
 
 # Multi-geometry templated element class: MyElement<TDim, TNumNodes>
 SandboxForm.export_templated_cpp(
     [form_2d3n, form_3d4n],
     "generated_templated/",
     "MyTemplatedPoisson",
-    mode="kernel",
+    mode="sympy_gauss",  # or mode="kernel"
 )
 ```
 
@@ -162,11 +162,13 @@ analysis = SandboxAnalysis(model, parameters, form_factory=build_my_form)
 analysis.Run()
 ```
 
-## 8. Optional UFL / FFCx Fallback & Extended Spaces
+## 8. Extended Spaces, 20 Geometries & Optional UFL / FFCx Fallback
 
-Any `ufl.Form` can be passed directly to `SandboxForm(F_ufl, ...)` (`backend="auto"` dispatches to `"ffcx"` automatically). This optional fallback also unlocks:
-- **Discontinuous Galerkin (`DG` + `dS`)** interior facet jump/average integrals (`interior_facet_sub_model_parts`),
-- **$H(\mathrm{div})$ (`RT1`) and $H(\mathrm{curl})$ (`N1curl`)** spaces with automatic edge-orientation `SetDofTransform`, and
-- **`complex128` frequency-domain forms** (e.g. Helmholtz with absorbing Robin BCs mapped to real `(RE, IM)` Kratos variable pairs).
+All extended spaces and integrals work natively in the **pure BSD-3-Clause `dsl` + `native` backend** (with zero FEniCSx dependency), and are also supported by the optional `ffcx` fallback for legacy `ufl.Form` scripts:
 
-See `applications/SandboxApplication/tests/test_extended_spaces.py` for complete runnable examples of each.
+- **Discontinuous Galerkin (`DG` / `DG0`–`DG2` + `dS`)** interior facet `avg`/`jump`/`u('+')`/`u('-')` integrals,
+- **$H(\mathrm{div})$ (`RT1`) and $H(\mathrm{curl})$ (`N1curl`)** Piola spaces with automatic edge-orientation `SetDofTransform`,
+- **`complex128` frequency-domain forms** (e.g. Helmholtz with `dsl.conj` / sesquilinear `dsl.inner` and absorbing Robin BCs mapped to real `(RE, IM)` Kratos variable pairs), and
+- **All 20 Kratos geometries**: 1D curves (`Line2D2/2D3/3D2/3D3`), 2D/3D volumes (`Triangle2D3/2D6`, `Quadrilateral2D4/2D9`, `Tetrahedra3D4/3D10`, `Hexahedra3D8/3D27`, `Prism3D6/3D15`, `Pyramid3D5/3D13`), and 3D embedded surfaces (`Triangle3D3/3D6`, `Quadrilateral3D4/3D9` for Laplace–Beltrami / membrane / shell formulations).
+
+See `applications/SandboxApplication/tests/test_native_dsl.py` and `test_extended_spaces.py` for complete runnable examples of each.

@@ -261,23 +261,44 @@ class SandboxForm:
                 generate_registration=generate_registration,
             )
         if mode_low == "sympy_gauss":
+            from .dsl import Form as DslForm
             from .sympy_backend import SymPyFormSpec
 
-            if not isinstance(self.residual_form, SymPyFormSpec):
-                raise TypeError(
-                    "mode='sympy_gauss' requires a SandboxForm backed by SymPyFormSpec "
-                    "(backend='sympy'). Use mode='kernel' for UFL/FFCx forms."
+            if isinstance(self.residual_form, DslForm):
+                if self.scalar_type != "float64":
+                    raise ValueError(
+                        "mode='sympy_gauss' supports float64 forms only; use mode='kernel' for complex128."
+                    )
+                return export_element_sympy_gauss_mode(
+                    dsl_form=self.residual_form,
+                    unknown=self.unknown,
+                    variables=self.variables,
+                    constants=self.constants,
+                    metadata=self.metadata,
+                    output_dir=Path(output_dir),
+                    class_name=class_name,
+                    application_name=application_name,
+                    namespace=namespace,
+                    api_macro=api_macro,
+                    generate_tests=generate_tests,
+                    generate_cmake=generate_cmake,
+                    generate_registration=generate_registration,
                 )
-            return export_element_sympy_gauss_mode(
-                sympy_spec=self.residual_form,
-                output_dir=Path(output_dir),
-                class_name=class_name,
-                application_name=application_name,
-                namespace=namespace,
-                api_macro=api_macro,
-                generate_tests=generate_tests,
-                generate_cmake=generate_cmake,
-                generate_registration=generate_registration,
+            if isinstance(self.residual_form, SymPyFormSpec):
+                return export_element_sympy_gauss_mode(
+                    sympy_spec=self.residual_form,
+                    output_dir=Path(output_dir),
+                    class_name=class_name,
+                    application_name=application_name,
+                    namespace=namespace,
+                    api_macro=api_macro,
+                    generate_tests=generate_tests,
+                    generate_cmake=generate_cmake,
+                    generate_registration=generate_registration,
+                )
+            raise TypeError(
+                "mode='sympy_gauss' requires a SandboxForm backed by dsl.Form (native BSD) "
+                "or SymPyFormSpec (backend='sympy'). Use mode='kernel' for UFL/FFCx forms."
             )
         raise ValueError(f"Unknown export_cpp mode '{mode}'. Supported: 'kernel', 'sympy_gauss'.")
 

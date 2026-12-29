@@ -528,6 +528,229 @@ int main() {
                     self.assertAlmostEqual(res["tri00"], 6.0, places=12)
                     self.assertAlmostEqual(res["tet00"], 3.0, places=12)
 
+    def test_dsl_form_sympy_gauss_single_and_templated_export(self):
+        if not _has_sympy():
+            self.skipTest("sympy not installed")
+
+        from KratosMultiphysics.SandboxApplication import dsl
+
+        # --- Part A: Nonlinear dsl.Form with Properties constant + SpatialCoordinate on Quadrilateral2D4 ---
+        mesh = dsl.Mesh("Quadrilateral2D4")
+        V = dsl.FunctionSpace(mesh)
+        u, v = dsl.Coefficient(V), dsl.TestFunction(V)
+        k = dsl.Constant(mesh)
+        f = dsl.Constant(mesh)
+        x = dsl.SpatialCoordinate(mesh)
+        F = ((1.0 + u ** 2) * k * dsl.inner(dsl.grad(u), dsl.grad(v)) - (f + 0.5 * x[0]) * v) * dsl.dx
+
+        form = SandboxForm(
+            F,
+            unknown=u,
+            variables={u: KM.TEMPERATURE},
+            constants={k: ("Properties", KM.CONDUCTIVITY), f: ("Properties", KM.HEAT_FLUX)},
+            metadata={"quadrature_degree": 4},
+            name="dsl_nonlinear_q4",
+        )
+
+        # Runtime reference element on a non-trivial skewed quad
+        model = KM.Model()
+        mp = model.CreateModelPart("DslSympyGaussRef")
+        mp.AddNodalSolutionStepVariable(KM.TEMPERATURE)
+        props = mp.GetProperties()[1]
+        props.SetValue(KM.CONDUCTIVITY, 2.5)
+        props.SetValue(KM.HEAT_FLUX, 1.3)
+        coords = [(0.0, 0.0), (1.2, 0.1), (1.1, 1.3), (-0.1, 1.0)]
+        u_vals = [0.4, 1.1, -0.3, 0.8]
+        for idx, ((px, py), uv) in enumerate(zip(coords, u_vals), start=1):
+            nd = mp.CreateNewNode(idx, px, py, 0.0)
+            nd.AddDof(KM.TEMPERATURE)
+            nd.SetSolutionStepValue(KM.TEMPERATURE, uv)
+        elem = mp.CreateNewElement("SandboxElement2D4N", 1, [1, 2, 3, 4], props)
+        form.register(mp, properties=props)
+
+        ref_lhs = KM.Matrix()
+        ref_rhs = KM.Vector()
+        elem.Initialize(mp.ProcessInfo)
+        elem.CalculateLocalSystem(ref_lhs, ref_rhs, mp.ProcessInfo)
+        ref_lhs_np = np.array(ref_lhs, dtype=float)
+        ref_rhs_np = np.array(ref_rhs, dtype=float)
+
+        with tempfile.TemporaryDirectory(prefix="sandbox_export_dsl_gauss_") as td:
+            out_dir = Path(td)
+            files = form.export_cpp(
+                output_dir=out_dir,
+                class_name="DslNonlinearDiffQuadElement",
+                mode="sympy_gauss",
+            )
+            cpp_text = files["element_cpp"].read_text(encoding="utf-8")
+            self.assertIn("ComputeGaussPointLHSContribution", cpp_text)
+            self.assertIn("ComputeGaussPointRHSContribution", cpp_text)
+            self.assertNotIn("ufcx", cpp_text.lower())
+
+            harness = r"""
+#include <iomanip>
+#include <iostream>
+#include "containers/model.h"
+#include "geometries/quadrilateral_2d_4.h"
+#include "includes/variables.h"
+#include "dsl_nonlinear_diff_quad_element.h"
+
+int main() {
+    using namespace Kratos;
+    Model model;
+    auto& r_mp = model.CreateModelPart("DslGauss", 2);
+    r_mp.AddNodalSolutionStepVariable(TEMPERATURE);
+    auto n1 = r_mp.CreateNewNode(1, 0.0, 0.0, 0.0);
+    auto n2 = r_mp.CreateNewNode(2, 1.2, 0.1, 0.0);
+    auto n3 = r_mp.CreateNewNode(3, 1.1, 1.3, 0.0);
+    auto n4 = r_mp.CreateNewNode(4, -0.1, 1.0, 0.0);
+    double uvals[4] = {0.4, 1.1, -0.3, 0.8};
+    int idx = 0;
+    for (auto& n : r_mp.Nodes()) {
+        n.AddDof(TEMPERATURE);
+        n.FastGetSolutionStepValue(TEMPERATURE) = uvals[idx++];
+    }
+    auto p_props = r_mp.CreateNewProperties(1);
+    p_props->SetValue(CONDUCTIVITY, 2.5);
+    p_props->SetValue(HEAT_FLUX, 1.3);
+
+    auto p_el = Kratos::make_intrusive<DslNonlinearDiffQuadElement>(
+        1, Kratos::make_shared<Quadrilateral2D4<Node>>(n1, n2, n3, n4), p_props);
+    if (p_el->Check(r_mp.GetProcessInfo()) != 0) return 2;
+
+    Matrix lhs;
+    Vector rhs;
+    p_el->CalculateLocalSystem(lhs, rhs, r_mp.GetProcessInfo());
+
+    std::cout << std::setprecision(16) << "{\"lhs\":[";
+    for (std::size_t i = 0; i < lhs.size1(); ++i) {
+        if (i) std::cout << ",";
+        std::cout << "[";
+        for (std::size_t j = 0; j < lhs.size2(); ++j) {
+            if (j) std::cout << ",";
+            std::cout << lhs(i, j);
+        }
+        std::cout << "]";
+    }
+    std::cout << "],\"rhs\":[";
+    for (std::size_t i = 0; i < rhs.size(); ++i) {
+        if (i) std::cout << ",";
+        std::cout << rhs[i];
+    }
+    std::cout << "]}\n";
+    return 0;
+}
+"""
+            res = _compile_and_run_standalone(out_dir, [files["element_cpp"]], harness)
+            if res:
+                exp_lhs = np.array(res["lhs"], dtype=float)
+                exp_rhs = np.array(res["rhs"], dtype=float)
+                self.assertLess(float(np.max(np.abs(exp_lhs - ref_lhs_np))), 1e-12)
+                self.assertLess(float(np.max(np.abs(exp_rhs - ref_rhs_np))), 1e-12)
+
+        # --- Part B: Templated multi-geometry dsl.Form export in mode="sympy_gauss" (2D3N + 3D4N vector elasticity) ---
+        elast_forms = []
+        for gname in ("Triangle2D3", "Tetrahedra3D4"):
+            m = dsl.Mesh(gname)
+            Vv = dsl.FunctionSpace(m, shape=(m.dim,))
+            u_v, v_v = dsl.Coefficient(Vv), dsl.TestFunction(Vv)
+            lam = dsl.Constant(m)
+            mu = dsl.Constant(m)
+            eps_u = dsl.sym(dsl.grad(u_v))
+            eps_v = dsl.sym(dsl.grad(v_v))
+            sigma = lam * dsl.tr(eps_u) * dsl.Identity(m.dim) + 2.0 * mu * eps_u
+            F_e = dsl.inner(sigma, eps_v) * dsl.dx
+            elast_forms.append(
+                SandboxForm(
+                    F_e,
+                    unknown=u_v,
+                    variables={u_v: KM.DISPLACEMENT},
+                    constants={lam: 1.5, mu: 0.75},
+                    name=f"dsl_elast_{gname}",
+                )
+            )
+
+        with tempfile.TemporaryDirectory(prefix="sandbox_export_dsl_tpl_") as td:
+            out_dir = Path(td)
+            files = SandboxForm.export_templated_cpp(
+                elast_forms,
+                output_dir=out_dir,
+                class_name="TemplatedDslElasticity",
+                mode="sympy_gauss",
+            )
+            harness = r"""
+#include <iomanip>
+#include <iostream>
+#include "containers/model.h"
+#include "geometries/triangle_2d_3.h"
+#include "geometries/tetrahedra_3d_4.h"
+#include "includes/variables.h"
+#include "templated_dsl_elasticity.h"
+
+int main() {
+    using namespace Kratos;
+    Model model;
+    auto& r_mp = model.CreateModelPart("TplDslElast", 2);
+    r_mp.AddNodalSolutionStepVariable(DISPLACEMENT);
+    auto n1 = r_mp.CreateNewNode(1, 0.0, 0.0, 0.0);
+    auto n2 = r_mp.CreateNewNode(2, 1.0, 0.0, 0.0);
+    auto n3 = r_mp.CreateNewNode(3, 0.0, 1.0, 0.0);
+    auto n4 = r_mp.CreateNewNode(4, 0.0, 0.0, 1.0);
+    for (auto& n : r_mp.Nodes()) {
+        n.AddDof(DISPLACEMENT_X);
+        n.AddDof(DISPLACEMENT_Y);
+        n.AddDof(DISPLACEMENT_Z);
+    }
+    auto p_props = r_mp.CreateNewProperties(1);
+    auto e2 = Kratos::make_intrusive<TemplatedDslElasticity<2, 3>>(
+        1, Kratos::make_shared<Triangle2D3<Node>>(n1, n2, n3), p_props);
+    auto e3 = Kratos::make_intrusive<TemplatedDslElasticity<3, 4>>(
+        2, Kratos::make_shared<Tetrahedra3D4<Node>>(n1, n2, n3, n4), p_props);
+    if (e2->Check(r_mp.GetProcessInfo()) != 0) return 2;
+    if (e3->Check(r_mp.GetProcessInfo()) != 0) return 3;
+
+    Matrix k2, k3;
+    Vector r2, r3;
+    e2->CalculateLocalSystem(k2, r2, r_mp.GetProcessInfo());
+    e3->CalculateLocalSystem(k3, r3, r_mp.GetProcessInfo());
+    // Symmetric positive semi-definite stiffness traces:
+    double tr2 = 0.0, tr3 = 0.0;
+    for (std::size_t i = 0; i < k2.size1(); ++i) tr2 += k2(i, i);
+    for (std::size_t i = 0; i < k3.size1(); ++i) tr3 += k3(i, i);
+    std::cout << std::setprecision(16)
+              << "{\"n2\":" << k2.size1() << ",\"n3\":" << k3.size1()
+              << ",\"tr2\":" << tr2 << ",\"tr3\":" << tr3 << "}\n";
+    return 0;
+}
+"""
+            res = _compile_and_run_standalone(out_dir, [files["element_cpp"]], harness)
+            if res:
+                self.assertEqual(res["n2"], 6)
+                self.assertEqual(res["n3"], 12)
+                # Compare traces against runtime SandboxElement
+                ref_traces = []
+                for idx_f, (f_obj, ename, ncoords) in enumerate([
+                    (elast_forms[0], "SandboxElement2D3N", [(0,0,0),(1,0,0),(0,1,0)]),
+                    (elast_forms[1], "SandboxElement3D4N", [(0,0,0),(1,0,0),(0,1,0),(0,0,1)]),
+                ]):
+                    m2 = KM.Model()
+                    mp2 = m2.CreateModelPart(f"RefElast{idx_f}")
+                    mp2.AddNodalSolutionStepVariable(KM.DISPLACEMENT)
+                    pr2 = mp2.GetProperties()[1]
+                    for ni, (px, py, pz) in enumerate(ncoords, start=1):
+                        nd = mp2.CreateNewNode(ni, px, py, pz)
+                        nd.AddDof(KM.DISPLACEMENT_X); nd.AddDof(KM.DISPLACEMENT_Y)
+                        if idx_f == 1:
+                            nd.AddDof(KM.DISPLACEMENT_Z)
+                    el2 = mp2.CreateNewElement(ename, 1, list(range(1, len(ncoords) + 1)), pr2)
+                    f_obj.register(mp2, properties=pr2)
+                    k_ref, r_ref = KM.Matrix(), KM.Vector()
+                    el2.Initialize(mp2.ProcessInfo)
+                    el2.CalculateLocalSystem(k_ref, r_ref, mp2.ProcessInfo)
+                    ref_traces.append(float(np.trace(np.array(k_ref, dtype=float))))
+                self.assertAlmostEqual(res["tr2"], ref_traces[0], places=12)
+                self.assertAlmostEqual(res["tr3"], ref_traces[1], places=12)
+
 
 if __name__ == "__main__":
     KratosUnittest.main()
