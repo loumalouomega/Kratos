@@ -228,7 +228,7 @@ Full documentation lives in the Kratos documentation site (sources in [`docs/pag
 Each source folder also has a dedicated `README.md`:
 [`custom_elements`](custom_elements/README.md), [`custom_conditions`](custom_conditions/README.md), [`custom_utilities`](custom_utilities/README.md), [`custom_python`](custom_python/README.md), [`python_scripts`](python_scripts/README.md), [`tests`](tests/README.md).
 
-Doxygen C++ API documentation is configured in [`documents/doxyfile`](documents/doxyfile).
+Doxygen C++ API documentation is configured in [`documents/doxyfile`](documents/doxyfile). Planned future work (including removing the optional FEniCSx dependency and exporting JIT forms to standalone Kratos C++ elements) is tracked in [`ROADMAP.md`](ROADMAP.md).
 
 ---
 
@@ -245,6 +245,7 @@ Doxygen C++ API documentation is configured in [`documents/doxyfile`](documents/
 | [`python_scripts/`](python_scripts/README.md) | `forms.py` (`SandboxForm`), `ffcx_backend.py`, `sympy_backend.py`, `geometry_maps.py`, `compile_cache.py`, `problem.py`, `reference_backend.py`. |
 | [`tests/`](tests/README.md) | 5 C++ Google Tests (`cpp_tests/test_sandbox_element.cpp`) and 23 Python `KratosUnittest` tests across 12 test modules. |
 | `documents/` | Doxygen configuration (`doxyfile`). |
+| [`ROADMAP.md`](ROADMAP.md) | Planned milestones (removing FEniCSx dependency, standalone C++ export, mixed-order/DG spaces, MPI/GPU). |
 | `license.txt` | BSD-3-Clause license. |
 
 ---
