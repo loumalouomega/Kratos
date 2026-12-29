@@ -48,6 +48,23 @@ typedef void (*SandboxTabulateTensorFloat64)(
     const int* /*entity_local_index*/,
     const std::uint8_t* /*quadrature_permutation*/,
     void* /*custom_data*/);
+
+/**
+ * @brief Optional batched / SIMD C kernel signature for evaluating a chunk of cells.
+ *
+ * All arrays are contiguous across `num_cells` elements:
+ * - A_batch:     [num_cells][tensor_size] (zeroed by caller)
+ * - w_batch:     [num_cells][num_w]
+ * - c_batch:     [num_cells][num_c]
+ * - coord_batch: [num_cells][num_nodes * 3]
+ */
+typedef void (*SandboxBatchTabulateTensorFloat64)(
+    std::size_t /*num_cells*/,
+    double* /*A_batch*/,
+    const double* /*w_batch*/,
+    const double* /*c_batch*/,
+    const double* /*coord_batch*/,
+    void* /*custom_data*/);
 }
 
 /**

@@ -14,6 +14,7 @@ from test_restart import TestSerializationAndRestart
 from test_mpi_cache import TestCompileCacheAndRobustness
 from test_stokes_ns import TestStabilisedFlow
 from test_sympy_backend import TestSymPyBackend
+from test_sandbox_analysis import TestSandboxAnalysisAndBatch
 
 
 def AssembleTestSuites():
@@ -35,6 +36,7 @@ def AssembleTestSuites():
             TestCompileCacheAndRobustness,
             TestStabilisedFlow,
             TestSymPyBackend,
+            TestSandboxAnalysisAndBatch,
         ])
     )
 

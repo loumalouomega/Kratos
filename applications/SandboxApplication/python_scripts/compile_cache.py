@@ -82,13 +82,99 @@ def compute_cache_key(
     return _sha256_bytes(encoded)
 
 
-def _default_compiler() -> str:
-    for candidate in (os.environ.get("KRATOS_SANDBOX_CC"), os.environ.get("CC"), "gcc", "clang", "cc"):
+def shared_library_suffix(platform_name: Optional[str] = None) -> str:
+    plat = (platform_name or sys.platform).lower()
+    if plat.startswith("win32") or plat.startswith("cygwin"):
+        return ".dll"
+    if plat.startswith("darwin"):
+        return ".dylib"
+    return ".so"
+
+
+def is_msvc_compiler(compiler: str) -> bool:
+    name = Path(compiler).name.lower()
+    return name in ("cl", "cl.exe")
+
+
+def _default_compiler(platform_name: Optional[str] = None) -> str:
+    plat = (platform_name or sys.platform).lower()
+    candidates = [os.environ.get("KRATOS_SANDBOX_CC"), os.environ.get("CC")]
+    if plat.startswith("win32"):
+        candidates.extend(["cl", "clang", "gcc"])
+    elif plat.startswith("darwin"):
+        candidates.extend(["clang", "cc", "gcc"])
+    else:
+        candidates.extend(["gcc", "clang", "cc"])
+    for candidate in candidates:
         if candidate and shutil.which(candidate):
             return candidate
     raise SandboxCompileError(
-        "No C compiler found on PATH (checked KRATOS_SANDBOX_CC, CC, gcc, clang, cc)."
+        "No C compiler found on PATH (checked KRATOS_SANDBOX_CC, CC, and platform defaults)."
     )
+
+
+def build_compile_command(
+    compiler: str,
+    c_path: Path,
+    out_path: Path,
+    include_dirs: Optional[List[str]] = None,
+    extra_compile_args: Optional[List[str]] = None,
+    platform_name: Optional[str] = None,
+    export_symbols: Optional[List[str]] = None,
+) -> Tuple[List[str], List[str]]:
+    """Build a platform-appropriate shared-library compile command.
+
+    Returns:
+        (command_list, cache_relevant_flags)
+    """
+    plat = (platform_name or sys.platform).lower()
+    inc_dirs = [str(p) for p in (include_dirs or [])]
+    extra_args = list(extra_compile_args or [])
+    exports = list(export_symbols or [])
+
+    if is_msvc_compiler(compiler):
+        flags = ["/nologo", "/O2", "/LD", "/std:c17", "/Drestrict=__restrict"] + extra_args
+        cmd = [compiler] + flags
+        for inc in inc_dirs:
+            cmd.append(f"/I{inc}")
+        cmd.append(str(c_path))
+        cmd.append(f"/Fe:{out_path}")
+        if exports:
+            cmd.append("/link")
+            for sym in exports:
+                cmd.append(f"/EXPORT:{sym}")
+        return cmd, flags + [f"/EXPORT:{s}" for s in exports]
+
+    if plat.startswith("darwin"):
+        flags = ["-std=c17", "-O3", "-fPIC", "-dynamiclib"] + extra_args
+        cmd = [compiler] + flags
+        for inc in inc_dirs:
+            cmd.extend(["-I", inc])
+        cmd.extend([str(c_path), "-o", str(out_path)])
+        return cmd, flags
+
+    flags = ["-std=c17", "-O3", "-fPIC", "-shared"] + extra_args
+    cmd = [compiler] + flags
+    for inc in inc_dirs:
+        cmd.extend(["-I", inc])
+    cmd.extend([str(c_path), "-o", str(out_path), "-lm"])
+    return cmd, flags
+
+
+def _lock_file(fh) -> None:
+    if fcntl is not None:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+    elif sys.platform.startswith("win32"):
+        import msvcrt
+        msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+
+
+def _unlock_file(fh) -> None:
+    if fcntl is not None:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+    elif sys.platform.startswith("win32"):
+        import msvcrt
+        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def _verify_cached_so(so_path: Path, digest_path: Path) -> bool:
@@ -113,6 +199,7 @@ def compile_c_library(
     cache_dir: Optional[Path] = None,
     form_description: str = "",
     data_communicator=None,
+    export_symbols: Optional[List[str]] = None,
 ) -> Tuple[Path, str, bool, float]:
     """Compile C source into a cached shared library.
 
@@ -126,7 +213,15 @@ def compile_c_library(
     compiler = _default_compiler()
     inc_dirs = [str(p) for p in (include_dirs or [])]
     extra_args = list(extra_compile_args or [])
-    base_flags = ["-std=c17", "-O3", "-fPIC", "-shared"] + extra_args
+    suffix = shared_library_suffix()
+    _, cache_flags = build_compile_command(
+        compiler=compiler,
+        c_path=Path("kernel.c"),
+        out_path=Path(f"kernel{suffix}"),
+        include_dirs=inc_dirs,
+        extra_compile_args=extra_args,
+        export_symbols=export_symbols,
+    )
     abi_ver = int(Sandbox.SANDBOX_KERNEL_ABI_VERSION)
 
     cache_key = compute_cache_key(
@@ -134,7 +229,7 @@ def compile_c_library(
         backend_name=backend_name,
         package_versions=package_versions,
         compiler=compiler,
-        compile_flags=base_flags,
+        compile_flags=cache_flags,
         abi_version=abi_ver,
     )
 
@@ -143,7 +238,6 @@ def compile_c_library(
     )
     rank = data_communicator.Rank() if is_distributed else 0
 
-    suffix = ".dll" if sys.platform.startswith("win32") else ".so"
     so_path = cdir / f"sandbox_{cache_key}{suffix}"
     c_path = cdir / f"sandbox_{cache_key}.c"
     digest_path = cdir / f"sandbox_{cache_key}.sha256"
@@ -155,8 +249,7 @@ def compile_c_library(
         _ensure_secure_cache_dir(cdir)
         lock_fh = open(lock_path, "w", encoding="utf-8")
         try:
-            if fcntl is not None:
-                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+            _lock_file(lock_fh)
 
             if _verify_cached_so(so_path, digest_path):
                 cache_hit = True
@@ -168,10 +261,14 @@ def compile_c_library(
                 os.close(tmp_fd)
                 tmp_so = Path(tmp_name)
 
-                cmd = [compiler] + base_flags
-                for inc in inc_dirs:
-                    cmd.extend(["-I", inc])
-                cmd.extend([str(c_path), "-o", str(tmp_so), "-lm"])
+                cmd, _ = build_compile_command(
+                    compiler=compiler,
+                    c_path=c_path,
+                    out_path=tmp_so,
+                    include_dirs=inc_dirs,
+                    extra_compile_args=extra_args,
+                    export_symbols=export_symbols,
+                )
 
                 proc = subprocess.run(
                     cmd,
@@ -200,8 +297,7 @@ def compile_c_library(
                 tmp_dig.write_text(digest + "\n", encoding="utf-8")
                 os.replace(tmp_dig, digest_path)
         finally:
-            if fcntl is not None:
-                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+            _unlock_file(lock_fh)
             lock_fh.close()
 
     if is_distributed:

@@ -25,6 +25,7 @@
 // Application includes
 #include "custom_conditions/sandbox_condition.h"
 #include "custom_elements/sandbox_element.h"
+#include "custom_utilities/batch_evaluator.h"
 #include "custom_utilities/kernel_abi.h"
 #include "custom_utilities/kernel_bundle.h"
 #include "custom_utilities/kernel_registry.h"
@@ -423,6 +424,59 @@ KRATOS_TEST_CASE_IN_SUITE(SandboxElement_SerializerRoundTrip, KratosSandboxFastS
     r_loaded.Elements().begin()->CalculateLocalSystem(lhs, rhs, r_loaded.GetProcessInfo());
     KRATOS_EXPECT_NEAR(lhs(0, 0), 2.0, 1e-12);
     KRATOS_EXPECT_NEAR(rhs[0], 1.0, 1e-12);
+}
+
+KRATOS_TEST_CASE_IN_SUITE(SandboxBatchEvaluator_MatchesSingleElement, KratosSandboxFastSuite)
+{
+    Model model;
+    auto& r_mp = model.CreateModelPart("BatchPart", 2);
+    r_mp.AddNodalSolutionStepVariable(TEMPERATURE);
+
+    auto p_props = r_mp.CreateNewProperties(1);
+    p_props->SetValue(CONDUCTIVITY, 2.5);
+    p_props->SetValue(HEAT_FLUX, 4.0);
+    auto p_bundle = MakePoisson2D3NBundle("cpp_test_batch_2d3n");
+    const int kid = KernelRegistry::Instance().Register(p_bundle);
+    p_props->SetValue(SANDBOX_KERNEL_ID, kid);
+    p_props->SetValue(SANDBOX_KERNEL_KEY, std::string("cpp_test_batch_2d3n"));
+
+    constexpr std::size_t n_elems = 150;
+    for (std::size_t e = 0; e < n_elems; ++e) {
+        const double ox = static_cast<double>(e) * 0.1;
+        const auto base = static_cast<ModelPart::IndexType>(3 * e + 1);
+        auto n1 = r_mp.CreateNewNode(base, ox, 0.0, 0.0);
+        auto n2 = r_mp.CreateNewNode(base + 1, ox + 1.0, 0.0, 0.0);
+        auto n3 = r_mp.CreateNewNode(base + 2, ox, 1.0, 0.0);
+        n1->AddDof(TEMPERATURE);
+        n2->AddDof(TEMPERATURE);
+        n3->AddDof(TEMPERATURE);
+        n1->FastGetSolutionStepValue(TEMPERATURE) = 0.2 * static_cast<double>(e % 7);
+        n2->FastGetSolutionStepValue(TEMPERATURE) = 0.5 * static_cast<double>((e + 1) % 5);
+        n3->FastGetSolutionStepValue(TEMPERATURE) = -0.3 * static_cast<double>((e + 2) % 3);
+        auto p_elem = r_mp.CreateNewElement("SandboxElement2D3N", static_cast<ModelPart::IndexType>(e + 1), {base, base + 1, base + 2}, p_props);
+        p_elem->Initialize(r_mp.GetProcessInfo());
+    }
+
+    std::vector<double> lhs_batch;
+    std::vector<double> rhs_batch;
+    const std::size_t evaluated = SandboxBatchEvaluator::EvaluateCellBatch(
+        r_mp, *p_bundle, lhs_batch, rhs_batch, 32);
+    KRATOS_EXPECT_EQ(evaluated, n_elems);
+    KRATOS_EXPECT_EQ(lhs_batch.size(), n_elems * 9);
+    KRATOS_EXPECT_EQ(rhs_batch.size(), n_elems * 3);
+
+    std::size_t idx = 0;
+    for (auto it = r_mp.ElementsBegin(); it != r_mp.ElementsEnd(); ++it, ++idx) {
+        Matrix lhs_ref;
+        Vector rhs_ref;
+        it->CalculateLocalSystem(lhs_ref, rhs_ref, r_mp.GetProcessInfo());
+        for (std::size_t i = 0; i < 3; ++i) {
+            KRATOS_EXPECT_NEAR(rhs_batch[idx * 3 + i], rhs_ref[i], 1e-13);
+            for (std::size_t j = 0; j < 3; ++j) {
+                KRATOS_EXPECT_NEAR(lhs_batch[idx * 9 + i * 3 + j], lhs_ref(i, j), 1e-13);
+            }
+        }
+    }
 }
 
 } // namespace Kratos::Testing

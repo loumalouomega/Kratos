@@ -166,6 +166,81 @@ class TestCompileCacheAndRobustness(KratosUnittest.TestCase):
             self.assertEqual(key0, key1)
             self.assertIn(1, barriers)
 
+    def test_cross_platform_compile_commands(self):
+        from KratosMultiphysics.SandboxApplication.compile_cache import (
+            build_compile_command,
+            shared_library_suffix,
+        )
+
+        # Linux / GCC
+        self.assertEqual(shared_library_suffix("linux"), ".so")
+        cmd_lin, _ = build_compile_command(
+            "gcc", Path("k.c"), Path("k.so"), include_dirs=["/inc"], platform_name="linux"
+        )
+        self.assertIn("-shared", cmd_lin)
+        self.assertIn("-fPIC", cmd_lin)
+        self.assertIn("-lm", cmd_lin)
+
+        # macOS / Apple Clang
+        self.assertEqual(shared_library_suffix("darwin"), ".dylib")
+        cmd_mac, _ = build_compile_command(
+            "clang", Path("k.c"), Path("k.dylib"), include_dirs=["/inc"], platform_name="darwin"
+        )
+        self.assertIn("-dynamiclib", cmd_mac)
+        self.assertNotIn("-lm", cmd_mac)
+
+        # Windows / MSVC cl.exe
+        self.assertEqual(shared_library_suffix("win32"), ".dll")
+        cmd_win, _ = build_compile_command(
+            "cl.exe",
+            Path("k.c"),
+            Path("k.dll"),
+            include_dirs=["C:/inc"],
+            platform_name="win32",
+            export_symbols=["tabulate_a", "tabulate_b"],
+        )
+        self.assertIn("/LD", cmd_win)
+        self.assertIn("/Drestrict=__restrict", cmd_win)
+        self.assertIn("/Fe:k.dll", cmd_win)
+        self.assertIn("/EXPORT:tabulate_a", cmd_win)
+        self.assertIn("/EXPORT:tabulate_b", cmd_win)
+
+    def test_mpirun_shared_and_node_local_cache(self):
+        import shutil
+        import subprocess
+        import sys
+
+        mpirun = shutil.which("mpirun")
+        if mpirun is None:
+            self.skipTest("mpirun not available on PATH")
+
+        script = Path(__file__).resolve().parent / "test_mpi_distributed.py"
+        for mode in ("shared", "node_local"):
+            with self.subTest(cache_mode=mode):
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    cmd = [
+                        mpirun,
+                        "--oversubscribe",
+                        "-np",
+                        "2",
+                        sys.executable,
+                        str(script),
+                        "--mode",
+                        mode,
+                        "--cache-dir",
+                        tmpdir,
+                    ]
+                    proc = subprocess.run(
+                        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+                    )
+                    self.assertEqual(
+                        proc.returncode,
+                        0,
+                        msg=f"mpirun ({mode}) failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
+                    )
+                    ok_lines = [ln for ln in proc.stdout.splitlines() if "MPI_RANK_OK" in ln]
+                    self.assertEqual(len(ok_lines), 2)
+
 
 if __name__ == "__main__":
     KratosUnittest.main()

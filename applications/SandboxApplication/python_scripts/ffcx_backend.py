@@ -431,6 +431,11 @@ def compile_ufl_form_to_bundle(
         )
         parsed = _parse_ffcx_generated_c(code_c, len(ufl_forms), namespace)
 
+        export_syms = []
+        for pm in parsed:
+            export_syms.extend(pm["cell_integrals"].values())
+            export_syms.extend(pm["facet_integrals"].values())
+
         so_path, cache_key, cache_hit, _ = compile_c_library(
             c_source=code_c,
             backend_name="ffcx",
@@ -439,6 +444,7 @@ def compile_ufl_form_to_bundle(
             cache_dir=resolved_cache_dir,
             form_description=form_name or str(F),
             data_communicator=data_communicator,
+            export_symbols=sorted(set(export_syms)),
         )
         compile_time = time.perf_counter() - t0
 

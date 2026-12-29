@@ -228,6 +228,7 @@ def compile_sympy_form_to_bundle(
         cache_dir=cache_dir,
         form_description=form_name or f"sympy_{form_spec.geometry}",
         data_communicator=data_communicator,
+        export_symbols=["sandbox_sympy_residual", "sandbox_sympy_jacobian"],
     )
 
     dyn_lib = Sandbox.SandboxDynamicLibrary(str(so_path))

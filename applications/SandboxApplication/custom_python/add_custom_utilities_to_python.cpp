@@ -28,6 +28,7 @@
 
 // Application includes
 #include "custom_conditions/sandbox_condition.h"
+#include "custom_utilities/batch_evaluator.h"
 #include "custom_utilities/kernel_abi.h"
 #include "custom_utilities/kernel_bundle.h"
 #include "custom_utilities/kernel_registry.h"
@@ -347,6 +348,17 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
           py::arg("condition"), py::arg("parent_element"),
           py::arg("local_facet_index"), py::arg("subdomain_id") = -1,
           "Link a SandboxCondition to its parent cell Element, Basix facet index, and subdomain tag.");
+
+    m.def("evaluate_cell_batch",
+          [](const ModelPart& rModelPart, const SandboxKernelBundle& rBundle, std::size_t ChunkSize) {
+              std::vector<double> lhs_batch;
+              std::vector<double> rhs_batch;
+              const std::size_t count = SandboxBatchEvaluator::EvaluateCellBatch(
+                  rModelPart, rBundle, lhs_batch, rhs_batch, ChunkSize);
+              return py::make_tuple(count, std::move(lhs_batch), std::move(rhs_batch));
+          },
+          py::arg("model_part"), py::arg("bundle"), py::arg("chunk_size") = 64,
+          "Evaluate elemental LHS and RHS tensors in OpenMP-parallel contiguous chunks.");
 
     // Built-in FEniCS-free C P1 Poisson 2D3N kernel pointers for unit testing.
     m.def("_builtin_poisson_2d3n_residual_ptr",
