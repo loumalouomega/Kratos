@@ -1,0 +1,15 @@
+{
+    "side_bar_name": "sandbox_application",
+    "landing_page": "General/Overview.md",
+    "additional_menu_options": {
+        "product": "Sandbox Application",
+        "title": "sidebar"
+    },
+    "custom_entries": [
+        "General",
+        "Theory",
+        "Implementation",
+        "Usage",
+        "Validation"
+    ]
+}

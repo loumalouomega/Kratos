@@ -1,0 +1,13 @@
+@INCLUDE               = ../../../documents/doxyfile
+PROJECT_NAME           = KratosMultiphysics - Sandbox Application
+PROJECT_BRIEF          = Runtime variational-form (UFL/FFCx/Basix and BSD-only SymPy) JIT element and condition generator for Kratos Multiphysics.
+PROJECT_LOGO           = ../../../documents/kratos_small.png
+LAYOUT_FILE            = ../../../html_layout.xml
+INPUT                  = ..                             \
+                         ../README.md
+EXCLUDE_PATTERNS       = */external_libraries/*         \
+                         */custom_external_libraries/*  \
+                         */tests/* *_test* *test_*
+HTML_EXTRA_STYLESHEET  = ../../../documents/doxygen-awesome.css
+TAGFILES               = ../../../documents/KratosCore.tag=../../../../documents/html
+GENERATE_TAGFILE       = SandboxApplication.tag
