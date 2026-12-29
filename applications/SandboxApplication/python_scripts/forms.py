@@ -17,7 +17,7 @@ from .geometry_maps import (
 
 
 class SandboxForm:
-    """Compiles a variational form (UFL/FFCx or SymPy) and registers it with Kratos."""
+    """Compiles a variational form (pure BSD native DSL, SymPy, or UFL/FFCx fallback) and registers it with Kratos."""
 
     def __init__(
         self,
@@ -32,7 +32,7 @@ class SandboxForm:
         num_gauss_points: int = 0,
         state_stride: int = 0,
         use_constitutive_law: bool = False,
-        backend: str = "ffcx",
+        backend: str = "auto",
         cache_dir: Optional[Path] = None,
         name: str = "",
     ):
@@ -56,9 +56,38 @@ class SandboxForm:
         self.kernel_id: int = -1
         self.compile_stats: Dict[str, Any] = {}
 
+    def _resolve_backend(self) -> str:
+        if self.backend != "auto":
+            return self.backend
+        cls_mod = type(self.residual_form).__module__
+        cls_name = type(self.residual_form).__name__
+        if cls_name == "SymPyFormSpec" or cls_mod.endswith("sympy_backend"):
+            return "sympy"
+        if cls_mod.endswith(".dsl") or cls_mod == "dsl":
+            return "native"
+        return "ffcx"
+
     def compile(self, data_communicator=None) -> int:
         """Compile the form into a C shared library and register its KernelBundle."""
-        if self.backend == "ffcx":
+        selected = self._resolve_backend()
+        if selected == "native":
+            from .native_backend import compile_native_form_to_bundle
+
+            bundle, spec, stats = compile_native_form_to_bundle(
+                F=self.residual_form,
+                unknown=self.unknown,
+                variables=self.variables,
+                constants=self.constants,
+                metadata=self.metadata or None,
+                use_current_coordinates=self.use_current_coordinates,
+                num_gauss_points=self.num_gauss_points,
+                state_stride=self.state_stride,
+                use_constitutive_law=self.use_constitutive_law,
+                cache_dir=self.cache_dir,
+                data_communicator=data_communicator,
+                form_name=self.name,
+            )
+        elif selected == "ffcx":
             from .ffcx_backend import compile_ufl_form_to_bundle
 
             bundle, spec, stats = compile_ufl_form_to_bundle(
@@ -77,7 +106,7 @@ class SandboxForm:
                 data_communicator=data_communicator,
                 form_name=self.name,
             )
-        elif self.backend == "sympy":
+        elif selected == "sympy":
             from .sympy_backend import compile_sympy_form_to_bundle
 
             bundle, spec, stats = compile_sympy_form_to_bundle(
@@ -88,7 +117,7 @@ class SandboxForm:
             )
         else:
             raise ValueError(
-                f"Unknown SandboxForm backend '{self.backend}'. Supported: 'ffcx', 'sympy'."
+                f"Unknown SandboxForm backend '{selected}'. Supported: 'auto', 'native', 'sympy', 'ffcx'."
             )
 
         self.bundle = bundle

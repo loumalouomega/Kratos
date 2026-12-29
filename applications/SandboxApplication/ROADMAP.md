@@ -4,20 +4,20 @@ This document tracks planned work and future milestones for `SandboxApplication`
 
 ---
 
-## 1. Remove Dependency on FEniCSx (`ufl` / `ffcx` / `basix`) — Pure BSD-3-Clause Native Pipeline
+## 1. Pure BSD-3-Clause Native Pipeline (FEniCSx Retained as Optional Fallback)
 
-Today, `SandboxApplication` itself is 100% BSD-3-Clause, but its primary `ffcx` backend relies on optional user-installed `fenics-ufl` and `fenics-ffcx` (LGPL-3.0-or-later) plus `fenics-basix` (MIT). The long-term goal is a **self-contained, pure BSD-3-Clause compiler pipeline** with full feature parity so FEniCSx packages are no longer needed:
+`SandboxApplication` now provides a **self-contained, pure BSD-3-Clause variational form compiler pipeline** with full v1 feature parity and zero dependency on `ufl`, `ffcx`, or `basix`, while retaining the `ffcx` backend intact as an optional fallback for legacy UFL scripts and FFCx-only extensions (`complex128`, `dS` DG, `RT1`/`N1curl`):
 
-- [ ] **Expand the BSD-only `sympy_backend.py` to full v1 parity**:
-  - Support all 8 geometries (add `Triangle2D6`, `Quadrilateral2D9`, `Tetrahedra3D10`, `Hexahedra3D27`).
-  - Support equal-order mixed spaces (e.g. velocity–pressure P1–P1 / P2–P2, Cahn–Hilliard, Biot poroelasticity).
-  - Support exterior facet (`ds`, `ds(tag)`) integrals and `FacetNormal`.
-  - Support previous buffer steps (`(var, step)`), non-historical nodal coefficients, and `ProcessInfo` constants.
-  - Add pre-SymPy form-signature caching so warm cache hits match the ~1–3 ms speed of the FFCx path.
-- [ ] **Lightweight BSD-3-Clause Kratos Variational Form DSL**:
-  - Provide a concise, UFL-like Python expression language (`TrialFunction`, `TestFunction`, `Coefficient`, `Constant`, `grad`, `div`, `sym`, `inner`, `dot`, `det`, `tr`, `derivative`, `dx`, `ds`, `FacetNormal`, `CellDiameter`) backed by Kratos's own reference geometries/quadrature rules and SymPy CSE (or an optional LLVM/C99 backend).
-  - Decouple `geometry_maps.py` and `reference_backend.py` from `basix` by using Kratos's native `Geometry` shape functions and Gauss integration rules directly.
-- [ ] **Deprecate FEniCSx as a required/primary path** once the native BSD pipeline matches FFCx in both feature coverage and generated-kernel performance.
+- [x] **Pure BSD pointwise variational compiler (`python_scripts/native_backend.py`) & upgraded `sympy_backend.py`**:
+  - Supports all **8 Kratos geometries** (`Triangle2D3/2D6`, `Quadrilateral2D4/2D9`, `Tetrahedra3D4/3D10`, `Hexahedra3D8/3D27`).
+  - Supports scalar, vector, equal-order mixed spaces (e.g. P1–P1 PSPG/SUPG Stokes), and mixed-order **Taylor–Hood** spaces (P2–P1, Q2–Q1).
+  - Supports cell (`dx`) and tagged exterior facet (`ds`, `ds(tag)`) integrals with Nanson's formula for outward `FacetNormal` and exact `CellDiameter`.
+  - Supports current and previous buffer steps (`(var, step)`), non-historical nodal coefficients, `Properties`/`ProcessInfo`/literal constants, `export_cpp(mode="kernel")`, and **pre-SymPy SHA-256 metadata caching** (warm cache hits in ~1–3 ms).
+- [x] **Lightweight BSD-3-Clause Kratos Variational Form DSL (`python_scripts/dsl.py`) & native reference elements (`python_scripts/reference_elements.py`)**:
+  - Concise UFL-like Python DSL (`Mesh`, `FunctionSpace`, `MixedFunctionSpace`, `Coefficient`, `TestFunction`, `TrialFunction`, `Constant`, `split`, `SpatialCoordinate`, `FacetNormal`, `CellDiameter`, `Identity`, `grad`, `div`, `sym`, `skew`, `inner`, `dot`, `outer`, `det`, `tr`, `inv`, `transpose`, `sqrt`, `ln`, `exp`, `sin`, `cos`, `conditional`, `derivative`, `dx`, `ds(tag)`).
+  - Decoupled `reference_backend.py` from `basix` via pure BSD analytic Lagrange shape functions & Gauss quadrature rules in `reference_elements.py`.
+- [x] **Auto-dispatch primary BSD backend with FEniCSx as optional fallback (`forms.py`)**:
+  - `SandboxForm(..., backend="auto")` automatically compiles `dsl.Form` via the pure BSD `"native"` backend, `SymPyFormSpec` via `"sympy"`, and falls back to `"ffcx"` for `ufl.Form` (verified in `tests/test_native_dsl.py` including a zero-FEniCSx `sys.modules` guard test).
 
 ---
 

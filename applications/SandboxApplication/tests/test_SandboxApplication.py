@@ -17,6 +17,7 @@ from test_sympy_backend import TestSymPyBackend
 from test_sandbox_analysis import TestSandboxAnalysisAndBatch
 from test_extended_spaces import TestExtendedSpacesAndFeatures
 from test_cpp_exporter import TestCppExporter
+from test_native_dsl import TestNativeBSDPipeline
 
 
 def AssembleTestSuites():
@@ -41,6 +42,7 @@ def AssembleTestSuites():
             TestSandboxAnalysisAndBatch,
             TestExtendedSpacesAndFeatures,
             TestCppExporter,
+            TestNativeBSDPipeline,
         ])
     )
 
