@@ -184,3 +184,98 @@ class SandboxForm:
             apply_edge_dof_orientations(model_part, self.geometry_spec)
 
         return self.kernel_id
+
+    def export_cpp(
+        self,
+        output_dir,
+        class_name: str,
+        mode: str = "kernel",
+        application_name: str = "CustomApplication",
+        condition_class_name: Optional[str] = None,
+        namespace: str = "Kratos",
+        api_macro: str = "",
+        generate_tests: bool = True,
+        generate_cmake: bool = True,
+        generate_registration: bool = True,
+    ) -> Dict[str, Path]:
+        """Bake this SandboxForm into standalone, zero-dependency Kratos C++ Element/Condition source files.
+
+        Args:
+            output_dir: Directory where `.h`, `.cpp`, `registration_snippet.inc`, `CMakeLists.txt`,
+                and `test_*.cpp` files are written.
+            class_name: C++ class name for the exported Element (e.g. `"MyPoissonElement"`).
+            mode: `"kernel"` (inlines sanitized C99 tabulate_tensor kernels; works with both `ffcx`
+                and `sympy` backends) or `"sympy_gauss"` (Kratos-classic symbolic Gauss-point loop
+                with `ComputeGaussPointLHSContribution`/`ComputeGaussPointRHSContribution`; requires
+                `SymPyFormSpec`).
+        """
+        from .cpp_exporter import (
+            export_element_kernel_mode,
+            export_element_sympy_gauss_mode,
+        )
+
+        mode_low = mode.lower()
+        if mode_low == "kernel":
+            if self.bundle is None or "export_meta" not in self.compile_stats:
+                self.compile()
+            return export_element_kernel_mode(
+                export_meta=self.compile_stats["export_meta"],
+                output_dir=Path(output_dir),
+                class_name=class_name,
+                application_name=application_name,
+                condition_class_name=condition_class_name,
+                namespace=namespace,
+                api_macro=api_macro,
+                generate_tests=generate_tests,
+                generate_cmake=generate_cmake,
+                generate_registration=generate_registration,
+            )
+        if mode_low == "sympy_gauss":
+            from .sympy_backend import SymPyFormSpec
+
+            if not isinstance(self.residual_form, SymPyFormSpec):
+                raise TypeError(
+                    "mode='sympy_gauss' requires a SandboxForm backed by SymPyFormSpec "
+                    "(backend='sympy'). Use mode='kernel' for UFL/FFCx forms."
+                )
+            return export_element_sympy_gauss_mode(
+                sympy_spec=self.residual_form,
+                output_dir=Path(output_dir),
+                class_name=class_name,
+                application_name=application_name,
+                namespace=namespace,
+                api_macro=api_macro,
+                generate_tests=generate_tests,
+                generate_cmake=generate_cmake,
+                generate_registration=generate_registration,
+            )
+        raise ValueError(f"Unknown export_cpp mode '{mode}'. Supported: 'kernel', 'sympy_gauss'.")
+
+    @staticmethod
+    def export_templated_cpp(
+        forms,
+        output_dir,
+        class_name: str,
+        mode: str = "kernel",
+        application_name: str = "CustomApplication",
+        namespace: str = "Kratos",
+        api_macro: str = "",
+        generate_tests: bool = True,
+        generate_cmake: bool = True,
+        generate_registration: bool = True,
+    ) -> Dict[str, Path]:
+        """Export a sequence of SandboxForms into a single templated `ClassName<TDim, TNumNodes>`."""
+        from .cpp_exporter import export_templated_element_cpp
+
+        return export_templated_element_cpp(
+            forms=forms,
+            output_dir=Path(output_dir),
+            class_name=class_name,
+            mode=mode,
+            application_name=application_name,
+            namespace=namespace,
+            api_macro=api_macro,
+            generate_tests=generate_tests,
+            generate_cmake=generate_cmake,
+            generate_registration=generate_registration,
+        )

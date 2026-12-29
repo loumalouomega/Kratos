@@ -688,8 +688,9 @@ def compile_ufl_form_to_bundle(
 
     dyn_lib = Sandbox.SandboxDynamicLibrary(str(so_path))
 
-    def _build_input_spec(ufl_form, orig_coeff_pos: List[int]) -> Sandbox.SandboxKernelInputSpec:
+    def _build_input_spec(ufl_form, orig_coeff_pos: List[int]):
         in_spec = Sandbox.SandboxKernelInputSpec()
+        meta_coeffs: List[Dict[str, Any]] = []
         form_coeffs = ufl_form.coefficients()
         w_off = 0
         for pos in orig_coeff_pos:
@@ -698,32 +699,69 @@ def compile_ufl_form_to_bundle(
                 raise ValueError(
                     f"UFL Coefficient #{coeff.count()} is used in the form but missing from `variables`."
                 )
-            cb, w_off = _build_coeff_binding(
+            cb, next_w_off = _build_coeff_binding(
                 coeff, variables[coeff], w_off, spec, is_complex=is_complex
             )
             in_spec.add_coeff(cb)
+
+            # Plain-Python mirror for C++ exporter
+            c_blocks = _extract_element_blocks(coeff.ufl_element(), spec)
+            c_src, c_raw_vars, c_step = _parse_var_spec(variables[coeff])
+            c_per_blk = [c_raw_vars] if len(c_blocks) == 1 else list(c_raw_vars)
+            meta_blocks = []
+            for bspec, kvar in zip(c_blocks, c_per_blk):
+                comp_vars = _split_kratos_var_components(kvar, bspec.val_size, is_complex=is_complex)
+                meta_blocks.append({
+                    "scalar_vars": [cv.Name() for cv in comp_vars],
+                    "basix_to_kratos": list(bspec.basix_to_kratos),
+                })
+            meta_coeffs.append({
+                "source": "NodalHistorical" if c_src == Sandbox.SandboxCoeffSource.NodalHistorical else "NodalNonHistorical",
+                "buffer_step": int(c_step),
+                "w_offset": int(w_off),
+                "blocks": meta_blocks,
+            })
+            w_off = next_w_off
         in_spec.num_w = w_off
 
+        meta_consts: List[Dict[str, Any]] = []
         c_off = 0
         for const in ufl_form.constants():
             if const not in constants:
                 raise ValueError(
                     f"UFL Constant #{const.count()} is used in the form but missing from `constants`."
                 )
-            kbs, c_off = _build_const_bindings(
+            kbs, next_c_off = _build_const_bindings(
                 const, constants[const], c_off, is_complex=is_complex
             )
             for kb in kbs:
                 in_spec.add_const(kb)
+                src_str = (
+                    "Literal" if kb.source == Sandbox.SandboxConstSource.Literal
+                    else ("Properties" if kb.source == Sandbox.SandboxConstSource.Properties else "ProcessInfo")
+                )
+                vt_str = (
+                    "Double" if kb.value_type == Sandbox.SandboxConstValueType.Double
+                    else ("Array3" if kb.value_type == Sandbox.SandboxConstValueType.Array3 else "Vector")
+                )
+                meta_consts.append({
+                    "source": src_str,
+                    "value_type": vt_str,
+                    "var_name": str(kb.var_name),
+                    "c_offset": int(kb.c_offset),
+                    "size": int(kb.size),
+                    "literal_values": [float(v) for v in kb.literal_values],
+                })
+            c_off = next_c_off
         in_spec.num_c = c_off
-        return in_spec
+        return in_spec, {"num_w": int(w_off), "num_c": int(c_off), "coeffs": meta_coeffs, "constants": meta_consts}
 
     f_meta = parsed[0]
-    f_input_spec = _build_input_spec(F, f_meta["original_coefficient_positions"])
+    f_input_spec, f_input_meta = _build_input_spec(F, f_meta["original_coefficient_positions"])
 
     if has_j:
         j_meta = parsed[1]
-        j_input_spec = _build_input_spec(J, j_meta["original_coefficient_positions"])
+        j_input_spec, j_input_meta = _build_input_spec(J, j_meta["original_coefficient_positions"])
     else:
         j_meta = {
             "cell_integrals": {},
@@ -732,6 +770,7 @@ def compile_ufl_form_to_bundle(
             "needs_facet_permutations": False,
         }
         j_input_spec = Sandbox.SandboxKernelInputSpec()
+        j_input_meta = {"num_w": 0, "num_c": 0, "coeffs": [], "constants": []}
 
     # Assemble SandboxKernelBundle
     bundle = Sandbox.SandboxKernelBundle()
@@ -827,13 +866,41 @@ def compile_ufl_form_to_bundle(
             ipair.jacobian_inputs = j_input_spec
         bundle.add_interior_facet_kernel(ipair)
 
+    c_path = Path(so_path).with_suffix(".c")
+    export_meta = {
+        "backend": "ffcx",
+        "geometry_name": spec.kratos_name,
+        "boundary_geometry_name": spec.boundary_geometry_name,
+        "dim": int(spec.dim),
+        "num_nodes": int(spec.num_nodes),
+        "num_dofs": int(num_dofs),
+        "use_current_coordinates": bool(use_current_coordinates),
+        "is_complex": bool(is_complex),
+        "dof_vars": [dv.Name() for dv in dof_vars],
+        "dof_entries": [(int(kn), dv.Name()) for kn, dv in dof_entries],
+        "geom_basix_to_kratos": list(spec.basix_to_kratos),
+        "ufc_to_kratos_dof": list(ufc_to_kratos_dof),
+        "c_path": str(c_path),
+        "cell_residual_sym": cell_res_sym,
+        "cell_jacobian_sym": cell_jac_sym,
+        "cell_residual_inputs": f_input_meta,
+        "cell_jacobian_inputs": j_input_meta,
+        "facet_residual_syms": {int(k): v for k, v in f_meta["facet_integrals"].items()},
+        "facet_jacobian_syms": {int(k): v for k, v in j_meta["facet_integrals"].items()},
+        "facet_residual_inputs": f_input_meta,
+        "facet_jacobian_inputs": j_input_meta,
+    }
+
     stats = {
+        "backend": "ffcx",
         "cache_key": cache_key,
         "cache_hit": cache_hit,
         "compile_time_s": compile_time,
         "so_path": str(so_path),
+        "c_path": str(c_path),
         "scalar_type": scalar_type,
         "has_interior_facets": bool(all_int_tags),
         "needs_dof_transform": any(b.needs_dof_transform for b in unknown_blocks),
+        "export_meta": export_meta,
     }
     return bundle, spec, stats

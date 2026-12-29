@@ -25,14 +25,14 @@ Today, `SandboxApplication` itself is 100% BSD-3-Clause, but its primary `ffcx` 
 
 Allow users to graduate any prototyped `SandboxForm` into permanent, zero-dependency Kratos C++ source code (`.h`, `.cpp`, registration snippet, and GTest) — bridging runtime prototyping with Kratos's traditional `automatic_differentiation/` / `symbolic_generation/` workflow:
 
-- [ ] **`SandboxForm.export_cpp(...)` — `"kernel"` mode**:
-  - Inline the sanitized C99 `tabulate_tensor_*` kernels inside an anonymous namespace (zero `ufcx.h` and zero `SandboxApplication` dependency).
-  - Emit idiomatic Kratos `Element` and `Condition` classes with compile-time `constexpr` permutation arrays, direct variable packing, `Check()`, `GetSpecifications()`, and `save`/`load`.
-  - Emit copy-pasteable `KRATOS_REGISTER_ELEMENT` / `KRATOS_REGISTER_CONDITION`, `CMakeLists.txt`, and standalone Google Test files.
-- [ ] **`SandboxForm.export_cpp(...)` — `"sympy_gauss"` mode (Kratos-classic symbolic style)**:
-  - Emit human-readable Gauss-point loops (`ComputeGaussPointLHSContribution` / `ComputeGaussPointRHSContribution`) matching `applications/*/automatic_differentiation/*_template.cpp` and `kratos/python_scripts/sympy_fe_utilities.py`.
-- [ ] **Multi-geometry templated export**:
-  - Accept a collection of forms (e.g. `[form_2d3n, form_3d4n]`) and emit a templated `MyElement<TDim, TNumNodes>` class.
+- [x] **`SandboxForm.export_cpp(...)` — `"kernel"` mode**:
+  - Implemented in `python_scripts/cpp_exporter.py` (`extract_sanitized_c_kernels`, `export_element_kernel_mode`): inlines sanitized C++20 `tabulate_tensor_*` kernels inside an anonymous namespace (zero `ufcx.h`, zero `SandboxApplication`, zero `restrict` issues).
+  - Emits idiomatic Kratos `Element` and optional `Condition` (for tagged `ds`/`ds(tag)` integrals) with `constexpr` Basix↔Kratos permutation arrays, direct Kratos variable packing, `Check()`, `GetSpecifications()`, and `save`/`load`.
+  - Emits copy-pasteable `registration_snippet.inc` (`KRATOS_REGISTER_ELEMENT` / `KRATOS_REGISTER_CONDITION`), `CMakeLists.txt`, and standalone `test_*.cpp` Google Test (verified end-to-end by compiling and running against `KratosCore` in `test_cpp_exporter.py` to `< 1e-12`).
+- [x] **`SandboxForm.export_cpp(...)` — `"sympy_gauss"` mode (Kratos-classic symbolic style)**:
+  - Implemented in `export_element_sympy_gauss_mode`: pure BSD-3-Clause single-Gauss-point SymPy differentiation + CSE emitting human-readable `ComputeGaussPointLHSContribution` / `ComputeGaussPointRHSContribution` loops driven by Kratos's `ShapeFunctionsIntegrationPointsGradients` (compiled, executed, and verified to `< 1e-12` in `test_cpp_exporter.py`).
+- [x] **Multi-geometry templated export**:
+  - Implemented `SandboxForm.export_templated_cpp(forms, ...)` / `export_templated_element_cpp(...)` emitting a single templated `ClassName<TDim, TNumNodes>` with per-geometry `FormTraits<TDim, TNumNodes>` specializations and explicit template instantiations in both `"kernel"` and `"sympy_gauss"` modes (compiled, executed, and verified across `<2, 3>`, `<2, 4>`, and `<3, 4>` in `test_cpp_exporter.py`).
 
 ---
 

@@ -16,6 +16,7 @@ from test_stokes_ns import TestStabilisedFlow
 from test_sympy_backend import TestSymPyBackend
 from test_sandbox_analysis import TestSandboxAnalysisAndBatch
 from test_extended_spaces import TestExtendedSpacesAndFeatures
+from test_cpp_exporter import TestCppExporter
 
 
 def AssembleTestSuites():
@@ -39,6 +40,7 @@ def AssembleTestSuites():
             TestSymPyBackend,
             TestSandboxAnalysisAndBatch,
             TestExtendedSpacesAndFeatures,
+            TestCppExporter,
         ])
     )
 

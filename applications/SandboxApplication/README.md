@@ -42,7 +42,11 @@ Traditionally, new formulations in Kratos are generated offline via SymPy script
   - Enforced `0700` cache directory permissions on POSIX, cross-process locking (`fcntl.flock` / `msvcrt.locking`), and SHA-256 verification before dynamic loading.
   - Distributed MPI protocol: rank 0 compiles and atomically publishes the shared library; other ranks wait at `DataCommunicator::Barrier()` before verifying and loading (verified with `mpirun -np 2`).
   - Full Kratos `StreamSerializer` / `FileSerializer` restart via `SANDBOX_KERNEL_KEY` fallback resolution even when integer `SANDBOX_KERNEL_ID` changes across runs.
-- **Verified test suite**: **8 C++ Google Tests** (`KratosSandboxCoreTest`, FEniCS-free) and **32 Python `KratosUnittest` tests** across 14 test modules (all 8 geometries, MMS orders, FD tangent checks, mixed-order Taylor–Hood, DG2 SIPG, `RT1`/`N1curl`, `complex128` Helmholtz, Gauss-point state/CL hooks, `SandboxAnalysis`, batch evaluator, MPI cache, and live comparisons against `LaplacianElement2D3N`, `SmallDisplacementElement2D3N`, and `SymbolicStokes2D3N`).
+- **Standalone C++ export ("baking" to permanent Kratos code)**
+  - `form.export_cpp(out_dir, "MyElement", mode="kernel")` emits zero-dependency Kratos C++20 `Element` & `Condition` `.h`/`.cpp` files (sanitized kernels in an anonymous namespace, zero `ufcx.h`, zero `SandboxApplication`), `registration_snippet.inc`, `CMakeLists.txt`, and a standalone Google Test.
+  - `form.export_cpp(..., mode="sympy_gauss")` emits pure BSD Kratos-classic symbolic Gauss-point loops (`ComputeGaussPointLHSContribution` / `ComputeGaussPointRHSContribution`).
+  - `SandboxForm.export_templated_cpp(forms, ...)` emits a multi-geometry templated `MyElement<TDim, TNumNodes>` class with explicit instantiations.
+- **Verified test suite**: **8 C++ Google Tests** (`KratosSandboxCoreTest`, FEniCS-free) and **35 Python `KratosUnittest` tests** across 15 test modules (all 8 geometries, MMS orders, FD tangent checks, mixed-order Taylor–Hood, DG2 SIPG, `RT1`/`N1curl`, `complex128` Helmholtz, Gauss-point state/CL hooks, standalone C++ compile-and-run export tests, `SandboxAnalysis`, batch evaluator, MPI cache, and live comparisons against `LaplacianElement2D3N`, `SmallDisplacementElement2D3N`, and `SymbolicStokes2D3N`).
 
 ---
 
@@ -75,10 +79,11 @@ Traditionally, new formulations in Kratos are generated offline via SymPy script
 | :--- | :--- |
 | **Function spaces** | $H^1$ Lagrange (P1/P2, Q1/Q2), mixed-order Taylor–Hood (P2–P1, Q2–Q1), DG (`dS`), $H(\mathrm{div})$ `RT1`, $H(\mathrm{curl})$ `N1curl`, `complex128` frequency-domain spaces |
 | **Material / GP state** | Per-element `SandboxElementState` trial/committed history buffers + cloned Kratos `ConstitutiveLaw` vector via `custom_data` |
+| **Standalone C++ export** | `export_cpp` (`"kernel"` and Kratos-classic `"sympy_gauss"` modes) + multi-geometry `export_templated_cpp<TDim, TNumNodes>` |
 | **Sign convention** | Kratos residual-based Newton–Raphson: `LHS = +dF/du`, `RHS = -F(u)` (complex128: `[[Re J, -Im J], [Im J, Re J]]`, `[-Re F, -Im F]`) |
 | **Parallelism** | Lock-free OpenMP assembly & batched chunk evaluation; MPI rank-0 compile + `DataCommunicator::Barrier()` |
 | **Restart** | `StreamSerializer` and `FileSerializer` for `SandboxElement` (including GP state & DOF transforms) and `SandboxCondition` (exterior & interior facets) |
-| **Future work (see `ROADMAP.md`)** | Pure BSD-3-Clause native DSL (removing optional FEniCSx dependency), `export_cpp()` static C++ code baking, GPU kernels |
+| **Future work (see `ROADMAP.md`)** | Pure BSD-3-Clause native DSL (removing optional FEniCSx dependency), GPU kernels |
 
 ---
 
@@ -247,8 +252,8 @@ Doxygen C++ API documentation is configured in [`documents/doxyfile`](documents/
 | [`custom_conditions/`](custom_conditions/README.md) | Non-templated `SandboxCondition` for exterior (`ds`/`ds(tag)`) and paired interior (`dS`) facets, `complex128` support, `save`/`load`. |
 | [`custom_utilities/`](custom_utilities/README.md) | `kernel_abi.h` (`float64`/`complex128`/batch ABI & `SandboxElementState`), `kernel_bundle.h`, `batch_evaluator.h/.cpp`, thread-safe `KernelRegistry`. |
 | [`custom_python/`](custom_python/README.md) | pybind11 bindings (`KratosSandboxApplication`) for bundles, registry, dynamic libraries, `ds`/`dS` linking, DOF transforms, GP state accessors, batch evaluation, and C test kernels. |
-| [`python_scripts/`](python_scripts/README.md) | `forms.py` (`SandboxForm`), `ffcx_backend.py`, `sympy_backend.py`, `geometry_maps.py`, `compile_cache.py`, `problem.py`, `sandbox_solver.py`, `sandbox_analysis.py`, `reference_backend.py`. |
-| [`tests/`](tests/README.md) | 8 C++ Google Tests (`cpp_tests/test_sandbox_element.cpp`) and 32 Python `KratosUnittest` tests across 14 test modules (plus MPI `mpirun` helper). |
+| [`python_scripts/`](python_scripts/README.md) | `forms.py` (`SandboxForm`), `ffcx_backend.py`, `sympy_backend.py`, `cpp_exporter.py`, `geometry_maps.py`, `compile_cache.py`, `problem.py`, `sandbox_solver.py`, `sandbox_analysis.py`, `reference_backend.py`. |
+| [`tests/`](tests/README.md) | 8 C++ Google Tests (`cpp_tests/test_sandbox_element.cpp`) and 35 Python `KratosUnittest` tests across 15 test modules (plus MPI `mpirun` helper). |
 | `documents/` | Doxygen configuration (`doxyfile`). |
 | [`ROADMAP.md`](ROADMAP.md) | Completed and planned milestones (pure BSD DSL, standalone C++ export, extended spaces, performance/platform support). |
 | `license.txt` | BSD-3-Clause license. |

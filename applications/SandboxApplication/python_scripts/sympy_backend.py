@@ -286,11 +286,70 @@ def compile_sympy_form_to_bundle(
     bundle.set_cell_jacobian_ptr(dyn_lib.get_kernel_ptr("sandbox_sympy_jacobian"))
     bundle.set_library(dyn_lib)
 
+    c_path = Path(so_path).with_suffix(".c")
+    meta_consts = []
+    off = 0
+    for _, src_tag, kvar, c_vs in form_spec.constants:
+        meta_consts.append({
+            "source": "ProcessInfo" if src_tag.lower() == "processinfo" else "Properties",
+            "value_type": "Double" if c_vs == 1 else "Array3",
+            "var_name": kvar.Name(),
+            "c_offset": int(off),
+            "size": int(c_vs),
+            "literal_values": [],
+        })
+        off += c_vs
+
+    input_meta = {
+        "num_w": int(ndof),
+        "num_c": int(off),
+        "coeffs": [
+            {
+                "source": "NodalHistorical",
+                "buffer_step": 0,
+                "w_offset": 0,
+                "blocks": [
+                    {
+                        "scalar_vars": [dv.Name() for dv in dof_vars],
+                        "basix_to_kratos": list(range(n_nodes)),
+                    }
+                ],
+            }
+        ],
+        "constants": meta_consts,
+    }
+
+    export_meta = {
+        "backend": "sympy",
+        "geometry_name": spec.kratos_name,
+        "boundary_geometry_name": spec.boundary_geometry_name,
+        "dim": int(spec.dim),
+        "num_nodes": int(n_nodes),
+        "num_dofs": int(ndof),
+        "use_current_coordinates": False,
+        "is_complex": False,
+        "dof_vars": [dv.Name() for dv in dof_vars],
+        "dof_entries": [],
+        "geom_basix_to_kratos": list(range(n_nodes)),
+        "ufc_to_kratos_dof": list(range(ndof)),
+        "c_path": str(c_path),
+        "cell_residual_sym": "sandbox_sympy_residual",
+        "cell_jacobian_sym": "sandbox_sympy_jacobian",
+        "cell_residual_inputs": input_meta,
+        "cell_jacobian_inputs": input_meta,
+        "facet_residual_syms": {},
+        "facet_jacobian_syms": {},
+        "facet_residual_inputs": {"num_w": 0, "num_c": 0, "coeffs": [], "constants": []},
+        "facet_jacobian_inputs": {"num_w": 0, "num_c": 0, "coeffs": [], "constants": []},
+    }
+
     stats = {
         "backend": "sympy",
         "cache_key": cache_key,
         "cache_hit": cache_hit,
         "compile_time_s": compile_time,
         "so_path": str(so_path),
+        "c_path": str(c_path),
+        "export_meta": export_meta,
     }
     return bundle, spec, stats
