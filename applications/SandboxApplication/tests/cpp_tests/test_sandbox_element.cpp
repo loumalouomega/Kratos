@@ -806,4 +806,193 @@ KRATOS_TEST_CASE_IN_SUITE(SandboxElement_MassDampingLumpedAndDerivatives, Kratos
     KRATOS_EXPECT_NEAR(uc[2], 0.3, 1e-12);
 }
 
+KRATOS_TEST_CASE_IN_SUITE(SandboxElement_PostprocessOnIntegrationPointsAndCalculate, KratosSandboxFastSuite)
+{
+    // Hand-written C kernels for 3 Gauss points (Triangle2D3 with GI_GAUSS_2):
+    // - scalar pressure p(q) = 10.0 + q + w[0]
+    // - 2D flux vector (2 comps -> zero-padded into array_1d<double, 3>): [1.0 + q, 2.0 + q]
+    // - 3-comp Voigt vector: [100 + q, 200 + q, 50 + q]
+    // - 2x2 tensor: [[1+q, 2+q], [3+q, 4+q]]
+    // - elemental integral energy: 42.5 + 2.0 * w[0]
+    auto pp_scalar_fn = [](double* A, const double* w, const double*, const double*,
+                           const int*, const std::uint8_t*, void*) {
+        for (int q = 0; q < 3; ++q) {
+            A[q] = 10.0 + static_cast<double>(q) + w[0];
+        }
+    };
+    auto pp_flux2d_fn = [](double* A, const double*, const double*, const double*,
+                           const int*, const std::uint8_t*, void*) {
+        for (int q = 0; q < 3; ++q) {
+            A[2 * q + 0] = 1.0 + static_cast<double>(q);
+            A[2 * q + 1] = 2.0 + static_cast<double>(q);
+        }
+    };
+    auto pp_voigt_fn = [](double* A, const double*, const double*, const double*,
+                          const int*, const std::uint8_t*, void*) {
+        for (int q = 0; q < 3; ++q) {
+            A[3 * q + 0] = 100.0 + static_cast<double>(q);
+            A[3 * q + 1] = 200.0 + static_cast<double>(q);
+            A[3 * q + 2] = 50.0 + static_cast<double>(q);
+        }
+    };
+    auto pp_tensor_fn = [](double* A, const double*, const double*, const double*,
+                           const int*, const std::uint8_t*, void*) {
+        for (int q = 0; q < 3; ++q) {
+            A[4 * q + 0] = 1.0 + q;
+            A[4 * q + 1] = 2.0 + q;
+            A[4 * q + 2] = 3.0 + q;
+            A[4 * q + 3] = 4.0 + q;
+        }
+    };
+    auto pp_integral_fn = [](double* A, const double* w, const double*, const double*,
+                             const int*, const std::uint8_t*, void*) {
+        A[0] = 42.5 + 2.0 * w[0];
+    };
+
+    auto p_bundle = std::make_shared<SandboxKernelBundle>();
+    p_bundle->key = "cpp_test_postprocess_2d3n_g2";
+    p_bundle->geometry_name = "Triangle2D3";
+    p_bundle->num_nodes = 3;
+    p_bundle->num_dofs = 3;
+    p_bundle->integration_method = static_cast<int>(GeometryData::IntegrationMethod::GI_GAUSS_2);
+    p_bundle->dof_vars = {&TEMPERATURE};
+    p_bundle->geom_basix_to_kratos = {0, 1, 2};
+    p_bundle->ufc_to_kratos_dof = {0, 1, 2};
+
+    SandboxKernelInputSpec in_spec;
+    in_spec.num_w = 3;
+    SandboxCoeffBinding cb;
+    cb.source = SandboxCoeffSource::NodalHistorical;
+    cb.buffer_step = 0;
+    cb.w_offset = 0;
+    SandboxCoeffBlock blk;
+    blk.scalar_vars = {&TEMPERATURE};
+    blk.basix_to_kratos = {0, 1, 2};
+    cb.blocks.push_back(blk);
+    in_spec.coeffs.push_back(cb);
+
+    SandboxPostprocessEntry e_p;
+    e_p.variable_name = PRESSURE.Name();
+    e_p.kind = SandboxPostprocessKind::GaussPoints;
+    e_p.num_points = 3;
+    e_p.rows = 1;
+    e_p.cols = 1;
+    e_p.fn = +pp_scalar_fn;
+    e_p.inputs = in_spec;
+    p_bundle->postprocess_kernels[e_p.variable_name] = e_p;
+
+    SandboxPostprocessEntry e_flux;
+    e_flux.variable_name = VOLUME_ACCELERATION.Name();
+    e_flux.kind = SandboxPostprocessKind::GaussPoints;
+    e_flux.num_points = 3;
+    e_flux.rows = 2;
+    e_flux.cols = 1;
+    e_flux.fn = +pp_flux2d_fn;
+    e_flux.inputs = in_spec;
+    p_bundle->postprocess_kernels[e_flux.variable_name] = e_flux;
+
+    SandboxPostprocessEntry e_voigt;
+    e_voigt.variable_name = CAUCHY_STRESS_VECTOR.Name();
+    e_voigt.kind = SandboxPostprocessKind::GaussPoints;
+    e_voigt.num_points = 3;
+    e_voigt.rows = 3;
+    e_voigt.cols = 1;
+    e_voigt.fn = +pp_voigt_fn;
+    e_voigt.inputs = in_spec;
+    p_bundle->postprocess_kernels[e_voigt.variable_name] = e_voigt;
+
+    SandboxPostprocessEntry e_tens;
+    e_tens.variable_name = CAUCHY_STRESS_TENSOR.Name();
+    e_tens.kind = SandboxPostprocessKind::GaussPoints;
+    e_tens.num_points = 3;
+    e_tens.rows = 2;
+    e_tens.cols = 2;
+    e_tens.fn = +pp_tensor_fn;
+    e_tens.inputs = in_spec;
+    p_bundle->postprocess_kernels[e_tens.variable_name] = e_tens;
+
+    SandboxPostprocessEntry e_int;
+    e_int.variable_name = ERROR_RATIO.Name();
+    e_int.kind = SandboxPostprocessKind::ElementalIntegral;
+    e_int.num_points = 1;
+    e_int.rows = 1;
+    e_int.cols = 1;
+    e_int.fn = +pp_integral_fn;
+    e_int.inputs = in_spec;
+    p_bundle->postprocess_kernels[e_int.variable_name] = e_int;
+
+    const int kid = KernelRegistry::Instance().Register(p_bundle);
+
+    Model model;
+    ModelPart& r_mp = model.CreateModelPart("PostprocessCppTest");
+    r_mp.AddNodalSolutionStepVariable(TEMPERATURE);
+    auto p_props = r_mp.CreateNewProperties(1);
+    p_props->SetValue(SANDBOX_KERNEL_ID, kid);
+    p_props->SetValue(SANDBOX_KERNEL_KEY, p_bundle->key);
+
+    auto p_n1 = r_mp.CreateNewNode(1, 0.0, 0.0, 0.0);
+    auto p_n2 = r_mp.CreateNewNode(2, 2.0, 0.0, 0.0);
+    auto p_n3 = r_mp.CreateNewNode(3, 0.0, 3.0, 0.0);
+    p_n1->FastGetSolutionStepValue(TEMPERATURE) = 5.0;
+    p_n2->FastGetSolutionStepValue(TEMPERATURE) = 0.0;
+    p_n3->FastGetSolutionStepValue(TEMPERATURE) = 0.0;
+
+    auto p_elem = r_mp.CreateNewElement(
+        "SandboxElement2D3N", 1, std::vector<ModelPart::IndexType>{1, 2, 3}, p_props);
+    p_elem->Initialize(r_mp.GetProcessInfo());
+
+    KRATOS_EXPECT_EQ(p_elem->GetIntegrationMethod(), GeometryData::IntegrationMethod::GI_GAUSS_2);
+
+    std::vector<double> p_gp, w_gp;
+    p_elem->CalculateOnIntegrationPoints(PRESSURE, p_gp, r_mp.GetProcessInfo());
+    p_elem->CalculateOnIntegrationPoints(INTEGRATION_WEIGHT, w_gp, r_mp.GetProcessInfo());
+    KRATOS_EXPECT_EQ(p_gp.size(), 3u);
+    KRATOS_EXPECT_NEAR(p_gp[0], 15.0, 1e-12);
+    KRATOS_EXPECT_NEAR(p_gp[1], 16.0, 1e-12);
+    KRATOS_EXPECT_NEAR(p_gp[2], 17.0, 1e-12);
+    KRATOS_EXPECT_EQ(w_gp.size(), 3u);
+    KRATOS_EXPECT_NEAR(w_gp[0] + w_gp[1] + w_gp[2], 3.0, 1e-12); // area = 0.5 * 2 * 3 = 3
+
+    std::vector<array_1d<double, 3>> f_gp;
+    p_elem->CalculateOnIntegrationPoints(VOLUME_ACCELERATION, f_gp, r_mp.GetProcessInfo());
+    KRATOS_EXPECT_EQ(f_gp.size(), 3u);
+    KRATOS_EXPECT_NEAR(f_gp[2][0], 3.0, 1e-12);
+    KRATOS_EXPECT_NEAR(f_gp[2][1], 4.0, 1e-12);
+    KRATOS_EXPECT_NEAR(f_gp[2][2], 0.0, 1e-12); // zero-padded z
+
+    std::vector<Vector> v_gp;
+    p_elem->CalculateOnIntegrationPoints(CAUCHY_STRESS_VECTOR, v_gp, r_mp.GetProcessInfo());
+    KRATOS_EXPECT_EQ(v_gp.size(), 3u);
+    KRATOS_EXPECT_EQ(v_gp[1].size(), 3u);
+    KRATOS_EXPECT_NEAR(v_gp[1][0], 101.0, 1e-12);
+    KRATOS_EXPECT_NEAR(v_gp[1][1], 201.0, 1e-12);
+    KRATOS_EXPECT_NEAR(v_gp[1][2], 51.0, 1e-12);
+
+    std::vector<Matrix> m_gp;
+    p_elem->CalculateOnIntegrationPoints(CAUCHY_STRESS_TENSOR, m_gp, r_mp.GetProcessInfo());
+    KRATOS_EXPECT_EQ(m_gp.size(), 3u);
+    KRATOS_EXPECT_NEAR(m_gp[2](0, 0), 3.0, 1e-12);
+    KRATOS_EXPECT_NEAR(m_gp[2](0, 1), 4.0, 1e-12);
+    KRATOS_EXPECT_NEAR(m_gp[2](1, 0), 5.0, 1e-12);
+    KRATOS_EXPECT_NEAR(m_gp[2](1, 1), 6.0, 1e-12);
+
+    // Unregistered variable returns empty output gracefully
+    std::vector<double> empty_out;
+    p_elem->CalculateOnIntegrationPoints(TEMPERATURE, empty_out, r_mp.GetProcessInfo());
+    KRATOS_EXPECT_EQ(empty_out.size(), 0u);
+
+    // ElementalIntegral via Calculate() and GP-average fallback via Calculate()
+    double err_int = 0.0;
+    double p_avg = 0.0;
+    p_elem->Calculate(ERROR_RATIO, err_int, r_mp.GetProcessInfo());
+    p_elem->Calculate(PRESSURE, p_avg, r_mp.GetProcessInfo());
+    KRATOS_EXPECT_NEAR(err_int, 52.5, 1e-12);
+    KRATOS_EXPECT_NEAR(p_avg, 16.0, 1e-12);
+
+    // GetSpecifications lists registered postprocess outputs
+    const Parameters specs = p_elem->GetSpecifications();
+    KRATOS_EXPECT_EQ(specs["output"]["gauss_point"].size(), 4u);
+    KRATOS_EXPECT_EQ(specs["output"]["entity"].size(), 1u);
+}
+
 } // namespace Kratos::Testing

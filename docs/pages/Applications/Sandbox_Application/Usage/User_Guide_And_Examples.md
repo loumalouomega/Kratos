@@ -232,4 +232,30 @@ form = SandboxForm(
 
 See `applications/SandboxApplication/tests/test_dynamics_future.py` for elastodynamics, boundary Lysmer–Kuhlemeyer damping, modal frequencies, `Kratos::Future::BDFScheme`, and dynamic `export_cpp(mode="kernel")` examples.
 
+## 11. Elemental Post-Processing, `VtkOutput` & A Posteriori Error Estimators
+
+Pass optional `postprocess={KRATOS_VAR: expr_or_integral}` (and optional `postprocess_integration_method="GI_GAUSS_2"`) to compile lightweight C99 kernels hooked into `SandboxElement::CalculateOnIntegrationPoints(...)` and `SandboxElement::Calculate(...)`:
+
+```python
+eps = dsl.sym(dsl.grad(u))
+sigma = 2.0 * mu * eps + lam * dsl.tr(eps) * dsl.Identity(2)
+form = SandboxForm(
+    dsl.inner(sigma, dsl.sym(dsl.grad(v))) * dsl.dx,
+    unknown=u,
+    variables={u: KM.DISPLACEMENT},
+    postprocess={
+        KM.CAUCHY_STRESS_VECTOR: dsl.voigt_stress(sigma),      # GP vector (CalculateOnIntegrationPoints)
+        KM.CAUCHY_STRESS_TENSOR: sigma,                        # GP 2x2 matrix
+        SMA.VON_MISES_STRESS: dsl.von_mises(sigma),            # GP scalar -> VtkOutput / GiD
+        KM.ERROR_RATIO: 0.5 * dsl.inner(sigma, eps) * dsl.dx,  # Elemental integral -> elem.Calculate(...)
+    },
+)
+# Directly usable with KratosMultiphysics.VtkOutput:
+#   "gauss_point_variables_in_elements": ["CAUCHY_STRESS_VECTOR", "VON_MISES_STRESS"]
+#   "gauss_point_variables_extrapolated_to_nodes": ["VON_MISES_STRESS"]
+```
+
+See `applications/SandboxApplication/tests/test_postprocessing.py` for 2D/3D elasticity vs `SmallDisplacementElement`, `VtkOutput`, P2 residual-based a posteriori error estimation, 3D Neo-Hookean `GI_GAUSS_3`, and standalone C++20 post-processing export.
+
+
 

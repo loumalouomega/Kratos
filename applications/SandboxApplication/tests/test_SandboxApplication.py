@@ -20,6 +20,7 @@ from test_cpp_exporter import TestCppExporter
 from test_native_dsl import TestNativeBSDPipeline
 from test_stabilization import TestStabilizationAndVMS
 from test_dynamics_future import TestDynamicsAndFutureCompatibility
+from test_postprocessing import TestPostprocessingAndVtk
 
 
 def AssembleTestSuites():
@@ -47,6 +48,7 @@ def AssembleTestSuites():
             TestNativeBSDPipeline,
             TestStabilizationAndVMS,
             TestDynamicsAndFutureCompatibility,
+            TestPostprocessingAndVtk,
         ])
     )
 
