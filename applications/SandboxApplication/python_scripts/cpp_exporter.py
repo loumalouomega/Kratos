@@ -447,6 +447,59 @@ void {class_prefix}GetValuesVector(Vector& rValues, int Step) const
 }}"""
 
 
+def _emit_derivative_methods(export_meta: Dict[str, Any], class_prefix: str) -> str:
+    """Emit GetFirstDerivativesVector and GetSecondDerivativesVector for standalone exported elements."""
+    dof_entries = export_meta.get("dof_entries") or []
+    dof_vars = export_meta.get("dof_vars") or []
+    d1_vars = export_meta.get("dof_first_deriv_vars") or []
+    d2_vars = export_meta.get("dof_second_deriv_vars") or []
+    e_d1 = export_meta.get("dof_entry_first_derivs") or []
+    e_d2 = export_meta.get("dof_entry_second_derivs") or []
+
+    def _emit_one(method_name: str, per_node_list: List[Optional[str]], per_entry_list: List[Optional[str]]) -> str:
+        if dof_entries:
+            body_lines = []
+            for idx, (kn, _v) in enumerate(dof_entries):
+                dv = per_entry_list[idx] if idx < len(per_entry_list) else None
+                if dv:
+                    body_lines.append(
+                        f"    rValues[{idx}] = r_geom[{kn}].SolutionStepsDataHas({dv}) "
+                        f"? r_geom[{kn}].FastGetSolutionStepValue({dv}, Step) : 0.0;"
+                    )
+                else:
+                    body_lines.append(f"    rValues[{idx}] = 0.0;")
+            inner = "\n".join(body_lines)
+        else:
+            n_per_node = len(dof_vars)
+            inner_lines = []
+            for c in range(n_per_node):
+                dv = per_node_list[c] if c < len(per_node_list) else None
+                if dv:
+                    inner_lines.append(
+                        f"        rValues[a * {n_per_node} + {c}] = r_geom[a].SolutionStepsDataHas({dv}) "
+                        f"? r_geom[a].FastGetSolutionStepValue({dv}, Step) : 0.0;"
+                    )
+                else:
+                    inner_lines.append(f"        rValues[a * {n_per_node} + {c}] = 0.0;")
+            inner = "    for (std::size_t a = 0; a < kNumNodes; ++a) {\n" + "\n".join(inner_lines) + "\n    }"
+        return f"""void {class_prefix}{method_name}(Vector& rValues, int Step) const
+{{
+    KRATOS_TRY
+    const auto& r_geom = GetGeometry();
+    if (rValues.size() != kNumDofs) {{
+        rValues.resize(kNumDofs, false);
+    }}
+{inner}
+    KRATOS_CATCH("")
+}}"""
+
+    return (
+        _emit_one("GetFirstDerivativesVector", d1_vars, e_d1)
+        + "\n\n"
+        + _emit_one("GetSecondDerivativesVector", d2_vars, e_d2)
+    )
+
+
 def _emit_specifications_json(geom_names: List[str], req: Dict[str, Any], doc: str) -> str:
     payload = {
         "time_integration": ["static", "implicit"],
@@ -1170,19 +1223,51 @@ def export_element_kernel_mode(
     sym_map: Dict[str, str] = {}
     has_cell_res = export_meta["cell_residual_sym"] is not None
     has_cell_jac = export_meta["cell_jacobian_sym"] is not None
+    has_cell_mass = export_meta.get("cell_mass_sym") is not None
+    has_cell_damp = export_meta.get("cell_damping_sym") is not None
     if has_cell_res:
         sym_map[export_meta["cell_residual_sym"]] = "TabulateCellResidual"
     if has_cell_jac:
         sym_map[export_meta["cell_jacobian_sym"]] = "TabulateCellJacobian"
+    if has_cell_mass:
+        sym_map[export_meta["cell_mass_sym"]] = "TabulateCellMass"
+    if has_cell_damp:
+        sym_map[export_meta["cell_damping_sym"]] = "TabulateCellDamping"
 
     sanitized_kernels = extract_sanitized_c_kernels(c_source, sym_map) if sym_map else ""
 
     res_in = export_meta["cell_residual_inputs"]
     jac_in = export_meta["cell_jacobian_inputs"]
+    mass_in = export_meta.get("cell_mass_inputs", jac_in)
+    damp_in = export_meta.get("cell_damping_inputs", jac_in)
     num_w_res = max(1, int(res_in["num_w"]))
     num_c_res = max(1, int(res_in["num_c"]))
     num_w_jac = max(1, int(jac_in["num_w"]))
     num_c_jac = max(1, int(jac_in["num_c"]))
+    num_w_mass = max(1, int(mass_in["num_w"]))
+    num_c_mass = max(1, int(mass_in["num_c"]))
+    num_w_damp = max(1, int(damp_in["num_w"]))
+    num_c_damp = max(1, int(damp_in["num_c"]))
+    has_dynamic = has_cell_mass or has_cell_damp
+
+    dyn_header_decls = ""
+    if has_dynamic:
+        dyn_header_decls = """
+    void CalculateMassMatrix(
+        MatrixType& rMassMatrix,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    void CalculateDampingMatrix(
+        MatrixType& rDampingMatrix,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    void CalculateLumpedMassVector(
+        VectorType& rLumpedMassVector,
+        const ProcessInfo& rCurrentProcessInfo) const override;
+
+    void GetFirstDerivativesVector(Vector& rValues, int Step = 0) const override;
+
+    void GetSecondDerivativesVector(Vector& rValues, int Step = 0) const override;"""
 
     req = _collect_required_variables(export_meta)
     spec_json = _emit_specifications_json([gname], req, f"Standalone exported Kratos Element {class_name}")
@@ -1258,6 +1343,7 @@ public:
     void CalculateRightHandSide(
         VectorType& rRightHandSideVector,
         const ProcessInfo& rCurrentProcessInfo) override;
+{dyn_header_decls}
 
     void EquationIdVector(
         EquationIdVectorType& rResult,
@@ -1322,6 +1408,109 @@ private:
         if has_cell_jac
         else "        noalias(rLeftHandSideMatrix) = ZeroMatrix(kNumDofs, kNumDofs);"
     )
+
+    dyn_cpp_defs = ""
+    if has_dynamic:
+        mass_body = (
+            f"""    if (rMassMatrix.size1() != kNumDofs || rMassMatrix.size2() != kNumDofs) {{
+        rMassMatrix.resize(kNumDofs, kNumDofs, false);
+    }}
+    const auto& r_geom = GetGeometry();
+    const auto& r_props = GetProperties();
+    std::array<double, 3 * kNumNodes> coords{{}};
+    PackCoordinates(r_geom, coords.data());
+    std::array<double, {num_w_mass}> w_buf{{}};
+    std::array<double, {num_c_mass}> c_buf{{}};
+    PackJacobianCoefficients(r_geom, w_buf.data());
+    PackJacobianConstants(r_props, rCurrentProcessInfo, c_buf.data());
+    std::array<double, kNumDofs * kNumDofs> a_buf{{}};
+    TabulateCellMass(a_buf.data(), w_buf.data(), c_buf.data(), coords.data(), nullptr, nullptr, nullptr);
+    for (std::size_t i = 0; i < kNumDofs; ++i) {{
+        const std::size_t ki = kUfcToKratosDof[i];
+        for (std::size_t j = 0; j < kNumDofs; ++j) {{
+            rMassMatrix(ki, kUfcToKratosDof[j]) = a_buf[i * kNumDofs + j];
+        }}
+    }}"""
+            if has_cell_mass
+            else "    (void)rCurrentProcessInfo;\n    if (rMassMatrix.size1() != 0 || rMassMatrix.size2() != 0) {\n        rMassMatrix.resize(0, 0, false);\n    }"
+        )
+        damp_body = (
+            f"""    if (rDampingMatrix.size1() != kNumDofs || rDampingMatrix.size2() != kNumDofs) {{
+        rDampingMatrix.resize(kNumDofs, kNumDofs, false);
+    }}
+    const auto& r_geom = GetGeometry();
+    const auto& r_props = GetProperties();
+    std::array<double, 3 * kNumNodes> coords{{}};
+    PackCoordinates(r_geom, coords.data());
+    std::array<double, {num_w_damp}> w_buf{{}};
+    std::array<double, {num_c_damp}> c_buf{{}};
+    PackJacobianCoefficients(r_geom, w_buf.data());
+    PackJacobianConstants(r_props, rCurrentProcessInfo, c_buf.data());
+    std::array<double, kNumDofs * kNumDofs> a_buf{{}};
+    TabulateCellDamping(a_buf.data(), w_buf.data(), c_buf.data(), coords.data(), nullptr, nullptr, nullptr);
+    for (std::size_t i = 0; i < kNumDofs; ++i) {{
+        const std::size_t ki = kUfcToKratosDof[i];
+        for (std::size_t j = 0; j < kNumDofs; ++j) {{
+            rDampingMatrix(ki, kUfcToKratosDof[j]) = a_buf[i * kNumDofs + j];
+        }}
+    }}"""
+            if has_cell_damp
+            else "    (void)rCurrentProcessInfo;\n    if (rDampingMatrix.size1() != 0 || rDampingMatrix.size2() != 0) {\n        rDampingMatrix.resize(0, 0, false);\n    }"
+        )
+        lumped_body = (
+            f"""    if (rLumpedMassVector.size() != kNumDofs) {{
+        rLumpedMassVector.resize(kNumDofs, false);
+    }}
+    const auto& r_geom = GetGeometry();
+    const auto& r_props = GetProperties();
+    std::array<double, 3 * kNumNodes> coords{{}};
+    PackCoordinates(r_geom, coords.data());
+    std::array<double, {num_w_mass}> w_buf{{}};
+    std::array<double, {num_c_mass}> c_buf{{}};
+    PackJacobianCoefficients(r_geom, w_buf.data());
+    PackJacobianConstants(r_props, rCurrentProcessInfo, c_buf.data());
+    std::array<double, kNumDofs * kNumDofs> a_buf{{}};
+    TabulateCellMass(a_buf.data(), w_buf.data(), c_buf.data(), coords.data(), nullptr, nullptr, nullptr);
+    for (std::size_t i = 0; i < kNumDofs; ++i) {{
+        double s = 0.0;
+        for (std::size_t j = 0; j < kNumDofs; ++j) {{
+            s += a_buf[i * kNumDofs + j];
+        }}
+        rLumpedMassVector[kUfcToKratosDof[i]] = s;
+    }}"""
+            if has_cell_mass
+            else "    (void)rCurrentProcessInfo;\n    if (rLumpedMassVector.size() != kNumDofs) {\n        rLumpedMassVector.resize(kNumDofs, false);\n    }\n    noalias(rLumpedMassVector) = ZeroVector(kNumDofs);"
+        )
+        dyn_cpp_defs = f"""
+void {class_name}::CalculateMassMatrix(
+    MatrixType& rMassMatrix,
+    const ProcessInfo& rCurrentProcessInfo)
+{{
+    KRATOS_TRY
+{mass_body}
+    KRATOS_CATCH("")
+}}
+
+void {class_name}::CalculateDampingMatrix(
+    MatrixType& rDampingMatrix,
+    const ProcessInfo& rCurrentProcessInfo)
+{{
+    KRATOS_TRY
+{damp_body}
+    KRATOS_CATCH("")
+}}
+
+void {class_name}::CalculateLumpedMassVector(
+    VectorType& rLumpedMassVector,
+    const ProcessInfo& rCurrentProcessInfo) const
+{{
+    KRATOS_TRY
+{lumped_body}
+    KRATOS_CATCH("")
+}}
+
+{_emit_derivative_methods(export_meta, f"{class_name}::")}
+"""
 
     cpp = f"""{_KRATOS_BANNER}
 // System includes
@@ -1485,7 +1674,7 @@ void {class_name}::CalculateRightHandSide(
     MatrixType dummy_lhs(0, 0);
     CalculateAll(dummy_lhs, rRightHandSideVector, rCurrentProcessInfo, false, true);
 }}
-
+{dyn_cpp_defs}
 {_emit_dof_methods(export_meta, f"{class_name}::")}
 
 int {class_name}::Check(const ProcessInfo& rCurrentProcessInfo) const

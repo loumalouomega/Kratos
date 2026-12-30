@@ -26,6 +26,10 @@ class SandboxForm:
         variables: Optional[Dict[Any, Any]] = None,
         constants: Optional[Dict[Any, Any]] = None,
         jacobian_form=None,
+        mass_form=None,
+        damping_form=None,
+        first_derivative_variables=None,
+        second_derivative_variables=None,
         metadata: Optional[Dict[str, Any]] = None,
         use_current_coordinates: bool = False,
         scalar_type: str = "float64",
@@ -42,6 +46,10 @@ class SandboxForm:
         self.variables = dict(variables or {})
         self.constants = dict(constants or {})
         self.jacobian_form = jacobian_form
+        self.mass_form = mass_form
+        self.damping_form = damping_form
+        self.first_derivative_variables = first_derivative_variables
+        self.second_derivative_variables = second_derivative_variables
         self.metadata = dict(metadata or {})
         self.use_current_coordinates = use_current_coordinates
         self.scalar_type = scalar_type
@@ -80,6 +88,10 @@ class SandboxForm:
                 unknown=self.unknown,
                 variables=self.variables,
                 constants=self.constants,
+                mass_form=self.mass_form,
+                damping_form=self.damping_form,
+                first_derivative_variables=self.first_derivative_variables,
+                second_derivative_variables=self.second_derivative_variables,
                 metadata=self.metadata or None,
                 use_current_coordinates=self.use_current_coordinates,
                 scalar_type=self.scalar_type,

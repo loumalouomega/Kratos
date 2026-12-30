@@ -44,6 +44,7 @@ from .dsl import (
     Integral,
     SubSpaceSpec,
     TestFunction,
+    TrialFunction,
     _SYMBOL_OWNER_MAP,
     _to_sympy,
     unwrap_stop_grad,
@@ -57,6 +58,79 @@ from .reference_elements import (
     make_facet_quadrature_tables,
     make_interior_facet_quadrature_tables,
 )
+
+_STANDARD_TIME_DERIVATIVES = {
+    "DISPLACEMENT": ("VELOCITY", "ACCELERATION"),
+    "ROTATION": ("ANGULAR_VELOCITY", "ANGULAR_ACCELERATION"),
+    "VELOCITY": ("ACCELERATION", None),
+}
+
+
+def _infer_derivative_kratos_var(scalar_var, order: int):
+    """Safely infer the 1st or 2nd Kratos time-derivative DoubleVariable (or None if unregistered)."""
+    if scalar_var is None:
+        return None
+    name = scalar_var.Name()
+    comp_suffix = ""
+    base = name
+    for suf in ("_X", "_Y", "_Z"):
+        if name.endswith(suf):
+            base = name[: -len(suf)]
+            comp_suffix = suf
+            break
+    cand = None
+    if base in _STANDARD_TIME_DERIVATIVES:
+        d_base = _STANDARD_TIME_DERIVATIVES[base][order - 1]
+        if d_base is not None:
+            cand = f"{d_base}{comp_suffix}"
+    else:
+        dt_suf = "_DT" if order == 1 else "_DT2"
+        cand = f"{base}{dt_suf}{comp_suffix}" if comp_suffix else f"{name}{dt_suf}"
+    if cand and KM.KratosGlobals.HasVariable(cand):
+        return KM.KratosGlobals.GetVariable(cand)
+    return None
+
+
+def _resolve_block_derivative_vars(
+    u_blocks: Sequence[SubSpaceSpec],
+    per_block_u_vars: Sequence[Any],
+    user_spec: Any,
+    order: int,
+) -> List[List[Any]]:
+    """Return per-block list of scalar Kratos DoubleVariables (or None) for 1st/2nd time derivatives."""
+    if user_spec is not None:
+        per_blk_raw = [user_spec] if len(u_blocks) == 1 else list(user_spec)
+        if len(per_blk_raw) != len(u_blocks):
+            raise ValueError(
+                f"Expected {len(u_blocks)} derivative variables for order {order}, got {len(per_blk_raw)}."
+            )
+        out: List[List[Any]] = []
+        for blk, raw_v in zip(u_blocks, per_blk_raw):
+            if raw_v is None:
+                out.append([None] * blk.dofs_per_node)
+            else:
+                out.append(_split_kratos_var_components(raw_v, blk.dofs_per_node, is_complex=False))
+        return out
+
+    out = []
+    for blk, u_kvar in zip(u_blocks, per_block_u_vars):
+        u_comps = _split_kratos_var_components(u_kvar, blk.dofs_per_node, is_complex=False)
+        out.append([_infer_derivative_kratos_var(cv, order) for cv in u_comps])
+    return out
+
+
+def _find_trial_function(form: Form) -> Optional[TrialFunction]:
+    """Return the unique TrialFunction in `form`, or None if residual-style."""
+    found: Dict[int, TrialFunction] = {}
+    for itg in form.integrals():
+        if hasattr(itg.integrand, "free_symbols"):
+            for sym in itg.integrand.free_symbols:
+                owner = _SYMBOL_OWNER_MAP.get(sym)
+                if isinstance(owner, TrialFunction):
+                    found[owner.count()] = owner
+    if len(found) > 1:
+        raise ValueError(f"Expected at most 1 TrialFunction in matrix form, found {len(found)}.")
+    return next(iter(found.values())) if found else None
 
 
 def _split_kratos_var_components(kratos_var, n_comp: int, is_complex: bool = False) -> List[Any]:
@@ -504,6 +578,7 @@ def _generate_integral_c_kernels(
     is_complex: bool = False,
     gp_states: Optional[List[GaussPointState]] = None,
     gp_update_slots: Optional[List[Tuple[int, sp.Expr]]] = None,
+    emit_residual: bool = True,
 ) -> Tuple[str, bool, bool, int]:
     """Generate C99 residual & Jacobian functions for one cell or exterior_facet integral.
 
@@ -1365,7 +1440,7 @@ def _generate_integral_c_kernels(
                 for p2 in range(P):
                     jac_entries.append((f"k22_{i}_{p1}_{j}_{p2}", K22[i][p1][j][p2]))
 
-    c_res = _emit_one_kernel(fn_res_name, res_entries, is_jacobian=False)
+    c_res = _emit_one_kernel(fn_res_name, res_entries, is_jacobian=False) if emit_residual else ""
     c_jac = _emit_one_kernel(fn_jac_name, jac_entries, is_jacobian=True)
     code = "\n\n".join(part for part in (c_res, c_jac) if part)
     return code, bool(c_res), bool(c_jac), int(nq)
@@ -1386,6 +1461,7 @@ def _generate_interior_facet_c_kernels(
     dof_map_per_block: List[List[List[int]]],
     num_dofs_per_cell: int,
     quad_degree: int,
+    emit_residual: bool = True,
 ) -> Tuple[str, bool, bool]:
     """Generate C99 residual & Jacobian functions for a paired interior-facet (`dS`) integral.
 
@@ -1830,7 +1906,7 @@ def _generate_interior_facet_c_kernels(
                 for d2 in range(dim):
                     jac_entries.append((f"k11_{i}_{d1}_{j}_{d2}", K11[i][d1][j][d2]))
 
-    c_res = _emit_one(fn_res_name, res_entries, is_jacobian=False)
+    c_res = _emit_one(fn_res_name, res_entries, is_jacobian=False) if emit_residual else ""
     c_jac = _emit_one(fn_jac_name, jac_entries, is_jacobian=True)
     code = "\n\n".join(part for part in (c_res, c_jac) if part)
     return code, bool(c_res), bool(c_jac)
@@ -1841,6 +1917,10 @@ def compile_native_form_to_bundle(
     unknown: Coefficient,
     variables: Dict[Any, Any],
     constants: Optional[Dict[Any, Any]] = None,
+    mass_form: Optional[Form] = None,
+    damping_form: Optional[Form] = None,
+    first_derivative_variables=None,
+    second_derivative_variables=None,
     metadata: Optional[Dict[str, Any]] = None,
     use_current_coordinates: bool = False,
     scalar_type: str = "float64",
@@ -1852,12 +1932,18 @@ def compile_native_form_to_bundle(
     data_communicator=None,
     form_name: str = "",
 ) -> Tuple[Sandbox.SandboxKernelBundle, GeometryMapSpec, Dict[str, Any]]:
-    """Compile a pure BSD `dsl.Form` into a `SandboxKernelBundle` (zero FEniCSx dependency)."""
+    """Compile a pure BSD `dsl.Form` (plus optional mass/damping forms) into a `SandboxKernelBundle`."""
     if not isinstance(F, Form):
         raise TypeError("compile_native_form_to_bundle expects a dsl.Form.")
+    if mass_form is not None and not isinstance(mass_form, Form):
+        raise TypeError("mass_form must be a dsl.Form.")
+    if damping_form is not None and not isinstance(damping_form, Form):
+        raise TypeError("damping_form must be a dsl.Form.")
     if scalar_type not in ("float64", "complex128"):
         raise ValueError(f"Unsupported scalar_type '{scalar_type}'. Use 'float64' or 'complex128'.")
     is_complex = scalar_type == "complex128"
+    if is_complex and (mass_form is not None or damping_form is not None):
+        raise NotImplementedError("Separate mass_form/damping_form with complex128 is not supported.")
 
     constants = constants or {}
     metadata = dict(metadata or {})
@@ -1921,6 +2007,18 @@ def compile_native_form_to_bundle(
     if len(per_block_u_vars) != len(u_blocks):
         raise ValueError(f"Expected {len(u_blocks)} Kratos variables for unknown, got {len(per_block_u_vars)}.")
 
+    # Resolve optional 1st and 2nd time-derivative Kratos variables (for Kratos::Future & legacy dynamic schemes)
+    per_blk_d1 = (
+        [[None] * blk.dofs_per_node for blk in u_blocks]
+        if is_complex
+        else _resolve_block_derivative_vars(u_blocks, per_block_u_vars, first_derivative_variables, order=1)
+    )
+    per_blk_d2 = (
+        [[None] * blk.dofs_per_node for blk in u_blocks]
+        if is_complex
+        else _resolve_block_derivative_vars(u_blocks, per_block_u_vars, second_derivative_variables, order=2)
+    )
+
     has_piola = any(blk.is_piola for blk in u_blocks)
     is_equal_order_full = (
         (not is_complex)
@@ -1929,14 +2027,20 @@ def compile_native_form_to_bundle(
     )
 
     dof_vars: List[Any] = []
+    dof_first_deriv_vars: List[Any] = []
+    dof_second_deriv_vars: List[Any] = []
     dof_entries: List[Tuple[int, Any]] = []
+    dof_entry_d1: List[Any] = []
+    dof_entry_d2: List[Any] = []
     dof_map_per_block: List[List[List[int]]] = []
 
     if is_equal_order_full:
         slot_starts: List[int] = []
-        for blk, kvar in zip(u_blocks, per_block_u_vars):
+        for blk, kvar, d1_list, d2_list in zip(u_blocks, per_block_u_vars, per_blk_d1, per_blk_d2):
             slot_starts.append(len(dof_vars))
             dof_vars.extend(_split_kratos_var_components(kvar, blk.value_size, is_complex=False))
+            dof_first_deriv_vars.extend(d1_list)
+            dof_second_deriv_vars.extend(d2_list)
         n_per_node = len(dof_vars)
         num_dofs = spec.num_nodes * n_per_node
         num_scalar_dofs = num_dofs
@@ -1953,13 +2057,17 @@ def compile_native_form_to_bundle(
         ]
         if has_piola:
             # Preserve exact edge order (blk.kratos_nodes) so mDofSigns[0..2] aligns 1:1 with edges 0..2
-            for b_idx, (blk, comp_vars) in enumerate(zip(u_blocks, per_blk_comps)):
+            for b_idx, (blk, comp_vars, d1_list, d2_list) in enumerate(
+                zip(u_blocks, per_blk_comps, per_blk_d1, per_blk_d2)
+            ):
                 bmap = []
                 for k_node in blk.kratos_nodes:
                     row = []
-                    for cv in comp_vars:
+                    for cv, d1v, d2v in zip(comp_vars, d1_list, d2_list):
                         row.append(len(dof_entries))
                         dof_entries.append((k_node, cv))
+                        dof_entry_d1.append(d1v)
+                        dof_entry_d2.append(d2v)
                     bmap.append(row)
                 dof_map_per_block.append(bmap)
             num_dofs = len(dof_entries)
@@ -1967,11 +2075,15 @@ def compile_native_form_to_bundle(
         else:
             lookup: Dict[Tuple[int, int, int], int] = {}
             for k_node in range(spec.num_nodes):
-                for b_idx, (blk, comp_vars) in enumerate(zip(u_blocks, per_blk_comps)):
+                for b_idx, (blk, comp_vars, d1_list, d2_list) in enumerate(
+                    zip(u_blocks, per_blk_comps, per_blk_d1, per_blk_d2)
+                ):
                     if k_node in blk.kratos_nodes:
-                        for c, cv in enumerate(comp_vars):
+                        for c, (cv, d1v, d2v) in enumerate(zip(comp_vars, d1_list, d2_list)):
                             lookup[(b_idx, k_node, c)] = len(dof_entries)
                             dof_entries.append((k_node, cv))
+                            dof_entry_d1.append(d1v)
+                            dof_entry_d2.append(d2v)
             num_dofs = len(dof_entries)
             num_scalar_dofs = num_dofs
             for b_idx, blk in enumerate(u_blocks):
@@ -1995,6 +2107,8 @@ def compile_native_form_to_bundle(
                         pair_lookup[(b_idx, k_node, c)] = pair_count
                         dof_entries.append((k_node, cplx_vars[2 * c + 0]))
                         dof_entries.append((k_node, cplx_vars[2 * c + 1]))
+                        dof_entry_d1.extend([None, None])
+                        dof_entry_d2.extend([None, None])
                         pair_count += 1
         num_dofs = len(dof_entries)  # 2 * n_cdofs
         num_scalar_dofs = pair_count
@@ -2005,9 +2119,15 @@ def compile_native_form_to_bundle(
             ]
             dof_map_per_block.append(bmap)
 
-    # Build coefficient and constant packing specs (including any referenced in gp_state_updates)
-    coeffs_map = {c.count(): c for c in F.coefficients()}
-    consts_map = {k.count(): k for k in F.constants()}
+    # Build coefficient and constant packing specs across F, mass_form, damping_form, and gp_state_updates
+    all_forms = [fm for fm in (F, mass_form, damping_form) if fm is not None]
+    coeffs_map: Dict[int, Coefficient] = {}
+    consts_map: Dict[int, Constant] = {}
+    for fm in all_forms:
+        for c in fm.coefficients():
+            coeffs_map[c.count()] = c
+        for k in fm.constants():
+            consts_map[k.count()] = k
     for sym in extra_update_syms:
         owner = _SYMBOL_OWNER_MAP.get(sym)
         if isinstance(owner, Coefficient):
@@ -2077,9 +2197,11 @@ def compile_native_form_to_bundle(
     sig_payload = json.dumps(
         {
             "abi_version": int(Sandbox.SANDBOX_KERNEL_ABI_VERSION),
-            "backend": "native_bsd_v4",
+            "backend": "native_bsd_v5",
             "scalar_type": scalar_type,
             "F_sig": F.signature(),
+            "M_sig": mass_form.signature() if mass_form is not None else "",
+            "D_sig": damping_form.signature() if damping_form is not None else "",
             "gp_upd_sig": gp_upd_sig,
             "metadata": metadata,
             "unknown_blocks": [(b.family, b.geometry_name, b.value_size) for b in u_blocks],
@@ -2113,19 +2235,22 @@ def compile_native_form_to_bundle(
         except (KeyError, ValueError, OSError):
             kernel_syms = None
 
-    if kernel_syms is None:
-        # Group integrals by (integral_type, subdomain_id)
-        grouped: Dict[Tuple[str, int], Tuple[sp.Expr, Dict[str, Any]]] = {}
-        for itg in F.integrals():
+    def _group_integrals(form_obj: Form) -> Dict[Tuple[str, int], Tuple[sp.Expr, Dict[str, Any]]]:
+        grp: Dict[Tuple[str, int], Tuple[sp.Expr, Dict[str, Any]]] = {}
+        for itg in form_obj.integrals():
             key = (itg.integral_type, int(itg.subdomain_id))
             merged_md = dict(metadata)
             merged_md.update(itg.metadata)
-            if key in grouped:
-                prev_ex, prev_md = grouped[key]
+            if key in grp:
+                prev_ex, prev_md = grp[key]
                 prev_md.update(merged_md)
-                grouped[key] = (prev_ex + itg.integrand, prev_md)
+                grp[key] = (prev_ex + itg.integrand, prev_md)
             else:
-                grouped[key] = (itg.integrand, merged_md)
+                grp[key] = (itg.integrand, merged_md)
+        return grp
+
+    if kernel_syms is None:
+        grouped = _group_integrals(F)
 
         c_parts = [
             "#include <math.h>",
@@ -2145,10 +2270,16 @@ def compile_native_form_to_bundle(
         export_syms: List[str] = []
         cell_res_sym = None
         cell_jac_sym = None
+        cell_mass_sym = None
+        cell_damp_sym = None
         facet_res_syms: Dict[str, str] = {}
         facet_jac_syms: Dict[str, str] = {}
+        facet_mass_syms: Dict[str, str] = {}
+        facet_damp_syms: Dict[str, str] = {}
         int_facet_res_syms: Dict[str, str] = {}
         int_facet_jac_syms: Dict[str, str] = {}
+        int_facet_mass_syms: Dict[str, str] = {}
+        int_facet_damp_syms: Dict[str, str] = {}
 
         default_qdeg = 2 * spec.degree + 2
 
@@ -2211,6 +2342,65 @@ def compile_native_form_to_bundle(
             else:
                 raise ValueError(f"Unsupported integral type '{itype}' in native BSD backend.")
 
+        # Optional separate Mass (M) and Damping (D) matrix-only kernels (dx, ds, dS)
+        for kind, mform in (("mass", mass_form), ("damping", damping_form)):
+            if mform is None:
+                continue
+            m_tests = mform.test_functions()
+            if len(m_tests) != 1:
+                raise ValueError(f"Expected exactly 1 dsl.TestFunction in {kind}_form, found {len(m_tests)}.")
+            m_test = m_tests[0]
+            m_trial = _find_trial_function(mform)
+            m_diff_target = m_trial if m_trial is not None else unknown
+            for (itype, sid), (expr, imd) in sorted(_group_integrals(mform).items()):
+                qdeg = int(imd.get("quadrature_degree", default_qdeg))
+                if itype == "cell":
+                    kname = f"sandbox_native_cell_{kind}"
+                    code, _, has_k, _ = _generate_integral_c_kernels(
+                        f"_unused_{kname}", kname, itype, expr, spec, m_diff_target, m_test,
+                        ordered_coeffs, coeff_w_offsets, ordered_consts, const_c_offsets,
+                        dof_map_per_block, num_scalar_dofs, qdeg, is_complex=False,
+                        emit_residual=False,
+                    )
+                    if code:
+                        c_parts.append(code)
+                    if has_k:
+                        if kind == "mass":
+                            cell_mass_sym = kname
+                        else:
+                            cell_damp_sym = kname
+                        export_syms.append(kname)
+                elif itype == "exterior_facet":
+                    tsuf = "default" if sid == -1 else f"tag_{sid}"
+                    kname = f"sandbox_native_facet_{kind}_{tsuf}"
+                    code, _, has_k, _ = _generate_integral_c_kernels(
+                        f"_unused_{kname}", kname, itype, expr, spec, m_diff_target, m_test,
+                        ordered_coeffs, coeff_w_offsets, ordered_consts, const_c_offsets,
+                        dof_map_per_block, num_scalar_dofs, qdeg, is_complex=False,
+                        emit_residual=False,
+                    )
+                    if code:
+                        c_parts.append(code)
+                    if has_k:
+                        (facet_mass_syms if kind == "mass" else facet_damp_syms)[str(sid)] = kname
+                        export_syms.append(kname)
+                elif itype == "interior_facet":
+                    tsuf = "default" if sid == -1 else f"tag_{sid}"
+                    kname = f"sandbox_native_ifacet_{kind}_{tsuf}"
+                    code, _, has_k = _generate_interior_facet_c_kernels(
+                        f"_unused_{kname}", kname, expr, spec, m_diff_target, m_test,
+                        ordered_coeffs, coeff_w_offsets, w_off, ordered_consts, const_c_offsets,
+                        dof_map_per_block, num_scalar_dofs, qdeg,
+                        emit_residual=False,
+                    )
+                    if code:
+                        c_parts.append(code)
+                    if has_k:
+                        (int_facet_mass_syms if kind == "mass" else int_facet_damp_syms)[str(sid)] = kname
+                        export_syms.append(kname)
+                else:
+                    raise ValueError(f"Unsupported integral type '{itype}' in {kind}_form.")
+
         c_source = "\n\n".join(c_parts) + "\n"
         so_path, cache_key, cache_hit, _ = compile_c_library(
             c_source=c_source,
@@ -2226,10 +2416,16 @@ def compile_native_form_to_bundle(
         kernel_syms = {
             "cell_residual": cell_res_sym,
             "cell_jacobian": cell_jac_sym,
+            "cell_mass": cell_mass_sym,
+            "cell_damping": cell_damp_sym,
             "facet_residual": facet_res_syms,
             "facet_jacobian": facet_jac_syms,
+            "facet_mass": facet_mass_syms,
+            "facet_damping": facet_damp_syms,
             "interior_facet_residual": int_facet_res_syms,
             "interior_facet_jacobian": int_facet_jac_syms,
+            "interior_facet_mass": int_facet_mass_syms,
+            "interior_facet_damping": int_facet_damp_syms,
         }
         rank = data_communicator.Rank() if data_communicator is not None else 0
         if rank == 0:
@@ -2264,8 +2460,12 @@ def compile_native_form_to_bundle(
 
     for dv in dof_vars:
         bundle.add_dof_variable(dv)
-    for kn, dvar in dof_entries:
-        bundle.add_dof_entry(kn, dvar)
+    for d1v in dof_first_deriv_vars:
+        bundle.add_dof_first_derivative_variable(d1v)
+    for d2v in dof_second_deriv_vars:
+        bundle.add_dof_second_derivative_variable(d2v)
+    for (kn, dvar), d1v, d2v in zip(dof_entries, dof_entry_d1, dof_entry_d2):
+        bundle.add_dof_entry(kn, dvar, d1v, d2v)
 
     # Native backend uses Kratos node order and Kratos DOF order directly (identity maps)
     bundle.geom_basix_to_kratos = list(range(spec.num_nodes))
@@ -2286,10 +2486,18 @@ def compile_native_form_to_bundle(
         else:
             bundle.set_cell_jacobian_ptr(ptr)
         bundle.cell_jacobian_inputs = in_spec
+    if kernel_syms.get("cell_mass") is not None:
+        bundle.set_cell_mass_ptr(dyn_lib.get_kernel_ptr(kernel_syms["cell_mass"]))
+        bundle.cell_mass_inputs = in_spec
+    if kernel_syms.get("cell_damping") is not None:
+        bundle.set_cell_damping_ptr(dyn_lib.get_kernel_ptr(kernel_syms["cell_damping"]))
+        bundle.cell_damping_inputs = in_spec
 
     f_res_map = {int(k): v for k, v in kernel_syms.get("facet_residual", {}).items()}
     f_jac_map = {int(k): v for k, v in kernel_syms.get("facet_jacobian", {}).items()}
-    for tag in sorted(set(f_res_map.keys()) | set(f_jac_map.keys())):
+    f_mass_map = {int(k): v for k, v in kernel_syms.get("facet_mass", {}).items()}
+    f_damp_map = {int(k): v for k, v in kernel_syms.get("facet_damping", {}).items()}
+    for tag in sorted(set(f_res_map.keys()) | set(f_jac_map.keys()) | set(f_mass_map.keys()) | set(f_damp_map.keys())):
         fpair = Sandbox.SandboxFacetKernelPair()
         fpair.subdomain_id = int(tag)
         if tag in f_res_map:
@@ -2306,11 +2514,19 @@ def compile_native_form_to_bundle(
             else:
                 fpair.set_jacobian_ptr(ptr)
             fpair.jacobian_inputs = in_spec
+        if tag in f_mass_map:
+            fpair.set_mass_ptr(dyn_lib.get_kernel_ptr(f_mass_map[tag]))
+            fpair.mass_inputs = in_spec
+        if tag in f_damp_map:
+            fpair.set_damping_ptr(dyn_lib.get_kernel_ptr(f_damp_map[tag]))
+            fpair.damping_inputs = in_spec
         bundle.add_facet_kernel(fpair)
 
     if_res_map = {int(k): v for k, v in kernel_syms.get("interior_facet_residual", {}).items()}
     if_jac_map = {int(k): v for k, v in kernel_syms.get("interior_facet_jacobian", {}).items()}
-    all_int_tags = sorted(set(if_res_map.keys()) | set(if_jac_map.keys()))
+    if_mass_map = {int(k): v for k, v in kernel_syms.get("interior_facet_mass", {}).items()}
+    if_damp_map = {int(k): v for k, v in kernel_syms.get("interior_facet_damping", {}).items()}
+    all_int_tags = sorted(set(if_res_map.keys()) | set(if_jac_map.keys()) | set(if_mass_map.keys()) | set(if_damp_map.keys()))
     for tag in all_int_tags:
         ipair = Sandbox.SandboxFacetKernelPair()
         ipair.subdomain_id = int(tag)
@@ -2320,6 +2536,12 @@ def compile_native_form_to_bundle(
         if tag in if_jac_map:
             ipair.set_jacobian_ptr(dyn_lib.get_kernel_ptr(if_jac_map[tag]))
             ipair.jacobian_inputs = in_spec
+        if tag in if_mass_map:
+            ipair.set_mass_ptr(dyn_lib.get_kernel_ptr(if_mass_map[tag]))
+            ipair.mass_inputs = in_spec
+        if tag in if_damp_map:
+            ipair.set_damping_ptr(dyn_lib.get_kernel_ptr(if_damp_map[tag]))
+            ipair.damping_inputs = in_spec
         bundle.add_interior_facet_kernel(ipair)
 
     c_path = Path(so_path).with_suffix(".c")
@@ -2333,18 +2555,30 @@ def compile_native_form_to_bundle(
         "use_current_coordinates": bool(use_current_coordinates),
         "is_complex": bool(is_complex),
         "dof_vars": [dv.Name() for dv in dof_vars],
+        "dof_first_deriv_vars": [dv.Name() if dv is not None else None for dv in dof_first_deriv_vars],
+        "dof_second_deriv_vars": [dv.Name() if dv is not None else None for dv in dof_second_deriv_vars],
         "dof_entries": [(int(kn), dv.Name()) for kn, dv in dof_entries],
+        "dof_entry_first_derivs": [dv.Name() if dv is not None else None for dv in dof_entry_d1],
+        "dof_entry_second_derivs": [dv.Name() if dv is not None else None for dv in dof_entry_d2],
         "geom_basix_to_kratos": list(range(spec.num_nodes)),
         "ufc_to_kratos_dof": list(range(num_scalar_dofs)),
         "c_path": str(c_path),
         "cell_residual_sym": kernel_syms["cell_residual"],
         "cell_jacobian_sym": kernel_syms["cell_jacobian"],
+        "cell_mass_sym": kernel_syms.get("cell_mass"),
+        "cell_damping_sym": kernel_syms.get("cell_damping"),
         "cell_residual_inputs": input_meta,
         "cell_jacobian_inputs": input_meta,
+        "cell_mass_inputs": input_meta,
+        "cell_damping_inputs": input_meta,
         "facet_residual_syms": f_res_map,
         "facet_jacobian_syms": f_jac_map,
+        "facet_mass_syms": f_mass_map,
+        "facet_damping_syms": f_damp_map,
         "facet_residual_inputs": input_meta,
         "facet_jacobian_inputs": input_meta,
+        "facet_mass_inputs": input_meta,
+        "facet_damping_inputs": input_meta,
     }
 
     stats = {
@@ -2356,6 +2590,8 @@ def compile_native_form_to_bundle(
         "c_path": str(c_path),
         "scalar_type": scalar_type,
         "has_interior_facets": bool(all_int_tags),
+        "has_mass": bool(kernel_syms.get("cell_mass") or f_mass_map or if_mass_map),
+        "has_damping": bool(kernel_syms.get("cell_damping") or f_damp_map or if_damp_map),
         "needs_dof_transform": any(b.needs_dof_transform for b in u_blocks),
         "export_meta": export_meta,
     }
