@@ -13,11 +13,13 @@
 #pragma once
 
 // System includes
+#include <array>
 #include <deque>
 #include <memory>
 #include <shared_mutex>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 // Project includes
 #include "includes/condition.h"
@@ -78,6 +80,15 @@ public:
     void RegisterConditionAlias(
         const std::string& rConditionName,
         const std::string& rGeometryName);
+
+    /// Return Kratos's exact reference integration points (xi, eta, zeta, weight) for a geometry
+    /// and GeometryData::IntegrationMethod index (-1 = geometry's default integration method).
+    static std::vector<std::array<double, 4>> GetGeometryIntegrationPoints(
+        const std::string& rGeometryName,
+        int IntegrationMethodIndex = -1);
+
+    /// Return Kratos's default GeometryData::IntegrationMethod integer index for a geometry.
+    static int GetDefaultIntegrationMethod(const std::string& rGeometryName);
 
 private:
     KernelRegistry() = default;

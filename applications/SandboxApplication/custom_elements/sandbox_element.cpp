@@ -19,6 +19,7 @@
 // Project includes
 #include "includes/checks.h"
 #include "includes/serializer.h"
+#include "includes/variables.h"
 
 // Application includes
 #include "custom_elements/sandbox_element.h"
@@ -824,6 +825,441 @@ void SandboxElement::GetSecondDerivativesVector(Vector& rValues, int Step) const
     FillDerivativeVector(rValues, Step, 2);
 }
 
+Element::IntegrationMethod SandboxElement::GetIntegrationMethod() const
+{
+    if (mpBundle != nullptr && mpBundle->integration_method >= 0) {
+        return static_cast<IntegrationMethod>(mpBundle->integration_method);
+    }
+    if (this->HasProperties() &&
+        (this->GetProperties().Has(SANDBOX_KERNEL_ID) || this->GetProperties().Has(SANDBOX_KERNEL_KEY))) {
+        const auto& r_bundle = ResolveBundle();
+        if (r_bundle.integration_method >= 0) {
+            return static_cast<IntegrationMethod>(r_bundle.integration_method);
+        }
+    }
+    return GetGeometry().GetDefaultIntegrationMethod();
+}
+
+bool SandboxElement::EvaluatePostprocessKernel(
+    const std::string& rVarName,
+    const ProcessInfo& rCurrentProcessInfo,
+    std::vector<double>& rFlatOut,
+    const SandboxPostprocessEntry*& rpEntry) const
+{
+    const auto& r_bundle = ResolveBundle();
+    const auto it = r_bundle.postprocess_kernels.find(rVarName);
+    if (it == r_bundle.postprocess_kernels.end() || it->second.fn == nullptr) {
+        rpEntry = nullptr;
+        return false;
+    }
+
+    const auto& r_entry = it->second;
+    rpEntry = &r_entry;
+
+    const auto& r_geom = GetGeometry();
+    const auto& r_props = GetProperties();
+    const SizeType n_nodes = r_bundle.num_nodes;
+
+    std::array<double, kStackCoords> coord_stack{};
+    std::vector<double> coord_heap;
+    double* p_coords = coord_stack.data();
+    if (3 * n_nodes > kStackCoords) {
+        coord_heap.resize(3 * n_nodes, 0.0);
+        p_coords = coord_heap.data();
+    }
+    r_bundle.PackCoordinates(r_geom, p_coords);
+
+    const auto& r_spec = r_entry.inputs;
+    std::array<double, kStackW> w_stack{};
+    std::vector<double> w_heap;
+    double* p_w = nullptr;
+    if (r_spec.num_w > 0) {
+        if (r_spec.num_w <= kStackW) {
+            p_w = w_stack.data();
+        } else {
+            w_heap.resize(r_spec.num_w, 0.0);
+            p_w = w_heap.data();
+        }
+        SandboxKernelBundle::PackCoefficients(r_geom, r_spec, p_w);
+        if (!mDofSigns.empty() || !mDofPerm.empty()) {
+            const bool has_signs = !mDofSigns.empty();
+            const bool has_perm = !mDofPerm.empty();
+            const std::size_t n_u = r_bundle.ufc_to_kratos_dof.size();
+            for (const auto& r_coeff : r_spec.coeffs) {
+                if (!r_coeff.apply_dof_transform || r_coeff.w_offset + n_u > r_spec.num_w) {
+                    continue;
+                }
+                double* p_sub = p_w + r_coeff.w_offset;
+                if (has_perm) {
+                    std::vector<double> tmp(n_u);
+                    for (std::size_t u = 0; u < n_u; ++u) {
+                        const double s = has_signs ? mDofSigns[u] : 1.0;
+                        tmp[u] = s * p_sub[mDofPerm[u]];
+                    }
+                    for (std::size_t u = 0; u < n_u; ++u) {
+                        p_sub[u] = tmp[u];
+                    }
+                } else if (has_signs) {
+                    for (std::size_t u = 0; u < n_u; ++u) {
+                        p_sub[u] *= mDofSigns[u];
+                    }
+                }
+            }
+        }
+    }
+
+    std::array<double, kStackC> c_stack{};
+    std::vector<double> c_heap;
+    double* p_c = nullptr;
+    if (r_spec.num_c > 0) {
+        if (r_spec.num_c <= kStackC) {
+            p_c = c_stack.data();
+        } else {
+            c_heap.resize(r_spec.num_c, 0.0);
+            p_c = c_heap.data();
+        }
+        SandboxKernelBundle::PackConstants(r_props, rCurrentProcessInfo, r_spec, p_c);
+    }
+
+    SandboxElementState state_view{};
+    void* p_custom_data = nullptr;
+    if (r_bundle.state_stride > 0 || r_bundle.use_constitutive_law) {
+        const std::size_t total_state = r_bundle.num_gauss_points * r_bundle.state_stride;
+        if (total_state > 0 && mTrialState.size() != total_state) {
+            mTrialState.assign(total_state, 0.0);
+        }
+        state_view.num_gauss_points = r_bundle.num_gauss_points;
+        state_view.state_stride = r_bundle.state_stride;
+        state_view.trial_state = mTrialState.empty() ? nullptr : mTrialState.data();
+        state_view.committed_state = mCommittedState.empty() ? nullptr : mCommittedState.data();
+        state_view.constitutive_laws =
+            mConstitutiveLawVector.empty() ? nullptr : static_cast<void*>(&mConstitutiveLawVector);
+        p_custom_data = &state_view;
+    }
+
+    const std::uint8_t* p_quad_perm =
+        r_bundle.needs_facet_permutations ? &mCellPermutation : nullptr;
+    const std::size_t n_pts =
+        (r_entry.kind == SandboxPostprocessKind::GaussPoints) ? r_entry.num_points : 1;
+    const std::size_t total_out = n_pts * r_entry.rows * r_entry.cols;
+    rFlatOut.assign(total_out, 0.0);
+
+    r_entry.fn(rFlatOut.data(), p_w, p_c, p_coords, nullptr, p_quad_perm, p_custom_data);
+    return true;
+}
+
+template <std::size_t TSize>
+void SandboxElement::CalculateArrayOnIntegrationPoints(
+    const Variable<array_1d<double, TSize>>& rVariable,
+    std::vector<array_1d<double, TSize>>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo) const
+{
+    KRATOS_TRY
+    std::vector<double> flat;
+    const SandboxPostprocessEntry* p_entry = nullptr;
+    if (EvaluatePostprocessKernel(rVariable.Name(), rCurrentProcessInfo, flat, p_entry) &&
+        p_entry->kind == SandboxPostprocessKind::GaussPoints) {
+        const std::size_t n_pts = p_entry->num_points;
+        const std::size_t val_size = p_entry->rows * p_entry->cols;
+        const std::size_t n_copy = std::min<std::size_t>(TSize, val_size);
+        rOutput.resize(n_pts);
+        for (std::size_t q = 0; q < n_pts; ++q) {
+            array_1d<double, TSize> item = ZeroVector(TSize);
+            for (std::size_t k = 0; k < n_copy; ++k) {
+                item[k] = flat[q * val_size + k];
+            }
+            rOutput[q] = item;
+        }
+        return;
+    }
+    rOutput.clear();
+    KRATOS_CATCH("")
+}
+
+template <std::size_t TSize>
+void SandboxElement::CalculateArrayElemental(
+    const Variable<array_1d<double, TSize>>& rVariable,
+    array_1d<double, TSize>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo) const
+{
+    KRATOS_TRY
+    rOutput = ZeroVector(TSize);
+    std::vector<double> flat;
+    const SandboxPostprocessEntry* p_entry = nullptr;
+    if (!EvaluatePostprocessKernel(rVariable.Name(), rCurrentProcessInfo, flat, p_entry)) {
+        return;
+    }
+    const std::size_t val_size = p_entry->rows * p_entry->cols;
+    const std::size_t n_copy = std::min<std::size_t>(TSize, val_size);
+    if (p_entry->kind == SandboxPostprocessKind::ElementalIntegral) {
+        for (std::size_t k = 0; k < n_copy; ++k) {
+            rOutput[k] = flat[k];
+        }
+    } else if (p_entry->num_points > 0) {
+        const double inv_n = 1.0 / static_cast<double>(p_entry->num_points);
+        for (std::size_t q = 0; q < p_entry->num_points; ++q) {
+            for (std::size_t k = 0; k < n_copy; ++k) {
+                rOutput[k] += flat[q * val_size + k] * inv_n;
+            }
+        }
+    }
+    KRATOS_CATCH("")
+}
+
+void SandboxElement::Calculate(
+    const Variable<double>& rVariable,
+    double& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    KRATOS_TRY
+    rOutput = 0.0;
+    std::vector<double> flat;
+    const SandboxPostprocessEntry* p_entry = nullptr;
+    if (!EvaluatePostprocessKernel(rVariable.Name(), rCurrentProcessInfo, flat, p_entry) || flat.empty()) {
+        return;
+    }
+    if (p_entry->kind == SandboxPostprocessKind::ElementalIntegral) {
+        rOutput = flat[0];
+    } else if (p_entry->num_points > 0) {
+        const std::size_t val_size = p_entry->rows * p_entry->cols;
+        double sum = 0.0;
+        for (std::size_t q = 0; q < p_entry->num_points; ++q) {
+            sum += flat[q * val_size];
+        }
+        rOutput = sum / static_cast<double>(p_entry->num_points);
+    }
+    KRATOS_CATCH("")
+}
+
+void SandboxElement::Calculate(
+    const Variable<array_1d<double, 3>>& rVariable,
+    array_1d<double, 3>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    CalculateArrayElemental<3>(rVariable, rOutput, rCurrentProcessInfo);
+}
+
+void SandboxElement::Calculate(
+    const Variable<array_1d<double, 6>>& rVariable,
+    array_1d<double, 6>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    CalculateArrayElemental<6>(rVariable, rOutput, rCurrentProcessInfo);
+}
+
+void SandboxElement::Calculate(
+    const Variable<Vector>& rVariable,
+    Vector& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    KRATOS_TRY
+    std::vector<double> flat;
+    const SandboxPostprocessEntry* p_entry = nullptr;
+    if (!EvaluatePostprocessKernel(rVariable.Name(), rCurrentProcessInfo, flat, p_entry)) {
+        rOutput.resize(0, false);
+        return;
+    }
+    const std::size_t val_size = p_entry->rows * p_entry->cols;
+    rOutput = ZeroVector(val_size);
+    if (p_entry->kind == SandboxPostprocessKind::ElementalIntegral) {
+        for (std::size_t k = 0; k < val_size; ++k) {
+            rOutput[k] = flat[k];
+        }
+    } else if (p_entry->num_points > 0) {
+        const double inv_n = 1.0 / static_cast<double>(p_entry->num_points);
+        for (std::size_t q = 0; q < p_entry->num_points; ++q) {
+            for (std::size_t k = 0; k < val_size; ++k) {
+                rOutput[k] += flat[q * val_size + k] * inv_n;
+            }
+        }
+    }
+    KRATOS_CATCH("")
+}
+
+void SandboxElement::Calculate(
+    const Variable<Matrix>& rVariable,
+    Matrix& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    KRATOS_TRY
+    std::vector<double> flat;
+    const SandboxPostprocessEntry* p_entry = nullptr;
+    if (!EvaluatePostprocessKernel(rVariable.Name(), rCurrentProcessInfo, flat, p_entry)) {
+        rOutput.resize(0, 0, false);
+        return;
+    }
+    const std::size_t rows = p_entry->rows;
+    const std::size_t cols = p_entry->cols;
+    const std::size_t val_size = rows * cols;
+    rOutput = ZeroMatrix(rows, cols);
+    if (p_entry->kind == SandboxPostprocessKind::ElementalIntegral) {
+        for (std::size_t r = 0; r < rows; ++r) {
+            for (std::size_t c = 0; c < cols; ++c) {
+                rOutput(r, c) = flat[r * cols + c];
+            }
+        }
+    } else if (p_entry->num_points > 0) {
+        const double inv_n = 1.0 / static_cast<double>(p_entry->num_points);
+        for (std::size_t q = 0; q < p_entry->num_points; ++q) {
+            for (std::size_t r = 0; r < rows; ++r) {
+                for (std::size_t c = 0; c < cols; ++c) {
+                    rOutput(r, c) += flat[q * val_size + r * cols + c] * inv_n;
+                }
+            }
+        }
+    }
+    KRATOS_CATCH("")
+}
+
+void SandboxElement::CalculateOnIntegrationPoints(
+    const Variable<double>& rVariable,
+    std::vector<double>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    KRATOS_TRY
+    std::vector<double> flat;
+    const SandboxPostprocessEntry* p_entry = nullptr;
+    if (EvaluatePostprocessKernel(rVariable.Name(), rCurrentProcessInfo, flat, p_entry) &&
+        p_entry->kind == SandboxPostprocessKind::GaussPoints) {
+        const std::size_t n_pts = p_entry->num_points;
+        const std::size_t val_size = p_entry->rows * p_entry->cols;
+        rOutput.resize(n_pts);
+        for (std::size_t q = 0; q < n_pts; ++q) {
+            rOutput[q] = flat[q * val_size];
+        }
+        return;
+    }
+    if (rVariable == INTEGRATION_WEIGHT) {
+        const auto method = GetIntegrationMethod();
+        const auto& r_geom = GetGeometry();
+        const auto& r_pts = r_geom.IntegrationPoints(method);
+        rOutput.resize(r_pts.size());
+        for (std::size_t q = 0; q < r_pts.size(); ++q) {
+            rOutput[q] = r_geom.DeterminantOfJacobian(q, method) * r_pts[q].Weight();
+        }
+        return;
+    }
+    if (!mConstitutiveLawVector.empty() && mConstitutiveLawVector[0]->Has(rVariable)) {
+        rOutput.resize(mConstitutiveLawVector.size());
+        for (std::size_t q = 0; q < mConstitutiveLawVector.size(); ++q) {
+            mConstitutiveLawVector[q]->GetValue(rVariable, rOutput[q]);
+        }
+        return;
+    }
+    rOutput.clear();
+    KRATOS_CATCH("")
+}
+
+void SandboxElement::CalculateOnIntegrationPoints(
+    const Variable<array_1d<double, 3>>& rVariable,
+    std::vector<array_1d<double, 3>>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    CalculateArrayOnIntegrationPoints<3>(rVariable, rOutput, rCurrentProcessInfo);
+}
+
+void SandboxElement::CalculateOnIntegrationPoints(
+    const Variable<array_1d<double, 4>>& rVariable,
+    std::vector<array_1d<double, 4>>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    CalculateArrayOnIntegrationPoints<4>(rVariable, rOutput, rCurrentProcessInfo);
+}
+
+void SandboxElement::CalculateOnIntegrationPoints(
+    const Variable<array_1d<double, 6>>& rVariable,
+    std::vector<array_1d<double, 6>>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    CalculateArrayOnIntegrationPoints<6>(rVariable, rOutput, rCurrentProcessInfo);
+}
+
+void SandboxElement::CalculateOnIntegrationPoints(
+    const Variable<array_1d<double, 9>>& rVariable,
+    std::vector<array_1d<double, 9>>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    CalculateArrayOnIntegrationPoints<9>(rVariable, rOutput, rCurrentProcessInfo);
+}
+
+void SandboxElement::CalculateOnIntegrationPoints(
+    const Variable<Vector>& rVariable,
+    std::vector<Vector>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    KRATOS_TRY
+    std::vector<double> flat;
+    const SandboxPostprocessEntry* p_entry = nullptr;
+    if (EvaluatePostprocessKernel(rVariable.Name(), rCurrentProcessInfo, flat, p_entry) &&
+        p_entry->kind == SandboxPostprocessKind::GaussPoints) {
+        const std::size_t n_pts = p_entry->num_points;
+        const std::size_t val_size = p_entry->rows * p_entry->cols;
+        rOutput.resize(n_pts);
+        for (std::size_t q = 0; q < n_pts; ++q) {
+            Vector vec(val_size);
+            for (std::size_t k = 0; k < val_size; ++k) {
+                vec[k] = flat[q * val_size + k];
+            }
+            rOutput[q] = std::move(vec);
+        }
+        return;
+    }
+    if (!mConstitutiveLawVector.empty() && mConstitutiveLawVector[0]->Has(rVariable)) {
+        rOutput.resize(mConstitutiveLawVector.size());
+        for (std::size_t q = 0; q < mConstitutiveLawVector.size(); ++q) {
+            mConstitutiveLawVector[q]->GetValue(rVariable, rOutput[q]);
+        }
+        return;
+    }
+    rOutput.clear();
+    KRATOS_CATCH("")
+}
+
+void SandboxElement::CalculateOnIntegrationPoints(
+    const Variable<Matrix>& rVariable,
+    std::vector<Matrix>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    KRATOS_TRY
+    std::vector<double> flat;
+    const SandboxPostprocessEntry* p_entry = nullptr;
+    if (EvaluatePostprocessKernel(rVariable.Name(), rCurrentProcessInfo, flat, p_entry) &&
+        p_entry->kind == SandboxPostprocessKind::GaussPoints) {
+        const std::size_t n_pts = p_entry->num_points;
+        const std::size_t rows = p_entry->rows;
+        const std::size_t cols = p_entry->cols;
+        const std::size_t val_size = rows * cols;
+        rOutput.resize(n_pts);
+        for (std::size_t q = 0; q < n_pts; ++q) {
+            Matrix mat(rows, cols);
+            for (std::size_t r = 0; r < rows; ++r) {
+                for (std::size_t c = 0; c < cols; ++c) {
+                    mat(r, c) = flat[q * val_size + r * cols + c];
+                }
+            }
+            rOutput[q] = std::move(mat);
+        }
+        return;
+    }
+    if (!mConstitutiveLawVector.empty() && mConstitutiveLawVector[0]->Has(rVariable)) {
+        rOutput.resize(mConstitutiveLawVector.size());
+        for (std::size_t q = 0; q < mConstitutiveLawVector.size(); ++q) {
+            mConstitutiveLawVector[q]->GetValue(rVariable, rOutput[q]);
+        }
+        return;
+    }
+    rOutput.clear();
+    KRATOS_CATCH("")
+}
+
+void SandboxElement::CalculateOnIntegrationPoints(
+    const Variable<ConstitutiveLaw::Pointer>& /*rVariable*/,
+    std::vector<ConstitutiveLaw::Pointer>& rOutput,
+    const ProcessInfo& /*rCurrentProcessInfo*/)
+{
+    rOutput = mConstitutiveLawVector;
+}
+
 int SandboxElement::Check(const ProcessInfo& rCurrentProcessInfo) const
 {
     KRATOS_TRY
@@ -919,6 +1355,11 @@ int SandboxElement::Check(const ProcessInfo& rCurrentProcessInfo) const
     if (r_bundle.cell_damping_fn != nullptr) {
         check_spec(r_bundle.cell_damping_inputs);
     }
+    for (const auto& r_pp : r_bundle.postprocess_kernels) {
+        if (r_pp.second.fn != nullptr) {
+            check_spec(r_pp.second.inputs);
+        }
+    }
 
     return 0;
 
@@ -927,7 +1368,7 @@ int SandboxElement::Check(const ProcessInfo& rCurrentProcessInfo) const
 
 const Parameters SandboxElement::GetSpecifications() const
 {
-    const Parameters specifications = Parameters(R"json({
+    Parameters specifications = Parameters(R"json({
         "time_integration"           : ["static", "implicit", "explicit"],
         "framework"                  : "lagrangian",
         "symmetric_lhs"              : false,
@@ -956,6 +1397,15 @@ const Parameters SandboxElement::GetSpecifications() const
         "required_polynomial_degree_of_geometry" : -1,
         "documentation"   : "Runtime-compiled variational-form element (SandboxApplication)"
     })json");
+    if (mpBundle != nullptr && !mpBundle->postprocess_kernels.empty()) {
+        for (const auto& r_kv : mpBundle->postprocess_kernels) {
+            if (r_kv.second.kind == SandboxPostprocessKind::GaussPoints) {
+                specifications["output"]["gauss_point"].Append(r_kv.first);
+            } else {
+                specifications["output"]["entity"].Append(r_kv.first);
+            }
+        }
+    }
     return specifications;
 }
 

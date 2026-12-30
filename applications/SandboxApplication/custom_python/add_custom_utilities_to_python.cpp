@@ -358,6 +358,27 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
              py::arg("address"),
              "Set the facet Jacobian complex128 kernel function pointer.");
 
+    py::enum_<SandboxPostprocessKind>(m, "SandboxPostprocessKind",
+        "Whether a post-processing kernel outputs per-Gauss-point values or an elemental integral.")
+        .value("GaussPoints", SandboxPostprocessKind::GaussPoints)
+        .value("ElementalIntegral", SandboxPostprocessKind::ElementalIntegral);
+
+    py::class_<SandboxPostprocessEntry>(m, "SandboxPostprocessEntry",
+        "Compiled C kernel specification for CalculateOnIntegrationPoints / Calculate.")
+        .def(py::init<>())
+        .def_readwrite("variable_name", &SandboxPostprocessEntry::variable_name)
+        .def_readwrite("kind", &SandboxPostprocessEntry::kind)
+        .def_readwrite("num_points", &SandboxPostprocessEntry::num_points)
+        .def_readwrite("rows", &SandboxPostprocessEntry::rows)
+        .def_readwrite("cols", &SandboxPostprocessEntry::cols)
+        .def_readwrite("inputs", &SandboxPostprocessEntry::inputs)
+        .def("set_fn_ptr",
+             [](SandboxPostprocessEntry& rSelf, std::uintptr_t Addr) {
+                 rSelf.fn = reinterpret_cast<SandboxTabulateTensorFloat64>(Addr);
+             },
+             py::arg("address"),
+             "Set the post-processing float64 kernel function pointer.");
+
     py::class_<SandboxKernelBundle, std::shared_ptr<SandboxKernelBundle>>(
         m, "SandboxKernelBundle",
         "Immutable kernel bundle holding compiled C kernel pointers and DOF/input tables.")
@@ -370,6 +391,7 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def_readwrite("use_current_coordinates", &SandboxKernelBundle::use_current_coordinates)
         .def_readwrite("is_complex", &SandboxKernelBundle::is_complex)
         .def_readwrite("needs_facet_permutations", &SandboxKernelBundle::needs_facet_permutations)
+        .def_readwrite("integration_method", &SandboxKernelBundle::integration_method)
         .def_readwrite("num_gauss_points", &SandboxKernelBundle::num_gauss_points)
         .def_readwrite("state_stride", &SandboxKernelBundle::state_stride)
         .def_readwrite("use_constitutive_law", &SandboxKernelBundle::use_constitutive_law)
@@ -466,12 +488,27 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
              },
              py::arg("facet_pair"),
              "Register an interior-facet (dS) kernel pair for its subdomain_id.")
+        .def("add_postprocess_kernel",
+             [](SandboxKernelBundle& rSelf, const SandboxPostprocessEntry& rEntry) {
+                 rSelf.postprocess_kernels[rEntry.variable_name] = rEntry;
+             },
+             py::arg("entry"),
+             "Register a post-processing kernel entry keyed by Kratos variable name.")
         .def("set_library",
              [](SandboxKernelBundle& rSelf, std::shared_ptr<SandboxDynamicLibrary> pLib) {
                  rSelf.p_library = std::move(pLib);
              },
              py::arg("library"),
              "Attach an RAII SandboxDynamicLibrary handle to keep kernel symbols alive.");
+
+    m.def("get_geometry_integration_points",
+          &KernelRegistry::GetGeometryIntegrationPoints,
+          py::arg("geometry_name"), py::arg("integration_method") = -1,
+          "Return Kratos reference integration points [(xi, eta, zeta, weight), ...] for a geometry.");
+    m.def("get_default_integration_method",
+          &KernelRegistry::GetDefaultIntegrationMethod,
+          py::arg("geometry_name"),
+          "Return Kratos's default GeometryData::IntegrationMethod index for a geometry.");
 
     py::class_<KernelRegistry, std::unique_ptr<KernelRegistry, py::nodelete>>(m, "KernelRegistry",
         "Thread-safe process-wide registry of compiled SandboxKernelBundle objects.")

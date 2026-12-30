@@ -290,4 +290,31 @@ void KernelRegistry::RegisterConditionAlias(
     KRATOS_CATCH("")
 }
 
+std::vector<std::array<double, 4>> KernelRegistry::GetGeometryIntegrationPoints(
+    const std::string& rGeometryName,
+    int IntegrationMethodIndex)
+{
+    KRATOS_TRY
+    auto p_geom = MakePrototypeGeometry(rGeometryName);
+    const auto method = (IntegrationMethodIndex < 0)
+        ? p_geom->GetDefaultIntegrationMethod()
+        : static_cast<GeometryData::IntegrationMethod>(IntegrationMethodIndex);
+    const auto& r_pts = p_geom->IntegrationPoints(method);
+    std::vector<std::array<double, 4>> out;
+    out.reserve(r_pts.size());
+    for (const auto& r_pt : r_pts) {
+        out.push_back({r_pt.X(), r_pt.Y(), r_pt.Z(), r_pt.Weight()});
+    }
+    return out;
+    KRATOS_CATCH("")
+}
+
+int KernelRegistry::GetDefaultIntegrationMethod(const std::string& rGeometryName)
+{
+    KRATOS_TRY
+    auto p_geom = MakePrototypeGeometry(rGeometryName);
+    return static_cast<int>(p_geom->GetDefaultIntegrationMethod());
+    KRATOS_CATCH("")
+}
+
 } // namespace Kratos

@@ -115,6 +115,30 @@ struct SandboxDofEntry {
     const Variable<double>* p_second_deriv_var = nullptr;
 };
 
+/// Whether a post-processing kernel outputs per-Gauss-point values or a single elemental integral.
+enum class SandboxPostprocessKind : int {
+    GaussPoints = 0,
+    ElementalIntegral = 1
+};
+
+/**
+ * @brief Compiled C kernel specification for elemental post-processing (CalculateOnIntegrationPoints / Calculate).
+ *
+ * Uses the same SandboxTabulateTensorFloat64 ABI:
+ * - For GaussPoints: writes `num_points * rows * cols` doubles in point-major, row-major order:
+ *   `A[(q * rows + r) * cols + c]`.
+ * - For ElementalIntegral: writes `rows * cols` doubles in row-major order: `A[r * cols + c]`.
+ */
+struct SandboxPostprocessEntry {
+    std::string variable_name;
+    SandboxPostprocessKind kind = SandboxPostprocessKind::GaussPoints;
+    std::size_t num_points = 1;
+    std::size_t rows = 1;
+    std::size_t cols = 1;
+    SandboxTabulateTensorFloat64 fn = nullptr;
+    SandboxKernelInputSpec inputs;
+};
+
 /**
  * @brief Pair of facet kernels (exterior ds or interior dS) for a subdomain tag.
  */
@@ -147,6 +171,9 @@ struct SandboxKernelBundle {
     bool use_current_coordinates = false;
     bool is_complex = false;
     bool needs_facet_permutations = false;
+
+    /// Optional Kratos GeometryData::IntegrationMethod override (-1 = geometry default).
+    int integration_method = -1;
 
     /// Gauss-point history state / ConstitutiveLaw hook configuration (passed via custom_data).
     std::size_t num_gauss_points = 0;
@@ -190,6 +217,9 @@ struct SandboxKernelBundle {
 
     /// Interior facet integral (dS) kernels keyed by subdomain_id (-1 = default dS).
     std::unordered_map<int, SandboxFacetKernelPair> interior_facet_kernels;
+
+    /// Elemental post-processing kernels keyed by Kratos variable name.
+    std::unordered_map<std::string, SandboxPostprocessEntry> postprocess_kernels;
 
     /// Optional RAII handle keeping a dynamically loaded .so alive.
     std::shared_ptr<SandboxDynamicLibrary> p_library;
