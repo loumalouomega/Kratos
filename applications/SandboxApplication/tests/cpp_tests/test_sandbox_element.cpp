@@ -651,4 +651,159 @@ KRATOS_TEST_CASE_IN_SUITE(SandboxElement_DofTransformSignAndPerm, KratosSandboxF
     KRATOS_EXPECT_VECTOR_NEAR(rhs_reloaded, expected_rhs, 1e-12);
 }
 
+namespace {
+
+void TestP1ConsistentMass2D3N(
+    double* A, const double* /*w*/, const double* c,
+    const double* coordinate_dofs, const int* /*entity_local_index*/,
+    const std::uint8_t* /*quadrature_permutation*/, void* /*custom_data*/)
+{
+    const double x0 = coordinate_dofs[0], y0 = coordinate_dofs[1];
+    const double x1 = coordinate_dofs[3], y1 = coordinate_dofs[4];
+    const double x2 = coordinate_dofs[6], y2 = coordinate_dofs[7];
+    const double area = 0.5 * std::abs((x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0));
+    const double rho = c[0];
+    const double factor = rho * area / 12.0;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            A[i * 3 + j] += factor * (i == j ? 2.0 : 1.0);
+        }
+    }
+}
+
+void TestP1EdgeDamper2D3N(
+    double* A, const double* /*w*/, const double* c,
+    const double* coordinate_dofs, const int* entity_local_index,
+    const std::uint8_t* /*quadrature_permutation*/, void* /*custom_data*/)
+{
+    static constexpr int edge_verts[3][2] = {{1, 2}, {0, 2}, {0, 1}};
+    const int f = entity_local_index[0];
+    const int a = edge_verts[f][0];
+    const int b = edge_verts[f][1];
+    const double dx = coordinate_dofs[3 * b + 0] - coordinate_dofs[3 * a + 0];
+    const double dy = coordinate_dofs[3 * b + 1] - coordinate_dofs[3 * a + 1];
+    const double len = std::sqrt(dx * dx + dy * dy);
+    const double damp = c[0];
+    A[a * 3 + a] += damp * len / 3.0;
+    A[a * 3 + b] += damp * len / 6.0;
+    A[b * 3 + a] += damp * len / 6.0;
+    A[b * 3 + b] += damp * len / 3.0;
+}
+
+} // anonymous namespace
+
+KRATOS_TEST_CASE_IN_SUITE(SandboxElement_MassDampingLumpedAndDerivatives, KratosSandboxFastSuite)
+{
+    Model model;
+    auto& r_mp = model.CreateModelPart("DynamicPart", 2);
+    r_mp.AddNodalSolutionStepVariable(DISPLACEMENT);
+    r_mp.AddNodalSolutionStepVariable(VELOCITY);
+    r_mp.AddNodalSolutionStepVariable(ACCELERATION);
+
+    auto n1 = r_mp.CreateNewNode(1, 0.0, 0.0, 0.0);
+    auto n2 = r_mp.CreateNewNode(2, 2.0, 0.0, 0.0);
+    auto n3 = r_mp.CreateNewNode(3, 0.0, 1.0, 0.0); // area = 1.0
+    for (auto p_n : {n1, n2, n3}) {
+        p_n->AddDof(DISPLACEMENT_X);
+    }
+    n1->FastGetSolutionStepValue(DISPLACEMENT_X) = 0.1;
+    n2->FastGetSolutionStepValue(DISPLACEMENT_X) = 0.2;
+    n3->FastGetSolutionStepValue(DISPLACEMENT_X) = 0.3;
+    n1->FastGetSolutionStepValue(VELOCITY_X) = 1.0;
+    n2->FastGetSolutionStepValue(VELOCITY_X) = 2.0;
+    n3->FastGetSolutionStepValue(VELOCITY_X) = 3.0;
+    n1->FastGetSolutionStepValue(ACCELERATION_X) = -1.5;
+    n2->FastGetSolutionStepValue(ACCELERATION_X) = 0.5;
+    n3->FastGetSolutionStepValue(ACCELERATION_X) = 2.5;
+
+    auto p_bundle = std::make_shared<SandboxKernelBundle>();
+    p_bundle->key = "cpp_test_mass_damping_2d3n";
+    p_bundle->geometry_name = "Triangle2D3";
+    p_bundle->num_nodes = 3;
+    p_bundle->num_dofs = 3;
+    p_bundle->dof_vars = {&DISPLACEMENT_X};
+    p_bundle->dof_first_deriv_vars = {&VELOCITY_X};
+    p_bundle->dof_second_deriv_vars = {&ACCELERATION_X};
+    p_bundle->geom_basix_to_kratos = {0, 1, 2};
+    p_bundle->ufc_to_kratos_dof = {0, 1, 2};
+
+    SandboxConstBinding rho_c;
+    rho_c.source = SandboxConstSource::Properties;
+    rho_c.value_type = SandboxConstValueType::Double;
+    rho_c.p_double_var = &DENSITY;
+    rho_c.var_name = "DENSITY";
+    rho_c.c_offset = 0;
+    rho_c.size = 1;
+
+    p_bundle->cell_mass_fn = &TestP1ConsistentMass2D3N;
+    p_bundle->cell_mass_inputs.num_c = 1;
+    p_bundle->cell_mass_inputs.constants.push_back(rho_c);
+
+    p_bundle->cell_damping_fn = &TestP1ConsistentMass2D3N;
+    p_bundle->cell_damping_inputs.num_c = 1;
+    p_bundle->cell_damping_inputs.constants.push_back(rho_c);
+
+    SandboxFacetKernelPair fpair;
+    fpair.subdomain_id = 1;
+    fpair.damping_fn = &TestP1EdgeDamper2D3N;
+    fpair.damping_inputs.num_c = 1;
+    fpair.damping_inputs.constants.push_back(rho_c);
+    p_bundle->facet_kernels[1] = fpair;
+
+    const int kid = KernelRegistry::Instance().Register(p_bundle);
+    auto p_props = r_mp.CreateNewProperties(1);
+    p_props->SetValue(DENSITY, 6.0);
+    p_props->SetValue(SANDBOX_KERNEL_ID, kid);
+    p_props->SetValue(SANDBOX_KERNEL_KEY, p_bundle->key);
+
+    auto p_elem = r_mp.CreateNewElement("SandboxElement2D3N", 1, {1, 2, 3}, p_props);
+    p_elem->Initialize(r_mp.GetProcessInfo());
+
+    Matrix M, D;
+    Vector M_lumped, v_vec, a_vec;
+    p_elem->CalculateMassMatrix(M, r_mp.GetProcessInfo());
+    p_elem->CalculateDampingMatrix(D, r_mp.GetProcessInfo());
+    p_elem->CalculateLumpedMassVector(M_lumped, r_mp.GetProcessInfo());
+    p_elem->GetFirstDerivativesVector(v_vec, 0);
+    p_elem->GetSecondDerivativesVector(a_vec, 0);
+
+    // rho=6, area=1 => rho*area/12 = 0.5 => diag=1.0, off-diag=0.5, lumped row-sum=2.0
+    KRATOS_EXPECT_EQ(M.size1(), 3u);
+    KRATOS_EXPECT_NEAR(M(0, 0), 1.0, 1e-12);
+    KRATOS_EXPECT_NEAR(M(0, 1), 0.5, 1e-12);
+    KRATOS_EXPECT_MATRIX_NEAR(M, D, 1e-12);
+    for (std::size_t i = 0; i < 3; ++i) {
+        KRATOS_EXPECT_NEAR(M_lumped[i], 2.0, 1e-12);
+    }
+    KRATOS_EXPECT_NEAR(v_vec[0], 1.0, 1e-12);
+    KRATOS_EXPECT_NEAR(v_vec[1], 2.0, 1e-12);
+    KRATOS_EXPECT_NEAR(v_vec[2], 3.0, 1e-12);
+    KRATOS_EXPECT_NEAR(a_vec[0], -1.5, 1e-12);
+    KRATOS_EXPECT_NEAR(a_vec[1], 0.5, 1e-12);
+    KRATOS_EXPECT_NEAR(a_vec[2], 2.5, 1e-12);
+
+    // Condition boundary damper on edge (n1, n2) -> local facet index 2, length = 2.0
+    auto p_cond = r_mp.CreateNewCondition(
+        "SandboxCondition2D2N", 1, std::vector<ModelPart::IndexType>{1, 2}, p_props);
+    auto p_sc = Kratos::dynamic_pointer_cast<SandboxCondition>(p_cond);
+    KRATOS_EXPECT_NE(p_sc, nullptr);
+    p_sc->SetParentElement(p_elem, 2, 1);
+
+    Matrix Mc, Dc;
+    Vector vc, ac, uc;
+    p_sc->CalculateMassMatrix(Mc, r_mp.GetProcessInfo());
+    p_sc->CalculateDampingMatrix(Dc, r_mp.GetProcessInfo());
+    p_sc->GetValuesVector(uc, 0);
+    p_sc->GetFirstDerivativesVector(vc, 0);
+    p_sc->GetSecondDerivativesVector(ac, 0);
+    KRATOS_EXPECT_EQ(Mc.size1(), 0u); // No facet mass kernel -> (0, 0)
+    KRATOS_EXPECT_EQ(Dc.size1(), 3u);
+    KRATOS_EXPECT_NEAR(Dc(0, 0), 6.0 * 2.0 / 3.0, 1e-12);
+    KRATOS_EXPECT_NEAR(Dc(0, 1), 6.0 * 2.0 / 6.0, 1e-12);
+    KRATOS_EXPECT_NEAR(Dc(2, 2), 0.0, 1e-12);
+    KRATOS_EXPECT_VECTOR_NEAR(vc, v_vec, 1e-12);
+    KRATOS_EXPECT_VECTOR_NEAR(ac, a_vec, 1e-12);
+    KRATOS_EXPECT_NEAR(uc[2], 0.3, 1e-12);
+}
+
 } // namespace Kratos::Testing

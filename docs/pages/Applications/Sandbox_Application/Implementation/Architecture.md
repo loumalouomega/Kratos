@@ -13,8 +13,8 @@ An immutable runtime descriptor (once registered) storing:
 - `key` (content hash), `geometry_name`, `num_nodes`, `num_dofs`, `use_current_coordinates`, `is_complex`
 - `dof_variables` plus optional mixed-order `dof_node_indices` / `dof_var_indices` (and `dof_var_imag_indices` for `complex128`)
 - `geom_basix_to_kratos` and `ufc_to_kratos_dof` permutation vectors (identity for the pure-BSD `native` backend)
-- Cell residual & Jacobian function pointers (`SandboxTabulateTensorFloat64`, optional `SandboxTabulateTensorComplex128` / `SandboxTabulateBatchFloat64`) + independent `SandboxKernelInputSpec` tables
-- Exterior (`ds` / `ds(tag)`) and interior (`dS`) facet kernel maps (`subdomain_id -> SandboxFacetKernelPair`)
+- Cell residual & Jacobian function pointers (`SandboxTabulateTensorFloat64`, optional `SandboxTabulateTensorComplex128` / `SandboxTabulateBatchFloat64`) + optional cell `mass` / `damping` matrix pointers, explicit time-derivative variable lists (`dof_first_deriv_vars`, `dof_second_deriv_vars`), and independent `SandboxKernelInputSpec` tables
+- Exterior (`ds` / `ds(tag)`) and interior (`dS`) facet kernel maps (`subdomain_id -> SandboxFacetKernelPair`, including optional facet `mass` / `damping` pointers)
 - Optional Gauss-point state layout (`num_gauss_points`, `state_stride`, auto-populated by `dsl.GaussPointState` / `gp_state_updates`) and `ConstitutiveLaw::Pointer` prototype
 - `std::shared_ptr<SandboxDynamicLibrary>` keeping the `.so`/`.dylib`/`.dll` mapped for the lifetime of the bundle
 
@@ -28,13 +28,14 @@ Process-wide singleton guarded by `std::shared_mutex`:
 Single non-templated `Element` class instantiated for all 20 geometries:
 - `Initialize()` resolves and caches `mpBundle` so assembly never touches `KernelRegistry` or any mutex; initializes per-element `SandboxElementState` buffers and cloned `ConstitutiveLaw`s if configured.
 - `CalculateLocalSystem` uses stack-allocated buffers (`constexpr std::size_t` fast path up to 27 nodes / 81 DOFs, heap fallback for larger mixed spaces) for zero-allocation OpenMP assembly.
+- `CalculateMassMatrix`, `CalculateDampingMatrix`, `CalculateLumpedMassVector` (row-sum), `GetFirstDerivativesVector`, and `GetSecondDerivativesVector` evaluate optional mass/damping kernels (returning `(0, 0)` matrices when absent) and unlock legacy Kratos dynamic schemes (Bossak, BDF, Newmark, explicit) as well as `Kratos::Future::BDFScheme` / `ImplicitScheme`.
 - `SetDofTransform(signs, perm)` applies $H(\mathrm{div})$ / $H(\mathrm{curl})$ edge/facet orientation transforms cleanly in C++.
 - `InitializeSolutionStep()` / `FinalizeSolutionStep()` commit trial Gauss-point state (including Dynamic Subgrid-Scale VMS subscales) and forward lifecycle calls to cloned `ConstitutiveLaw`s.
-- `Check()` validates all required DOF variables, historical/non-historical coefficient variables, buffer sizes, and `Properties`/`ProcessInfo` constants.
+- `Check()` validates all required DOF variables, historical/non-historical coefficient variables, buffer sizes, and `Properties`/`ProcessInfo` constants (across residual, Jacobian, mass, and damping inputs).
 
 ### `SandboxCondition` (`custom_conditions/sandbox_condition.h/.cpp`)
 Single non-templated `Condition` class supporting both exterior (`ds` / `ds(tag)`) and paired interior (`dS`) facets across all 10 boundary geometries:
-- For exterior facets, delegates `EquationIdVector`, `GetDofList`, and `GetValuesVector` to `mpParentElement`.
+- For exterior facets, delegates `EquationIdVector`, `GetDofList`, `GetValuesVector`, `GetFirstDerivativesVector`, and `GetSecondDerivativesVector` to `mpParentElement`, and evaluates optional boundary `CalculateMassMatrix` / `CalculateDampingMatrix` kernels (e.g. Lysmer–Kuhlemeyer dampers).
 - For interior facets (`SetInteriorFacetParents`), combines `(+)` and `(-)` adjacent elements' DOF lists, coordinates, and coefficients and calls the interior facet kernel with `entity_local_index = {facet_plus, facet_minus}` (used by DG SIPG and continuous-mesh CIP).
 
 ### `SandboxBatchEvaluator` (`custom_utilities/batch_evaluator.h/.cpp`)
@@ -45,7 +46,7 @@ OpenMP-parallel contiguous chunk evaluator over homogeneous `SandboxElement` ran
 `python_scripts/compile_cache.py`, `native_backend.py`, and `ffcx_backend.py` implement a two-level content-addressed cache:
 
 1. **Pre-compilation form-signature cache**:
-   - Native backend hashes `(ABI version, F.signature(), J.signature(), gp_state_updates, metadata, sympy/numpy versions)` into `native_meta_<hash>.json`.
+   - Native backend hashes `(ABI version, F.signature(), J.signature(), M.signature(), D.signature(), gp_state_updates, metadata, sympy/numpy versions)` into `native_meta_<hash>.json`.
    - FFCx fallback hashes `(ABI version, F.signature(), J.signature(), metadata, ufl/ffcx/basix versions)` into `ffcx_meta_<hash>.json`.
    - On a warm hit, symbolic differentiation / FFCx codegen AND C compilation are skipped completely (~1–3 ms).
 2. **Cross-platform C source compile cache**: hashes `(ABI version, backend, compiler, flags, platform, package versions, C source SHA-256)` into `<key>.so` (Linux GCC/Clang), `<key>.dylib` (macOS Apple Clang), or `<key>.dll` (Windows MSVC `cl.exe` with `/EXPORT`) plus `<key>.sha256`.
@@ -58,7 +59,7 @@ OpenMP-parallel contiguous chunk evaluator over homogeneous `SandboxElement` ran
 ## 3. Standalone C++20 Export ("Baking")
 
 `python_scripts/cpp_exporter.py` converts any prototyped `SandboxForm` into self-contained Kratos C++20 source files with **zero runtime dependency on `SandboxApplication`, `ufcx.h`, `KernelRegistry`, or Python**:
-- `form.export_cpp(out_dir, "MyElement", mode="kernel")`: embeds sanitized C99 kernels in an anonymous namespace inside a clean `MyElement.h/.cpp` (plus `MyElementCondition.h/.cpp` when `ds` integrals are present), `registration_snippet.inc`, `CMakeLists.txt`, and a standalone GTest.
+- `form.export_cpp(out_dir, "MyElement", mode="kernel")`: embeds sanitized C99 kernels in an anonymous namespace inside a clean `MyElement.h/.cpp` (including `CalculateMassMatrix`, `CalculateDampingMatrix`, `CalculateLumpedMassVector`, `GetFirstDerivativesVector`, and `GetSecondDerivativesVector` when `mass_form`/`damping_form` are present, plus `MyElementCondition.h/.cpp` when `ds` integrals are present), `registration_snippet.inc`, `CMakeLists.txt`, and a standalone GTest.
 - `form.export_cpp(out_dir, "MyElement", mode="sympy_gauss")`: emits pure BSD Kratos-classic symbolic Gauss-point loops (`ComputeGaussPointLHSContribution` / `ComputeGaussPointRHSContribution`) from both `dsl.Form` and `SymPyFormSpec`.
 - `SandboxForm.export_templated_cpp(forms, out_dir, "MyElement", ...)`: emits a single templated `MyElement<TDim, TNumNodes>` class with explicit instantiations across geometries.
 

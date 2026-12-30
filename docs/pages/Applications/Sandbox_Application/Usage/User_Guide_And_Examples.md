@@ -205,3 +205,31 @@ form = SandboxForm(
 
 Also included: `advection_diffusion_supg`, `advection_diffusion_gls` (with `-kappa*laplacian` on P2/Q2), `yzbeta_shock_capturing`, `codina_crosswind_dc`, `cip_gradient_jump` (`dS`), `mixed_up_elasticity_stabilized` (`method="fic"|"ppp"|"bbar"`), `biot_consolidation_stabilized`, `helmholtz_gls`, and `L2ProjectionProcess` for Orthogonal Subgrid Scales (OSS). See `applications/SandboxApplication/tests/test_stabilization.py` for full runnable benchmarks.
 
+## 10. Separate Mass & Damping Kernels (Dynamic & `Kratos::Future` Schemes)
+
+Pass optional `mass_form` and `damping_form` (including boundary `ds(tag)` viscous dampers or added-mass terms) to populate `CalculateMassMatrix`, `CalculateDampingMatrix`, `CalculateLumpedMassVector`, `GetFirstDerivativesVector`, and `GetSecondDerivativesVector` on `SandboxElement`, `SandboxCondition`, and exported C++20 classes:
+
+```python
+du = dsl.TrialFunction(V)
+F_stat = dsl.inner(sigma(u), eps(v)) * dsl.dx - tx * v[0] * dsl.ds(1)
+M_form = rho * dsl.dot(du, v) * dsl.dx
+D_form = (
+    alpha_r * rho * dsl.dot(du, v) * dsl.dx
+    + beta_r * dsl.inner(sigma(du), eps(v)) * dsl.dx
+    + c_lysmer * dsl.dot(du, v) * dsl.ds(1)
+)
+form = SandboxForm(
+    F_stat,
+    unknown=u,
+    variables={u: KM.DISPLACEMENT},  # auto-infers VELOCITY & ACCELERATION
+    constants={...},
+    mass_form=M_form,
+    damping_form=D_form,
+)
+# Works directly with ResidualBasedBossakDisplacementScheme,
+# ResidualBasedBDFDisplacementScheme, Kratos::Future::BDFScheme, and modal solvers.
+```
+
+See `applications/SandboxApplication/tests/test_dynamics_future.py` for elastodynamics, boundary Lysmer–Kuhlemeyer damping, modal frequencies, `Kratos::Future::BDFScheme`, and dynamic `export_cpp(mode="kernel")` examples.
+
+
