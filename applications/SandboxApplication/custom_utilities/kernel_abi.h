@@ -82,6 +82,26 @@ typedef void (*SandboxTabulateTensorComplex128)(
     void* /*custom_data*/);
 
 /**
+ * @brief Plain-C callback invoked by JIT C99 kernels to evaluate a Kratos ConstitutiveLaw at a Gauss point.
+ *
+ * stress_measure: 0=Cauchy, 1=PK2, 2=PK1, 3=Kirchhoff.
+ * def_grad_F: optional dim*dim row-major deformation gradient (nullptr for infinitesimal-strain laws).
+ * tangent_out: row-major strain_size*strain_size constitutive tangent (filled when compute_tangent != 0).
+ */
+typedef void (*SandboxConstitutiveLawEvalFn)(
+    void* /*context*/,
+    std::size_t /*gp_index*/,
+    int /*stress_measure*/,
+    std::size_t /*strain_size*/,
+    const double* /*strain_voigt*/,
+    const double* /*def_grad_F*/,
+    std::size_t /*dim*/,
+    double /*detF*/,
+    int /*compute_tangent*/,
+    double* /*stress_voigt_out*/,
+    double* /*tangent_out*/);
+
+/**
  * @brief Per-element Gauss-point history state and ConstitutiveLaw hook passed via custom_data.
  */
 struct SandboxElementState {
@@ -90,6 +110,8 @@ struct SandboxElementState {
     double* trial_state;
     const double* committed_state;
     void* constitutive_laws;
+    SandboxConstitutiveLawEvalFn eval_constitutive_law;
+    void* constitutive_law_context;
 };
 }
 

@@ -35,6 +35,120 @@ constexpr std::size_t kStackDofs = 81;     // up to 27 nodes * 3 dofs
 constexpr std::size_t kStackW = 256;
 constexpr std::size_t kStackC = 64;
 
+ConstitutiveLaw::StressMeasure DecodeStressMeasure(int StressMeasureCode)
+{
+    switch (StressMeasureCode) {
+        case 1:
+            return ConstitutiveLaw::StressMeasure_PK2;
+        case 2:
+            return ConstitutiveLaw::StressMeasure_PK1;
+        case 3:
+            return ConstitutiveLaw::StressMeasure_Kirchhoff;
+        case 0:
+        default:
+            return ConstitutiveLaw::StressMeasure_Cauchy;
+    }
+}
+
+struct SandboxClEvalContext {
+    const Element::GeometryType* p_geom = nullptr;
+    const Properties* p_props = nullptr;
+    const ProcessInfo* p_process_info = nullptr;
+    std::vector<ConstitutiveLaw::Pointer>* p_cl_vec = nullptr;
+    std::vector<SandboxElement::ClGpCache>* p_cache = nullptr;
+    bool cache_for_commit = false;
+};
+
+extern "C" void SandboxEvalConstitutiveLawCallback(
+    void* pContext,
+    std::size_t GpIndex,
+    int StressMeasure,
+    std::size_t StrainSize,
+    const double* pStrainVoigt,
+    const double* pDefGradF,
+    std::size_t Dim,
+    double DetF,
+    int ComputeTangent,
+    double* pStressVoigtOut,
+    double* pTangentOut)
+{
+    auto* p_ctx = static_cast<SandboxClEvalContext*>(pContext);
+    KRATOS_ERROR_IF(p_ctx == nullptr || p_ctx->p_cl_vec == nullptr)
+        << "SandboxEvalConstitutiveLawCallback invoked with null context." << std::endl;
+    KRATOS_ERROR_IF(GpIndex >= p_ctx->p_cl_vec->size())
+        << "SandboxEvalConstitutiveLawCallback Gauss-point index " << GpIndex
+        << " out of range (size=" << p_ctx->p_cl_vec->size() << ")." << std::endl;
+    auto& rp_cl = (*p_ctx->p_cl_vec)[GpIndex];
+    KRATOS_ERROR_IF(rp_cl == nullptr)
+        << "SandboxEvalConstitutiveLawCallback null ConstitutiveLaw at gp " << GpIndex << "." << std::endl;
+
+    ConstitutiveLaw::Parameters values(*p_ctx->p_geom, *p_ctx->p_props, *p_ctx->p_process_info);
+    Flags& r_opts = values.GetOptions();
+    r_opts.Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, true);
+    r_opts.Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+    r_opts.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, ComputeTangent != 0);
+
+    Vector strain(StrainSize);
+    for (std::size_t i = 0; i < StrainSize; ++i) {
+        strain[i] = pStrainVoigt[i];
+    }
+    values.SetStrainVector(strain);
+
+    Matrix def_grad;
+    if (pDefGradF != nullptr && Dim > 0) {
+        def_grad.resize(Dim, Dim, false);
+        for (std::size_t i = 0; i < Dim; ++i) {
+            for (std::size_t j = 0; j < Dim; ++j) {
+                def_grad(i, j) = pDefGradF[i * Dim + j];
+            }
+        }
+        values.SetDeformationGradientF(def_grad);
+        values.SetDeterminantF(DetF);
+    }
+
+    Vector stress(StrainSize, 0.0);
+    values.SetStressVector(stress);
+
+    Matrix tangent;
+    if (ComputeTangent != 0) {
+        tangent.resize(StrainSize, StrainSize, false);
+        noalias(tangent) = ZeroMatrix(StrainSize, StrainSize);
+    }
+    values.SetConstitutiveMatrix(tangent);
+
+    rp_cl->CalculateMaterialResponse(values, DecodeStressMeasure(StressMeasure));
+
+    if (pStressVoigtOut != nullptr) {
+        for (std::size_t i = 0; i < StrainSize; ++i) {
+            pStressVoigtOut[i] = stress[i];
+        }
+    }
+    if (ComputeTangent != 0 && pTangentOut != nullptr) {
+        for (std::size_t i = 0; i < StrainSize; ++i) {
+            for (std::size_t j = 0; j < StrainSize; ++j) {
+                pTangentOut[i * StrainSize + j] = tangent(i, j);
+            }
+        }
+    }
+
+    if (p_ctx->cache_for_commit && p_ctx->p_cache != nullptr) {
+        if (p_ctx->p_cache->size() < p_ctx->p_cl_vec->size()) {
+            p_ctx->p_cache->resize(p_ctx->p_cl_vec->size());
+        }
+        auto& r_slot = (*p_ctx->p_cache)[GpIndex];
+        r_slot.stress_measure = StressMeasure;
+        r_slot.dim = Dim;
+        r_slot.det_f = DetF;
+        r_slot.strain = strain;
+        if (pDefGradF != nullptr && Dim > 0) {
+            r_slot.def_grad = def_grad;
+        } else {
+            r_slot.def_grad.resize(0, 0, false);
+        }
+        r_slot.valid = true;
+    }
+}
+
 } // anonymous namespace
 
 SandboxElement::SandboxElement(IndexType NewId)
@@ -140,6 +254,37 @@ void SandboxElement::SetCommittedState(const std::vector<double>& rState)
     mTrialState = rState;
 }
 
+void SandboxElement::EnsureConstitutiveLawsInitialized(const SandboxKernelBundle& rBundle) const
+{
+    if (!rBundle.use_constitutive_law || rBundle.num_gauss_points == 0) {
+        return;
+    }
+    if (mConstitutiveLawVector.size() == rBundle.num_gauss_points) {
+        return;
+    }
+    KRATOS_ERROR_IF_NOT(this->HasProperties() && this->GetProperties().Has(CONSTITUTIVE_LAW))
+        << "SandboxElement #" << this->Id()
+        << " requires CONSTITUTIVE_LAW on Properties because kernel bundle '"
+        << rBundle.key << "' uses a Kratos ConstitutiveLaw." << std::endl;
+    const auto& r_proto_cl = this->GetProperties().GetValue(CONSTITUTIVE_LAW);
+    KRATOS_ERROR_IF(r_proto_cl == nullptr)
+        << "SandboxElement #" << this->Id()
+        << " has a null CONSTITUTIVE_LAW pointer on Properties." << std::endl;
+
+    mConstitutiveLawVector.resize(rBundle.num_gauss_points);
+    const auto& r_geom = GetGeometry();
+    const Matrix& r_N = r_geom.ShapeFunctionsValues();
+    for (std::size_t gp = 0; gp < rBundle.num_gauss_points; ++gp) {
+        mConstitutiveLawVector[gp] = r_proto_cl->Clone();
+        Vector n_gp = (gp < r_N.size1())
+                          ? Vector(row(r_N, gp))
+                          : Vector(r_geom.size(), 1.0 / static_cast<double>(r_geom.size()));
+        mConstitutiveLawVector[gp]->InitializeMaterial(
+            this->GetProperties(), r_geom, n_gp);
+    }
+    mLastClCache.assign(rBundle.num_gauss_points, ClGpCache{});
+}
+
 void SandboxElement::Initialize(const ProcessInfo& rCurrentProcessInfo)
 {
     KRATOS_TRY
@@ -155,18 +300,7 @@ void SandboxElement::Initialize(const ProcessInfo& rCurrentProcessInfo)
 
     if (r_bundle.use_constitutive_law && r_bundle.num_gauss_points > 0 &&
         this->HasProperties() && this->GetProperties().Has(CONSTITUTIVE_LAW)) {
-        if (mConstitutiveLawVector.size() != r_bundle.num_gauss_points) {
-            const auto& r_proto_cl = this->GetProperties().GetValue(CONSTITUTIVE_LAW);
-            mConstitutiveLawVector.resize(r_bundle.num_gauss_points);
-            const auto& r_geom = GetGeometry();
-            const Matrix& r_N = r_geom.ShapeFunctionsValues();
-            for (std::size_t gp = 0; gp < r_bundle.num_gauss_points; ++gp) {
-                mConstitutiveLawVector[gp] = r_proto_cl->Clone();
-                Vector n_gp = (gp < r_N.size1()) ? Vector(row(r_N, gp)) : Vector(r_geom.size(), 1.0 / r_geom.size());
-                mConstitutiveLawVector[gp]->InitializeMaterial(
-                    this->GetProperties(), r_geom, n_gp);
-            }
-        }
+        EnsureConstitutiveLawsInitialized(r_bundle);
     }
     (void)rCurrentProcessInfo;
     KRATOS_CATCH("")
@@ -175,9 +309,23 @@ void SandboxElement::Initialize(const ProcessInfo& rCurrentProcessInfo)
 void SandboxElement::InitializeSolutionStep(const ProcessInfo& rCurrentProcessInfo)
 {
     KRATOS_TRY
-    (void)rCurrentProcessInfo;
     if (!mCommittedState.empty()) {
         mTrialState = mCommittedState;
+    }
+    if (!mConstitutiveLawVector.empty() && this->HasProperties()) {
+        const auto& r_geom = GetGeometry();
+        const auto& r_props = GetProperties();
+        for (std::size_t gp = 0; gp < mConstitutiveLawVector.size(); ++gp) {
+            auto& rp_cl = mConstitutiveLawVector[gp];
+            if (rp_cl == nullptr || !rp_cl->RequiresInitializeMaterialResponse()) {
+                continue;
+            }
+            ConstitutiveLaw::Parameters values(r_geom, r_props, rCurrentProcessInfo);
+            const int measure = (gp < mLastClCache.size() && mLastClCache[gp].valid)
+                                    ? mLastClCache[gp].stress_measure
+                                    : 0;
+            rp_cl->InitializeMaterialResponse(values, DecodeStressMeasure(measure));
+        }
     }
     KRATOS_CATCH("")
 }
@@ -185,9 +333,37 @@ void SandboxElement::InitializeSolutionStep(const ProcessInfo& rCurrentProcessIn
 void SandboxElement::FinalizeSolutionStep(const ProcessInfo& rCurrentProcessInfo)
 {
     KRATOS_TRY
-    (void)rCurrentProcessInfo;
     if (!mTrialState.empty()) {
         mCommittedState = mTrialState;
+    }
+    if (!mConstitutiveLawVector.empty() && this->HasProperties()) {
+        const auto& r_geom = GetGeometry();
+        const auto& r_props = GetProperties();
+        for (std::size_t gp = 0; gp < mConstitutiveLawVector.size(); ++gp) {
+            auto& rp_cl = mConstitutiveLawVector[gp];
+            if (rp_cl == nullptr || !rp_cl->RequiresFinalizeMaterialResponse()) {
+                continue;
+            }
+            if (gp >= mLastClCache.size() || !mLastClCache[gp].valid) {
+                continue;
+            }
+            const auto& r_slot = mLastClCache[gp];
+            ConstitutiveLaw::Parameters values(r_geom, r_props, rCurrentProcessInfo);
+            Flags& r_opts = values.GetOptions();
+            r_opts.Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, true);
+            r_opts.Set(ConstitutiveLaw::COMPUTE_STRESS, false);
+            r_opts.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, false);
+            Vector strain = r_slot.strain;
+            values.SetStrainVector(strain);
+            if (r_slot.def_grad.size1() > 0 && r_slot.def_grad.size2() > 0) {
+                Matrix F = r_slot.def_grad;
+                values.SetDeformationGradientF(F);
+                values.SetDeterminantF(r_slot.det_f);
+            }
+            Vector dummy_stress(strain.size(), 0.0);
+            values.SetStressVector(dummy_stress);
+            rp_cl->FinalizeMaterialResponse(values, DecodeStressMeasure(r_slot.stress_measure));
+        }
     }
     KRATOS_CATCH("")
 }
@@ -269,11 +445,21 @@ void SandboxElement::CalculateAll(
 
     // Optional per-element Gauss-point state / ConstitutiveLaw custom_data
     SandboxElementState state_view{};
+    SandboxClEvalContext cl_ctx{};
     void* p_custom_data = nullptr;
     if (r_bundle.state_stride > 0 || r_bundle.use_constitutive_law) {
         const std::size_t total_state = r_bundle.num_gauss_points * r_bundle.state_stride;
         if (total_state > 0 && mTrialState.size() != total_state) {
             mTrialState.assign(total_state, 0.0);
+        }
+        if (r_bundle.use_constitutive_law) {
+            EnsureConstitutiveLawsInitialized(r_bundle);
+            cl_ctx.p_geom = &r_geom;
+            cl_ctx.p_props = &r_props;
+            cl_ctx.p_process_info = &rCurrentProcessInfo;
+            cl_ctx.p_cl_vec = &mConstitutiveLawVector;
+            cl_ctx.p_cache = &mLastClCache;
+            cl_ctx.cache_for_commit = (ComputeRHS || ComputeLHS);
         }
         state_view.num_gauss_points = r_bundle.num_gauss_points;
         state_view.state_stride = r_bundle.state_stride;
@@ -281,6 +467,10 @@ void SandboxElement::CalculateAll(
         state_view.committed_state = mCommittedState.empty() ? nullptr : mCommittedState.data();
         state_view.constitutive_laws =
             mConstitutiveLawVector.empty() ? nullptr : static_cast<void*>(&mConstitutiveLawVector);
+        state_view.eval_constitutive_law =
+            r_bundle.use_constitutive_law ? &SandboxEvalConstitutiveLawCallback : nullptr;
+        state_view.constitutive_law_context =
+            r_bundle.use_constitutive_law ? static_cast<void*>(&cl_ctx) : nullptr;
         p_custom_data = &state_view;
     }
 
@@ -922,11 +1112,21 @@ bool SandboxElement::EvaluatePostprocessKernel(
     }
 
     SandboxElementState state_view{};
+    SandboxClEvalContext cl_ctx{};
     void* p_custom_data = nullptr;
     if (r_bundle.state_stride > 0 || r_bundle.use_constitutive_law) {
         const std::size_t total_state = r_bundle.num_gauss_points * r_bundle.state_stride;
         if (total_state > 0 && mTrialState.size() != total_state) {
             mTrialState.assign(total_state, 0.0);
+        }
+        if (r_bundle.use_constitutive_law) {
+            EnsureConstitutiveLawsInitialized(r_bundle);
+            cl_ctx.p_geom = &r_geom;
+            cl_ctx.p_props = &r_props;
+            cl_ctx.p_process_info = &rCurrentProcessInfo;
+            cl_ctx.p_cl_vec = &mConstitutiveLawVector;
+            cl_ctx.p_cache = &mLastClCache;
+            cl_ctx.cache_for_commit = false;
         }
         state_view.num_gauss_points = r_bundle.num_gauss_points;
         state_view.state_stride = r_bundle.state_stride;
@@ -934,6 +1134,10 @@ bool SandboxElement::EvaluatePostprocessKernel(
         state_view.committed_state = mCommittedState.empty() ? nullptr : mCommittedState.data();
         state_view.constitutive_laws =
             mConstitutiveLawVector.empty() ? nullptr : static_cast<void*>(&mConstitutiveLawVector);
+        state_view.eval_constitutive_law =
+            r_bundle.use_constitutive_law ? &SandboxEvalConstitutiveLawCallback : nullptr;
+        state_view.constitutive_law_context =
+            r_bundle.use_constitutive_law ? static_cast<void*>(&cl_ctx) : nullptr;
         p_custom_data = &state_view;
     }
 
@@ -1359,6 +1563,18 @@ int SandboxElement::Check(const ProcessInfo& rCurrentProcessInfo) const
         if (r_pp.second.fn != nullptr) {
             check_spec(r_pp.second.inputs);
         }
+    }
+
+    if (r_bundle.use_constitutive_law) {
+        KRATOS_ERROR_IF_NOT(this->HasProperties() && this->GetProperties().Has(CONSTITUTIVE_LAW))
+            << "SandboxElement #" << this->Id()
+            << " requires CONSTITUTIVE_LAW on Properties for kernel bundle '"
+            << r_bundle.key << "'." << std::endl;
+        const auto& r_proto_cl = this->GetProperties().GetValue(CONSTITUTIVE_LAW);
+        KRATOS_ERROR_IF(r_proto_cl == nullptr)
+            << "SandboxElement #" << this->Id()
+            << " has a null CONSTITUTIVE_LAW pointer on Properties." << std::endl;
+        r_proto_cl->Check(this->GetProperties(), r_geom, rCurrentProcessInfo);
     }
 
     return 0;

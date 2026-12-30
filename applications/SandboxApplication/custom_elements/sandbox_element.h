@@ -41,6 +41,15 @@ public:
 
     using BaseType = Element;
 
+    struct ClGpCache {
+        int stress_measure = 0;
+        std::size_t dim = 0;
+        double det_f = 1.0;
+        Vector strain;
+        Matrix def_grad;
+        bool valid = false;
+    };
+
     ///@}
     ///@name Life Cycle
     ///@{
@@ -241,12 +250,15 @@ private:
     mutable std::vector<double> mTrialState;
     std::vector<double> mCommittedState;
     mutable std::vector<ConstitutiveLaw::Pointer> mConstitutiveLawVector;
+    mutable std::vector<ClGpCache> mLastClCache;
 
     ///@}
     ///@name Private Operations
     ///@{
 
     const SandboxKernelBundle& ResolveBundle() const;
+
+    void EnsureConstitutiveLawsInitialized(const SandboxKernelBundle& rBundle) const;
 
     void CalculateAll(
         MatrixType& rLeftHandSideMatrix,

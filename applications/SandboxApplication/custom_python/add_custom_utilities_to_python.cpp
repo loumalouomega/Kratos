@@ -22,8 +22,10 @@
 
 // Project includes
 #include "includes/condition.h"
+#include "includes/constitutive_law.h"
 #include "includes/define.h"
 #include "includes/element.h"
+#include "includes/variables.h"
 #include "custom_python/add_custom_utilities_to_python.h"
 
 // Application includes
@@ -192,6 +194,153 @@ void BuiltinStateful2D3NJacobian(
         }
     }
 }
+
+// Test-only stateful nonlinear 2D plane-strain isotropic damage ConstitutiveLaw with exact
+// algorithmic tangent and history-variable commit in FinalizeMaterialResponseCauchy.
+class SandboxTestIsotropicDamage2DLaw : public ConstitutiveLaw {
+public:
+    KRATOS_CLASS_POINTER_DEFINITION(SandboxTestIsotropicDamage2DLaw);
+
+    SandboxTestIsotropicDamage2DLaw() = default;
+    SandboxTestIsotropicDamage2DLaw(const SandboxTestIsotropicDamage2DLaw& rOther)
+        : ConstitutiveLaw(rOther),
+          mCommittedKappa(rOther.mCommittedKappa),
+          mCommittedDamage(rOther.mCommittedDamage),
+          mTrialKappa(rOther.mTrialKappa),
+          mTrialDamage(rOther.mTrialDamage)
+    {}
+
+    ConstitutiveLaw::Pointer Clone() const override {
+        return Kratos::make_shared<SandboxTestIsotropicDamage2DLaw>(*this);
+    }
+
+    SizeType WorkingSpaceDimension() override { return 2; }
+    SizeType GetStrainSize() const override { return 3; }
+
+    bool RequiresFinalizeMaterialResponse() override { return true; }
+
+    bool Has(const Variable<double>& rThisVariable) override {
+        return (rThisVariable == ERROR_RATIO);
+    }
+
+    bool Has(const Variable<Vector>& rThisVariable) override {
+        return (rThisVariable == INTERNAL_VARIABLES);
+    }
+
+    double& GetValue(const Variable<double>& rThisVariable, double& rValue) override {
+        if (rThisVariable == ERROR_RATIO) {
+            rValue = mCommittedDamage;
+        }
+        return rValue;
+    }
+
+    Vector& GetValue(const Variable<Vector>& rThisVariable, Vector& rValue) override {
+        if (rThisVariable == INTERNAL_VARIABLES) {
+            rValue.resize(2, false);
+            rValue[0] = mCommittedKappa;
+            rValue[1] = mCommittedDamage;
+        }
+        return rValue;
+    }
+
+    void InitializeMaterial(
+        const Properties& /*rMaterialProperties*/,
+        const GeometryType& /*rElementGeometry*/,
+        const Vector& /*rShapeFunctionsValues*/) override
+    {
+        mCommittedKappa = 0.0;
+        mCommittedDamage = 0.0;
+        mTrialKappa = 0.0;
+        mTrialDamage = 0.0;
+    }
+
+    void CalculateMaterialResponseCauchy(Parameters& rValues) override {
+        EvaluateDamageResponse(rValues, false);
+    }
+
+    void CalculateMaterialResponsePK2(Parameters& rValues) override {
+        EvaluateDamageResponse(rValues, false);
+    }
+
+    void FinalizeMaterialResponseCauchy(Parameters& rValues) override {
+        EvaluateDamageResponse(rValues, true);
+    }
+
+    void FinalizeMaterialResponsePK2(Parameters& rValues) override {
+        EvaluateDamageResponse(rValues, true);
+    }
+
+private:
+    double mCommittedKappa = 0.0;
+    double mCommittedDamage = 0.0;
+    double mTrialKappa = 0.0;
+    double mTrialDamage = 0.0;
+
+    void EvaluateDamageResponse(Parameters& rValues, bool Commit) {
+        const auto& r_props = rValues.GetMaterialProperties();
+        const double E = r_props[YOUNG_MODULUS];
+        const double nu = r_props[POISSON_RATIO];
+        const double kappa0 = r_props.Has(YIELD_STRESS) ? (r_props[YIELD_STRESS] / E) : 0.002;
+        const double beta = 150.0;
+        const double d_max = 0.85;
+
+        const double c_fac = E / ((1.0 + nu) * (1.0 - 2.0 * nu));
+        Matrix C0(3, 3, 0.0);
+        C0(0, 0) = c_fac * (1.0 - nu);
+        C0(0, 1) = c_fac * nu;
+        C0(1, 0) = c_fac * nu;
+        C0(1, 1) = c_fac * (1.0 - nu);
+        C0(2, 2) = c_fac * 0.5 * (1.0 - 2.0 * nu);
+
+        const auto& r_eps = rValues.GetStrainVector();
+        Vector sig0 = prod(C0, r_eps);
+        const double energy_e = std::max(0.0, inner_prod(r_eps, sig0));
+        const double eps_eq = std::sqrt(energy_e / E);
+
+        const double threshold = std::max(mCommittedKappa, kappa0);
+        double d_val = mCommittedDamage;
+        double dd_deps = 0.0;
+        double k_trial = mCommittedKappa;
+
+        if (eps_eq > threshold) {
+            k_trial = eps_eq;
+            const double ex = std::exp(-beta * (eps_eq - kappa0));
+            d_val = d_max * (1.0 - ex);
+            dd_deps = d_max * beta * ex;
+        }
+
+        mTrialKappa = k_trial;
+        mTrialDamage = d_val;
+        if (Commit) {
+            mCommittedKappa = k_trial;
+            mCommittedDamage = d_val;
+        }
+
+        const auto& r_opts = rValues.GetOptions();
+        if (r_opts.Is(COMPUTE_STRESS)) {
+            auto& r_sig = rValues.GetStressVector();
+            if (r_sig.size() != 3) {
+                r_sig.resize(3, false);
+            }
+            noalias(r_sig) = (1.0 - d_val) * sig0;
+        }
+        if (r_opts.Is(COMPUTE_CONSTITUTIVE_TENSOR)) {
+            auto& r_C = rValues.GetConstitutiveMatrix();
+            if (r_C.size1() != 3 || r_C.size2() != 3) {
+                r_C.resize(3, 3, false);
+            }
+            noalias(r_C) = (1.0 - d_val) * C0;
+            if (dd_deps > 0.0 && eps_eq > 1e-15) {
+                const double scale = dd_deps / (E * eps_eq);
+                for (std::size_t a = 0; a < 3; ++a) {
+                    for (std::size_t b = 0; b < 3; ++b) {
+                        r_C(a, b) -= scale * sig0[a] * sig0[b];
+                    }
+                }
+            }
+        }
+    }
+};
 
 } // anonymous namespace
 
@@ -661,6 +810,11 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
     m.def("_builtin_stateful_2d3n_jacobian_ptr",
           []() { return reinterpret_cast<std::uintptr_t>(&BuiltinStateful2D3NJacobian); },
           "Return function pointer to built-in C stateful 2D3N Jacobian kernel (tests only).");
+    m.def("_create_test_isotropic_damage_2d_law",
+          []() -> ConstitutiveLaw::Pointer {
+              return Kratos::make_shared<SandboxTestIsotropicDamage2DLaw>();
+          },
+          "Create a built-in stateful 2D isotropic damage Kratos ConstitutiveLaw (tests only).");
 }
 
 } // namespace Kratos::Python
