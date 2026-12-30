@@ -111,6 +111,8 @@ struct SandboxKernelInputSpec {
 struct SandboxDofEntry {
     std::size_t kratos_node = 0;
     const Variable<double>* p_var = nullptr;
+    const Variable<double>* p_first_deriv_var = nullptr;
+    const Variable<double>* p_second_deriv_var = nullptr;
 };
 
 /**
@@ -120,10 +122,14 @@ struct SandboxFacetKernelPair {
     int subdomain_id = -1;
     SandboxTabulateTensorFloat64 residual_fn = nullptr;
     SandboxTabulateTensorFloat64 jacobian_fn = nullptr;
+    SandboxTabulateTensorFloat64 mass_fn = nullptr;
+    SandboxTabulateTensorFloat64 damping_fn = nullptr;
     SandboxTabulateTensorComplex128 residual_complex_fn = nullptr;
     SandboxTabulateTensorComplex128 jacobian_complex_fn = nullptr;
     SandboxKernelInputSpec residual_inputs;
     SandboxKernelInputSpec jacobian_inputs;
+    SandboxKernelInputSpec mass_inputs;
+    SandboxKernelInputSpec damping_inputs;
 };
 
 /**
@@ -150,6 +156,10 @@ struct SandboxKernelBundle {
     /// Per-node ordered scalar DOF variables (used for equal-order spaces when dof_entries is empty).
     std::vector<const Variable<double>*> dof_vars;
 
+    /// Optional per-node first/second time derivative variables parallel to dof_vars (nullptr = none).
+    std::vector<const Variable<double>*> dof_first_deriv_vars;
+    std::vector<const Variable<double>*> dof_second_deriv_vars;
+
     /// Optional explicit per-DOF table (used for mixed-order spaces such as Taylor-Hood P2-P1 / Q2-Q1,
     /// H(div)/H(curl) edge DOFs, and complex128 split real/imag DOFs).
     /// For complex128 kernels, num_dofs = 2 * num_complex_dofs with entries paired (re_0, im_0, ...).
@@ -166,10 +176,14 @@ struct SandboxKernelBundle {
     /// Cell integral (dx) kernels and input specs (float64 and optional complex128).
     SandboxTabulateTensorFloat64 cell_residual_fn = nullptr;
     SandboxTabulateTensorFloat64 cell_jacobian_fn = nullptr;
+    SandboxTabulateTensorFloat64 cell_mass_fn = nullptr;
+    SandboxTabulateTensorFloat64 cell_damping_fn = nullptr;
     SandboxTabulateTensorComplex128 cell_residual_complex_fn = nullptr;
     SandboxTabulateTensorComplex128 cell_jacobian_complex_fn = nullptr;
     SandboxKernelInputSpec cell_residual_inputs;
     SandboxKernelInputSpec cell_jacobian_inputs;
+    SandboxKernelInputSpec cell_mass_inputs;
+    SandboxKernelInputSpec cell_damping_inputs;
 
     /// Exterior facet integral (ds) kernels keyed by subdomain_id (-1 = default ds).
     std::unordered_map<int, SandboxFacetKernelPair> facet_kernels;

@@ -96,6 +96,14 @@ public:
         VectorType& rRightHandSideVector,
         const ProcessInfo& rCurrentProcessInfo) override;
 
+    void CalculateMassMatrix(
+        MatrixType& rMassMatrix,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    void CalculateDampingMatrix(
+        MatrixType& rDampingMatrix,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
     void EquationIdVector(
         EquationIdVectorType& rResult,
         const ProcessInfo& rCurrentProcessInfo) const override;
@@ -103,6 +111,12 @@ public:
     void GetDofList(
         DofsVectorType& rConditionDofList,
         const ProcessInfo& rCurrentProcessInfo) const override;
+
+    void GetValuesVector(Vector& rValues, int Step = 0) const override;
+
+    void GetFirstDerivativesVector(Vector& rValues, int Step = 0) const override;
+
+    void GetSecondDerivativesVector(Vector& rValues, int Step = 0) const override;
 
     int Check(const ProcessInfo& rCurrentProcessInfo) const override;
 
@@ -177,6 +191,11 @@ private:
         const ProcessInfo& rCurrentProcessInfo,
         bool ComputeLHS,
         bool ComputeRHS) const;
+
+    void CalculateFacetMatrixKernel(
+        bool IsMass,
+        MatrixType& rOutMatrix,
+        const ProcessInfo& rCurrentProcessInfo) const;
 
     ///@}
     ///@name Serialization

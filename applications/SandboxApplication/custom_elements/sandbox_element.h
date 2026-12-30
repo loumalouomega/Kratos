@@ -101,6 +101,18 @@ public:
         VectorType& rRightHandSideVector,
         const ProcessInfo& rCurrentProcessInfo) override;
 
+    void CalculateMassMatrix(
+        MatrixType& rMassMatrix,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    void CalculateDampingMatrix(
+        MatrixType& rDampingMatrix,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    void CalculateLumpedMassVector(
+        VectorType& rLumpedMassVector,
+        const ProcessInfo& rCurrentProcessInfo) const override;
+
     void EquationIdVector(
         EquationIdVectorType& rResult,
         const ProcessInfo& rCurrentProcessInfo) const override;
@@ -110,6 +122,10 @@ public:
         const ProcessInfo& rCurrentProcessInfo) const override;
 
     void GetValuesVector(Vector& rValues, int Step = 0) const override;
+
+    void GetFirstDerivativesVector(Vector& rValues, int Step = 0) const override;
+
+    void GetSecondDerivativesVector(Vector& rValues, int Step = 0) const override;
 
     int Check(const ProcessInfo& rCurrentProcessInfo) const override;
 
@@ -171,6 +187,15 @@ private:
         const ProcessInfo& rCurrentProcessInfo,
         bool ComputeLHS,
         bool ComputeRHS) const;
+
+    void CalculateCellMatrixKernel(
+        const SandboxKernelBundle& rBundle,
+        SandboxTabulateTensorFloat64 pKernel,
+        const SandboxKernelInputSpec& rSpec,
+        MatrixType& rOutMatrix,
+        const ProcessInfo& rCurrentProcessInfo) const;
+
+    void FillDerivativeVector(Vector& rValues, int Step, int Order) const;
 
     ///@}
     ///@name Serialization

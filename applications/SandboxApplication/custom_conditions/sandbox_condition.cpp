@@ -587,6 +587,130 @@ void SandboxCondition::CalculateRightHandSide(
     CalculateAll(dummy_lhs, rRightHandSideVector, rCurrentProcessInfo, false, true);
 }
 
+void SandboxCondition::CalculateFacetMatrixKernel(
+    bool IsMass,
+    MatrixType& rOutMatrix,
+    const ProcessInfo& rCurrentProcessInfo) const
+{
+    KRATOS_TRY
+    const auto& r_bundle = ResolveBundle();
+    const SandboxFacetKernelPair* p_pair = FindFacetKernels(r_bundle);
+    const SandboxTabulateTensorFloat64 p_fn =
+        (p_pair != nullptr) ? (IsMass ? p_pair->mass_fn : p_pair->damping_fn) : nullptr;
+    if (p_fn == nullptr) {
+        if (rOutMatrix.size1() != 0 || rOutMatrix.size2() != 0) {
+            rOutMatrix.resize(0, 0, false);
+        }
+        return;
+    }
+
+    KRATOS_ERROR_IF(mpParentElement == nullptr)
+        << "SandboxCondition #" << this->Id() << " has no parent Element assigned." << std::endl;
+
+    const auto& r_spec = IsMass ? p_pair->mass_inputs : p_pair->damping_inputs;
+    const auto& r_props = this->HasProperties() ? GetProperties() : mpParentElement->GetProperties();
+    const SizeType n_dofs = r_bundle.num_dofs;
+    const SizeType n_nodes = r_bundle.num_nodes;
+
+    if (IsInteriorFacet()) {
+        const SizeType total_dofs = 2 * n_dofs;
+        if (rOutMatrix.size1() != total_dofs || rOutMatrix.size2() != total_dofs) {
+            rOutMatrix.resize(total_dofs, total_dofs, false);
+        }
+        const auto& r_geom_p = mpParentElement->GetGeometry();
+        const auto& r_geom_m = mpParentElementMinus->GetGeometry();
+        std::vector<double> coords(2 * 3 * n_nodes, 0.0);
+        r_bundle.PackCoordinates(r_geom_p, coords.data());
+        r_bundle.PackCoordinates(r_geom_m, coords.data() + 3 * n_nodes);
+        const int entity_idx[2] = {mLocalFacetIndex, mLocalFacetIndexMinus};
+        const std::uint8_t quad_perm[2] = {mQuadPermPlus, mQuadPermMinus};
+        std::vector<double> w_buf(std::max<std::size_t>(1, 2 * r_spec.num_w), 0.0);
+        std::vector<double> c_buf(std::max<std::size_t>(1, r_spec.num_c), 0.0);
+        if (r_spec.num_w > 0) {
+            SandboxKernelBundle::PackInteriorFacetCoefficients(r_geom_p, r_geom_m, r_spec, w_buf.data());
+        }
+        if (r_spec.num_c > 0) {
+            SandboxKernelBundle::PackConstants(r_props, rCurrentProcessInfo, r_spec, c_buf.data());
+        }
+        std::vector<double> a_buf(total_dofs * total_dofs, 0.0);
+        p_fn(a_buf.data(), w_buf.data(), c_buf.data(), coords.data(), entity_idx, quad_perm, nullptr);
+        auto map_dof = [&](SizeType u) -> SizeType {
+            return (u < n_dofs) ? r_bundle.ufc_to_kratos_dof[u]
+                                : (n_dofs + r_bundle.ufc_to_kratos_dof[u - n_dofs]);
+        };
+        for (SizeType i = 0; i < total_dofs; ++i) {
+            const SizeType ki = map_dof(i);
+            const double* p_row = a_buf.data() + i * total_dofs;
+            for (SizeType j = 0; j < total_dofs; ++j) {
+                rOutMatrix(ki, map_dof(j)) = p_row[j];
+            }
+        }
+        return;
+    }
+
+    if (rOutMatrix.size1() != n_dofs || rOutMatrix.size2() != n_dofs) {
+        rOutMatrix.resize(n_dofs, n_dofs, false);
+    }
+    const auto& r_geom = mpParentElement->GetGeometry();
+    std::array<double, kStackCoords> coord_stack{};
+    std::vector<double> coord_heap;
+    double* p_coords = coord_stack.data();
+    if (3 * n_nodes > kStackCoords) {
+        coord_heap.resize(3 * n_nodes, 0.0);
+        p_coords = coord_heap.data();
+    }
+    r_bundle.PackCoordinates(r_geom, p_coords);
+
+    std::array<double, kStackW> w_stack{};
+    std::vector<double> w_heap;
+    double* p_w = w_stack.data();
+    if (r_spec.num_w > kStackW) {
+        w_heap.resize(r_spec.num_w, 0.0);
+        p_w = w_heap.data();
+    }
+    if (r_spec.num_w > 0) {
+        SandboxKernelBundle::PackCoefficients(r_geom, r_spec, p_w);
+    }
+
+    std::array<double, kStackC> c_stack{};
+    std::vector<double> c_heap;
+    double* p_c = c_stack.data();
+    if (r_spec.num_c > kStackC) {
+        c_heap.resize(r_spec.num_c, 0.0);
+        p_c = c_heap.data();
+    }
+    if (r_spec.num_c > 0) {
+        SandboxKernelBundle::PackConstants(r_props, rCurrentProcessInfo, r_spec, p_c);
+    }
+
+    const int facet_idx = mLocalFacetIndex;
+    std::vector<double> a_buf(n_dofs * n_dofs, 0.0);
+    p_fn(a_buf.data(), p_w, p_c, p_coords, &facet_idx, nullptr, nullptr);
+
+    for (SizeType i = 0; i < n_dofs; ++i) {
+        const SizeType ki = r_bundle.ufc_to_kratos_dof[i];
+        const double* p_row = a_buf.data() + i * n_dofs;
+        for (SizeType j = 0; j < n_dofs; ++j) {
+            rOutMatrix(ki, r_bundle.ufc_to_kratos_dof[j]) = p_row[j];
+        }
+    }
+    KRATOS_CATCH("")
+}
+
+void SandboxCondition::CalculateMassMatrix(
+    MatrixType& rMassMatrix,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    CalculateFacetMatrixKernel(true, rMassMatrix, rCurrentProcessInfo);
+}
+
+void SandboxCondition::CalculateDampingMatrix(
+    MatrixType& rDampingMatrix,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    CalculateFacetMatrixKernel(false, rDampingMatrix, rCurrentProcessInfo);
+}
+
 void SandboxCondition::EquationIdVector(
     EquationIdVectorType& rResult,
     const ProcessInfo& rCurrentProcessInfo) const
@@ -624,6 +748,60 @@ void SandboxCondition::GetDofList(
     rConditionDofList.resize(d_p.size() + d_m.size());
     std::copy(d_p.begin(), d_p.end(), rConditionDofList.begin());
     std::copy(d_m.begin(), d_m.end(), rConditionDofList.begin() + static_cast<std::ptrdiff_t>(d_p.size()));
+    KRATOS_CATCH("")
+}
+
+void SandboxCondition::GetValuesVector(Vector& rValues, int Step) const
+{
+    KRATOS_TRY
+    KRATOS_ERROR_IF(mpParentElement == nullptr)
+        << "SandboxCondition #" << this->Id() << " has no parent Element assigned." << std::endl;
+    if (!IsInteriorFacet()) {
+        mpParentElement->GetValuesVector(rValues, Step);
+        return;
+    }
+    Vector vp, vm;
+    mpParentElement->GetValuesVector(vp, Step);
+    mpParentElementMinus->GetValuesVector(vm, Step);
+    rValues.resize(vp.size() + vm.size(), false);
+    std::copy(vp.begin(), vp.end(), rValues.begin());
+    std::copy(vm.begin(), vm.end(), rValues.begin() + static_cast<std::ptrdiff_t>(vp.size()));
+    KRATOS_CATCH("")
+}
+
+void SandboxCondition::GetFirstDerivativesVector(Vector& rValues, int Step) const
+{
+    KRATOS_TRY
+    KRATOS_ERROR_IF(mpParentElement == nullptr)
+        << "SandboxCondition #" << this->Id() << " has no parent Element assigned." << std::endl;
+    if (!IsInteriorFacet()) {
+        mpParentElement->GetFirstDerivativesVector(rValues, Step);
+        return;
+    }
+    Vector vp, vm;
+    mpParentElement->GetFirstDerivativesVector(vp, Step);
+    mpParentElementMinus->GetFirstDerivativesVector(vm, Step);
+    rValues.resize(vp.size() + vm.size(), false);
+    std::copy(vp.begin(), vp.end(), rValues.begin());
+    std::copy(vm.begin(), vm.end(), rValues.begin() + static_cast<std::ptrdiff_t>(vp.size()));
+    KRATOS_CATCH("")
+}
+
+void SandboxCondition::GetSecondDerivativesVector(Vector& rValues, int Step) const
+{
+    KRATOS_TRY
+    KRATOS_ERROR_IF(mpParentElement == nullptr)
+        << "SandboxCondition #" << this->Id() << " has no parent Element assigned." << std::endl;
+    if (!IsInteriorFacet()) {
+        mpParentElement->GetSecondDerivativesVector(rValues, Step);
+        return;
+    }
+    Vector vp, vm;
+    mpParentElement->GetSecondDerivativesVector(vp, Step);
+    mpParentElementMinus->GetSecondDerivativesVector(vm, Step);
+    rValues.resize(vp.size() + vm.size(), false);
+    std::copy(vp.begin(), vp.end(), rValues.begin());
+    std::copy(vm.begin(), vm.end(), rValues.begin() + static_cast<std::ptrdiff_t>(vp.size()));
     KRATOS_CATCH("")
 }
 

@@ -314,11 +314,13 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
              "Append a constant binding.");
 
     py::class_<SandboxFacetKernelPair>(m, "SandboxFacetKernelPair",
-        "Residual and Jacobian facet (ds or dS) kernels for a subdomain tag.")
+        "Residual, Jacobian, mass, and damping facet (ds or dS) kernels for a subdomain tag.")
         .def(py::init<>())
         .def_readwrite("subdomain_id", &SandboxFacetKernelPair::subdomain_id)
         .def_readwrite("residual_inputs", &SandboxFacetKernelPair::residual_inputs)
         .def_readwrite("jacobian_inputs", &SandboxFacetKernelPair::jacobian_inputs)
+        .def_readwrite("mass_inputs", &SandboxFacetKernelPair::mass_inputs)
+        .def_readwrite("damping_inputs", &SandboxFacetKernelPair::damping_inputs)
         .def("set_residual_ptr",
              [](SandboxFacetKernelPair& rSelf, std::uintptr_t Addr) {
                  rSelf.residual_fn = reinterpret_cast<SandboxTabulateTensorFloat64>(Addr);
@@ -331,6 +333,18 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
              },
              py::arg("address"),
              "Set the facet Jacobian float64 kernel function pointer.")
+        .def("set_mass_ptr",
+             [](SandboxFacetKernelPair& rSelf, std::uintptr_t Addr) {
+                 rSelf.mass_fn = reinterpret_cast<SandboxTabulateTensorFloat64>(Addr);
+             },
+             py::arg("address"),
+             "Set the facet mass matrix float64 kernel function pointer.")
+        .def("set_damping_ptr",
+             [](SandboxFacetKernelPair& rSelf, std::uintptr_t Addr) {
+                 rSelf.damping_fn = reinterpret_cast<SandboxTabulateTensorFloat64>(Addr);
+             },
+             py::arg("address"),
+             "Set the facet damping matrix float64 kernel function pointer.")
         .def("set_residual_complex_ptr",
              [](SandboxFacetKernelPair& rSelf, std::uintptr_t Addr) {
                  rSelf.residual_complex_fn = reinterpret_cast<SandboxTabulateTensorComplex128>(Addr);
@@ -363,18 +377,47 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def_readwrite("ufc_to_kratos_dof", &SandboxKernelBundle::ufc_to_kratos_dof)
         .def_readwrite("cell_residual_inputs", &SandboxKernelBundle::cell_residual_inputs)
         .def_readwrite("cell_jacobian_inputs", &SandboxKernelBundle::cell_jacobian_inputs)
+        .def_readwrite("cell_mass_inputs", &SandboxKernelBundle::cell_mass_inputs)
+        .def_readwrite("cell_damping_inputs", &SandboxKernelBundle::cell_damping_inputs)
         .def("add_dof_variable",
              [](SandboxKernelBundle& rSelf, const Variable<double>& rVar) {
                  rSelf.dof_vars.push_back(&rVar);
              },
              py::arg("variable"),
              "Append a per-node scalar DOF variable in Kratos nodal order.")
+        .def("add_dof_first_derivative_variable",
+             [](SandboxKernelBundle& rSelf, py::object VarObj) {
+                 if (VarObj.is_none()) {
+                     rSelf.dof_first_deriv_vars.push_back(nullptr);
+                 } else {
+                     rSelf.dof_first_deriv_vars.push_back(&VarObj.cast<const Variable<double>&>());
+                 }
+             },
+             py::arg("variable"),
+             "Append a per-node first time-derivative variable (or None) parallel to dof_vars.")
+        .def("add_dof_second_derivative_variable",
+             [](SandboxKernelBundle& rSelf, py::object VarObj) {
+                 if (VarObj.is_none()) {
+                     rSelf.dof_second_deriv_vars.push_back(nullptr);
+                 } else {
+                     rSelf.dof_second_deriv_vars.push_back(&VarObj.cast<const Variable<double>&>());
+                 }
+             },
+             py::arg("variable"),
+             "Append a per-node second time-derivative variable (or None) parallel to dof_vars.")
         .def("add_dof_entry",
-             [](SandboxKernelBundle& rSelf, std::size_t KratosNode, const Variable<double>& rVar) {
-                 rSelf.dof_entries.push_back(SandboxDofEntry{KratosNode, &rVar});
+             [](SandboxKernelBundle& rSelf, std::size_t KratosNode, const Variable<double>& rVar,
+                py::object FirstDerivObj, py::object SecondDerivObj) {
+                 const Variable<double>* p_d1 = FirstDerivObj.is_none()
+                     ? nullptr : &FirstDerivObj.cast<const Variable<double>&>();
+                 const Variable<double>* p_d2 = SecondDerivObj.is_none()
+                     ? nullptr : &SecondDerivObj.cast<const Variable<double>&>();
+                 rSelf.dof_entries.push_back(SandboxDofEntry{KratosNode, &rVar, p_d1, p_d2});
              },
              py::arg("kratos_node"), py::arg("variable"),
-             "Append an explicit (kratos_node, variable) DOF entry for mixed-order/edge/complex spaces.")
+             py::arg("first_derivative") = py::none(),
+             py::arg("second_derivative") = py::none(),
+             "Append an explicit (kratos_node, variable, optional derivatives) DOF entry.")
         .def("set_cell_residual_ptr",
              [](SandboxKernelBundle& rSelf, std::uintptr_t Addr) {
                  rSelf.cell_residual_fn = reinterpret_cast<SandboxTabulateTensorFloat64>(Addr);
@@ -387,6 +430,18 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
              },
              py::arg("address"),
              "Set the cell Jacobian float64 kernel function pointer.")
+        .def("set_cell_mass_ptr",
+             [](SandboxKernelBundle& rSelf, std::uintptr_t Addr) {
+                 rSelf.cell_mass_fn = reinterpret_cast<SandboxTabulateTensorFloat64>(Addr);
+             },
+             py::arg("address"),
+             "Set the cell mass matrix float64 kernel function pointer.")
+        .def("set_cell_damping_ptr",
+             [](SandboxKernelBundle& rSelf, std::uintptr_t Addr) {
+                 rSelf.cell_damping_fn = reinterpret_cast<SandboxTabulateTensorFloat64>(Addr);
+             },
+             py::arg("address"),
+             "Set the cell damping matrix float64 kernel function pointer.")
         .def("set_cell_residual_complex_ptr",
              [](SandboxKernelBundle& rSelf, std::uintptr_t Addr) {
                  rSelf.cell_residual_complex_fn = reinterpret_cast<SandboxTabulateTensorComplex128>(Addr);

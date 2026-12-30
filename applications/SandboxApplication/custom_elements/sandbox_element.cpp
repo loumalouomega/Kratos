@@ -518,6 +518,138 @@ void SandboxElement::CalculateRightHandSide(
     CalculateAll(dummy_lhs, rRightHandSideVector, rCurrentProcessInfo, false, true);
 }
 
+void SandboxElement::CalculateCellMatrixKernel(
+    const SandboxKernelBundle& rBundle,
+    SandboxTabulateTensorFloat64 pKernel,
+    const SandboxKernelInputSpec& rSpec,
+    MatrixType& rOutMatrix,
+    const ProcessInfo& rCurrentProcessInfo) const
+{
+    const auto& r_geom = GetGeometry();
+    const auto& r_props = GetProperties();
+    const SizeType n_dofs = rBundle.num_dofs;
+    const SizeType n_nodes = rBundle.num_nodes;
+
+    if (rOutMatrix.size1() != n_dofs || rOutMatrix.size2() != n_dofs) {
+        rOutMatrix.resize(n_dofs, n_dofs, false);
+    }
+
+    std::array<double, kStackCoords> coord_stack{};
+    std::vector<double> coord_heap;
+    double* p_coords = coord_stack.data();
+    if (3 * n_nodes > kStackCoords) {
+        coord_heap.resize(3 * n_nodes, 0.0);
+        p_coords = coord_heap.data();
+    }
+    rBundle.PackCoordinates(r_geom, p_coords);
+
+    std::array<double, kStackW> w_stack{};
+    std::vector<double> w_heap;
+    double* p_w = w_stack.data();
+    if (rSpec.num_w > kStackW) {
+        w_heap.resize(rSpec.num_w, 0.0);
+        p_w = w_heap.data();
+    }
+    if (rSpec.num_w > 0) {
+        SandboxKernelBundle::PackCoefficients(r_geom, rSpec, p_w);
+    }
+
+    std::array<double, kStackC> c_stack{};
+    std::vector<double> c_heap;
+    double* p_c = c_stack.data();
+    if (rSpec.num_c > kStackC) {
+        c_heap.resize(rSpec.num_c, 0.0);
+        p_c = c_heap.data();
+    }
+    if (rSpec.num_c > 0) {
+        SandboxKernelBundle::PackConstants(r_props, rCurrentProcessInfo, rSpec, p_c);
+    }
+
+    const std::uint8_t* p_quad_perm =
+        rBundle.needs_facet_permutations ? &mCellPermutation : nullptr;
+    const bool has_signs = !mDofSigns.empty();
+    const bool has_perm = !mDofPerm.empty();
+
+    std::vector<double> a_buf(n_dofs * n_dofs, 0.0);
+    pKernel(a_buf.data(), p_w, p_c, p_coords, nullptr, p_quad_perm, nullptr);
+
+    for (SizeType i = 0; i < n_dofs; ++i) {
+        const SizeType src_i = has_perm ? mDofPerm[i] : i;
+        const SizeType ki = rBundle.ufc_to_kratos_dof[src_i];
+        const double s_i = has_signs ? mDofSigns[i] : 1.0;
+        const double* p_row = a_buf.data() + i * n_dofs;
+        for (SizeType j = 0; j < n_dofs; ++j) {
+            const SizeType src_j = has_perm ? mDofPerm[j] : j;
+            const double s_j = has_signs ? mDofSigns[j] : 1.0;
+            rOutMatrix(ki, rBundle.ufc_to_kratos_dof[src_j]) = s_i * s_j * p_row[j];
+        }
+    }
+}
+
+void SandboxElement::CalculateMassMatrix(
+    MatrixType& rMassMatrix,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    KRATOS_TRY
+    const auto& r_bundle = ResolveBundle();
+    if (r_bundle.cell_mass_fn == nullptr) {
+        if (rMassMatrix.size1() != 0 || rMassMatrix.size2() != 0) {
+            rMassMatrix.resize(0, 0, false);
+        }
+        return;
+    }
+    CalculateCellMatrixKernel(
+        r_bundle, r_bundle.cell_mass_fn, r_bundle.cell_mass_inputs,
+        rMassMatrix, rCurrentProcessInfo);
+    KRATOS_CATCH("")
+}
+
+void SandboxElement::CalculateDampingMatrix(
+    MatrixType& rDampingMatrix,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    KRATOS_TRY
+    const auto& r_bundle = ResolveBundle();
+    if (r_bundle.cell_damping_fn == nullptr) {
+        if (rDampingMatrix.size1() != 0 || rDampingMatrix.size2() != 0) {
+            rDampingMatrix.resize(0, 0, false);
+        }
+        return;
+    }
+    CalculateCellMatrixKernel(
+        r_bundle, r_bundle.cell_damping_fn, r_bundle.cell_damping_inputs,
+        rDampingMatrix, rCurrentProcessInfo);
+    KRATOS_CATCH("")
+}
+
+void SandboxElement::CalculateLumpedMassVector(
+    VectorType& rLumpedMassVector,
+    const ProcessInfo& rCurrentProcessInfo) const
+{
+    KRATOS_TRY
+    const auto& r_bundle = ResolveBundle();
+    const SizeType n_dofs = r_bundle.num_dofs;
+    if (rLumpedMassVector.size() != n_dofs) {
+        rLumpedMassVector.resize(n_dofs, false);
+    }
+    if (r_bundle.cell_mass_fn == nullptr) {
+        noalias(rLumpedMassVector) = ZeroVector(n_dofs);
+        return;
+    }
+    MatrixType mass_mat(n_dofs, n_dofs);
+    CalculateCellMatrixKernel(
+        r_bundle, r_bundle.cell_mass_fn, r_bundle.cell_mass_inputs,
+        mass_mat, rCurrentProcessInfo);
+    for (SizeType i = 0; i < n_dofs; ++i) {
+        double row_sum = 0.0;
+        for (SizeType j = 0; j < n_dofs; ++j) {
+            row_sum += mass_mat(i, j);
+        }
+        rLumpedMassVector[i] = row_sum;
+    }
+    KRATOS_CATCH("")
+}
+
 void SandboxElement::EquationIdVector(
     EquationIdVectorType& rResult,
     const ProcessInfo& rCurrentProcessInfo) const
@@ -632,6 +764,66 @@ void SandboxElement::GetValuesVector(Vector& rValues, int Step) const
     KRATOS_CATCH("")
 }
 
+void SandboxElement::FillDerivativeVector(Vector& rValues, int Step, int Order) const
+{
+    KRATOS_TRY
+    const auto& r_bundle = ResolveBundle();
+    const auto& r_geom = GetGeometry();
+
+    if (!r_bundle.dof_entries.empty()) {
+        const SizeType total_dofs = r_bundle.dof_entries.size();
+        if (rValues.size() != total_dofs) {
+            rValues.resize(total_dofs, false);
+        }
+        for (SizeType idx = 0; idx < total_dofs; ++idx) {
+            const auto& r_entry = r_bundle.dof_entries[idx];
+            const Variable<double>* p_dvar =
+                (Order == 1) ? r_entry.p_first_deriv_var : r_entry.p_second_deriv_var;
+            const auto& r_node = r_geom[r_entry.kratos_node];
+            if (p_dvar != nullptr && r_node.SolutionStepsDataHas(*p_dvar)) {
+                rValues[idx] = r_node.FastGetSolutionStepValue(*p_dvar, Step);
+            } else {
+                rValues[idx] = 0.0;
+            }
+        }
+        return;
+    }
+
+    const SizeType n_nodes = r_geom.size();
+    const SizeType n_dofs_per_node = r_bundle.dof_vars.size();
+    const SizeType total_dofs = n_nodes * n_dofs_per_node;
+    const auto& r_dvars =
+        (Order == 1) ? r_bundle.dof_first_deriv_vars : r_bundle.dof_second_deriv_vars;
+
+    if (rValues.size() != total_dofs) {
+        rValues.resize(total_dofs, false);
+    }
+
+    SizeType idx = 0;
+    for (SizeType i = 0; i < n_nodes; ++i) {
+        const auto& r_node = r_geom[i];
+        for (SizeType d = 0; d < n_dofs_per_node; ++d) {
+            const Variable<double>* p_dvar = (d < r_dvars.size()) ? r_dvars[d] : nullptr;
+            if (p_dvar != nullptr && r_node.SolutionStepsDataHas(*p_dvar)) {
+                rValues[idx++] = r_node.FastGetSolutionStepValue(*p_dvar, Step);
+            } else {
+                rValues[idx++] = 0.0;
+            }
+        }
+    }
+    KRATOS_CATCH("")
+}
+
+void SandboxElement::GetFirstDerivativesVector(Vector& rValues, int Step) const
+{
+    FillDerivativeVector(rValues, Step, 1);
+}
+
+void SandboxElement::GetSecondDerivativesVector(Vector& rValues, int Step) const
+{
+    FillDerivativeVector(rValues, Step, 2);
+}
+
 int SandboxElement::Check(const ProcessInfo& rCurrentProcessInfo) const
 {
     KRATOS_TRY
@@ -721,6 +913,12 @@ int SandboxElement::Check(const ProcessInfo& rCurrentProcessInfo) const
     if (r_bundle.cell_jacobian_fn != nullptr || r_bundle.cell_jacobian_complex_fn != nullptr) {
         check_spec(r_bundle.cell_jacobian_inputs);
     }
+    if (r_bundle.cell_mass_fn != nullptr) {
+        check_spec(r_bundle.cell_mass_inputs);
+    }
+    if (r_bundle.cell_damping_fn != nullptr) {
+        check_spec(r_bundle.cell_damping_inputs);
+    }
 
     return 0;
 
@@ -730,7 +928,7 @@ int SandboxElement::Check(const ProcessInfo& rCurrentProcessInfo) const
 const Parameters SandboxElement::GetSpecifications() const
 {
     const Parameters specifications = Parameters(R"json({
-        "time_integration"           : ["static", "implicit"],
+        "time_integration"           : ["static", "implicit", "explicit"],
         "framework"                  : "lagrangian",
         "symmetric_lhs"              : false,
         "positive_definite_lhs"      : false,
