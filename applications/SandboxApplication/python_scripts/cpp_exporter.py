@@ -1225,6 +1225,8 @@ def export_element_kernel_mode(
     has_cell_jac = export_meta["cell_jacobian_sym"] is not None
     has_cell_mass = export_meta.get("cell_mass_sym") is not None
     has_cell_damp = export_meta.get("cell_damping_sym") is not None
+    pp_entries = list(export_meta.get("postprocess_entries", []))
+    has_postprocess = bool(pp_entries)
     if has_cell_res:
         sym_map[export_meta["cell_residual_sym"]] = "TabulateCellResidual"
     if has_cell_jac:
@@ -1233,6 +1235,8 @@ def export_element_kernel_mode(
         sym_map[export_meta["cell_mass_sym"]] = "TabulateCellMass"
     if has_cell_damp:
         sym_map[export_meta["cell_damping_sym"]] = "TabulateCellDamping"
+    for pp_idx, ppm in enumerate(pp_entries):
+        sym_map[ppm["symbol"]] = f"TabulatePostprocess_{pp_idx}"
 
     sanitized_kernels = extract_sanitized_c_kernels(c_source, sym_map) if sym_map else ""
 
@@ -1240,6 +1244,7 @@ def export_element_kernel_mode(
     jac_in = export_meta["cell_jacobian_inputs"]
     mass_in = export_meta.get("cell_mass_inputs", jac_in)
     damp_in = export_meta.get("cell_damping_inputs", jac_in)
+    pp_in = export_meta.get("postprocess_inputs", res_in)
     num_w_res = max(1, int(res_in["num_w"]))
     num_c_res = max(1, int(res_in["num_c"]))
     num_w_jac = max(1, int(jac_in["num_w"]))
@@ -1248,6 +1253,8 @@ def export_element_kernel_mode(
     num_c_mass = max(1, int(mass_in["num_c"]))
     num_w_damp = max(1, int(damp_in["num_w"]))
     num_c_damp = max(1, int(damp_in["num_c"]))
+    num_w_pp = max(1, int(pp_in["num_w"]))
+    num_c_pp = max(1, int(pp_in["num_c"]))
     has_dynamic = has_cell_mass or has_cell_damp
 
     dyn_header_decls = ""
@@ -1268,6 +1275,71 @@ def export_element_kernel_mode(
     void GetFirstDerivativesVector(Vector& rValues, int Step = 0) const override;
 
     void GetSecondDerivativesVector(Vector& rValues, int Step = 0) const override;"""
+
+    if has_postprocess:
+        dyn_header_decls += """
+
+    IntegrationMethod GetIntegrationMethod() const override;
+
+    void Calculate(
+        const Variable<double>& rVariable,
+        double& rOutput,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    void Calculate(
+        const Variable<array_1d<double, 3>>& rVariable,
+        array_1d<double, 3>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    void Calculate(
+        const Variable<array_1d<double, 6>>& rVariable,
+        array_1d<double, 6>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    void Calculate(
+        const Variable<Vector>& rVariable,
+        Vector& rOutput,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    void Calculate(
+        const Variable<Matrix>& rVariable,
+        Matrix& rOutput,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    void CalculateOnIntegrationPoints(
+        const Variable<double>& rVariable,
+        std::vector<double>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    void CalculateOnIntegrationPoints(
+        const Variable<array_1d<double, 3>>& rVariable,
+        std::vector<array_1d<double, 3>>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    void CalculateOnIntegrationPoints(
+        const Variable<array_1d<double, 4>>& rVariable,
+        std::vector<array_1d<double, 4>>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    void CalculateOnIntegrationPoints(
+        const Variable<array_1d<double, 6>>& rVariable,
+        std::vector<array_1d<double, 6>>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    void CalculateOnIntegrationPoints(
+        const Variable<array_1d<double, 9>>& rVariable,
+        std::vector<array_1d<double, 9>>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    void CalculateOnIntegrationPoints(
+        const Variable<Vector>& rVariable,
+        std::vector<Vector>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    void CalculateOnIntegrationPoints(
+        const Variable<Matrix>& rVariable,
+        std::vector<Matrix>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo) override;"""
 
     req = _collect_required_variables(export_meta)
     spec_json = _emit_specifications_json([gname], req, f"Standalone exported Kratos Element {class_name}")
@@ -1512,8 +1584,354 @@ void {class_name}::CalculateLumpedMassVector(
 {_emit_derivative_methods(export_meta, f"{class_name}::")}
 """
 
+    pp_anon_helpers = ""
+    if has_postprocess:
+        im_idx = int(export_meta.get("integration_method", -1))
+        im_return = (
+            f"return static_cast<IntegrationMethod>({im_idx});"
+            if im_idx >= 0
+            else "return GetGeometry().GetDefaultIntegrationMethod();"
+        )
+        pp_cases: List[str] = []
+        for pp_idx, ppm in enumerate(pp_entries):
+            vname = str(ppm["variable_name"])
+            is_gp = "true" if ppm["kind"] == "gauss_points" else "false"
+            npts = int(ppm["num_points"])
+            prows = int(ppm["rows"])
+            pcols = int(ppm["cols"])
+            pp_cases.append(
+                f'    if (rVarName == "{vname}") {{\n'
+                f'        rIsGaussPoints = {is_gp};\n'
+                f'        rNumPoints = {npts};\n'
+                f'        rRows = {prows};\n'
+                f'        rCols = {pcols};\n'
+                f'        rOut.assign({npts * prows * pcols}, 0.0);\n'
+                f'        TabulatePostprocess_{pp_idx}(rOut.data(), w_buf.data(), c_buf.data(), coords.data(), nullptr, nullptr, nullptr);\n'
+                f'        return true;\n'
+                f'    }}'
+            )
+        pp_cases_str = "\n".join(pp_cases)
+        pp_anon_helpers = f"""
+void PackPostprocessCoefficients(const Geometry<Node>& rGeometry, double* pW)
+{{
+{_emit_pack_coeffs_body(pp_in)}
+}}
+
+void PackPostprocessConstants(const Properties& rProperties, const ProcessInfo& rProcessInfo, double* pC)
+{{
+{_emit_pack_consts_body(pp_in)}
+}}
+
+bool EvalExportedPostprocess(
+    const Geometry<Node>& rGeom,
+    const Properties& rProps,
+    const ProcessInfo& rProcessInfo,
+    const std::string& rVarName,
+    std::vector<double>& rOut,
+    bool& rIsGaussPoints,
+    std::size_t& rNumPoints,
+    std::size_t& rRows,
+    std::size_t& rCols)
+{{
+    std::array<double, 3 * kNumNodes> coords{{}};
+    std::array<double, {num_w_pp}> w_buf{{}};
+    std::array<double, {num_c_pp}> c_buf{{}};
+    PackCoordinates(rGeom, coords.data());
+    PackPostprocessCoefficients(rGeom, w_buf.data());
+    PackPostprocessConstants(rProps, rProcessInfo, c_buf.data());
+{pp_cases_str}
+    return false;
+}}
+
+template <std::size_t TSize>
+void FillArrayOnIntegrationPoints(
+    const Geometry<Node>& rGeom,
+    const Properties& rProps,
+    const ProcessInfo& rProcessInfo,
+    const std::string& rVarName,
+    std::vector<array_1d<double, TSize>>& rOutput)
+{{
+    std::vector<double> flat;
+    bool is_gp = false;
+    std::size_t n_pts = 0, rows = 0, cols = 0;
+    if (!EvalExportedPostprocess(rGeom, rProps, rProcessInfo, rVarName, flat, is_gp, n_pts, rows, cols) || !is_gp) {{
+        rOutput.clear();
+        return;
+    }}
+    const std::size_t val_size = rows * cols;
+    const std::size_t n_copy = std::min<std::size_t>(TSize, val_size);
+    rOutput.resize(n_pts);
+    for (std::size_t q = 0; q < n_pts; ++q) {{
+        array_1d<double, TSize> item = ZeroVector(TSize);
+        for (std::size_t k = 0; k < n_copy; ++k) {{
+            item[k] = flat[q * val_size + k];
+        }}
+        rOutput[q] = item;
+    }}
+}}
+
+template <std::size_t TSize>
+void FillArrayElemental(
+    const Geometry<Node>& rGeom,
+    const Properties& rProps,
+    const ProcessInfo& rProcessInfo,
+    const std::string& rVarName,
+    array_1d<double, TSize>& rOutput)
+{{
+    rOutput = ZeroVector(TSize);
+    std::vector<double> flat;
+    bool is_gp = false;
+    std::size_t n_pts = 0, rows = 0, cols = 0;
+    if (!EvalExportedPostprocess(rGeom, rProps, rProcessInfo, rVarName, flat, is_gp, n_pts, rows, cols)) {{
+        return;
+    }}
+    const std::size_t val_size = rows * cols;
+    const std::size_t n_copy = std::min<std::size_t>(TSize, val_size);
+    if (!is_gp) {{
+        for (std::size_t k = 0; k < n_copy; ++k) {{
+            rOutput[k] = flat[k];
+        }}
+    }} else if (n_pts > 0) {{
+        const double inv_n = 1.0 / static_cast<double>(n_pts);
+        for (std::size_t q = 0; q < n_pts; ++q) {{
+            for (std::size_t k = 0; k < n_copy; ++k) {{
+                rOutput[k] += flat[q * val_size + k] * inv_n;
+            }}
+        }}
+    }}
+}}
+"""
+        dyn_cpp_defs += f"""
+Element::IntegrationMethod {class_name}::GetIntegrationMethod() const
+{{
+    {im_return}
+}}
+
+void {class_name}::Calculate(
+    const Variable<double>& rVariable,
+    double& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{{
+    KRATOS_TRY
+    rOutput = 0.0;
+    std::vector<double> flat;
+    bool is_gp = false;
+    std::size_t n_pts = 0, rows = 0, cols = 0;
+    if (!EvalExportedPostprocess(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), flat, is_gp, n_pts, rows, cols) || flat.empty()) {{
+        return;
+    }}
+    if (!is_gp) {{
+        rOutput = flat[0];
+    }} else if (n_pts > 0) {{
+        const std::size_t val_size = rows * cols;
+        double sum = 0.0;
+        for (std::size_t q = 0; q < n_pts; ++q) {{
+            sum += flat[q * val_size];
+        }}
+        rOutput = sum / static_cast<double>(n_pts);
+    }}
+    KRATOS_CATCH("")
+}}
+
+void {class_name}::Calculate(
+    const Variable<array_1d<double, 3>>& rVariable,
+    array_1d<double, 3>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{{
+    FillArrayElemental<3>(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), rOutput);
+}}
+
+void {class_name}::Calculate(
+    const Variable<array_1d<double, 6>>& rVariable,
+    array_1d<double, 6>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{{
+    FillArrayElemental<6>(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), rOutput);
+}}
+
+void {class_name}::Calculate(
+    const Variable<Vector>& rVariable,
+    Vector& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{{
+    KRATOS_TRY
+    std::vector<double> flat;
+    bool is_gp = false;
+    std::size_t n_pts = 0, rows = 0, cols = 0;
+    if (!EvalExportedPostprocess(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), flat, is_gp, n_pts, rows, cols)) {{
+        rOutput.resize(0, false);
+        return;
+    }}
+    const std::size_t val_size = rows * cols;
+    rOutput = ZeroVector(val_size);
+    if (!is_gp) {{
+        for (std::size_t k = 0; k < val_size; ++k) {{
+            rOutput[k] = flat[k];
+        }}
+    }} else if (n_pts > 0) {{
+        const double inv_n = 1.0 / static_cast<double>(n_pts);
+        for (std::size_t q = 0; q < n_pts; ++q) {{
+            for (std::size_t k = 0; k < val_size; ++k) {{
+                rOutput[k] += flat[q * val_size + k] * inv_n;
+            }}
+        }}
+    }}
+    KRATOS_CATCH("")
+}}
+
+void {class_name}::Calculate(
+    const Variable<Matrix>& rVariable,
+    Matrix& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{{
+    KRATOS_TRY
+    std::vector<double> flat;
+    bool is_gp = false;
+    std::size_t n_pts = 0, rows = 0, cols = 0;
+    if (!EvalExportedPostprocess(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), flat, is_gp, n_pts, rows, cols)) {{
+        rOutput.resize(0, 0, false);
+        return;
+    }}
+    const std::size_t val_size = rows * cols;
+    rOutput = ZeroMatrix(rows, cols);
+    if (!is_gp) {{
+        for (std::size_t r = 0; r < rows; ++r) {{
+            for (std::size_t c = 0; c < cols; ++c) {{
+                rOutput(r, c) = flat[r * cols + c];
+            }}
+        }}
+    }} else if (n_pts > 0) {{
+        const double inv_n = 1.0 / static_cast<double>(n_pts);
+        for (std::size_t q = 0; q < n_pts; ++q) {{
+            for (std::size_t r = 0; r < rows; ++r) {{
+                for (std::size_t c = 0; c < cols; ++c) {{
+                    rOutput(r, c) += flat[q * val_size + r * cols + c] * inv_n;
+                }}
+            }}
+        }}
+    }}
+    KRATOS_CATCH("")
+}}
+
+void {class_name}::CalculateOnIntegrationPoints(
+    const Variable<double>& rVariable,
+    std::vector<double>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{{
+    KRATOS_TRY
+    std::vector<double> flat;
+    bool is_gp = false;
+    std::size_t n_pts = 0, rows = 0, cols = 0;
+    if (EvalExportedPostprocess(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), flat, is_gp, n_pts, rows, cols) && is_gp) {{
+        const std::size_t val_size = rows * cols;
+        rOutput.resize(n_pts);
+        for (std::size_t q = 0; q < n_pts; ++q) {{
+            rOutput[q] = flat[q * val_size];
+        }}
+        return;
+    }}
+    if (rVariable == INTEGRATION_WEIGHT) {{
+        const auto method = GetIntegrationMethod();
+        const auto& r_geom = GetGeometry();
+        const auto& r_pts = r_geom.IntegrationPoints(method);
+        rOutput.resize(r_pts.size());
+        for (std::size_t q = 0; q < r_pts.size(); ++q) {{
+            rOutput[q] = r_geom.DeterminantOfJacobian(q, method) * r_pts[q].Weight();
+        }}
+        return;
+    }}
+    rOutput.clear();
+    KRATOS_CATCH("")
+}}
+
+void {class_name}::CalculateOnIntegrationPoints(
+    const Variable<array_1d<double, 3>>& rVariable,
+    std::vector<array_1d<double, 3>>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{{
+    FillArrayOnIntegrationPoints<3>(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), rOutput);
+}}
+
+void {class_name}::CalculateOnIntegrationPoints(
+    const Variable<array_1d<double, 4>>& rVariable,
+    std::vector<array_1d<double, 4>>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{{
+    FillArrayOnIntegrationPoints<4>(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), rOutput);
+}}
+
+void {class_name}::CalculateOnIntegrationPoints(
+    const Variable<array_1d<double, 6>>& rVariable,
+    std::vector<array_1d<double, 6>>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{{
+    FillArrayOnIntegrationPoints<6>(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), rOutput);
+}}
+
+void {class_name}::CalculateOnIntegrationPoints(
+    const Variable<array_1d<double, 9>>& rVariable,
+    std::vector<array_1d<double, 9>>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{{
+    FillArrayOnIntegrationPoints<9>(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), rOutput);
+}}
+
+void {class_name}::CalculateOnIntegrationPoints(
+    const Variable<Vector>& rVariable,
+    std::vector<Vector>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{{
+    KRATOS_TRY
+    std::vector<double> flat;
+    bool is_gp = false;
+    std::size_t n_pts = 0, rows = 0, cols = 0;
+    if (!EvalExportedPostprocess(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), flat, is_gp, n_pts, rows, cols) || !is_gp) {{
+        rOutput.clear();
+        return;
+    }}
+    const std::size_t val_size = rows * cols;
+    rOutput.resize(n_pts);
+    for (std::size_t q = 0; q < n_pts; ++q) {{
+        Vector vec(val_size);
+        for (std::size_t k = 0; k < val_size; ++k) {{
+            vec[k] = flat[q * val_size + k];
+        }}
+        rOutput[q] = std::move(vec);
+    }}
+    KRATOS_CATCH("")
+}}
+
+void {class_name}::CalculateOnIntegrationPoints(
+    const Variable<Matrix>& rVariable,
+    std::vector<Matrix>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{{
+    KRATOS_TRY
+    std::vector<double> flat;
+    bool is_gp = false;
+    std::size_t n_pts = 0, rows = 0, cols = 0;
+    if (!EvalExportedPostprocess(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), flat, is_gp, n_pts, rows, cols) || !is_gp) {{
+        rOutput.clear();
+        return;
+    }}
+    const std::size_t val_size = rows * cols;
+    rOutput.resize(n_pts);
+    for (std::size_t q = 0; q < n_pts; ++q) {{
+        Matrix mat(rows, cols);
+        for (std::size_t r = 0; r < rows; ++r) {{
+            for (std::size_t c = 0; c < cols; ++c) {{
+                mat(r, c) = flat[q * val_size + r * cols + c];
+            }}
+        }}
+        rOutput[q] = std::move(mat);
+    }}
+    KRATOS_CATCH("")
+}}
+"""
+
     cpp = f"""{_KRATOS_BANNER}
 // System includes
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -1575,6 +1993,7 @@ void PackJacobianConstants(const Properties& rProperties, const ProcessInfo& rPr
 }}
 
 {sanitized_kernels}
+{pp_anon_helpers}
 
 }} // anonymous namespace
 

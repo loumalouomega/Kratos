@@ -1912,6 +1912,409 @@ def _generate_interior_facet_c_kernels(
     return code, bool(c_res), bool(c_jac)
 
 
+_INTEGRATION_METHOD_MAP: Dict[str, int] = {
+    "GI_GAUSS_1": 0,
+    "GI_GAUSS_2": 1,
+    "GI_GAUSS_3": 2,
+    "GI_GAUSS_4": 3,
+    "GI_GAUSS_5": 4,
+    "GI_LOBATTO_1": 5,
+}
+
+
+def _resolve_integration_method(method_spec: Any) -> int:
+    """Resolve None / int / 'GI_GAUSS_*' string into Kratos GeometryData::IntegrationMethod int (-1 = default)."""
+    if method_spec is None:
+        return -1
+    if isinstance(method_spec, int):
+        if method_spec < -1 or method_spec > 5:
+            raise ValueError(f"Unsupported integration method index {method_spec}; expected -1..5.")
+        return int(method_spec)
+    key = str(method_spec).strip().upper()
+    if key.startswith("INTEGRATIONMETHOD."):
+        key = key.split(".", 1)[1]
+    if key not in _INTEGRATION_METHOD_MAP:
+        raise ValueError(
+            f"Unsupported integration method '{method_spec}'. Expected one of {sorted(_INTEGRATION_METHOD_MAP.keys())}."
+        )
+    return _INTEGRATION_METHOD_MAP[key]
+
+
+def _sanitize_c_ident(name: str) -> str:
+    return "".join(ch if (ch.isalnum() or ch == "_") else "_" for ch in name)
+
+
+def _normalize_postprocess_item(raw_val: Any, default_qdeg: int) -> Tuple[str, List[sp.Expr], int, int, int]:
+    """Normalize a postprocess value into `(kind, flat_exprs, rows, cols, qdeg)`."""
+    if isinstance(raw_val, Form):
+        total_expr = sp.S.Zero
+        qdeg = default_qdeg
+        for itg in raw_val.integrals():
+            if itg.integral_type != "cell":
+                raise ValueError(
+                    f"Post-processing Form integrals must be cell integrals (dx), got '{itg.integral_type}'."
+                )
+            total_expr = total_expr + itg.integrand
+            if "quadrature_degree" in itg.metadata:
+                qdeg = max(qdeg, int(itg.metadata["quadrature_degree"]))
+        return "elemental_integral", [_to_sympy(total_expr)], 1, 1, qdeg
+
+    expr = _to_sympy(raw_val)
+    if isinstance(expr, sp.MatrixBase):
+        r, c = int(expr.rows), int(expr.cols)
+        if r == 1 and c == 1:
+            return "gauss_points", [expr[0, 0]], 1, 1, default_qdeg
+        if c == 1:
+            return "gauss_points", [expr[i, 0] for i in range(r)], r, 1, default_qdeg
+        if r == 1:
+            return "gauss_points", [expr[0, j] for j in range(c)], c, 1, default_qdeg
+        flat = [expr[i, j] for i in range(r) for j in range(c)]
+        return "gauss_points", flat, r, c, default_qdeg
+    return "gauss_points", [expr], 1, 1, default_qdeg
+
+
+def _generate_postprocess_c_kernel(
+    fn_name: str,
+    kind: str,
+    flat_exprs: Sequence[sp.Expr],
+    spec: GeometryMapSpec,
+    mesh,
+    qpts: np.ndarray,
+    qwts: np.ndarray,
+    ordered_coeffs: Sequence[Coefficient],
+    coeff_w_offsets: Dict[int, int],
+    ordered_consts: Sequence[Constant],
+    const_c_offsets: Dict[int, int],
+    gp_states: Sequence[GaussPointState],
+) -> str:
+    """Emit a C99 post-processing kernel adhering to SandboxTabulateTensorFloat64.
+
+    - kind == 'gauss_points': writes `A[q * val_size + k]` for each integration point q.
+    - kind == 'elemental_integral': accumulates `A[k] += wq * val_k` over the cell quadrature rule.
+    """
+    dim = spec.dim
+    tdim = spec.topological_dim
+    gname = spec.kratos_name
+    nn_geom = spec.num_nodes
+    nq = int(qpts.shape[0])
+    val_size = len(flat_exprs)
+
+    sym_pairs: List[Tuple[int, int]] = [(i, j) for i in range(dim) for j in range(i, dim)]
+    P = len(sym_pairs)
+
+    used_syms: set = set()
+    for ex in flat_exprs:
+        if hasattr(ex, "free_symbols"):
+            used_syms |= ex.free_symbols
+
+    needs_x = any(mesh._x_syms[d] in used_syms for d in range(dim))
+    needs_h = mesh._h_sym in used_syms
+    needs_G = any(mesh._G_syms[gi][gj] in used_syms for gi in range(dim) for gj in range(gi, dim))
+    needed_gp_reads = [
+        (st_idx, ci, st.offset + ci)
+        for st_idx, st in enumerate(gp_states)
+        for ci in range(st.size)
+        if st._syms[ci] in used_syms
+    ]
+    needs_state_ptr = bool(needed_gp_reads)
+
+    needed_coeff_vals: set = set()
+    needed_coeff_grads: set = set()
+    needed_coeff_hesses: set = set()
+    space_geoms: Dict[str, int] = {gname: nn_geom}
+    piola_fams: Dict[str, int] = {}
+    for coeff in ordered_coeffs:
+        cid = coeff.count()
+        for b_i, blk in enumerate(coeff.space.blocks):
+            if blk.is_piola:
+                piola_fams[blk.family] = blk.num_nodes
+            else:
+                space_geoms[blk.geometry_name] = blk.num_nodes
+            for comp in range(blk.value_size):
+                if coeff._block_val_syms[b_i][comp] in used_syms:
+                    needed_coeff_vals.add((cid, b_i, comp))
+                for d in range(dim):
+                    if coeff._block_grad_syms[b_i][comp][d] in used_syms:
+                        needed_coeff_grads.add((cid, b_i, comp, d))
+                for p, (d1, d2) in enumerate(sym_pairs):
+                    if coeff._block_hess_syms[b_i][comp][d1][d2] in used_syms:
+                        needed_coeff_hesses.add((cid, b_i, comp, p))
+
+    needed_grad_geoms: set = set()
+    needed_hess_geoms: set = set()
+    for cid, b_i, _, _ in needed_coeff_grads:
+        for c_obj in ordered_coeffs:
+            if c_obj.count() == cid and not c_obj.space.blocks[b_i].is_piola:
+                needed_grad_geoms.add(c_obj.space.blocks[b_i].geometry_name)
+    for cid, b_i, _, _ in needed_coeff_hesses:
+        for c_obj in ordered_coeffs:
+            if c_obj.count() == cid and not c_obj.space.blocks[b_i].is_piola:
+                needed_hess_geoms.add(c_obj.space.blocks[b_i].geometry_name)
+    if needed_hess_geoms:
+        needed_grad_geoms |= needed_hess_geoms
+
+    # Evaluate shape tables at the exact target points qpts
+    tab_N: Dict[str, np.ndarray] = {}
+    tab_dN: Dict[str, np.ndarray] = {}
+    tab_ddN: Dict[str, np.ndarray] = {}
+    for sg in space_geoms:
+        N_q, dN_q = evaluate_shape_functions(sg, qpts)
+        tab_N[sg] = N_q
+        tab_dN[sg] = dN_q
+    if needed_hess_geoms:
+        tab_ddN[gname] = evaluate_shape_function_hessians(gname, qpts)
+        for sg in needed_hess_geoms:
+            if sg not in tab_ddN:
+                tab_ddN[sg] = evaluate_shape_function_hessians(sg, qpts)
+    tab_pphi: Dict[str, np.ndarray] = {}
+    tab_pdphi: Dict[str, np.ndarray] = {}
+    for fam in piola_fams:
+        pphi_q, pdphi_q = evaluate_piola_basis(fam, gname, qpts)
+        tab_pphi[fam] = pphi_q
+        tab_pdphi[fam] = pdphi_q
+
+    # Build symbol -> C expression substitutions
+    c_subs: Dict[sp.Symbol, sp.Symbol] = {}
+    for d in range(dim):
+        c_subs[mesh._x_syms[d]] = sp.Symbol(f"xq[{d}]", real=True)
+    c_subs[mesh._h_sym] = sp.Symbol("h_cell", real=True)
+    for gi in range(dim):
+        for gj in range(gi, dim):
+            c_subs[mesh._G_syms[gi][gj]] = sp.Symbol(f"G_m[{gi}][{gj}]", real=True)
+    for st_idx, st in enumerate(gp_states):
+        for ci, ssym in enumerate(st._syms):
+            c_subs[ssym] = sp.Symbol(f"gps_{st_idx}_{ci}", real=True)
+
+    coeff_val_cnames: Dict[int, List[List[str]]] = {}
+    coeff_grad_cnames: Dict[int, List[List[List[str]]]] = {}
+    coeff_hess_cnames: Dict[int, List[List[List[str]]]] = {}
+    for coeff in ordered_coeffs:
+        cid = coeff.count()
+        v_blks, g_blks, h_blks = [], [], []
+        for b_i, blk in enumerate(coeff.space.blocks):
+            v_c, g_c, h_c = [], [], []
+            for comp in range(blk.value_size):
+                vn = f"cv_{cid}_{b_i}_{comp}"
+                v_c.append(vn)
+                c_subs[coeff._block_val_syms[b_i][comp]] = sp.Symbol(vn, real=True)
+                gd = []
+                for d in range(dim):
+                    gn = f"cg_{cid}_{b_i}_{comp}_{d}"
+                    gd.append(gn)
+                    c_subs[coeff._block_grad_syms[b_i][comp][d]] = sp.Symbol(gn, real=True)
+                g_c.append(gd)
+                hp = []
+                for p, (d1, d2) in enumerate(sym_pairs):
+                    hn = f"ch_{cid}_{b_i}_{comp}_{p}"
+                    hp.append(hn)
+                    c_subs[coeff._block_hess_syms[b_i][comp][d1][d2]] = sp.Symbol(hn, real=True)
+                h_c.append(hp)
+            v_blks.append(v_c)
+            g_blks.append(g_c)
+            h_blks.append(h_c)
+        coeff_val_cnames[cid] = v_blks
+        coeff_grad_cnames[cid] = g_blks
+        coeff_hess_cnames[cid] = h_blks
+
+    for const in ordered_consts:
+        off = const_c_offsets[const.count()]
+        for ci, ksym in enumerate(const._syms):
+            c_subs[ksym] = sp.Symbol(f"c[{off + ci}]", real=True)
+
+    subbed_exprs = [unwrap_stop_grad(ex.xreplace(c_subs)) for ex in flat_exprs]
+    cse_repls, cse_reduced = sp.cse(subbed_exprs, symbols=sp.numbered_symbols("t"))
+
+    needs_jacobian = (
+        (kind == "elemental_integral")
+        or bool(needed_grad_geoms)
+        or bool(needed_hess_geoms)
+        or bool(piola_fams)
+        or needs_G
+    )
+
+    lines = [
+        f"void {fn_name}(",
+        "    double* A, const double* w, const double* c,",
+        "    const double* coordinate_dofs, const int* entity_local_index,",
+        "    const uint8_t* quadrature_permutation, void* custom_data) {",
+        "  (void)A; (void)w; (void)c; (void)coordinate_dofs; (void)entity_local_index; (void)quadrature_permutation; (void)custom_data;",
+    ]
+    if kind == "elemental_integral":
+        lines.append(f"  static const double QW[{nq}] = {_format_c_array_1d(qwts)};")
+    for sg, nn_s in space_geoms.items():
+        if sg == gname and not needs_x and not any(
+            c_obj.space.blocks[b_i].geometry_name == sg
+            for cid, b_i, _ in needed_coeff_vals
+            for c_obj in ordered_coeffs
+            if c_obj.count() == cid and not c_obj.space.blocks[b_i].is_piola
+        ):
+            pass
+        else:
+            lines.append(f"  static const double N_{sg}[{nq}][{nn_s}] = {_format_c_array_2d(tab_N[sg])};")
+        if (sg == gname and needs_jacobian) or sg in needed_grad_geoms:
+            lines.append(
+                f"  static const double DN_{sg}[{nq}][{nn_s}][{tdim}] = {_format_c_array_3d(tab_dN[sg])};"
+            )
+        if needed_hess_geoms and (sg == gname or sg in needed_hess_geoms):
+            lines.append(
+                f"  static const double DDN_{sg}[{nq}][{nn_s}][{tdim}][{tdim}] = {_format_c_array_4d(tab_ddN[sg])};"
+            )
+    for fam, nn_p in piola_fams.items():
+        lines.append(
+            f"  static const double RPHI_{fam}[{nq}][{nn_p}][{dim}] = {_format_c_array_3d(tab_pphi[fam])};"
+        )
+        lines.append(
+            f"  static const double RDPHI_{fam}[{nq}][{nn_p}][{dim}][{dim}] = {_format_c_array_4d(tab_pdphi[fam])};"
+        )
+
+    if needs_h:
+        lines.extend(_emit_cell_diameter_c(dim, spec.num_vertices))
+    if needs_state_ptr:
+        lines.append("  const SandboxElementStateC* sb_st = (const SandboxElementStateC*)custom_data;")
+
+    lines.append(f"  for (int q = 0; q < {nq}; ++q) {{")
+    if needs_jacobian:
+        lines.extend(_emit_jacobian_and_grad_c(dim, tdim, nn_geom, f"DN_{gname}[q]"))
+    if needs_G:
+        lines.extend(_emit_metric_tensor_c(dim, tdim))
+    if kind == "elemental_integral":
+        lines.append("    const double wq = fabs(detJ) * QW[q];")
+
+    for st_idx, ci, slot in needed_gp_reads:
+        lines.append(
+            f"    const double gps_{st_idx}_{ci} = (sb_st && sb_st->committed_state && (size_t)q < sb_st->num_gauss_points) "
+            f"? sb_st->committed_state[(size_t)q * sb_st->state_stride + {slot}] : 0.0;"
+        )
+
+    if needs_x:
+        lines.append(f"    double xq[{dim}] = {{0}};")
+        lines.append(f"    for (int a = 0; a < {nn_geom}; ++a) {{")
+        lines.append(f"      const double na = N_{gname}[q][a];")
+        for d in range(dim):
+            lines.append(f"      xq[{d}] += na * coordinate_dofs[3 * a + {d}];")
+        lines.append("    }")
+
+    for sg in sorted(needed_grad_geoms):
+        nn_s = space_geoms[sg]
+        lines.append(f"    double dNdx_{sg}[{nn_s}][{dim}];")
+        lines.append(f"    for (int a = 0; a < {nn_s}; ++a) {{")
+        for r in range(dim):
+            terms = " + ".join(f"iJT[{r}][{s}] * DN_{sg}[q][a][{s}]" for s in range(tdim))
+            lines.append(f"      dNdx_{sg}[a][{r}] = {terms};")
+        lines.append("    }")
+
+    if needed_hess_geoms:
+        lines.append(f"    double d2x[{dim}][{tdim}][{tdim}] = {{{{{{0}}}}}};")
+        lines.append(f"    for (int b = 0; b < {nn_geom}; ++b) {{")
+        for k in range(dim):
+            lines.append(f"      const double xbk{k} = coordinate_dofs[3 * b + {k}];")
+        for r in range(tdim):
+            for s in range(tdim):
+                lines.append(f"      const double ddn_b_{r}_{s} = DDN_{gname}[q][b][{r}][{s}];")
+                for k in range(dim):
+                    lines.append(f"      d2x[{k}][{r}][{s}] += xbk{k} * ddn_b_{r}_{s};")
+        lines.append("    }")
+        for sg in sorted(needed_hess_geoms):
+            nn_s = space_geoms[sg]
+            lines.append(f"    double ddNdx_{sg}[{nn_s}][{dim}][{dim}];")
+            lines.append(f"    for (int a = 0; a < {nn_s}; ++a) {{")
+            lines.append(f"      double corr[{tdim}][{tdim}];")
+            for r in range(tdim):
+                for s in range(tdim):
+                    sub_terms = " - ".join(f"d2x[{k}][{r}][{s}] * dNdx_{sg}[a][{k}]" for k in range(dim))
+                    lines.append(f"      corr[{r}][{s}] = DDN_{sg}[q][a][{r}][{s}] - {sub_terms};")
+            for gi in range(dim):
+                for gj in range(gi, dim):
+                    h_terms = " + ".join(
+                        f"iJT[{gi}][{r}] * iJT[{gj}][{s}] * corr[{r}][{s}]"
+                        for r in range(tdim) for s in range(tdim)
+                    )
+                    lines.append(f"      ddNdx_{sg}[a][{gi}][{gj}] = {h_terms};")
+                    if gj != gi:
+                        lines.append(f"      ddNdx_{sg}[a][{gj}][{gi}] = ddNdx_{sg}[a][{gi}][{gj}];")
+            lines.append("    }")
+
+    for fam, nn_p in sorted(piola_fams.items()):
+        lines.append(f"    double PHI_{fam}[{nn_p}][{dim}];")
+        lines.append(f"    double DPHI_{fam}[{nn_p}][{dim}][{dim}];")
+        lines.append(f"    for (int a = 0; a < {nn_p}; ++a) {{")
+        lines.append(f"      for (int pi = 0; pi < {dim}; ++pi) {{")
+        if fam == "RT":
+            v_sum = " + ".join(f"J[pi][{k}] * RPHI_{fam}[q][a][{k}]" for k in range(dim))
+            lines.append(f"        PHI_{fam}[a][pi] = ({v_sum}) * inv_det;")
+            lines.append(f"        for (int pj = 0; pj < {dim}; ++pj) {{")
+            lines.append("          double gsum = 0.0;")
+            lines.append(f"          for (int pk = 0; pk < {dim}; ++pk)")
+            lines.append(f"            for (int pm = 0; pm < {dim}; ++pm)")
+            lines.append(f"              gsum += J[pi][pk] * RDPHI_{fam}[q][a][pk][pm] * iJT[pj][pm];")
+            lines.append(f"          DPHI_{fam}[a][pi][pj] = gsum * inv_det;")
+            lines.append("        }")
+        else:
+            v_sum = " + ".join(f"iJT[pi][{k}] * RPHI_{fam}[q][a][{k}]" for k in range(dim))
+            lines.append(f"        PHI_{fam}[a][pi] = {v_sum};")
+            lines.append(f"        for (int pj = 0; pj < {dim}; ++pj) {{")
+            lines.append("          double gsum = 0.0;")
+            lines.append(f"          for (int pk = 0; pk < {dim}; ++pk)")
+            lines.append(f"            for (int pm = 0; pm < {dim}; ++pm)")
+            lines.append(f"              gsum += iJT[pi][pk] * RDPHI_{fam}[q][a][pk][pm] * iJT[pj][pm];")
+            lines.append(f"          DPHI_{fam}[a][pi][pj] = gsum;")
+            lines.append("        }")
+        lines.append("      }")
+        lines.append("    }")
+        lines.append(f"    (void)PHI_{fam}; (void)DPHI_{fam};")
+
+    for coeff in ordered_coeffs:
+        cid = coeff.count()
+        off = coeff_w_offsets[cid]
+        for b_i, blk in enumerate(coeff.space.blocks):
+            nn_b = blk.num_nodes
+            dofs_pn = blk.dofs_per_node
+            for comp in range(blk.value_size):
+                c_slot = 0 if blk.is_piola else comp
+                if (cid, b_i, comp) in needed_coeff_vals:
+                    vname = coeff_val_cnames[cid][b_i][comp]
+                    b_expr = f"PHI_{blk.family}[a][{comp}]" if blk.is_piola else f"N_{blk.geometry_name}[q][a]"
+                    lines.append(f"    double {vname} = 0.0;")
+                    lines.append(
+                        f"    for (int a = 0; a < {nn_b}; ++a) {vname} += {b_expr} * w[{off} + a * {dofs_pn} + {c_slot}];"
+                    )
+                for d in range(dim):
+                    if (cid, b_i, comp, d) in needed_coeff_grads:
+                        gname_c = coeff_grad_cnames[cid][b_i][comp][d]
+                        gb_expr = (
+                            f"DPHI_{blk.family}[a][{comp}][{d}]"
+                            if blk.is_piola
+                            else f"dNdx_{blk.geometry_name}[a][{d}]"
+                        )
+                        lines.append(f"    double {gname_c} = 0.0;")
+                        lines.append(
+                            f"    for (int a = 0; a < {nn_b}; ++a) {gname_c} += {gb_expr} * w[{off} + a * {dofs_pn} + {c_slot}];"
+                        )
+                for p, (d1, d2) in enumerate(sym_pairs):
+                    if (cid, b_i, comp, p) in needed_coeff_hesses:
+                        hname_c = coeff_hess_cnames[cid][b_i][comp][p]
+                        hb_expr = f"ddNdx_{blk.geometry_name}[a][{d1}][{d2}]"
+                        lines.append(f"    double {hname_c} = 0.0;")
+                        lines.append(
+                            f"    for (int a = 0; a < {nn_b}; ++a) {hname_c} += {hb_expr} * w[{off} + a * {dofs_pn} + {c_slot}];"
+                        )
+            off += nn_b * dofs_pn
+
+    for sym, ex in cse_repls:
+        lines.append(f"    const double {sym} = {sp.ccode(ex)};")
+
+    if kind == "gauss_points":
+        for k, red_ex in enumerate(cse_reduced):
+            lines.append(f"    A[q * {val_size} + {k}] = {sp.ccode(red_ex)};")
+    else:
+        for k, red_ex in enumerate(cse_reduced):
+            lines.append(f"    A[{k}] += wq * ({sp.ccode(red_ex)});")
+
+    lines.append("  }")
+    lines.append("}")
+    return "\n".join(lines)
+
+
 def compile_native_form_to_bundle(
     F: Form,
     unknown: Coefficient,
@@ -1928,11 +2331,13 @@ def compile_native_form_to_bundle(
     state_stride: int = 0,
     use_constitutive_law: bool = False,
     gp_state_updates: Optional[Dict[GaussPointState, Any]] = None,
+    postprocess: Optional[Dict[Any, Any]] = None,
+    postprocess_integration_method: Optional[Any] = None,
     cache_dir: Optional[Path] = None,
     data_communicator=None,
     form_name: str = "",
 ) -> Tuple[Sandbox.SandboxKernelBundle, GeometryMapSpec, Dict[str, Any]]:
-    """Compile a pure BSD `dsl.Form` (plus optional mass/damping forms) into a `SandboxKernelBundle`."""
+    """Compile a pure BSD `dsl.Form` (plus optional mass/damping/postprocess) into a `SandboxKernelBundle`."""
     if not isinstance(F, Form):
         raise TypeError("compile_native_form_to_bundle expects a dsl.Form.")
     if mass_form is not None and not isinstance(mass_form, Form):
@@ -1948,9 +2353,12 @@ def compile_native_form_to_bundle(
     constants = constants or {}
     metadata = dict(metadata or {})
     gp_state_updates = dict(gp_state_updates or {})
+    postprocess = dict(postprocess or {})
+    pp_im_idx = _resolve_integration_method(postprocess_integration_method)
 
     mesh = F.mesh
     spec = mesh.spec
+    default_qdeg = int(metadata.get("quadrature_degree", 2 * spec.degree + 2))
     tests = F.test_functions()
     if len(tests) != 1:
         raise ValueError(f"Expected exactly 1 dsl.TestFunction in form, found {len(tests)}.")
@@ -1990,6 +2398,23 @@ def compile_native_form_to_bundle(
                 gp_update_slots.append((st_obj.offset + ci, fe))
                 if hasattr(fe, "free_symbols"):
                     extra_update_syms |= fe.free_symbols
+
+    # Normalize optional postprocess entries: [(var_name, kind, flat_exprs, rows, cols, pp_qdeg), ...]
+    normalized_postprocess: List[Tuple[str, str, List[sp.Expr], int, int, int]] = []
+    if postprocess:
+        if is_complex:
+            raise NotImplementedError("Post-processing kernels with complex128 are not yet supported.")
+        for raw_k, raw_v in sorted(
+            postprocess.items(),
+            key=lambda kv: kv[0].Name() if hasattr(kv[0], "Name") else str(kv[0]),
+        ):
+            var_name = raw_k.Name() if hasattr(raw_k, "Name") else str(raw_k)
+            pp_kind, pp_flat, pp_rows, pp_cols, pp_qdeg = _normalize_postprocess_item(raw_v, default_qdeg)
+            normalized_postprocess.append((var_name, pp_kind, pp_flat, pp_rows, pp_cols, pp_qdeg))
+            for ex in pp_flat:
+                if hasattr(ex, "free_symbols"):
+                    extra_update_syms |= ex.free_symbols
+
     for sym in extra_update_syms:
         owner = _SYMBOL_OWNER_MAP.get(sym)
         if isinstance(owner, GaussPointState):
@@ -2169,9 +2594,10 @@ def compile_native_form_to_bundle(
     resolved_cache_dir = Path(cache_dir) if cache_dir is not None else get_default_cache_dir()
     _ensure_secure_cache_dir(resolved_cache_dir)
 
-    # Canonical signature for gp_state_updates (if any)
+    # Canonical signature for gp_state_updates and postprocess (if any)
     gp_upd_sig = ""
-    if gp_update_slots:
+    pp_sig = ""
+    if gp_update_slots or normalized_postprocess:
         upd_subs: Dict[sp.Symbol, sp.Symbol] = {}
         for new_i, c in enumerate(ordered_coeffs):
             for b_i, (vs_l, gs_l, hs_l) in enumerate(zip(c._block_val_syms, c._block_grad_syms, c._block_hess_syms)):
@@ -2190,19 +2616,28 @@ def compile_native_form_to_bundle(
         for new_i, st in enumerate(ordered_gp_states):
             for ci, ss in enumerate(st._syms):
                 upd_subs[ss] = sp.Symbol(f"US{new_i}_off{st.offset}_{ci}", real=True)
-        gp_upd_sig = hashlib.sha256(
-            "|".join(f"{slot}:{sp.srepr(uex.xreplace(upd_subs))}" for slot, uex in gp_update_slots).encode("utf-8")
-        ).hexdigest()
+        if gp_update_slots:
+            gp_upd_sig = hashlib.sha256(
+                "|".join(f"{slot}:{sp.srepr(uex.xreplace(upd_subs))}" for slot, uex in gp_update_slots).encode("utf-8")
+            ).hexdigest()
+        if normalized_postprocess:
+            pp_parts = []
+            for vname, pkind, pflat, prows, pcols, pqdeg in normalized_postprocess:
+                ex_str = ",".join(sp.srepr(ex.xreplace(upd_subs)) for ex in pflat)
+                pp_parts.append(f"{vname}:{pkind}:{prows}x{pcols}:q{pqdeg}:{ex_str}")
+            pp_sig = hashlib.sha256("|".join(pp_parts).encode("utf-8")).hexdigest()
 
     sig_payload = json.dumps(
         {
             "abi_version": int(Sandbox.SANDBOX_KERNEL_ABI_VERSION),
-            "backend": "native_bsd_v5",
+            "backend": "native_bsd_v6",
             "scalar_type": scalar_type,
             "F_sig": F.signature(),
             "M_sig": mass_form.signature() if mass_form is not None else "",
             "D_sig": damping_form.signature() if damping_form is not None else "",
             "gp_upd_sig": gp_upd_sig,
+            "pp_sig": pp_sig,
+            "pp_im_idx": int(pp_im_idx),
             "metadata": metadata,
             "unknown_blocks": [(b.family, b.geometry_name, b.value_size) for b in u_blocks],
             "dof_map": dof_map_per_block,
@@ -2401,6 +2836,42 @@ def compile_native_form_to_bundle(
                 else:
                     raise ValueError(f"Unsupported integral type '{itype}' in {kind}_form.")
 
+        # Optional post-processing kernels (CalculateOnIntegrationPoints / Calculate)
+        postprocess_meta_list: List[Dict[str, Any]] = []
+        if normalized_postprocess:
+            kratos_qpts: Optional[np.ndarray] = None
+            kratos_qwts: Optional[np.ndarray] = None
+            for var_name, pp_kind, pp_flat, pp_rows, pp_cols, pp_qdeg in normalized_postprocess:
+                pp_sym = f"sandbox_native_post_{_sanitize_c_ident(var_name)}"
+                if pp_kind == "gauss_points":
+                    if kratos_qpts is None:
+                        gp_raw = np.array(
+                            Sandbox.get_geometry_integration_points(spec.kratos_name, pp_im_idx),
+                            dtype=np.float64,
+                        )
+                        kratos_qpts = gp_raw[:, : spec.topological_dim]
+                        kratos_qwts = gp_raw[:, 3]
+                    qpts_pp, qwts_pp = kratos_qpts, kratos_qwts
+                    n_pts = int(kratos_qpts.shape[0])
+                else:
+                    qpts_pp, qwts_pp = make_cell_quadrature(spec.kratos_name, pp_qdeg)
+                    n_pts = 1
+                pp_code = _generate_postprocess_c_kernel(
+                    pp_sym, pp_kind, pp_flat, spec, mesh, qpts_pp, qwts_pp,
+                    ordered_coeffs, coeff_w_offsets, ordered_consts, const_c_offsets,
+                    ordered_gp_states,
+                )
+                c_parts.append(pp_code)
+                export_syms.append(pp_sym)
+                postprocess_meta_list.append({
+                    "variable_name": var_name,
+                    "symbol": pp_sym,
+                    "kind": pp_kind,
+                    "num_points": n_pts,
+                    "rows": int(pp_rows),
+                    "cols": int(pp_cols),
+                })
+
         c_source = "\n\n".join(c_parts) + "\n"
         so_path, cache_key, cache_hit, _ = compile_c_library(
             c_source=c_source,
@@ -2426,6 +2897,7 @@ def compile_native_form_to_bundle(
             "interior_facet_jacobian": int_facet_jac_syms,
             "interior_facet_mass": int_facet_mass_syms,
             "interior_facet_damping": int_facet_damp_syms,
+            "postprocess": postprocess_meta_list,
         }
         rank = data_communicator.Rank() if data_communicator is not None else 0
         if rank == 0:
@@ -2454,6 +2926,7 @@ def compile_native_form_to_bundle(
     bundle.num_dofs = num_dofs
     bundle.use_current_coordinates = bool(use_current_coordinates)
     bundle.is_complex = bool(is_complex)
+    bundle.integration_method = int(pp_im_idx)
     bundle.num_gauss_points = effective_num_gps
     bundle.state_stride = effective_state_stride
     bundle.use_constitutive_law = bool(use_constitutive_law)
@@ -2544,6 +3017,22 @@ def compile_native_form_to_bundle(
             ipair.damping_inputs = in_spec
         bundle.add_interior_facet_kernel(ipair)
 
+    pp_entries_meta = list(kernel_syms.get("postprocess", []))
+    for ppm in pp_entries_meta:
+        pp_entry = Sandbox.SandboxPostprocessEntry()
+        pp_entry.variable_name = str(ppm["variable_name"])
+        pp_entry.kind = (
+            Sandbox.SandboxPostprocessKind.GaussPoints
+            if ppm["kind"] == "gauss_points"
+            else Sandbox.SandboxPostprocessKind.ElementalIntegral
+        )
+        pp_entry.num_points = int(ppm["num_points"])
+        pp_entry.rows = int(ppm["rows"])
+        pp_entry.cols = int(ppm["cols"])
+        pp_entry.set_fn_ptr(dyn_lib.get_kernel_ptr(ppm["symbol"]))
+        pp_entry.inputs = in_spec
+        bundle.add_postprocess_kernel(pp_entry)
+
     c_path = Path(so_path).with_suffix(".c")
     export_meta = {
         "backend": "native",
@@ -2554,6 +3043,7 @@ def compile_native_form_to_bundle(
         "num_dofs": int(num_dofs),
         "use_current_coordinates": bool(use_current_coordinates),
         "is_complex": bool(is_complex),
+        "integration_method": int(pp_im_idx),
         "dof_vars": [dv.Name() for dv in dof_vars],
         "dof_first_deriv_vars": [dv.Name() if dv is not None else None for dv in dof_first_deriv_vars],
         "dof_second_deriv_vars": [dv.Name() if dv is not None else None for dv in dof_second_deriv_vars],
@@ -2579,6 +3069,8 @@ def compile_native_form_to_bundle(
         "facet_jacobian_inputs": input_meta,
         "facet_mass_inputs": input_meta,
         "facet_damping_inputs": input_meta,
+        "postprocess_entries": pp_entries_meta,
+        "postprocess_inputs": input_meta,
     }
 
     stats = {
@@ -2592,6 +3084,7 @@ def compile_native_form_to_bundle(
         "has_interior_facets": bool(all_int_tags),
         "has_mass": bool(kernel_syms.get("cell_mass") or f_mass_map or if_mass_map),
         "has_damping": bool(kernel_syms.get("cell_damping") or f_damp_map or if_damp_map),
+        "has_postprocess": bool(pp_entries_meta),
         "needs_dof_transform": any(b.needs_dof_transform for b in u_blocks),
         "export_meta": export_meta,
     }

@@ -37,6 +37,8 @@ class SandboxForm:
         state_stride: int = 0,
         use_constitutive_law: bool = False,
         gp_state_updates: Optional[Dict[Any, Any]] = None,
+        postprocess: Optional[Dict[Any, Any]] = None,
+        postprocess_integration_method: Optional[Any] = None,
         backend: str = "auto",
         cache_dir: Optional[Path] = None,
         name: str = "",
@@ -57,6 +59,8 @@ class SandboxForm:
         self.state_stride = state_stride
         self.use_constitutive_law = use_constitutive_law
         self.gp_state_updates = dict(gp_state_updates or {})
+        self.postprocess = dict(postprocess or {})
+        self.postprocess_integration_method = postprocess_integration_method
         self.backend = backend.lower()
         self.cache_dir = cache_dir
         self.name = name
@@ -99,6 +103,8 @@ class SandboxForm:
                 state_stride=self.state_stride,
                 use_constitutive_law=self.use_constitutive_law,
                 gp_state_updates=self.gp_state_updates or None,
+                postprocess=self.postprocess or None,
+                postprocess_integration_method=self.postprocess_integration_method,
                 cache_dir=self.cache_dir,
                 data_communicator=data_communicator,
                 form_name=self.name,

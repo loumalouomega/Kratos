@@ -1239,3 +1239,90 @@ def derivative(form: Form, coefficient: Coefficient, argument: Union[TestFunctio
             Integral(itg.integral_type, itg.subdomain_id, d_expr, itg.mesh, dict(itg.metadata))
         )
     return Form(new_integrals)
+
+
+def voigt_stress(tensor, size: Optional[int] = None):
+    """Convert a symmetric 2x2 or 3x3 stress tensor into Kratos Voigt ordering.
+
+    Matches `MathUtils::StressVectorToTensor` (`kratos/utilities/math_utils.h`):
+    - 2D (`size=3`, default): `[s_xx, s_yy, s_xy]`
+    - 2D (`size=4`): `[s_xx, s_yy, s_zz, s_xy]` (with `s_zz = 0` for 2x2 input)
+    - 3D (`size=6`, default): `[s_xx, s_yy, s_zz, s_xy, s_yz, s_xz]`
+    """
+    M = _to_sympy(tensor)
+    if not isinstance(M, sp.MatrixBase) or M.rows != M.cols or M.rows not in (2, 3):
+        raise ValueError(f"voigt_stress expects a 2x2 or 3x3 matrix, got {getattr(M, 'shape', type(M))}.")
+    n = M.rows
+    target = (3 if n == 2 else 6) if size is None else int(size)
+    if target == 3:
+        return _DslMatrix([M[0, 0], M[1, 1], M[0, 1]])
+    if target == 4:
+        szz = M[2, 2] if n == 3 else sp.S.Zero
+        return _DslMatrix([M[0, 0], M[1, 1], szz, M[0, 1]])
+    if target == 6:
+        if n == 2:
+            return _DslMatrix([M[0, 0], M[1, 1], sp.S.Zero, M[0, 1], sp.S.Zero, sp.S.Zero])
+        return _DslMatrix([M[0, 0], M[1, 1], M[2, 2], M[0, 1], M[1, 2], M[0, 2]])
+    raise ValueError(f"Unsupported Voigt stress size {target}; expected 3, 4, or 6.")
+
+
+def voigt_strain(tensor, size: Optional[int] = None):
+    """Convert a symmetric 2x2 or 3x3 strain tensor into Kratos engineering Voigt ordering.
+
+    Off-diagonal shear components are multiplied by 2 (`gamma_ij = 2 * eps_ij`):
+    - 2D (`size=3`, default): `[e_xx, e_yy, 2*e_xy]`
+    - 2D (`size=4`): `[e_xx, e_yy, e_zz, 2*e_xy]`
+    - 3D (`size=6`, default): `[e_xx, e_yy, e_zz, 2*e_xy, 2*e_yz, 2*e_xz]`
+    """
+    M = _to_sympy(tensor)
+    if not isinstance(M, sp.MatrixBase) or M.rows != M.cols or M.rows not in (2, 3):
+        raise ValueError(f"voigt_strain expects a 2x2 or 3x3 matrix, got {getattr(M, 'shape', type(M))}.")
+    n = M.rows
+    target = (3 if n == 2 else 6) if size is None else int(size)
+    if target == 3:
+        return _DslMatrix([M[0, 0], M[1, 1], 2 * M[0, 1]])
+    if target == 4:
+        ezz = M[2, 2] if n == 3 else sp.S.Zero
+        return _DslMatrix([M[0, 0], M[1, 1], ezz, 2 * M[0, 1]])
+    if target == 6:
+        if n == 2:
+            return _DslMatrix([M[0, 0], M[1, 1], sp.S.Zero, 2 * M[0, 1], sp.S.Zero, sp.S.Zero])
+        return _DslMatrix([M[0, 0], M[1, 1], M[2, 2], 2 * M[0, 1], 2 * M[1, 2], 2 * M[0, 2]])
+    raise ValueError(f"Unsupported Voigt strain size {target}; expected 3, 4, or 6.")
+
+
+def von_mises(stress, sigma_zz=None):
+    """Compute scalar von Mises equivalent stress from a 2x2/3x3 stress tensor or Voigt stress vector.
+
+    For 2D plane-strain, pass `sigma_zz = nu * (sigma[0, 0] + sigma[1, 1])` (or a 4-component Voigt vector).
+    For 2D plane-stress (default when `sigma_zz is None`), assumes `s_zz = 0`.
+    """
+    S = _to_sympy(stress)
+    if not isinstance(S, sp.MatrixBase):
+        raise ValueError("von_mises expects a 2x2/3x3 stress tensor or Voigt vector of length 3, 4, or 6.")
+    if S.rows == 3 and S.cols == 3:
+        sxx, syy, szz = S[0, 0], S[1, 1], S[2, 2]
+        sxy, syz, sxz = S[0, 1], S[1, 2], S[0, 2]
+    elif S.rows == 2 and S.cols == 2:
+        sxx, syy = S[0, 0], S[1, 1]
+        szz = _to_sympy(sigma_zz) if sigma_zz is not None else sp.S.Zero
+        sxy, syz, sxz = S[0, 1], sp.S.Zero, sp.S.Zero
+    elif S.rows * S.cols == 3:
+        v = [S[i] for i in range(3)]
+        sxx, syy, sxy = v[0], v[1], v[2]
+        szz = _to_sympy(sigma_zz) if sigma_zz is not None else sp.S.Zero
+        syz, sxz = sp.S.Zero, sp.S.Zero
+    elif S.rows * S.cols == 4:
+        v = [S[i] for i in range(4)]
+        sxx, syy, szz, sxy = v[0], v[1], v[2], v[3]
+        syz, sxz = sp.S.Zero, sp.S.Zero
+    elif S.rows * S.cols == 6:
+        v = [S[i] for i in range(6)]
+        sxx, syy, szz, sxy, syz, sxz = v[0], v[1], v[2], v[3], v[4], v[5]
+    else:
+        raise ValueError(f"Unsupported stress shape {S.shape} for von_mises.")
+    j2_3 = sp.Rational(1, 2) * ((sxx - syy) ** 2 + (syy - szz) ** 2 + (szz - sxx) ** 2) + 3 * (
+        sxy ** 2 + syz ** 2 + sxz ** 2
+    )
+    return sp.sqrt(sp.Max(sp.S.Zero, j2_3))
+
