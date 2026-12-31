@@ -45,6 +45,7 @@ class MeshTyingProcess(search_base_process.SearchBaseProcess):
             "interval"                     : [0.0,"End"],
             "variable_name"                : "DISPLACEMENT",
             "consider_static_condensation" : false,
+            "initial_configuration_correction" : false,
             "zero_tolerance_factor"        : 1.0,
             "integration_order"            : 2,
             "consider_tessellation"        : true,
@@ -104,6 +105,9 @@ class MeshTyingProcess(search_base_process.SearchBaseProcess):
         else:
             raise Exception("Variable " + self.variable_name + " not registered")
         
+        # In a restart the nodes have been already moved
+        self.initial_configuration_corrected = self.main_model_part.ProcessInfo[KM.IS_RESTARTED]
+
         # If we consider static condensation
         self.consider_static_condensation = self.mesh_tying_settings["consider_static_condensation"].GetBool()
 
@@ -151,6 +155,13 @@ class MeshTyingProcess(search_base_process.SearchBaseProcess):
         """
         # We call to the base process
         super().ExecuteInitializeSolutionStep()
+
+        # The slave nodes are moved once, when the pairs are available and before the first solution
+        if self.mesh_tying_settings["initial_configuration_correction"].GetBool() and not self.initial_configuration_corrected:
+            computing_contact_model_part = self.main_model_part.GetSubModelPart("ComputingContact")
+            if computing_contact_model_part.NumberOfConditions() > 0:
+                CSMA.MeshTyingInitialConfigurationProcess(computing_contact_model_part).Execute()
+                self.initial_configuration_corrected = True
 
         # If we consider static condensation
         if self.consider_static_condensation:

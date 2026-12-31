@@ -147,6 +147,18 @@ class TestQuadraticMeshTying(KratosUnittest.TestCase):
     def test_translation_quad9(self):
         self._rigid_motion_test("3D27N", "3D27N", (3, 2, 1), (2, 3, 1), 0.0)
 
+    def test_rotation_line3(self):
+        self._rigid_motion_test("2D8N", "2D8N", (3, 1), (2, 1), 0.05)
+
+    def test_rotation_tri6(self):
+        self._rigid_motion_test("3D10N", "3D10N", (3, 2, 1), (2, 3, 1), 0.05)
+
+    def test_rotation_quad8(self):
+        self._rigid_motion_test("3D20N", "3D20N", (3, 2, 1), (2, 3, 1), 0.05)
+
+    def test_rotation_quad9(self):
+        self._rigid_motion_test("3D27N", "3D27N", (3, 2, 1), (2, 3, 1), 0.05)
+
     def test_patch_line3_line3(self):
         self._patch_test("2D6N", "2D6N", (3, 2), (2, 1))
         self._patch_test("2D8N", "2D9N", (2, 1), (3, 2))

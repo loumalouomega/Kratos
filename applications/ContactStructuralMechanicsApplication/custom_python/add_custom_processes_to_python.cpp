@@ -36,6 +36,7 @@
 #include "custom_processes/mpc_contact_search_process.h"
 #include "custom_processes/mpc_contact_search_wrapper_process.h"
 #include "custom_processes/assign_parent_element_conditions_process.h"
+#include "custom_processes/mesh_tying_initial_configuration_process.h"
 #include "custom_processes/prepare_linear_constraints_for_quadratic_contact_process.h"
 
 namespace Kratos::Python
@@ -212,6 +213,12 @@ void  AddCustomProcessesToPython(pybind11::module& m)
     py::class_<AssignParentElementConditionsProcess, AssignParentElementConditionsProcess::Pointer, Process>(m,"AssignParentElementConditionsProcess")
     .def(py::init<ModelPart&,ModelPart&>())
     .def(py::init<Model&, Parameters>())
+    ;
+
+    // MeshTyingInitialConfigurationProcess
+    py::class_<MeshTyingInitialConfigurationProcess, MeshTyingInitialConfigurationProcess::Pointer, Process>(m,"MeshTyingInitialConfigurationProcess")
+    .def(py::init<ModelPart&>())
+    .def(py::init<ModelPart&, Parameters>())
     ;
 
     // PrepareLinearConstraintsForQuadraticContactProcess

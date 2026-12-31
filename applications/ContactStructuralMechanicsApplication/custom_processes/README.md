@@ -57,6 +57,7 @@ Default search parameters (JSON of `BaseContactSearchProcess`, exposed to the us
 | `aalm_adapt_penalty_value_process.h` | `AALMAdaptPenaltyValueProcess` | – (used by the criteria) | Adapted augmented Lagrangian: updates the nodal penalty from the gap evolution (Bussetta–Marceau–Ponthot, thesis Algorithm 7), enabled with `adapt_penalty`. |
 | `compute_dynamic_factor_process.h` | `ComputeDynamicFactorProcess` | same | `DYNAMIC_FACTOR` from the ratio of current and previous weighted gap (dynamic contact). |
 | `assign_parent_element_conditions_process.h` | `AssignParentElementConditionsProcess` | same | Links each condition to its parent element (`NEIGHBOUR_ELEMENTS`); used by the static condensation of mesh tying. |
+| `mesh_tying_initial_configuration_process.h` | `MeshTyingInitialConfigurationProcess` | same | Moves the slave nodes on the initial configuration to fulfil $\mathbf{D} \mathbf{X}_s = \mathbf{M} \mathbf{X}_m$ (conservation of the angular momentum, Popp thesis eq. 3.49). |
 | `contact_spr_error_process.h` | `ContactSPRErrorProcess<TDim>` | `ContactSPRErrorProcess2D`, `ContactSPRErrorProcess3D` | Superconvergent-patch-recovery error estimator with contact penalty terms, for adaptive remeshing (`ContactErrorMeshCriteria`). |
 
 The Python counterparts that orchestrate these processes (`SearchBaseProcess`, `ALMContactProcess`, `PenaltyContactProcess`, `ExplicitPenaltyContactProcess`, `MPCContactProcess`, `MeshTyingProcess`) live in [`../python_scripts/`](../python_scripts/README.md).
