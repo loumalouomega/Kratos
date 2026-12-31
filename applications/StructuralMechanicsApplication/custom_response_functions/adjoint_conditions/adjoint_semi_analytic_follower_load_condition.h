@@ -45,7 +45,7 @@ namespace Kratos
  * @class AdjointSemiAnalyticFollowerLoadCondition
  * @ingroup StructuralMechanicsApplication
  * @brief Adjoint condition of the loads that depend on the current position of their nodes
- * @details The primal conditions neglect the change of the length and of the radius in their stiffness matrix. The adjoint
+ * @details The primal conditions neglect the change of the size and of the radius in their stiffness matrix. The adjoint
  * problem is linear, so this error would not be corrected by the iterations. Therefore the matrix is calculated with finite differences
  * @tparam TPrimalCondition The primal condition
  */

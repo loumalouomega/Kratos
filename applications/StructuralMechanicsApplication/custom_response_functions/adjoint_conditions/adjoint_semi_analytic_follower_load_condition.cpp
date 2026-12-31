@@ -19,6 +19,7 @@
 #include "custom_conditions/axisym_line_load_condition_2d.h"
 #include "custom_conditions/axisym_point_load_condition.h"
 #include "custom_conditions/line_load_condition.h"
+#include "custom_conditions/surface_load_condition_3d.h"
 
 namespace Kratos
 {
@@ -38,8 +39,10 @@ void AdjointSemiAnalyticFollowerLoadCondition<TPrimalCondition>::CalculateLeftHa
         return norm_2(rNode.Coordinates() - rNode.GetInitialPosition().Coordinates()) > 0.0;
     });
     if (!is_moved) {
+        // The load conditions only calculate the matrix in CalculateLocalSystem
         MatrixType primal_lhs;
-        BaseType::CalculateLeftHandSide(primal_lhs, rCurrentProcessInfo);
+        VectorType primal_rhs;
+        this->pGetPrimalCondition()->CalculateLocalSystem(primal_lhs, primal_rhs, rCurrentProcessInfo);
         rLeftHandSideMatrix = trans(primal_lhs);
         return;
     }
@@ -54,7 +57,7 @@ void AdjointSemiAnalyticFollowerLoadCondition<TPrimalCondition>::CalculateLeftHa
     const SizeType number_of_nodes = r_geometry.size();
     const SizeType dimension = r_geometry.WorkingSpaceDimension();
     const SizeType local_size = number_of_nodes * dimension;
-    const double perturbation = 1.0e-5 * (number_of_nodes > 1 ? r_geometry.DomainSize() : 1.0);
+    const double perturbation = 1.0e-5 * (number_of_nodes > 1 ? norm_2(r_geometry[1].Coordinates() - r_geometry[0].Coordinates()) : 1.0);
 
     if (rLeftHandSideMatrix.size1() != local_size || rLeftHandSideMatrix.size2() != local_size) {
         rLeftHandSideMatrix.resize(local_size, local_size, false);
@@ -78,6 +81,8 @@ void AdjointSemiAnalyticFollowerLoadCondition<TPrimalCondition>::CalculateLeftHa
 }
 
 template class AdjointSemiAnalyticFollowerLoadCondition<LineLoadCondition<2>>;
+template class AdjointSemiAnalyticFollowerLoadCondition<LineLoadCondition<3>>;
+template class AdjointSemiAnalyticFollowerLoadCondition<SurfaceLoadCondition3D>;
 template class AdjointSemiAnalyticFollowerLoadCondition<AxisymLineLoadCondition2D>;
 template class AdjointSemiAnalyticFollowerLoadCondition<AxisymPointLoadCondition>;
 
