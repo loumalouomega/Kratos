@@ -281,6 +281,10 @@ void UpdatedLagrangian::CalculateAll(
 
             /* Geometric stiffness matrix */
             this->CalculateAndAddKg( rLeftHandSideMatrix, this_kinematic_variables.DN_DX, this_constitutive_variables.StressVector, int_to_reference_weight );
+            if (IsAxisymmetric()) {
+                const double current_radius = StructuralMechanicsMathUtilities::CalculateRadius(this_kinematic_variables.N, GetGeometry());
+                this->CalculateAndAddHoopKg(rLeftHandSideMatrix, this_kinematic_variables.N, this_constitutive_variables.StressVector[2], current_radius, int_to_reference_weight);
+            }
         }
 
         if ( CalculateResidualVectorFlag ) { // Calculation of the matrix is required

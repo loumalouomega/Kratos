@@ -67,8 +67,8 @@ KRATOS_TEST_CASE_IN_SUITE(AxisymTotalLagrangian_CalculateB_OffDiagonalCoupling, 
 
     std::vector<double> energy_0;
     p_elem->CalculateOnIntegrationPoints(STRAIN_ENERGY, energy_0, r_pi);
-    // Element area = 0.5, 1 GP at centroid (r = 4/3 + 0.2/3 = 1.4), weight = 2*pi*r*area
-    const double weight = 2.0 * Globals::Pi * 1.4 * 0.5;
+    // Element area = 0.5, 1 GP at centroid (original radius r = 4/3), weight = 2*pi*r*area
+    const double weight = 2.0 * Globals::Pi * (4.0 / 3.0) * 0.5;
     const double eps = 1e-7;
     p_n3->FastGetSolutionStepValue(DISPLACEMENT_X) += eps;
     p_n3->Coordinates() = p_n3->GetInitialPosition() + p_n3->FastGetSolutionStepValue(DISPLACEMENT);
@@ -212,7 +212,9 @@ KRATOS_TEST_CASE_IN_SUITE(TotalLagrangianQ1P0Mixed_2DAndAxisym, KratosStructural
 // The stiffness matrix must be the derivative of the internal forces
 KRATOS_TEST_CASE_IN_SUITE(AxisymLagrangianElementsStiffnessMatrix, KratosStructuralMechanicsFastSuite)
 {
-    for (const std::string element_name : {"AxisymTotalLagrangianElement2D4N", "AxisymUpdatedLagrangianElement2D4N"}) {
+    // The linear elastic law does not give the exact tangent of the Cauchy stress used by the Updated Lagrangian element
+    const std::vector<std::pair<std::string, double>> elements_and_tolerances{{"AxisymTotalLagrangianElement2D4N", 1.0e-6}, {"AxisymUpdatedLagrangianElement2D4N", 0.05}};
+    for (const auto& [element_name, tolerance] : elements_and_tolerances) {
         Model current_model;
         auto& r_model_part = current_model.CreateModelPart("ModelPart", 2);
         r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
@@ -264,8 +266,53 @@ KRATOS_TEST_CASE_IN_SUITE(AxisymLagrangianElementsStiffnessMatrix, KratosStructu
             noalias(column(numerical_lhs, j)) = (rhs_minus - rhs_plus) / (2.0 * perturbation);
         }
 
-        // The geometric stiffness does not include all the terms, so the matrix is not the exact derivative
-        KRATOS_EXPECT_LT(norm_frobenius(lhs - numerical_lhs), 0.05 * norm_frobenius(numerical_lhs));
+        KRATOS_EXPECT_LT(norm_frobenius(lhs - numerical_lhs), tolerance * norm_frobenius(numerical_lhs));
+    }
+}
+
+// The forces must not depend on the number of steps used to reach the displacement
+KRATOS_TEST_CASE_IN_SUITE(AxisymTotalLagrangianElementForces, KratosStructuralMechanicsFastSuite)
+{
+    Model current_model;
+    auto& r_model_part = current_model.CreateModelPart("ModelPart", 2);
+    r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+    r_model_part.AddNodalSolutionStepVariable(VOLUME_ACCELERATION);
+
+    auto p_prop = r_model_part.CreateNewProperties(0);
+    p_prop->SetValue(YOUNG_MODULUS, 1.0e6);
+    p_prop->SetValue(POISSON_RATIO, 0.3);
+    p_prop->SetValue(CONSTITUTIVE_LAW, KratosComponents<ConstitutiveLaw>::Get("LinearElasticAxisym2DLaw").Clone());
+
+    r_model_part.CreateNewNode(1, 1.0, 0.0, 0.0);
+    r_model_part.CreateNewNode(2, 2.1, 0.1, 0.0);
+    r_model_part.CreateNewNode(3, 2.0, 1.0, 0.0);
+    r_model_part.CreateNewNode(4, 0.9, 1.2, 0.0);
+
+    const auto& r_pi = r_model_part.GetProcessInfo();
+    auto p_elem = r_model_part.CreateNewElement("AxisymTotalLagrangianElement2D4N", 1, {1, 2, 3, 4}, p_prop);
+    p_elem->Initialize(r_pi);
+
+    const std::vector<double> displacements{0.01, 0.02, -0.013, 0.017, 0.021, -0.008, -0.004, 0.012};
+    // Calculated outside of Kratos, integrating the virtual work in the original configuration
+    const std::vector<double> reference_rhs{-76432.50826, -83723.99459, 134747.6798, -143242.9997, -46807.5702, 158160.6666, 27064.77923, 68806.32767};
+
+    for (const std::size_t number_of_steps : {1, 2}) {
+        for (auto& r_node : r_model_part.Nodes()) {
+            noalias(r_node.FastGetSolutionStepValue(DISPLACEMENT)) = ZeroVector(3);
+        }
+        for (std::size_t step = 1; step <= number_of_steps; ++step) {
+            r_model_part.CloneTimeStep(r_pi[TIME] + 1.0);
+            for (auto& r_node : r_model_part.Nodes()) {
+                auto& r_displacement = r_node.FastGetSolutionStepValue(DISPLACEMENT);
+                r_displacement[0] = displacements[2 * (r_node.Id() - 1)] * step / number_of_steps;
+                r_displacement[1] = displacements[2 * (r_node.Id() - 1) + 1] * step / number_of_steps;
+                noalias(r_node.Coordinates()) = r_node.GetInitialPosition() + r_displacement;
+            }
+        }
+
+        Vector rhs;
+        p_elem->CalculateRightHandSide(rhs, r_pi);
+        KRATOS_EXPECT_VECTOR_RELATIVE_NEAR(rhs, reference_rhs, 1.0e-8);
     }
 }
 

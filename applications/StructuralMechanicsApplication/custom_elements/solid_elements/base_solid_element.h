@@ -870,6 +870,22 @@ protected:
         ) const;
 
     /**
+     * @brief Calculation of the hoop component of the geometric stiffness matrix in the axisymmetric case
+     * @param rLeftHandSideMatrix The local LHS of the element
+     * @param rN The shape functions
+     * @param HoopStress The hoop component of the stress
+     * @param Radius The radius in the configuration of the stress
+     * @param IntegrationWeight The integration weight of the corresponding Gauss point
+     */
+    void CalculateAndAddHoopKg(
+        MatrixType& rLeftHandSideMatrix,
+        const Vector& rN,
+        const double HoopStress,
+        const double Radius,
+        const double IntegrationWeight
+        ) const;
+
+    /**
      * @brief Calculation of the RHS
      * @param rRightHandSideVector The local component of the RHS due to external forces
      * @param rThisKinematicVariables The kinematic variables like shape functions

@@ -1839,6 +1839,26 @@ void BaseSolidElement::CalculateAndAddKg(
 /***********************************************************************************/
 /***********************************************************************************/
 
+void BaseSolidElement::CalculateAndAddHoopKg(
+    MatrixType& rLeftHandSideMatrix,
+    const Vector& rN,
+    const double HoopStress,
+    const double Radius,
+    const double IntegrationWeight
+    ) const
+{
+    const SizeType dimension = GetGeometry().WorkingSpaceDimension();
+    const double factor = IntegrationWeight * HoopStress / (Radius * Radius);
+    for (IndexType i = 0; i < rN.size(); ++i) {
+        for (IndexType j = 0; j < rN.size(); ++j) {
+            rLeftHandSideMatrix(i * dimension, j * dimension) += factor * rN[i] * rN[j];
+        }
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 void BaseSolidElement::CalculateAndAddResidualVector(
     VectorType& rRightHandSideVector,
     const KinematicVariables& rThisKinematicVariables,
