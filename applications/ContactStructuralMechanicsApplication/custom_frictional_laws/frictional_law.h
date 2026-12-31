@@ -106,6 +106,7 @@ public:
         double NormalPressure = 0.0;                             /// The normal pressure (negative in compression)
         double SlipNorm = 0.0;                                   /// The norm of the weighted slip
         array_1d<double, 3> WeightedSlip = ZeroVector(3);        /// The weighted slip
+        double Weight = 1.0;                                     /// The weight of the slip. The slip (length) is WeightedSlip/Weight. It is constant during the step
 
         // Output
         double Threshold = 0.0;                                  /// The maximum admissible tangential traction
@@ -183,6 +184,14 @@ public:
      * @param rValues The data of the node, both input and output
      */
     virtual void CalculateThreshold(Values& rValues) const;
+
+    /**
+     * @brief This method computes the threshold that the trial traction must exceed in order to slip
+     * @details A node in stick has no slip, so it is the threshold without slip. If the threshold decreases with the slip it is the current one. Without dependence on the slip both are equal
+     * @param rValues The data of the node, with the threshold already computed
+     * @return The threshold of the stick state
+     */
+    double CalculateStickThreshold(const Values& rValues) const;
 
     /**
      * @brief This method tells if the node cannot transfer any tangential traction, whatever its pressure and its slip
@@ -317,6 +326,24 @@ protected:
         const Properties* pProperties,
         const ProcessInfo& rCurrentProcessInfo
         );
+
+    /**
+     * @brief This method returns the state of a node, from the historical database if it is there
+     * @param rVariable The variable of the state
+     * @param rNode The node
+     * @return The value, zero if it is not defined yet
+     */
+    static double GetState(
+        const Variable<double>& rVariable,
+        const Node& rNode
+        );
+
+    /**
+     * @brief This method returns the time step, for the laws which depend on the slip velocity
+     * @param rCurrentProcessInfo The current instance of the process info
+     * @return DELTA_TIME, there is an error if it is not positive
+     */
+    static double GetTimeStep(const ProcessInfo& rCurrentProcessInfo);
 
     /**
      * @brief This method throws an error if a parameter is not valid, looking for it in the properties and then in the process info

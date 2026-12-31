@@ -50,6 +50,12 @@
 #include "custom_frictional_laws/smooth_capped_coulomb_frictional_law.h"
 #include "custom_frictional_laws/power_law_frictional_law.h"
 #include "custom_frictional_laws/wanheim_bay_frictional_law.h"
+#include "custom_frictional_laws/static_dynamic_coulomb_frictional_law.h"
+#include "custom_frictional_laws/slip_weakening_frictional_law.h"
+#include "custom_frictional_laws/stribeck_frictional_law.h"
+#include "custom_frictional_laws/rate_and_state_frictional_law.h"
+#include "custom_frictional_laws/wear_coulomb_frictional_law.h"
+#include "custom_frictional_laws/thermal_coulomb_frictional_law.h"
 
 namespace Kratos
 {
@@ -307,6 +313,12 @@ private:
     const SmoothCappedCoulombFrictionalLaw mSmoothCappedCoulombFrictionalLaw;
     const PowerLawFrictionalLaw mPowerLawFrictionalLaw;
     const WanheimBayFrictionalLaw mWanheimBayFrictionalLaw;
+    const StaticDynamicCoulombFrictionalLaw mStaticDynamicCoulombFrictionalLaw;
+    const SlipWeakeningFrictionalLaw mSlipWeakeningFrictionalLaw;
+    const StribeckFrictionalLaw mStribeckFrictionalLaw;
+    const RateAndStateFrictionalLaw mRateAndStateFrictionalLaw;
+    const WearCoulombFrictionalLaw mWearCoulombFrictionalLaw;
+    const ThermalCoulombFrictionalLaw mThermalCoulombFrictionalLaw;
 
     ///@}
     ///@name Private Operators

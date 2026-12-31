@@ -260,6 +260,27 @@ public:
         GeometryPointerType pMasterGeom
         ) const override;
 
+    using BaseType::Calculate;
+
+    /**
+     * @brief This method returns the weight of the slip in the slave nodes (SLIP_WEIGHTS), considered by the active set
+     * @param rVariable The variable to compute
+     * @param rOutput The weights
+     * @param rCurrentProcessInfo The current process information
+     */
+    void Calculate(
+        const Variable<Vector>& rVariable,
+        Vector& rOutput,
+        const ProcessInfo& rCurrentProcessInfo
+        ) override
+    {
+        if (rVariable == SLIP_WEIGHTS) {
+            rOutput = FrictionalThresholdUtilities<TDim, TNumNodes, TNumNodesMaster>::CalculateSlipWeights(this->GetParentGeometry(), mPreviousMortarOperators);
+        } else {
+            BaseType::Calculate(rVariable, rOutput, rCurrentProcessInfo);
+        }
+    }
+
     /**
      * @brief This is called during the assembling process in order
      * to calculate the condition contribution in explicit calculation.
@@ -464,7 +485,7 @@ protected:
         ) const
     {
         const bool is_objective_slip = IsObjectiveSlip(rMortarConditionMatrices, mPreviousMortarOperators, rCurrentProcessInfo);
-        return FrictionalThresholdUtilities<TDim, TNumNodes, TNumNodesMaster>::template CalculateThreshold<true>(this->GetParentGeometry(), this->GetProperties(), rCurrentProcessInfo, rMortarConditionMatrices, mPreviousMortarOperators, rDerivativeData, is_objective_slip);
+        return FrictionalThresholdUtilities<TDim, TNumNodes, TNumNodesMaster>::template CalculateThreshold<true>(this->GetParentGeometry(), this->GetPairedGeometry(), this->GetProperties(), rCurrentProcessInfo, rMortarConditionMatrices, mPreviousMortarOperators, rDerivativeData, is_objective_slip);
     }
 
     /**

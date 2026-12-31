@@ -26,6 +26,12 @@
 #include "custom_frictional_laws/smooth_capped_coulomb_frictional_law.h"
 #include "custom_frictional_laws/power_law_frictional_law.h"
 #include "custom_frictional_laws/wanheim_bay_frictional_law.h"
+#include "custom_frictional_laws/static_dynamic_coulomb_frictional_law.h"
+#include "custom_frictional_laws/slip_weakening_frictional_law.h"
+#include "custom_frictional_laws/stribeck_frictional_law.h"
+#include "custom_frictional_laws/rate_and_state_frictional_law.h"
+#include "custom_frictional_laws/wear_coulomb_frictional_law.h"
+#include "custom_frictional_laws/thermal_coulomb_frictional_law.h"
 
 namespace Kratos::Python
 {
@@ -68,6 +74,24 @@ void  AddCustomFrictionalLawsToPython(pybind11::module& m)
     .def(py::init<>())
     ;
     py::class_<WanheimBayFrictionalLaw, typename WanheimBayFrictionalLaw::Pointer, FrictionalLaw>(m, "WanheimBayFrictionalLaw")
+    .def(py::init<>())
+    ;
+    py::class_<StaticDynamicCoulombFrictionalLaw, typename StaticDynamicCoulombFrictionalLaw::Pointer, FrictionalLaw>(m, "StaticDynamicCoulombFrictionalLaw")
+    .def(py::init<>())
+    ;
+    py::class_<SlipWeakeningFrictionalLaw, typename SlipWeakeningFrictionalLaw::Pointer, FrictionalLaw>(m, "SlipWeakeningFrictionalLaw")
+    .def(py::init<>())
+    ;
+    py::class_<StribeckFrictionalLaw, typename StribeckFrictionalLaw::Pointer, FrictionalLaw>(m, "StribeckFrictionalLaw")
+    .def(py::init<>())
+    ;
+    py::class_<RateAndStateFrictionalLaw, typename RateAndStateFrictionalLaw::Pointer, FrictionalLaw>(m, "RateAndStateFrictionalLaw")
+    .def(py::init<>())
+    ;
+    py::class_<WearCoulombFrictionalLaw, typename WearCoulombFrictionalLaw::Pointer, FrictionalLaw>(m, "WearCoulombFrictionalLaw")
+    .def(py::init<>())
+    ;
+    py::class_<ThermalCoulombFrictionalLaw, typename ThermalCoulombFrictionalLaw::Pointer, FrictionalLaw>(m, "ThermalCoulombFrictionalLaw")
     .def(py::init<>())
     ;
 

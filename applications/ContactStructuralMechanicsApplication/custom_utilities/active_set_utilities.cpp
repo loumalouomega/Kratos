@@ -29,43 +29,57 @@ namespace ActiveSetUtilities
 {
 namespace
 {
-/**
- * @brief This method counts the paired conditions which contribute to the weighted gap and slip of each slave node
- * @param rModelPart The model part containing the ComputingContact submodelpart
- * @return The number of conditions, for each Id of node
- */
-std::unordered_map<IndexType, SizeType> CountContributions(const ModelPart& rModelPart)
+/// The paired conditions which contribute to the weighted gap and slip of a slave node
+struct NodalContributions
 {
-    std::unordered_map<IndexType, SizeType> number_of_contributions;
+    double Number = 0.0; /// The number of conditions
+    double Weight = 0.0; /// The sum of the weights of the slip
+};
+
+/**
+ * @brief This method adds the paired conditions which contribute to the weighted gap and slip of each slave node
+ * @param rModelPart The model part containing the ComputingContact submodelpart
+ * @return The contributions, for each Id of node
+ */
+std::unordered_map<IndexType, NodalContributions> CountContributions(ModelPart& rModelPart)
+{
+    std::unordered_map<IndexType, NodalContributions> contributions;
     if (rModelPart.HasSubModelPart("ComputingContact")) {
-        for (const auto& r_cond : rModelPart.GetSubModelPart("ComputingContact").Conditions()) {
+        const ProcessInfo& r_process_info = rModelPart.GetProcessInfo();
+        Vector weights;
+        for (auto& r_cond : rModelPart.GetSubModelPart("ComputingContact").Conditions()) {
             const auto& r_geometry = r_cond.GetGeometry();
             if (r_cond.IsNot(ISOLATED) && r_geometry.NumberOfGeometryParts() > 0) { // The conditions without integration area are set as ISOLATED
-                for (const auto& r_node : r_geometry.GetGeometryPart(0)) {
-                    ++number_of_contributions[r_node.Id()];
+                const auto& r_slave_geometry = r_geometry.GetGeometryPart(0);
+                weights = ScalarVector(r_slave_geometry.size(), 1.0); // Only the frictional conditions compute it
+                r_cond.Calculate(SLIP_WEIGHTS, weights, r_process_info);
+                for (IndexType i_node = 0; i_node < r_slave_geometry.size(); ++i_node) {
+                    auto& r_contributions = contributions[r_slave_geometry[i_node].Id()];
+                    r_contributions.Number += 1.0;
+                    r_contributions.Weight += weights[i_node];
                 }
             }
         }
     }
-    return number_of_contributions;
+    return contributions;
 }
 
 /***********************************************************************************/
 /***********************************************************************************/
 
 /**
- * @brief This method returns the number of contributions of a node, at least one
- * @param rNumberOfContributions The number of conditions, for each Id of node
+ * @brief This method returns the contributions of a node, at least one with unitary weight
+ * @param rContributions The contributions, for each Id of node
  * @param rNode The node
- * @return The number of contributions, as a factor
+ * @return The contributions of the node
  */
-double GetNumberOfContributions(
-    const std::unordered_map<IndexType, SizeType>& rNumberOfContributions,
+NodalContributions GetNodalContributions(
+    const std::unordered_map<IndexType, NodalContributions>& rContributions,
     const Node& rNode
     )
 {
-    const auto it_find = rNumberOfContributions.find(rNode.Id());
-    return it_find != rNumberOfContributions.end() ? static_cast<double>(it_find->second) : 1.0;
+    const auto it_find = rContributions.find(rNode.Id());
+    return it_find != rContributions.end() ? it_find->second : NodalContributions{1.0, 1.0};
 }
 
 /***********************************************************************************/
@@ -76,22 +90,50 @@ double GetNumberOfContributions(
  * @param rNode The node
  * @param rCurrentProcessInfo The current process info
  * @param NormalPressure The normal pressure, as a traction
- * @param Contributions The number of conditions contributing to the weighted slip of the node
+ * @param rContributions The conditions contributing to the weighted slip of the node
  * @return The data of the node, with the threshold computed
  */
 FrictionalLaw::Values EvaluateFrictionalLaw(
     const Node& rNode,
     const ProcessInfo& rCurrentProcessInfo,
     const double NormalPressure,
-    const double Contributions
+    const NodalContributions& rContributions
     )
 {
     FrictionalLaw::Values values(rNode, nullptr, rCurrentProcessInfo);
     values.NormalPressure = NormalPressure;
-    noalias(values.WeightedSlip) = rNode.FastGetSolutionStepValue(WEIGHTED_SLIP)/Contributions;
+    noalias(values.WeightedSlip) = rNode.FastGetSolutionStepValue(WEIGHTED_SLIP)/rContributions.Number;
     values.SlipNorm = norm_2(values.WeightedSlip);
+    values.Weight = rContributions.Weight/rContributions.Number;
     FrictionalLaw::GetLaw(rNode).CalculateThreshold(values);
     return values;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+/**
+ * @brief This method updates the state of a node with its frictional law
+ * @param rNode The node
+ * @param rCurrentProcessInfo The current process info
+ * @param NormalPressure The normal pressure, as a traction
+ * @param rContributions The conditions contributing to the weighted slip of the node
+ */
+void FinalizeFrictionalLaw(
+    Node& rNode,
+    const ProcessInfo& rCurrentProcessInfo,
+    const double NormalPressure,
+    const NodalContributions& rContributions
+    )
+{
+    auto values = EvaluateFrictionalLaw(rNode, rCurrentProcessInfo, NormalPressure, rContributions);
+    const auto& r_law = FrictionalLaw::GetLaw(rNode);
+    if (rNode.IsNot(SLIP)) { // The penalty conditions have a small slip in stick, which is not a real one
+        values.WeightedSlip = ZeroVector(3);
+        values.SlipNorm = 0.0;
+        r_law.CalculateThreshold(values);
+    }
+    r_law.FinalizeNodeState(rNode, values);
 }
 } // namespace
 
@@ -167,7 +209,7 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
         auto& r_nodes_array = rModelPart.GetSubModelPart("Contact").Nodes();
 
         // The frictional law is evaluated with the averages of the contributions of the paired conditions
-        const auto number_of_contributions = CountContributions(rModelPart);
+        const auto nodal_contributions = CountContributions(rModelPart);
 
         block_for_each(r_nodes_array, [&](Node& rNode) {
             if (rNode.Is(SLAVE)) {
@@ -187,8 +229,10 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
                     const array_1d<double, 3>& r_gt = rNode.FastGetSolutionStepValue(WEIGHTED_SLIP);
 
                     // The threshold of the frictional law. The node accumulates the pressure and slip of its conditions, so it is the sum of the thresholds of the conditions
-                    const double contributions = GetNumberOfContributions(number_of_contributions, rNode);
-                    const double threshold = contributions * EvaluateFrictionalLaw(rNode, r_process_info, augmented_normal_pressure/contributions, contributions).Threshold;
+                    const auto contributions = GetNodalContributions(nodal_contributions, rNode);
+                    const auto law_values = EvaluateFrictionalLaw(rNode, r_process_info, augmented_normal_pressure/contributions.Number, contributions);
+                    const double threshold = contributions.Number * law_values.Threshold;
+                    const double stick_threshold = contributions.Number * FrictionalLaw::GetLaw(rNode).CalculateStickThreshold(law_values);
 
 //                     // BEGIN Adding debugging value of TANGENT_SLIP
 //                     rNode.SetValue(TANGENT_SLIP, r_gt/rNode.GetValue(NODAL_AREA));
@@ -212,7 +256,7 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
 //                     // END Adding debugging value of TANGENTIAL_CONTACT_STRESS
 
                     // Check for the slip/stick state
-                    if (augmented_tangent_pressure <= threshold) { // STICK CASE // TODO: Check the <=
+                    if (augmented_tangent_pressure <= stick_threshold) { // STICK CASE // TODO: Check the <=
 //                         KRATOS_WARNING_IF("ComputePenaltyFrictionalActiveSet", norm_2(r_gt) > Tolerance) << "In case of stick should be zero, if not this means that is not properly working. Node ID: " << rNode.Id() << std::endl;
 //                         noalias(rNode.FastGetSolutionStepValue(WEIGHTED_SLIP)) = zero_array; // NOTE: In case of stick should be zero, if not this means that is not properly working
                         KRATOS_WARNING_IF("ComputePenaltyFrictionalActiveSet", PureSlip && EchoLevel > 0) << "This node is supposed to be on STICK state. Currently working on pure slip. Node ID: " << rNode.Id() << "\tTangent pressure: " << augmented_tangent_pressure << "\tThreshold: " << threshold << std::endl;
@@ -375,7 +419,7 @@ array_1d<std::size_t, 2> ComputeALMFrictionalActiveSet(
         auto& r_nodes_array = rModelPart.GetSubModelPart("Contact").Nodes();
 
         // The frictional law is evaluated with the averages of the contributions of the paired conditions
-        const auto number_of_contributions = CountContributions(rModelPart);
+        const auto nodal_contributions = CountContributions(rModelPart);
 
         block_for_each(r_nodes_array, [&](Node& rNode) {
             if (rNode.Is(SLAVE)) {
@@ -395,8 +439,10 @@ array_1d<std::size_t, 2> ComputeALMFrictionalActiveSet(
                     const array_1d<double, 3>& r_gt = rNode.FastGetSolutionStepValue(WEIGHTED_SLIP);
 
                     // The threshold of the frictional law
-                    const double contributions = GetNumberOfContributions(number_of_contributions, rNode);
-                    const double threshold = EvaluateFrictionalLaw(rNode, r_process_info, augmented_normal_pressure, contributions).Threshold;
+                    const auto contributions = GetNodalContributions(nodal_contributions, rNode);
+                    const auto law_values = EvaluateFrictionalLaw(rNode, r_process_info, augmented_normal_pressure, contributions);
+                    const double threshold = law_values.Threshold;
+                    const double stick_threshold = FrictionalLaw::GetLaw(rNode).CalculateStickThreshold(law_values);
 
                     // Computing the augmented tangent pressure
                     const array_1d<double, 3> tangent_lagrange_multiplier = r_lagrange_multiplier - normal_lagrange_multiplier * r_nodal_normal;
@@ -415,7 +461,7 @@ array_1d<std::size_t, 2> ComputeALMFrictionalActiveSet(
 
                     // Check for the slip/stick state
                     const double threshold_value = is_slip ? 1.0 - slip_threshold : 1.0;
-                    const bool slip_check = augmented_tangent_pressure/threshold > threshold_value ? true : false;
+                    const bool slip_check = augmented_tangent_pressure/stick_threshold > threshold_value ? true : false;
                     if (!slip_check) { // STICK CASE
 //                     if (augmented_tangent_pressure <= threshold) { // STICK CASE // TODO: Check the <=
 //                             KRATOS_WARNING_IF("ComputeALMFrictionalActiveSet", norm_2(r_gt) > Tolerance) << "In case of stick should be zero, if not this means that is not properly working. Node ID: " << rNode.Id() << std::endl;
@@ -460,14 +506,14 @@ void FinalizePenaltyFrictionalLaws(ModelPart& rModelPart)
 {
     const ProcessInfo& r_process_info = rModelPart.GetProcessInfo();
     const double common_epsilon = r_process_info[INITIAL_PENALTY];
-    const auto number_of_contributions = CountContributions(rModelPart);
+    const auto nodal_contributions = CountContributions(rModelPart);
 
     block_for_each(rModelPart.GetSubModelPart("Contact").Nodes(), [&](Node& rNode) {
         if (rNode.Is(SLAVE) && rNode.Is(ACTIVE)) {
             const double epsilon = rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_epsilon;
-            const double contributions = GetNumberOfContributions(number_of_contributions, rNode);
-            const double normal_pressure = epsilon * rNode.FastGetSolutionStepValue(WEIGHTED_GAP)/contributions;
-            FrictionalLaw::GetLaw(rNode).FinalizeNodeState(rNode, EvaluateFrictionalLaw(rNode, r_process_info, normal_pressure, contributions));
+            const auto contributions = GetNodalContributions(nodal_contributions, rNode);
+            const double normal_pressure = epsilon * rNode.FastGetSolutionStepValue(WEIGHTED_GAP)/contributions.Number;
+            FinalizeFrictionalLaw(rNode, r_process_info, normal_pressure, contributions);
         }
     });
 }
@@ -480,14 +526,14 @@ void FinalizeALMFrictionalLaws(ModelPart& rModelPart)
     const ProcessInfo& r_process_info = rModelPart.GetProcessInfo();
     const double common_epsilon = r_process_info[INITIAL_PENALTY];
     const double scale_factor = r_process_info[SCALE_FACTOR];
-    const auto number_of_contributions = CountContributions(rModelPart);
+    const auto nodal_contributions = CountContributions(rModelPart);
 
     block_for_each(rModelPart.GetSubModelPart("Contact").Nodes(), [&](Node& rNode) {
         if (rNode.Is(SLAVE) && rNode.Is(ACTIVE)) {
             const double epsilon = rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_epsilon;
             const double normal_lagrange_multiplier = inner_prod(rNode.FastGetSolutionStepValue(NORMAL), rNode.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER));
             const double normal_pressure = scale_factor * normal_lagrange_multiplier + epsilon * rNode.FastGetSolutionStepValue(WEIGHTED_GAP);
-            FrictionalLaw::GetLaw(rNode).FinalizeNodeState(rNode, EvaluateFrictionalLaw(rNode, r_process_info, normal_pressure, GetNumberOfContributions(number_of_contributions, rNode)));
+            FinalizeFrictionalLaw(rNode, r_process_info, normal_pressure, GetNodalContributions(nodal_contributions, rNode));
         }
     });
 }

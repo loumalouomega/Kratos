@@ -156,6 +156,7 @@ KRATOS_TEST_CASE_IN_SUITE(FrictionalLawFinalizeNodeState, KratosContactStructura
         ModelPart& r_model_part = CreateContactModelPart(current_model, Kratos::make_shared<SlipWeakeningTestFrictionalLaw>());
 
         for (auto& r_node : r_model_part.Nodes()) {
+            r_node.Set(SLIP);
             r_node.SetValue(FRICTION_COEFFICIENT, 0.5);
             r_node.SetValue(TEMPERATURE, 0.0);
             r_node.FastGetSolutionStepValue(WEIGHTED_GAP) = -0.02;
@@ -184,6 +185,11 @@ KRATOS_TEST_CASE_IN_SUITE(FrictionalLawFinalizeNodeState, KratosContactStructura
         const double pressure = is_alm ? -3.0 * ScaleFactor - 0.02 * Penalty : -0.02 * Penalty;
         KRATOS_EXPECT_NEAR(r_model_part.GetNode(1).GetValue(PRESSURE), threshold(pressure, 0.2), 1.0e-12);
         KRATOS_EXPECT_NEAR(r_model_part.GetNode(2).GetValue(PRESSURE), threshold(is_alm ? pressure : 0.5 * pressure, 0.1), 1.0e-12);
+
+        // The slip of a node in stick is not considered
+        r_model_part.GetNode(1).Set(SLIP, false);
+        criteria.FinalizeSolutionStep(r_model_part, dof_set, A, Dx, b);
+        KRATOS_EXPECT_NEAR(r_model_part.GetNode(1).GetValue(PRESSURE), threshold(pressure, 0.0), 1.0e-12);
     }
 }
 

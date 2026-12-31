@@ -11,6 +11,12 @@ A frictional law gives the maximum tangential traction (threshold) of a slave no
 | `SmoothCappedCoulombFrictionalLaw` | `SmoothCappedCoulombFrictionalLaw` | $s = \tau_{max}\tanh\left((c - \mu\,p_n)/\tau_{max}\right)$ | the ones of `CappedCoulomb` |
 | `PowerLawFrictionalLaw` | `PowerLawFrictionalLaw` | $s = k\,(-p_n)^n$, linear below $p_0$ | $k$ = `FRICTION_POWER_COEFFICIENT`, $n$ = `FRICTION_POWER_EXPONENT`, $p_0$ = `FRICTION_REFERENCE_PRESSURE` |
 | `WanheimBayFrictionalLaw` | `WanheimBayFrictionalLaw` | proportional to $p_n$ up to a limit, then exponential up to $m\,k$ | $m$ = `FRICTION_FACTOR`, $k$ = `FRICTION_SHEAR_YIELD_STRESS` |
+| `StaticDynamicCoulombFrictionalLaw` | `StaticDynamicCoulombFrictionalLaw` | friction coefficient which decreases with the slip velocity | `STATIC_FRICTION_COEFFICIENT`, `DYNAMIC_FRICTION_COEFFICIENT`, `FRICTION_DECAY_COEFFICIENT` |
+| `SlipWeakeningFrictionalLaw` | `SlipWeakeningFrictionalLaw` | friction coefficient which decreases with the accumulated slip | `STATIC_FRICTION_COEFFICIENT`, `DYNAMIC_FRICTION_COEFFICIENT`, `FRICTION_CRITICAL_SLIP` |
+| `StribeckFrictionalLaw` | `StribeckFrictionalLaw` | Stribeck effect and viscous friction | `STATIC_FRICTION_COEFFICIENT`, `DYNAMIC_FRICTION_COEFFICIENT`, `STRIBECK_VELOCITY`, `VISCOUS_FRICTION_COEFFICIENT` |
+| `RateAndStateFrictionalLaw` | `RateAndStateFrictionalLaw` | regularised Dieterich–Ruina law, with ageing | `FRICTION_COEFFICIENT`, `RATE_STATE_DIRECT_EFFECT`, `RATE_STATE_EVOLUTION_EFFECT`, `REFERENCE_SLIP_VELOCITY`, `FRICTION_CRITICAL_SLIP`, `MINIMUM_SLIP_VELOCITY` |
+| `WearCoulombFrictionalLaw` | `WearCoulombFrictionalLaw` | friction coefficient which changes with the frictional work, and wear depth of Archard as output | `FRICTION_COEFFICIENT`, `WORN_FRICTION_COEFFICIENT`, `FRICTION_CRITICAL_WORK`, `ARCHARD_WEAR_COEFFICIENT` |
+| `ThermalCoulombFrictionalLaw` | `ThermalCoulombFrictionalLaw` | friction coefficient which decreases with the temperature | `FRICTION_COEFFICIENT`, `FRICTION_REFERENCE_TEMPERATURE`, `FRICTION_LIMIT_TEMPERATURE`, `FRICTION_TEMPERATURE_EXPONENT` |
 
 $p_n$ is negative in compression, like in the rest of the application.
 
@@ -29,7 +35,7 @@ The expressions of `WanheimBayFrictionalLaw` are the usual fit of the slip line 
 
 - The law objects are **shared between nodes and threads**, so they have no state. The history of a law must be stored in the nodes (`FinalizeNodeState`).
 - `NormalPressure` and `Threshold` are tractions. In the ALM `NormalPressure` is the augmented pressure $\bar\lambda_n = k\,\lambda_n + \varepsilon\,\tilde{g}_n$ ($k$ = `SCALE_FACTOR`), not the Lagrange multiplier $\lambda_n$, which is scaled by $k$.
-- `WeightedSlip` is the *weighted* slip (length × area) of the step, and `SlipNorm` its norm. A law that depends on the slip must consider it.
+- `WeightedSlip` is the *weighted* slip (length × area) of the step, and `SlipNorm` its norm. The slip as a length is `SlipNorm/Weight`, and the velocity `SlipNorm/(Weight * GetTimeStep(...))`.
 - The parameters are read with `GetParameter`: node, then properties, then process info. The contact processes store in the nodes the average of the properties of their conditions.
 
 ## Selection
@@ -81,4 +87,4 @@ There is no difference if each slave node is paired with only one master face, n
 
 `tests/cpp_tests/frictional_laws/slip_weakening_test_frictional_law.h` is a complete example that depends on the slip and has state.
 
-The theory is in [frictional contact](../../../docs/pages/Applications/Contact_Structural_Mechanics_Application/Theory/Frictional_Contact.md); the implementation reference is [Frictional laws and MPC constraint](https://kratosmultiphysics.github.io/Kratos/pages/Applications/Contact_Structural_Mechanics_Application/Implementation/Frictional_Laws_And_MPC_Constraint.html) ([source](../../../docs/pages/Applications/Contact_Structural_Mechanics_Application/Implementation/Frictional_Laws_And_MPC_Constraint.md)).
+The formulas, sources, one example of settings per law and the limitations are in the [catalogue of frictional laws](../../../docs/pages/Applications/Contact_Structural_Mechanics_Application/Theory/Frictional_Laws.md). The theory is in [frictional contact](../../../docs/pages/Applications/Contact_Structural_Mechanics_Application/Theory/Frictional_Contact.md); the implementation reference is [Frictional laws and MPC constraint](https://kratosmultiphysics.github.io/Kratos/pages/Applications/Contact_Structural_Mechanics_Application/Implementation/Frictional_Laws_And_MPC_Constraint.html) ([source](../../../docs/pages/Applications/Contact_Structural_Mechanics_Application/Implementation/Frictional_Laws_And_MPC_Constraint.md)).

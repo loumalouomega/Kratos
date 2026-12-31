@@ -11,6 +11,7 @@
 //
 
 // System includes
+#include <algorithm>
 
 // External includes
 
@@ -84,6 +85,18 @@ FrictionalLaw::Pointer FrictionalLaw::Clone() const
 void FrictionalLaw::CalculateThreshold(Values& rValues) const
 {
     KRATOS_ERROR << "You are calling to the base class method CalculateThreshold, check your frictional law declaration" << std::endl;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+double FrictionalLaw::CalculateStickThreshold(const Values& rValues) const
+{
+    Values values_without_slip(rValues);
+    values_without_slip.WeightedSlip = ZeroVector(3);
+    values_without_slip.SlipNorm = 0.0;
+    this->CalculateThreshold(values_without_slip);
+    return std::min(rValues.Threshold, values_without_slip.Threshold);
 }
 
 /***********************************************************************************/
@@ -173,6 +186,28 @@ double FrictionalLaw::GetParameter(
     }
 
     return 0.0;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+double FrictionalLaw::GetState(
+    const Variable<double>& rVariable,
+    const Node& rNode
+    )
+{
+    if (rNode.SolutionStepsDataHas(rVariable)) return rNode.FastGetSolutionStepValue(rVariable);
+    return rNode.Has(rVariable) ? rNode.GetValue(rVariable) : 0.0;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+double FrictionalLaw::GetTimeStep(const ProcessInfo& rCurrentProcessInfo)
+{
+    const double delta_time = rCurrentProcessInfo.Has(DELTA_TIME) ? rCurrentProcessInfo.GetValue(DELTA_TIME) : 0.0;
+    KRATOS_ERROR_IF(delta_time < ZeroTolerance) << "The frictional law depends on the slip velocity, but DELTA_TIME is not positive: " << delta_time << std::endl;
+    return delta_time;
 }
 
 /***********************************************************************************/

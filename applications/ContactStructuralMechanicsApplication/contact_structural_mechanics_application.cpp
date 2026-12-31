@@ -183,6 +183,27 @@ void KratosContactStructuralMechanicsApplication::Register()
     KRATOS_REGISTER_VARIABLE( FRICTION_REFERENCE_PRESSURE )                           // The pressure below which the power law of friction is linear
     KRATOS_REGISTER_VARIABLE( FRICTION_FACTOR )                                       // The friction factor, between zero and one
     KRATOS_REGISTER_VARIABLE( FRICTION_SHEAR_YIELD_STRESS )                           // The shear yield stress of the softest solid in contact
+    KRATOS_REGISTER_VARIABLE( STATIC_FRICTION_COEFFICIENT )                           // The friction coefficient without slip
+    KRATOS_REGISTER_VARIABLE( DYNAMIC_FRICTION_COEFFICIENT )                          // The friction coefficient with a big slip or slip velocity
+    KRATOS_REGISTER_VARIABLE( FRICTION_DECAY_COEFFICIENT )                            // The decay of the friction coefficient with the slip velocity
+    KRATOS_REGISTER_VARIABLE( FRICTION_CRITICAL_SLIP )                                // The slip needed to change the friction coefficient
+    KRATOS_REGISTER_VARIABLE( STRIBECK_VELOCITY )                                     // The velocity of the Stribeck effect
+    KRATOS_REGISTER_VARIABLE( VISCOUS_FRICTION_COEFFICIENT )                          // The increment of the friction coefficient by unit of slip velocity
+    KRATOS_REGISTER_VARIABLE( RATE_STATE_DIRECT_EFFECT )                              // The coefficient of the direct effect (a) of the rate and state law
+    KRATOS_REGISTER_VARIABLE( RATE_STATE_EVOLUTION_EFFECT )                           // The coefficient of the evolution effect (b) of the rate and state law
+    KRATOS_REGISTER_VARIABLE( REFERENCE_SLIP_VELOCITY )                               // The slip velocity corresponding to the reference friction coefficient
+    KRATOS_REGISTER_VARIABLE( MINIMUM_SLIP_VELOCITY )                                 // The slip velocity which regularises the rate and state law
+    KRATOS_REGISTER_VARIABLE( WORN_FRICTION_COEFFICIENT )                             // The friction coefficient of the worn surface
+    KRATOS_REGISTER_VARIABLE( FRICTION_CRITICAL_WORK )                                // The frictional work by unit of area needed to wear the surface
+    KRATOS_REGISTER_VARIABLE( ARCHARD_WEAR_COEFFICIENT )                              // The wear depth by unit of pressure and slip
+    KRATOS_REGISTER_VARIABLE( FRICTION_REFERENCE_TEMPERATURE )                        // The temperature below which the friction coefficient is constant
+    KRATOS_REGISTER_VARIABLE( FRICTION_LIMIT_TEMPERATURE )                            // The temperature without friction
+    KRATOS_REGISTER_VARIABLE( FRICTION_TEMPERATURE_EXPONENT )                         // The exponent of the thermal softening of the friction
+    KRATOS_REGISTER_VARIABLE( ACCUMULATED_SLIP )                                      // The slip accumulated by the node
+    KRATOS_REGISTER_VARIABLE( RATE_STATE_VARIABLE )                                   // The state (time) of the rate and state law
+    KRATOS_REGISTER_VARIABLE( FRICTIONAL_WORK )                                       // The frictional work by unit of area
+    KRATOS_REGISTER_VARIABLE( WEAR_DEPTH )                                            // The wear depth, which does not modify the geometry
+    KRATOS_REGISTER_VARIABLE( SLIP_WEIGHTS )                                          // The weights of the slip in the slave nodes of a condition
 
     /* Geometric tolerances */
     KRATOS_REGISTER_VARIABLE( INTEGRATION_OVER_TOTAL_AREA_TOLERANCE )                 // The factor multiplying the problem length in mortar contact conditions to consider the integration over total area
@@ -277,6 +298,12 @@ void KratosContactStructuralMechanicsApplication::Register()
     KRATOS_REGISTER_FRICTIONAL_LAW("SmoothCappedCoulombFrictionalLaw", mSmoothCappedCoulombFrictionalLaw);
     KRATOS_REGISTER_FRICTIONAL_LAW("PowerLawFrictionalLaw", mPowerLawFrictionalLaw);
     KRATOS_REGISTER_FRICTIONAL_LAW("WanheimBayFrictionalLaw", mWanheimBayFrictionalLaw);
+    KRATOS_REGISTER_FRICTIONAL_LAW("StaticDynamicCoulombFrictionalLaw", mStaticDynamicCoulombFrictionalLaw);
+    KRATOS_REGISTER_FRICTIONAL_LAW("SlipWeakeningFrictionalLaw", mSlipWeakeningFrictionalLaw);
+    KRATOS_REGISTER_FRICTIONAL_LAW("StribeckFrictionalLaw", mStribeckFrictionalLaw);
+    KRATOS_REGISTER_FRICTIONAL_LAW("RateAndStateFrictionalLaw", mRateAndStateFrictionalLaw);
+    KRATOS_REGISTER_FRICTIONAL_LAW("WearCoulombFrictionalLaw", mWearCoulombFrictionalLaw);
+    KRATOS_REGISTER_FRICTIONAL_LAW("ThermalCoulombFrictionalLaw", mThermalCoulombFrictionalLaw);
 }
 
 /***********************************************************************************/

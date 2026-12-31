@@ -75,6 +75,27 @@ KRATOS_CREATE_VARIABLE( double, FRICTION_POWER_EXPONENT )                       
 KRATOS_CREATE_VARIABLE( double, FRICTION_REFERENCE_PRESSURE )                     // The pressure below which the power law of friction is linear
 KRATOS_CREATE_VARIABLE( double, FRICTION_FACTOR )                                 // The friction factor, between zero and one
 KRATOS_CREATE_VARIABLE( double, FRICTION_SHEAR_YIELD_STRESS )                     // The shear yield stress of the softest solid in contact
+KRATOS_CREATE_VARIABLE( double, STATIC_FRICTION_COEFFICIENT )                     // The friction coefficient without slip
+KRATOS_CREATE_VARIABLE( double, DYNAMIC_FRICTION_COEFFICIENT )                    // The friction coefficient with a big slip or slip velocity
+KRATOS_CREATE_VARIABLE( double, FRICTION_DECAY_COEFFICIENT )                      // The decay of the friction coefficient with the slip velocity
+KRATOS_CREATE_VARIABLE( double, FRICTION_CRITICAL_SLIP )                          // The slip needed to change the friction coefficient
+KRATOS_CREATE_VARIABLE( double, STRIBECK_VELOCITY )                               // The velocity of the Stribeck effect
+KRATOS_CREATE_VARIABLE( double, VISCOUS_FRICTION_COEFFICIENT )                    // The increment of the friction coefficient by unit of slip velocity
+KRATOS_CREATE_VARIABLE( double, RATE_STATE_DIRECT_EFFECT )                        // The coefficient of the direct effect (a) of the rate and state law
+KRATOS_CREATE_VARIABLE( double, RATE_STATE_EVOLUTION_EFFECT )                     // The coefficient of the evolution effect (b) of the rate and state law
+KRATOS_CREATE_VARIABLE( double, REFERENCE_SLIP_VELOCITY )                         // The slip velocity corresponding to the reference friction coefficient
+KRATOS_CREATE_VARIABLE( double, MINIMUM_SLIP_VELOCITY )                           // The slip velocity which regularises the rate and state law
+KRATOS_CREATE_VARIABLE( double, WORN_FRICTION_COEFFICIENT )                       // The friction coefficient of the worn surface
+KRATOS_CREATE_VARIABLE( double, FRICTION_CRITICAL_WORK )                          // The frictional work by unit of area needed to wear the surface
+KRATOS_CREATE_VARIABLE( double, ARCHARD_WEAR_COEFFICIENT )                        // The wear depth by unit of pressure and slip
+KRATOS_CREATE_VARIABLE( double, FRICTION_REFERENCE_TEMPERATURE )                  // The temperature below which the friction coefficient is constant
+KRATOS_CREATE_VARIABLE( double, FRICTION_LIMIT_TEMPERATURE )                      // The temperature without friction
+KRATOS_CREATE_VARIABLE( double, FRICTION_TEMPERATURE_EXPONENT )                   // The exponent of the thermal softening of the friction
+KRATOS_CREATE_VARIABLE( double, ACCUMULATED_SLIP )                                // The slip accumulated by the node
+KRATOS_CREATE_VARIABLE( double, RATE_STATE_VARIABLE )                             // The state (time) of the rate and state law
+KRATOS_CREATE_VARIABLE( double, FRICTIONAL_WORK )                                 // The frictional work by unit of area
+KRATOS_CREATE_VARIABLE( double, WEAR_DEPTH )                                      // The wear depth, which does not modify the geometry
+KRATOS_CREATE_VARIABLE( Vector, SLIP_WEIGHTS )                                    // The weights of the slip in the slave nodes of a condition
 
 // Geometric tolerances
 KRATOS_CREATE_VARIABLE( double, INTEGRATION_OVER_TOTAL_AREA_TOLERANCE )           // The factor multiplying the problem length in mortar contact conditions to consider the integration over total area

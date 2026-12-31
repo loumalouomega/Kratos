@@ -14,12 +14,14 @@ This page groups two small but self-contained parts of the application. The firs
 
 ### Hierarchy and interface
 
-`FrictionalLaw` (`frictional_law.{h,cpp}`) is the base class, not templated. `CoulombFrictionalLaw`, `TrescaFrictionalLaw` and `CappedCoulombFrictionalLaw` derive from it. They are registered in `KratosComponents` (and in the serializer and the registry) with `KRATOS_REGISTER_FRICTIONAL_LAW`, so they can be found by name.
+`FrictionalLaw` (`frictional_law.{h,cpp}`) is the base class, not templated. `CoulombFrictionalLaw`, `TrescaFrictionalLaw`, `CappedCoulombFrictionalLaw` and the other laws of the [catalogue](../Theory/Frictional_Laws.html) derive from it. They are registered in `KratosComponents` (and in the serializer and the registry) with `KRATOS_REGISTER_FRICTIONAL_LAW`, so they can be found by name.
 
 | Method | Behavior |
 |---|---|
 | `Clone()` | Copy of the law |
 | `CalculateThreshold(Values&)` | Computes the threshold $$s$$, $$\partial s/\partial p_n$$ and $$\partial s/\partial\Vert\tilde{\mathbf{u}}_\tau\Vert$$ from the normal pressure (negative in compression) and the weighted slip |
+| `CalculateStickThreshold(const Values&)` | Not virtual. The threshold used to decide if a node is in stick: the minimum of the one without slip and the current one, equal in the laws which do not depend on the slip |
+| `GetParameterVariables()` | The variables of the parameters, transferred by the contact processes |
 | `IsFrictionless(...)` | If the threshold is always zero, and then the node is always in slip |
 | `FinalizeNodeState(Node&, const Values&)` | State update, once per active slave node and step |
 | `Check(...)` | Checks the parameters |
@@ -58,15 +60,15 @@ where the derivatives of $$\mathscr{F}$$ and the slip direction (zero without sl
 
 ### Selection
 
-The key `frictional_law` of the contact processes accepts the registered name or the name without the suffix (`"Coulomb"`, `"Tresca"`, `"CappedCoulomb"`). The process assigns the law and its parameters (`friction_coefficients`, `tresca_thresholds`, `friction_cohesions`) to the properties of each pair, unless they are already defined there. `ALMFastInit` transfers them to the nodes: the parameters are averaged between the conditions of the node, and the law must be unique.
+The key `frictional_law` of the contact processes accepts the registered name or the name without the suffix (`"Coulomb"`, `"Tresca"`, `"SlipWeakening"`, …). The process assigns the law and its parameters (`frictional_law_parameters`, `friction_coefficients`, `tresca_thresholds`, `friction_cohesions`) to the properties of each pair, unless they are already defined there. `ALMFastInit` transfers them to the nodes: the parameters are averaged between the conditions of the node, and the law must be unique.
 
 ### Python
 
-`CoulombFrictionalLaw`, `TrescaFrictionalLaw`, `CappedCoulombFrictionalLaw`, `HasFrictionalLaw(name)`, `CreateFrictionalLaw(name)` and the variable `FRICTIONAL_LAW`, that can be assigned to `Properties`. The names with suffix of the previous templated classes (`CoulombFrictionalLaw2D2N`, `TrescaFrictionalLaw3D4NNV`, …) are aliases.
+The classes of the laws, `HasFrictionalLaw(name)`, `CreateFrictionalLaw(name)` and the variable `FRICTIONAL_LAW`, that can be assigned to `Properties`. The names with suffix of the previous templated classes (`CoulombFrictionalLaw2D2N`, `TrescaFrictionalLaw3D4NNV`, …) are aliases.
 
 ### Limitations
 
-- The slip is the weighted one (length × area).
+- `WeightedSlip` and `SlipNorm` are weighted (length × area). A slip opposite to the trial traction, which only appears in the iterations, is taken as zero. The slip as a length is `SlipNorm/Weight`, where the weight is the row sum of the mortar operator of the previous step, constant within the step.
 - In the penalty formulation with non-matching meshes the contributions of the conditions of a node are different, so the stick/slip check of a law which is not proportional to the pressure is approximate.
 - The operators of the axisymmetric conditions include the factor $$2\pi r/t$$. In the penalty formulation the pressure includes it too, but a Tresca threshold does not.
 

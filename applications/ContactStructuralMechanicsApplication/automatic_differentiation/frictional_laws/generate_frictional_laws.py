@@ -43,7 +43,8 @@ class LawDefinition:
 
     Attributes:
     source_file -- C++ file, inside ``custom_frictional_laws/``.
-    parameters -- Kratos variables read by the law (all of them not negative).
+    parameters -- Kratos variables read by the law (all of them not negative), including the ones with the
+                  state of the node (see ``STATES``), and ``Weight``, the weight of the slip.
     threshold -- ``threshold(p, slip, parameters)``, being ``parameters`` a dictionary of symbols.
     maximums -- Maximum value of the parameters which are bounded.
     """
@@ -54,6 +55,11 @@ class LawDefinition:
 
     def Symbols(self):
         return {name: sympy.Symbol(name, nonnegative=True) for name in self.parameters}
+
+
+# Variables which are not parameters of the law, and how they are read
+STATES = {"DELTA_TIME": "GetTimeStep(rValues.mrCurrentProcessInfo)", "Weight": "rValues.Weight"}
+STATES.update({name: "GetState({}, rValues.mrNode)".format(name) for name in ("ACCUMULATED_SLIP", "RATE_STATE_VARIABLE", "FRICTIONAL_WORK", "TEMPERATURE")})
 
 
 def _Minimum(a, b):
@@ -73,6 +79,30 @@ def _WanheimBayThreshold(p, parameters):
     p1 = k * (1 + sympy.pi / 2 + sympy.acos(m) + sympy.sqrt(1 - m**2)) / (1 + sympy.sqrt(1 - m))
     s1 = k * (1 - sympy.sqrt(1 - m))
     return sympy.Piecewise((- s1 / p1 * p, -p < p1), (s1 + (m * k - s1) * (1 - sympy.exp((p1 + p) * s1 / (p1 * (m * k - s1)))), True))
+
+
+def _Decay(parameters, argument, initial="STATIC_FRICTION_COEFFICIENT", final="DYNAMIC_FRICTION_COEFFICIENT"):
+    """Friction coefficient with an exponential evolution"""
+    return parameters[final] + (parameters[initial] - parameters[final]) * sympy.exp(-argument)
+
+
+def _Velocity(slip, parameters):
+    return slip / (parameters["Weight"] * parameters["DELTA_TIME"])
+
+
+def _RateAndStateThreshold(p, slip, parameters):
+    """Regularised rate and state law, with the ageing law integrated with backward Euler"""
+    a, b, v0, L, dt = (parameters[name] for name in ("RATE_STATE_DIRECT_EFFECT", "RATE_STATE_EVOLUTION_EFFECT", "REFERENCE_SLIP_VELOCITY", "FRICTION_CRITICAL_SLIP", "DELTA_TIME"))
+    v = _Velocity(slip, parameters) + parameters["MINIMUM_SLIP_VELOCITY"]
+    theta = (parameters["RATE_STATE_VARIABLE"] + dt) / (1 + v * dt / L)
+    return - a * sympy.asinh(v / (2 * v0) * sympy.exp((parameters["FRICTION_COEFFICIENT"] + b * sympy.log(v0 * theta / L)) / a)) * p
+
+
+def _ThermalCoefficient(parameters):
+    reference, limit, temperature = (parameters[name] for name in ("FRICTION_REFERENCE_TEMPERATURE", "FRICTION_LIMIT_TEMPERATURE", "TEMPERATURE"))
+    ratio = (temperature - reference) / (limit - reference)
+    softening = sympy.Piecewise((0, ratio <= 0), (1, ratio >= 1), (ratio**parameters["FRICTION_TEMPERATURE_EXPONENT"], True))
+    return parameters["FRICTION_COEFFICIENT"] * (1 - softening)
 
 
 LAWS = {
@@ -107,6 +137,38 @@ LAWS = {
         parameters=("FRICTION_FACTOR", "FRICTION_SHEAR_YIELD_STRESS"),
         threshold=lambda p, slip, parameters: _WanheimBayThreshold(p, parameters),
         maximums={"FRICTION_FACTOR": 0.99}),
+    # mu = mu_d + (mu_s - mu_d) * exp(-alpha * v)
+    "StaticDynamicCoulombFrictionalLaw": LawDefinition(
+        source_file="static_dynamic_coulomb_frictional_law.cpp",
+        parameters=("STATIC_FRICTION_COEFFICIENT", "DYNAMIC_FRICTION_COEFFICIENT", "FRICTION_DECAY_COEFFICIENT", "Weight", "DELTA_TIME"),
+        threshold=lambda p, slip, parameters: - _Decay(parameters, parameters["FRICTION_DECAY_COEFFICIENT"] * _Velocity(slip, parameters)) * p),
+    # mu = mu_d + (mu_s - mu_d) * exp(-(accumulated slip)/L)
+    "SlipWeakeningFrictionalLaw": LawDefinition(
+        source_file="slip_weakening_frictional_law.cpp",
+        parameters=("STATIC_FRICTION_COEFFICIENT", "DYNAMIC_FRICTION_COEFFICIENT", "FRICTION_CRITICAL_SLIP", "Weight", "ACCUMULATED_SLIP"),
+        threshold=lambda p, slip, parameters: - _Decay(parameters, (parameters["ACCUMULATED_SLIP"] + slip / parameters["Weight"]) / parameters["FRICTION_CRITICAL_SLIP"]) * p),
+    # mu = mu_d + (mu_s - mu_d) * exp(-(v/v_s)^2) + k_v * v
+    "StribeckFrictionalLaw": LawDefinition(
+        source_file="stribeck_frictional_law.cpp",
+        parameters=("STATIC_FRICTION_COEFFICIENT", "DYNAMIC_FRICTION_COEFFICIENT", "STRIBECK_VELOCITY", "VISCOUS_FRICTION_COEFFICIENT", "Weight", "DELTA_TIME"),
+        threshold=lambda p, slip, parameters: - (_Decay(parameters, (_Velocity(slip, parameters) / parameters["STRIBECK_VELOCITY"])**2) + parameters["VISCOUS_FRICTION_COEFFICIENT"] * _Velocity(slip, parameters)) * p),
+    # mu = a * asinh(v/(2 * v0) * exp((mu0 + b * ln(v0 * theta/L))/a)), with dtheta/dt = 1 - v * theta/L
+    "RateAndStateFrictionalLaw": LawDefinition(
+        source_file="rate_and_state_frictional_law.cpp",
+        parameters=("FRICTION_COEFFICIENT", "RATE_STATE_DIRECT_EFFECT", "RATE_STATE_EVOLUTION_EFFECT", "REFERENCE_SLIP_VELOCITY", "FRICTION_CRITICAL_SLIP", "MINIMUM_SLIP_VELOCITY", "Weight", "DELTA_TIME", "RATE_STATE_VARIABLE"),
+        threshold=_RateAndStateThreshold,
+        maximums={"FRICTION_COEFFICIENT": 0.9, "RATE_STATE_EVOLUTION_EFFECT": 0.1}),
+    # mu = mu_w + (mu_0 - mu_w) * exp(-(work of the previous steps)/W)
+    "WearCoulombFrictionalLaw": LawDefinition(
+        source_file="wear_coulomb_frictional_law.cpp",
+        parameters=("FRICTION_COEFFICIENT", "WORN_FRICTION_COEFFICIENT", "FRICTION_CRITICAL_WORK", "FRICTIONAL_WORK"),
+        threshold=lambda p, slip, parameters: - _Decay(parameters, parameters["FRICTIONAL_WORK"] / parameters["FRICTION_CRITICAL_WORK"], "FRICTION_COEFFICIENT", "WORN_FRICTION_COEFFICIENT") * p),
+    # mu = mu_0 * (1 - ((T - T_0)/(T_l - T_0))^n)
+    "ThermalCoulombFrictionalLaw": LawDefinition(
+        source_file="thermal_coulomb_frictional_law.cpp",
+        parameters=("FRICTION_COEFFICIENT", "FRICTION_REFERENCE_TEMPERATURE", "FRICTION_LIMIT_TEMPERATURE", "FRICTION_TEMPERATURE_EXPONENT", "TEMPERATURE"),
+        threshold=lambda p, slip, parameters: - _ThermalCoefficient(parameters) * p,
+        maximums={"FRICTION_REFERENCE_TEMPERATURE": 0.02, "FRICTION_LIMIT_TEMPERATURE": 5.0}),
 }
 
 
@@ -119,7 +181,7 @@ def Differentiate(law):
 def GenerateStatements(law):
     """C++ statements of ``CalculateThreshold`` corresponding to the symbolic definition."""
     names = {symbol: sympy.Symbol("rValues." + symbol.name) for symbol in (NormalPressure, SlipNorm)}
-    lines = ["const double {0} = GetParameter({1}, rValues.mrNode, rValues.mpProperties, rValues.mrCurrentProcessInfo);".format(name.lower(), name) for name in law.parameters]
+    lines = ["const double {} = {};".format(name.lower(), STATES.get(name, "GetParameter({}, rValues.mrNode, rValues.mpProperties, rValues.mrCurrentProcessInfo)".format(name))) for name in law.parameters]
     names.update({symbol: sympy.Symbol(name.lower()) for name, symbol in law.Symbols().items()})
     for output, expression in zip(OUTPUTS, Differentiate(law)):
         lines.append("rValues.{} = {};".format(output, sympy.cxxcode(expression.xreplace(names))))
@@ -142,11 +204,13 @@ def ReadImplementation(source, class_name):
         if assignment is None or (assignment.group(2) and assignment.group(2) not in OUTPUTS):
             raise RuntimeError("{}: unsupported statement '{}'".format(class_name, statement))
         expression = re.sub(r"GetParameter\((\w+), rValues\.mrNode, rValues\.mpProperties, rValues\.mrCurrentProcessInfo\)", r"\1", assignment.group(3))
+        for name, code in STATES.items():
+            expression = expression.replace(code, name)
         expression = expression.replace("rValues.", "").replace("std::", "").replace("Globals::", "")
         expression = re.sub(r"^([^?:]+)\?([^?:]+):([^?:]+)$", r"(\2) if (\1) else (\3)", expression)
         statements.append((assignment.group(1) or assignment.group(2), compile(expression, class_name, "eval")))
 
-    functions = {name: getattr(math, name) for name in ("exp", "log", "sqrt", "tanh", "acos", "pow")}
+    functions = {name: getattr(math, name) for name in ("exp", "log", "sqrt", "tanh", "acos", "asinh", "pow")}
     functions.update({"__builtins__": {}, "abs": abs, "min": min, "max": max, "ZeroTolerance": sys.float_info.epsilon, "Pi": math.pi})
 
     def Evaluate(parameters, pressure, slip):

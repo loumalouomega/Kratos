@@ -27,6 +27,12 @@
 #include "custom_frictional_laws/smooth_capped_coulomb_frictional_law.h"
 #include "custom_frictional_laws/power_law_frictional_law.h"
 #include "custom_frictional_laws/wanheim_bay_frictional_law.h"
+#include "custom_frictional_laws/static_dynamic_coulomb_frictional_law.h"
+#include "custom_frictional_laws/slip_weakening_frictional_law.h"
+#include "custom_frictional_laws/stribeck_frictional_law.h"
+#include "custom_frictional_laws/rate_and_state_frictional_law.h"
+#include "custom_frictional_laws/wear_coulomb_frictional_law.h"
+#include "custom_frictional_laws/thermal_coulomb_frictional_law.h"
 #include "tests/cpp_tests/contact_structural_mechanics_fast_suite.h"
 #include "tests/cpp_tests/frictional_laws/slip_weakening_test_frictional_law.h"
 
@@ -52,6 +58,7 @@ void CheckFrictionalLawDerivatives(
                 FrictionalLaw::Values values(rNode, nullptr, rProcessInfo);
                 values.NormalPressure = Pressure;
                 values.SlipNorm = Slip;
+                values.Weight = 0.7;
                 rLaw.CalculateThreshold(values);
                 return values;
             };
@@ -283,6 +290,182 @@ KRATOS_TEST_CASE_IN_SUITE(WanheimBayFrictionalLawThreshold, KratosContactStructu
 }
 
 /**
+* Checks the laws which depend on the slip velocity, with known points of their curves
+*/
+KRATOS_TEST_CASE_IN_SUITE(VelocityFrictionalLawsThreshold, KratosContactStructuralMechanicsFastSuite)
+{
+    const Node node(1, 0.0, 0.0, 0.0);
+    Properties properties(1);
+    ProcessInfo process_info;
+    properties.SetValue(STATIC_FRICTION_COEFFICIENT, 0.4);
+    properties.SetValue(DYNAMIC_FRICTION_COEFFICIENT, 0.2);
+    properties.SetValue(FRICTION_DECAY_COEFFICIENT, 0.5);
+    properties.SetValue(STRIBECK_VELOCITY, 2.0);
+
+    // The velocity is 2: 0.6 = velocity * weight * time step
+    FrictionalLaw::Values values(node, &properties, process_info);
+    values.NormalPressure = -10.0;
+    values.Weight = 3.0;
+    values.SlipNorm = 0.6;
+    const StaticDynamicCoulombFrictionalLaw static_dynamic_law;
+    const StribeckFrictionalLaw stribeck_law;
+
+    // The time step is needed
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(static_dynamic_law.CalculateThreshold(values), "DELTA_TIME is not positive");
+    process_info.SetValue(DELTA_TIME, 0.0);
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(stribeck_law.CalculateThreshold(values), "DELTA_TIME is not positive");
+    process_info.SetValue(DELTA_TIME, 0.1);
+
+    static_dynamic_law.CalculateThreshold(values);
+    KRATOS_EXPECT_NEAR(values.Threshold, 2.0 + 2.0 * std::exp(-1.0), 1.0e-12);
+    stribeck_law.CalculateThreshold(values);
+    KRATOS_EXPECT_NEAR(values.Threshold, 2.0 + 2.0 * std::exp(-1.0), 1.0e-12);
+    properties.SetValue(VISCOUS_FRICTION_COEFFICIENT, 0.01);
+    stribeck_law.CalculateThreshold(values);
+    KRATOS_EXPECT_NEAR(values.Threshold, 2.2 + 2.0 * std::exp(-1.0), 1.0e-12);
+
+    // Without slip it is the static one, and with a big velocity the dynamic one
+    values.SlipNorm = 0.0;
+    static_dynamic_law.CalculateThreshold(values);
+    KRATOS_EXPECT_NEAR(values.Threshold, 4.0, 1.0e-12);
+    stribeck_law.CalculateThreshold(values);
+    KRATOS_EXPECT_NEAR(values.Threshold, 4.0, 1.0e-12);
+    values.SlipNorm = 1.0e3;
+    static_dynamic_law.CalculateThreshold(values);
+    KRATOS_EXPECT_NEAR(values.Threshold, 2.0, 1.0e-12);
+}
+
+/**
+* Checks the laws with a state in the node: the result does not depend on the number of steps
+*/
+KRATOS_TEST_CASE_IN_SUITE(SlipWeakeningAndWearFrictionalLawsState, KratosContactStructuralMechanicsFastSuite)
+{
+    Properties properties(1);
+    const ProcessInfo process_info;
+    properties.SetValue(STATIC_FRICTION_COEFFICIENT, 0.4);
+    properties.SetValue(DYNAMIC_FRICTION_COEFFICIENT, 0.2);
+    properties.SetValue(FRICTION_CRITICAL_SLIP, 1.5);
+    properties.SetValue(FRICTION_COEFFICIENT, 0.1);
+    properties.SetValue(WORN_FRICTION_COEFFICIENT, 0.3);
+    properties.SetValue(FRICTION_CRITICAL_WORK, 5.0);
+    properties.SetValue(ARCHARD_WEAR_COEFFICIENT, 1.0e-3);
+    const SlipWeakeningFrictionalLaw weakening_law;
+    const WearCoulombFrictionalLaw wear_law;
+
+    std::vector<double> frictional_works;
+    for (const std::size_t number_of_steps : {1, 4, 1000}) {
+        Node node(1, 0.0, 0.0, 0.0);
+        FrictionalLaw::Values values(node, &properties, process_info);
+        values.NormalPressure = -10.0;
+        values.Weight = 2.0;
+        values.SlipNorm = 2.0 * 3.0/number_of_steps; // The total slip is 3
+        for (std::size_t i = 0; i < number_of_steps; ++i) {
+            weakening_law.CalculateThreshold(values);
+            weakening_law.CalculateThreshold(values); // The state does not change until the end of the step
+            weakening_law.FinalizeNodeState(node, values);
+        }
+        KRATOS_EXPECT_NEAR(node.GetValue(ACCUMULATED_SLIP), 3.0, 1.0e-10);
+        KRATOS_EXPECT_NEAR(values.Threshold, 2.0 + 2.0 * std::exp(-2.0), 1.0e-10);
+
+        for (std::size_t i = 0; i < number_of_steps; ++i) {
+            wear_law.CalculateThreshold(values);
+            wear_law.FinalizeNodeState(node, values);
+        }
+        KRATOS_EXPECT_NEAR(node.GetValue(WEAR_DEPTH), 0.03, 1.0e-10); // Archard: k * p * s
+        frictional_works.push_back(node.GetValue(FRICTIONAL_WORK));
+    }
+
+    // The solution of dW/ds = p * (mu_w + (mu_0 - mu_w) * exp(-W/W_c)). It is integrated with forward Euler
+    KRATOS_EXPECT_NEAR(frictional_works[0], 3.0, 1.0e-10);
+    const double exact_work = 5.0 * std::log((std::exp(3.0 * 3.0/5.0) * 0.1 + 0.2)/0.3);
+    KRATOS_EXPECT_NEAR(frictional_works[2], exact_work, 1.0e-2);
+    KRATOS_EXPECT_LT(std::abs(frictional_works[2] - exact_work), 0.02 * std::abs(frictional_works[1] - exact_work));
+}
+
+/**
+* Checks the response of the rate and state law to a jump of the slip velocity
+*/
+KRATOS_TEST_CASE_IN_SUITE(RateAndStateFrictionalLawVelocityJump, KratosContactStructuralMechanicsFastSuite)
+{
+    const double mu = 0.6, a = 0.01, b = 0.015, reference_velocity = 1.0e-6, critical_slip = 1.0e-5;
+    Node node(1, 0.0, 0.0, 0.0);
+    Properties properties(1);
+    ProcessInfo process_info;
+    properties.SetValue(FRICTION_COEFFICIENT, mu);
+    properties.SetValue(RATE_STATE_DIRECT_EFFECT, a);
+    properties.SetValue(RATE_STATE_EVOLUTION_EFFECT, b);
+    properties.SetValue(REFERENCE_SLIP_VELOCITY, reference_velocity);
+    properties.SetValue(FRICTION_CRITICAL_SLIP, critical_slip);
+    properties.SetValue(MINIMUM_SLIP_VELOCITY, 1.0e-12);
+    const RateAndStateFrictionalLaw law;
+    KRATOS_EXPECT_EQ(law.Check(properties, process_info), 0);
+
+    // Slides a distance with a velocity, and returns the friction coefficient of the first and last steps
+    const auto slide = [&](const double Velocity, const double Distance, const std::size_t NumberOfSteps) {
+        FrictionalLaw::Values values(node, &properties, process_info);
+        values.NormalPressure = -1.0;
+        values.Weight = 0.5;
+        process_info.SetValue(DELTA_TIME, Distance/(Velocity * NumberOfSteps));
+        values.SlipNorm = 0.5 * Distance/NumberOfSteps;
+        double first = 0.0;
+        for (std::size_t i = 0; i < NumberOfSteps; ++i) {
+            law.CalculateThreshold(values);
+            if (i == 0) first = values.Threshold;
+            law.FinalizeNodeState(node, values);
+        }
+        return std::make_pair(first, values.Threshold);
+    };
+
+    // At the reference velocity it is the reference friction coefficient
+    KRATOS_EXPECT_NEAR(slide(reference_velocity, 20.0 * critical_slip, 100).second, mu, 1.0e-8);
+
+    // The jump gives first the direct effect: a * ln(v/v0), and after a distance of some L the steady state: (a - b) * ln(v/v0)
+    const auto jump = slide(10.0 * reference_velocity, 30.0 * critical_slip, 30000);
+    KRATOS_EXPECT_NEAR(jump.first, mu + a * std::log(10.0), 1.0e-4);
+    KRATOS_EXPECT_NEAR(jump.second, mu + (a - b) * std::log(10.0), 1.0e-8);
+    KRATOS_EXPECT_NEAR(node.GetValue(RATE_STATE_VARIABLE), critical_slip/(10.0 * reference_velocity), 1.0e-6);
+
+    // Without slip the contact ages: dtheta/dt = 1
+    const double state = node.GetValue(RATE_STATE_VARIABLE);
+    FrictionalLaw::Values values(node, &properties, process_info);
+    process_info.SetValue(DELTA_TIME, 100.0);
+    law.FinalizeNodeState(node, values);
+    KRATOS_EXPECT_NEAR(node.GetValue(RATE_STATE_VARIABLE), state + 100.0, 1.0e-2);
+}
+
+/**
+* Checks the thermal softening of the friction coefficient
+*/
+KRATOS_TEST_CASE_IN_SUITE(ThermalCoulombFrictionalLawThreshold, KratosContactStructuralMechanicsFastSuite)
+{
+    Model this_model;
+    ModelPart& r_model_part = this_model.CreateModelPart("Main");
+    r_model_part.AddNodalSolutionStepVariable(TEMPERATURE);
+    auto p_node = r_model_part.CreateNewNode(1, 0.0, 0.0, 0.0);
+    Properties properties(1);
+    const ProcessInfo process_info;
+    const ThermalCoulombFrictionalLaw law;
+    properties.SetValue(FRICTION_COEFFICIENT, 0.4);
+    properties.SetValue(FRICTION_REFERENCE_TEMPERATURE, 20.0);
+    properties.SetValue(FRICTION_LIMIT_TEMPERATURE, 220.0);
+    properties.SetValue(FRICTION_TEMPERATURE_EXPONENT, 2.0);
+    KRATOS_EXPECT_EQ(law.Check(properties, process_info), 0);
+
+    const std::vector<std::pair<double, double>> points({{0.0, 0.4}, {20.0, 0.4}, {120.0, 0.3}, {220.0, 0.0}, {500.0, 0.0}});
+    for (const auto& r_point : points) {
+        p_node->FastGetSolutionStepValue(TEMPERATURE) = r_point.first;
+        FrictionalLaw::Values values(*p_node, &properties, process_info);
+        values.NormalPressure = -10.0;
+        law.CalculateThreshold(values);
+        KRATOS_EXPECT_NEAR(values.Threshold, 10.0 * r_point.second, 1.0e-12);
+        KRATOS_EXPECT_NEAR(values.DThresholdDNormalPressure, - r_point.second, 1.0e-12);
+    }
+
+    properties.SetValue(FRICTION_LIMIT_TEMPERATURE, 10.0);
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(law.Check(properties, process_info), "must be bigger than FRICTION_REFERENCE_TEMPERATURE");
+}
+
+/**
 * Checks the threshold obtained from a condition
 */
 KRATOS_TEST_CASE_IN_SUITE(FrictionalLawGetThresholdValue, KratosContactStructuralMechanicsFastSuite)
@@ -320,12 +503,38 @@ KRATOS_TEST_CASE_IN_SUITE(FrictionalLawDerivatives, KratosContactStructuralMecha
     p_node->SetValue(FRICTION_REFERENCE_PRESSURE, 1.0);
     p_node->SetValue(FRICTION_FACTOR, 0.6);
     p_node->SetValue(FRICTION_SHEAR_YIELD_STRESS, 5.0);
+    p_node->SetValue(STATIC_FRICTION_COEFFICIENT, 0.4);
+    p_node->SetValue(DYNAMIC_FRICTION_COEFFICIENT, 0.25);
+    p_node->SetValue(FRICTION_DECAY_COEFFICIENT, 0.7);
+    p_node->SetValue(FRICTION_CRITICAL_SLIP, 1.4);
+    p_node->SetValue(STRIBECK_VELOCITY, 1.1);
+    p_node->SetValue(VISCOUS_FRICTION_COEFFICIENT, 0.05);
+    p_node->SetValue(RATE_STATE_DIRECT_EFFECT, 0.02);
+    p_node->SetValue(RATE_STATE_EVOLUTION_EFFECT, 0.03);
+    p_node->SetValue(REFERENCE_SLIP_VELOCITY, 0.1);
+    p_node->SetValue(MINIMUM_SLIP_VELOCITY, 1.0e-3);
+    p_node->SetValue(WORN_FRICTION_COEFFICIENT, 0.5);
+    p_node->SetValue(FRICTION_CRITICAL_WORK, 2.0);
+    p_node->SetValue(FRICTION_REFERENCE_TEMPERATURE, 20.0);
+    p_node->SetValue(FRICTION_LIMIT_TEMPERATURE, 220.0);
+    p_node->SetValue(FRICTION_TEMPERATURE_EXPONENT, 2.0);
+    p_node->SetValue(ACCUMULATED_SLIP, 0.2);
+    p_node->SetValue(RATE_STATE_VARIABLE, 3.0);
+    p_node->SetValue(FRICTIONAL_WORK, 1.0);
+    p_node->SetValue(TEMPERATURE, 100.0);
+    r_model_part.GetProcessInfo().SetValue(DELTA_TIME, 0.8);
 
     CheckFrictionalLawDerivatives(CoulombFrictionalLaw(), *p_node, r_model_part.GetProcessInfo());
     CheckFrictionalLawDerivatives(TrescaFrictionalLaw(), *p_node, r_model_part.GetProcessInfo());
     CheckFrictionalLawDerivatives(CappedCoulombFrictionalLaw(), *p_node, r_model_part.GetProcessInfo());
     CheckFrictionalLawDerivatives(PowerLawFrictionalLaw(), *p_node, r_model_part.GetProcessInfo());
     CheckFrictionalLawDerivatives(WanheimBayFrictionalLaw(), *p_node, r_model_part.GetProcessInfo());
+    CheckFrictionalLawDerivatives(StaticDynamicCoulombFrictionalLaw(), *p_node, r_model_part.GetProcessInfo());
+    CheckFrictionalLawDerivatives(SlipWeakeningFrictionalLaw(), *p_node, r_model_part.GetProcessInfo());
+    CheckFrictionalLawDerivatives(StribeckFrictionalLaw(), *p_node, r_model_part.GetProcessInfo());
+    CheckFrictionalLawDerivatives(RateAndStateFrictionalLaw(), *p_node, r_model_part.GetProcessInfo());
+    CheckFrictionalLawDerivatives(WearCoulombFrictionalLaw(), *p_node, r_model_part.GetProcessInfo());
+    CheckFrictionalLawDerivatives(ThermalCoulombFrictionalLaw(), *p_node, r_model_part.GetProcessInfo());
     p_node->SetValue(TRESCA_FRICTION_THRESHOLD, 1.0e4); // The derivative has to be measurable with all the pressures
     CheckFrictionalLawDerivatives(SmoothCappedCoulombFrictionalLaw(), *p_node, r_model_part.GetProcessInfo());
     CheckFrictionalLawDerivatives(SlipWeakeningTestFrictionalLaw(), *p_node, r_model_part.GetProcessInfo());
@@ -371,7 +580,7 @@ KRATOS_TEST_CASE_IN_SUITE(FrictionalLawCheck, KratosContactStructuralMechanicsFa
 KRATOS_TEST_CASE_IN_SUITE(FrictionalLawRegistration, KratosContactStructuralMechanicsFastSuite)
 {
     const ProcessInfo process_info;
-    for (const std::string name : {"CoulombFrictionalLaw", "TrescaFrictionalLaw", "CappedCoulombFrictionalLaw", "SmoothCappedCoulombFrictionalLaw", "PowerLawFrictionalLaw", "WanheimBayFrictionalLaw"}) {
+    for (const std::string name : {"CoulombFrictionalLaw", "TrescaFrictionalLaw", "CappedCoulombFrictionalLaw", "SmoothCappedCoulombFrictionalLaw", "PowerLawFrictionalLaw", "WanheimBayFrictionalLaw", "StaticDynamicCoulombFrictionalLaw", "SlipWeakeningFrictionalLaw", "StribeckFrictionalLaw", "RateAndStateFrictionalLaw", "WearCoulombFrictionalLaw", "ThermalCoulombFrictionalLaw"}) {
         KRATOS_EXPECT_TRUE(KratosComponents<FrictionalLaw>::Has(name));
         const auto& r_prototype = KratosComponents<FrictionalLaw>::Get(name);
         const auto p_law = r_prototype.Clone();
@@ -383,6 +592,7 @@ KRATOS_TEST_CASE_IN_SUITE(FrictionalLawRegistration, KratosContactStructuralMech
         KRATOS_EXPECT_FALSE(p_law->GetParameterVariables().empty());
         Properties properties(1);
         for (const auto* p_variable : p_law->GetParameterVariables()) properties.SetValue(*p_variable, 0.5);
+        if (properties.Has(FRICTION_LIMIT_TEMPERATURE)) properties.SetValue(FRICTION_LIMIT_TEMPERATURE, 1.0);
         KRATOS_EXPECT_EQ(p_law->Check(properties, process_info), 0);
 
         // The registered name is the one of the serializer

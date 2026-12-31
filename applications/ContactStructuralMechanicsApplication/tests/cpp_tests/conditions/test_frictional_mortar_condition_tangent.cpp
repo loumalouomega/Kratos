@@ -30,6 +30,12 @@
 #include "custom_frictional_laws/smooth_capped_coulomb_frictional_law.h"
 #include "custom_frictional_laws/power_law_frictional_law.h"
 #include "custom_frictional_laws/wanheim_bay_frictional_law.h"
+#include "custom_frictional_laws/static_dynamic_coulomb_frictional_law.h"
+#include "custom_frictional_laws/slip_weakening_frictional_law.h"
+#include "custom_frictional_laws/stribeck_frictional_law.h"
+#include "custom_frictional_laws/rate_and_state_frictional_law.h"
+#include "custom_frictional_laws/wear_coulomb_frictional_law.h"
+#include "custom_frictional_laws/thermal_coulomb_frictional_law.h"
 #include "custom_conditions/ALM_frictional_mortar_contact_condition.h"
 #include "custom_conditions/penalty_frictional_mortar_contact_condition.h"
 
@@ -110,7 +116,7 @@ double ComputeTangentError(
     int seed = 0;
 
     Model current_model;
-    ModelPart& r_model_part = current_model.CreateModelPart("Main", 3);
+    ModelPart& r_model_part = current_model.CreateModelPart("Main", 2);
     r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
     r_model_part.AddNodalSolutionStepVariable(NORMAL);
     r_model_part.AddNodalSolutionStepVariable(VECTOR_LAGRANGE_MULTIPLIER);
@@ -126,8 +132,24 @@ double ComputeTangentError(
     p_properties->SetValue(FRICTION_REFERENCE_PRESSURE, 1.0e-3);
     p_properties->SetValue(FRICTION_FACTOR, 0.6);
     p_properties->SetValue(FRICTION_SHEAR_YIELD_STRESS, 1.0);
+    p_properties->SetValue(STATIC_FRICTION_COEFFICIENT, 0.4);
+    p_properties->SetValue(DYNAMIC_FRICTION_COEFFICIENT, 0.25);
+    p_properties->SetValue(FRICTION_DECAY_COEFFICIENT, 0.7);
+    p_properties->SetValue(FRICTION_CRITICAL_SLIP, 1.4);
+    p_properties->SetValue(STRIBECK_VELOCITY, 1.1);
+    p_properties->SetValue(VISCOUS_FRICTION_COEFFICIENT, 0.05);
+    p_properties->SetValue(RATE_STATE_DIRECT_EFFECT, 0.02);
+    p_properties->SetValue(RATE_STATE_EVOLUTION_EFFECT, 0.03);
+    p_properties->SetValue(REFERENCE_SLIP_VELOCITY, 0.1);
+    p_properties->SetValue(MINIMUM_SLIP_VELOCITY, 1.0e-3);
+    p_properties->SetValue(WORN_FRICTION_COEFFICIENT, 0.5);
+    p_properties->SetValue(FRICTION_CRITICAL_WORK, 2.0);
+    p_properties->SetValue(FRICTION_REFERENCE_TEMPERATURE, 20.0);
+    p_properties->SetValue(FRICTION_LIMIT_TEMPERATURE, 220.0);
+    p_properties->SetValue(FRICTION_TEMPERATURE_EXPONENT, 2.0);
 
     auto& r_process_info = r_model_part.GetProcessInfo();
+    r_process_info[DELTA_TIME] = 0.8;
     r_process_info[OPERATOR_THRESHOLD] = ObjectiveSlip ? -1.0 : 1.0e6;
 
     ConditionType condition(CreateGeometry<TDim>(r_model_part, TNumNodes, 1, 0.0), p_properties, CreateGeometry<TDim>(r_model_part, TNumNodesMaster, 11, 0.0));
@@ -158,6 +180,10 @@ double ComputeTangentError(
         r_slave[i].FastGetSolutionStepValue(NORMAL) = normal;
         r_slave[i].SetValue(TANGENT_XI, tangent);
         r_slave[i].SetValue(DYNAMIC_FACTOR, 1.0);
+        r_slave[i].SetValue(ACCUMULATED_SLIP, 0.2);
+        r_slave[i].SetValue(RATE_STATE_VARIABLE, 3.0);
+        r_slave[i].SetValue(FRICTIONAL_WORK, 1.0);
+        r_slave[i].SetValue(TEMPERATURE, 100.0);
         r_slave[i].Set(ACTIVE, rStates[i] != NodalState::INACTIVE);
         r_slave[i].Set(SLIP, rStates[i] == NodalState::SLIP);
     }
@@ -208,6 +234,30 @@ double ComputeTangentError(
         noalias(condition.mPreviousMortarOperators.MOperator) = base_operators.MOperator;
         noalias(base_data.u1old) = base_data.u1;
         noalias(base_data.u2old) = base_data.u2;
+    }
+
+    // The law computes the slip with the displacements of the nodes in the previous step
+    for (std::size_t k = 0; k < TDim; ++k) {
+        for (std::size_t i = 0; i < TNumNodes; ++i) r_slave[i].FastGetSolutionStepValue(DISPLACEMENT, 1)[k] = base_data.u1old(i, k);
+        for (std::size_t i = 0; i < TNumNodesMaster; ++i) condition.GetPairedGeometry()[i].FastGetSolutionStepValue(DISPLACEMENT, 1)[k] = base_data.u2old(i, k);
+    }
+
+    // The slip has the direction of the tangential traction, otherwise it is not a valid state and the law ignores the slip
+    const BoundedMatrix<double, TNumNodes, TDim> slave_position = base_data.X1 + base_data.u1;
+    const BoundedMatrix<double, TNumNodesMaster, TDim> master_position = base_data.X2 + base_data.u2;
+    BoundedMatrix<double, TNumNodes, TDim> relative_motion;
+    if (ObjectiveSlip) {
+        noalias(relative_motion) = prod(base_operators.DOperator - condition.mPreviousMortarOperators.DOperator, slave_position) - prod(base_operators.MOperator - condition.mPreviousMortarOperators.MOperator, master_position);
+    } else {
+        const BoundedMatrix<double, TNumNodes, TDim> delta_u1 = base_data.u1 - base_data.u1old;
+        const BoundedMatrix<double, TNumNodesMaster, TDim> delta_u2 = base_data.u2 - base_data.u2old;
+        noalias(relative_motion) = prod(base_operators.MOperator, delta_u2) - prod(base_operators.DOperator, delta_u1);
+    }
+    for (std::size_t i = 0; i < TNumNodes; ++i) {
+        const array_1d<double, TDim> normal = row(base_data.NormalSlave, i);
+        const array_1d<double, TDim> normal_lm = inner_prod(row(base_lm, i), normal) * normal;
+        const array_1d<double, TDim> tangent_lm = row(base_lm, i) - normal_lm;
+        if (inner_prod(tangent_lm, row(relative_motion, i)) < 0.0) noalias(row(base_lm, i)) = normal_lm - tangent_lm;
     }
 
     // The state for a given perturbation of one unknown. ORDER - [ MASTER, SLAVE, LAMBDA ]
@@ -285,6 +335,12 @@ void CheckTangent(const bool HasNonObjectiveSlip)
         Kratos::make_shared<SmoothCappedCoulombFrictionalLaw>(),
         Kratos::make_shared<PowerLawFrictionalLaw>(),
         Kratos::make_shared<WanheimBayFrictionalLaw>(),
+        Kratos::make_shared<StaticDynamicCoulombFrictionalLaw>(),
+        Kratos::make_shared<SlipWeakeningFrictionalLaw>(),
+        Kratos::make_shared<StribeckFrictionalLaw>(),
+        Kratos::make_shared<RateAndStateFrictionalLaw>(),
+        Kratos::make_shared<WearCoulombFrictionalLaw>(),
+        Kratos::make_shared<ThermalCoulombFrictionalLaw>(),
         Kratos::make_shared<SlipWeakeningTestFrictionalLaw>()
     };
 

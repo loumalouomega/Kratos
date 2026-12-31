@@ -77,7 +77,7 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 ## Known limitations
 
 - No MPI / distributed memory support; no higher-order (quadratic) contact geometries; 2D axisymmetry only for the scalar and frictional ALM and the penalty families.
-- Frictional laws: Coulomb, Tresca and Coulomb with cohesion and maximum threshold (`CappedCoulomb`), selected with the `frictional_law` key. The MPC contact only supports Coulomb.
+- Frictional laws: the ones of the [catalogue](../Theory/Frictional_Laws.html), with their limitations, selected with the `frictional_law` key. The MPC contact only supports Coulomb.
 - Contact with beams/shells relies on their skin conditions and displacement DoFs only; rotations are not coupled.
 - The mesh-tying `3D3N4N` / `3D4N3N` prototypes are registered with matching geometries (the created pairs are correct).
 - `enforce_ntn` of the MPC strategy is accepted but its implementation is commented out.

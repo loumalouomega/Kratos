@@ -47,7 +47,7 @@ def _Displacement(name, value, interval):
         }
     }
 
-def _CreateParameters(dim, method, contact_type, law_settings, drag_factor):
+def _CreateParameters(dim, method, contact_type, law_settings, drag_factor, drag_time, time_step):
     import json
     mesh = _MESHES[dim]
     parameters = {
@@ -56,7 +56,7 @@ def _CreateParameters(dim, method, contact_type, law_settings, drag_factor):
             "parallel_type" : "OpenMP",
             "echo_level"    : 0,
             "start_time"    : 0.0,
-            "end_time"      : 2.0
+            "end_time"      : 1.0 + drag_time
         },
         "solver_settings" : {
             "solver_type"                     : "Static",
@@ -66,7 +66,7 @@ def _CreateParameters(dim, method, contact_type, law_settings, drag_factor):
             "analysis_type"                   : "non_linear",
             "model_import_settings"           : {"input_type" : "mdpa", "input_filename" : mesh["mesh"]},
             "material_import_settings"        : {"materials_filename" : ""},
-            "time_stepping"                   : {"time_step" : 1.0},
+            "time_stepping"                   : {"time_step" : time_step},
             "convergence_criterion"           : "contact_residual_criterion",
             "displacement_relative_tolerance" : 1.0e-9,
             "displacement_absolute_tolerance" : 1.0e-9,
@@ -101,7 +101,7 @@ def _CreateParameters(dim, method, contact_type, law_settings, drag_factor):
 class _Analysis(structural_mechanics_analysis.StructuralMechanicsAnalysis):
     """Analysis with the materials defined here"""
 
-    def __init__(self, dim, method, contact_type, law_settings, drag_factor=1.0):
+    def __init__(self, dim, method, contact_type, law_settings, drag_factor=1.0, drag_time=1.0, time_step=1.0):
         self.dim = dim
         self.materials_file = os.path.abspath("frictional_laws_test_materials_{}.json".format(os.getpid()))
         materials = KM.Parameters("""{"properties" : []}""")
@@ -111,12 +111,14 @@ class _Analysis(structural_mechanics_analysis.StructuralMechanicsAnalysis):
             material.AddInt("properties_id", i + 1)
             material["Material"]["constitutive_law"].AddString("name", _MESHES[dim]["law"])
             materials["properties"].Append(material)
-        parameters = _CreateParameters(dim, method, contact_type, law_settings, drag_factor)
+        parameters = _CreateParameters(dim, method, contact_type, law_settings, drag_factor, drag_time, time_step)
         parameters["solver_settings"]["material_import_settings"]["materials_filename"].SetString(self.materials_file)
         with open(self.materials_file, "w") as materials_file:
             materials_file.write(materials.PrettyPrintJsonString())
         super().__init__(KM.Model(), parameters)
         self.converged = []
+        self.step = 1
+        self.states = []
 
     def Initialize(self):
         try:
@@ -125,8 +127,20 @@ class _Analysis(structural_mechanics_analysis.StructuralMechanicsAnalysis):
             os.remove(self.materials_file)
 
     def FinalizeSolutionStep(self):
-        self.converged.append(self.model["Structure"].ProcessInfo[KM.NL_ITERATION_NUMBER] < 30)
+        if self.step == 1 or self.time > 1.0: # Without a change of the displacement imposed there is nothing to solve, and the relative criterion compares rounding errors
+            self.converged.append(self.model["Structure"].ProcessInfo[KM.NL_ITERATION_NUMBER] < 30)
+        self.step += 1
         super().FinalizeSolutionStep()
+        self.states.append({node.Id : {variable.Name() : node.GetValue(variable) for variable in (CSMA.ACCUMULATED_SLIP, CSMA.FRICTIONAL_WORK, CSMA.WEAR_DEPTH, CSMA.RATE_STATE_VARIABLE)} for node in self.SlaveNodes()})
+
+    def MeanSlip(self):
+        """Tangential slip of the last step, as difference of the mean displacement of both surfaces"""
+        contact = self.structure.GetSubModelPart("Contact_Part").Nodes
+        increments = []
+        for is_slave in (True, False):
+            nodes = [node for node in contact if node.Is(KM.SLAVE) == is_slave]
+            increments.append([sum(node.GetSolutionStepValue(KM.DISPLACEMENT)[i] - node.GetSolutionStepValue(KM.DISPLACEMENT, 1)[i] for node in nodes)/len(nodes) for i in range(self.dim - 1)])
+        return math.sqrt(sum((a - b)**2 for a, b in zip(*increments)))
 
     @property
     def structure(self):
@@ -174,13 +188,15 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
     def tearDown(self):
         KM.Logger.GetDefaultOutput().SetSeverity(self.severity)
 
-    def _Run(self, dim, method, contact_type="Frictional", law_settings=None, nodal_thresholds=None, drag_factor=1.0):
+    def _Run(self, dim, method, contact_type="Frictional", law_settings=None, nodal_thresholds=None, drag_factor=1.0, drag_time=1.0, time_step=1.0, temperature=None):
         with controlledExecutionScope(os.path.dirname(os.path.realpath(__file__))):
-            analysis = _Analysis(dim, method, contact_type, law_settings or {}, drag_factor)
+            analysis = _Analysis(dim, method, contact_type, law_settings or {}, drag_factor, drag_time, time_step)
             analysis.Initialize()
             for node in analysis.SlaveNodes():
                 if nodal_thresholds is not None: # The value of the node has priority over the one of the properties
                     node.SetValue(CSMA.TRESCA_FRICTION_THRESHOLD, nodal_thresholds[node.Id])
+                if temperature is not None:
+                    node.SetValue(KM.TEMPERATURE, temperature)
             analysis.RunSolutionLoop()
             analysis.Finalize()
         self.assertTrue(all(analysis.converged))
@@ -319,6 +335,76 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
             k = factor * pressure/limit
             self._CheckThreshold(dim, method, "WanheimBay", {"FRICTION_FACTOR" : m, "FRICTION_SHEAR_YIELD_STRESS" : k}, lambda p: wanheim_bay(p, k))
 
+    def _CheckSlipLaws(self, dim, method):
+        def run(name, parameters, **options):
+            settings = {"frictional_law" : name, "frictional_law_parameters" : {"0" : parameters}}
+            if dim == 3 and method == "ALM": # The normal force includes the penalty of the gap of each pair (also with Coulomb), see _CheckThreshold
+                settings["advanced_ALM_parameters"] = {"manual_ALM" : True, "penalty" : 1.0e8, "scale_factor" : 1.0e9}
+            analysis = self._Run(dim, method, law_settings=settings, **options)
+            self._CheckSlip(analysis)
+            return analysis
+
+        def check(analysis, friction_coefficient, places):
+            """The friction coefficient is the one of the law. The laws need the slip, which is estimated with the displacements of both surfaces"""
+            tangent_force, normal_force = analysis.Forces()
+            if dim == 3 and method == "ALM": # The norm of the multipliers, which is given by the law. The direction is not checked: from the second step the trial traction considers the increment of the slip with respect to the previous step
+                multipliers = [analysis.Multipliers(node) for node in analysis.SlaveNodes()]
+                tangent_force = sum(math.sqrt(sum(value**2 for value in tangent)) for _, tangent in multipliers)
+                normal_force = sum(abs(normal) for normal, _ in multipliers)
+            self.assertAlmostEqual(tangent_force/(friction_coefficient * normal_force), 1.0, places)
+
+        coulomb = run("Coulomb", {"FRICTION_COEFFICIENT" : _MU})
+        slip = coulomb.MeanSlip()
+        constant = {"STATIC_FRICTION_COEFFICIENT" : _MU, "DYNAMIC_FRICTION_COEFFICIENT" : _MU}
+        decay = {"STATIC_FRICTION_COEFFICIENT" : 1.2 * _MU, "DYNAMIC_FRICTION_COEFFICIENT" : 0.8 * _MU}
+
+        # With both coefficients equal, all of them are Coulomb
+        for name, parameters in (("StaticDynamicCoulomb", {"FRICTION_DECAY_COEFFICIENT" : 1.0/slip}), ("SlipWeakening", {"FRICTION_CRITICAL_SLIP" : slip}), ("Stribeck", {"STRIBECK_VELOCITY" : slip})):
+            analysis = run(name, {**constant, **parameters})
+            self.assertVectorAlmostEqual(analysis.Displacements(), coulomb.Displacements(), 10)
+        analysis = run("WearCoulomb", {"FRICTION_COEFFICIENT" : _MU, "WORN_FRICTION_COEFFICIENT" : _MU, "FRICTION_CRITICAL_WORK" : 1.0})
+        self.assertVectorAlmostEqual(analysis.Displacements(), coulomb.Displacements(), 10)
+
+        # The friction coefficient depends on the velocity: the same slip in half of the time. The time step also has to be considered
+        for time_step in (1.0, 0.5):
+            analysis = run("StaticDynamicCoulomb", {**decay, "FRICTION_DECAY_COEFFICIENT" : 1.0/slip}, time_step=time_step)
+            velocity = analysis.MeanSlip()/time_step
+            check(analysis, 0.8 * _MU + 0.4 * _MU * math.exp(-velocity/slip), 2)
+            analysis = run("Stribeck", {**decay, "STRIBECK_VELOCITY" : slip, "VISCOUS_FRICTION_COEFFICIENT" : 0.5 * _MU/slip}, time_step=time_step)
+            velocity = analysis.MeanSlip()/time_step
+            check(analysis, 0.8 * _MU + 0.4 * _MU * math.exp(-(velocity/slip)**2) + 0.5 * _MU * velocity/slip, 2)
+            parameters = {"FRICTION_COEFFICIENT" : _MU, "RATE_STATE_DIRECT_EFFECT" : 0.1 * _MU, "RATE_STATE_EVOLUTION_EFFECT" : 0.05 * _MU, "REFERENCE_SLIP_VELOCITY" : 0.1 * slip, "FRICTION_CRITICAL_SLIP" : slip, "MINIMUM_SLIP_VELOCITY" : 1.0e-3 * slip}
+            analysis = run("RateAndState", parameters, time_step=time_step)
+            velocity = analysis.MeanSlip()/time_step
+            states = [state["RATE_STATE_VARIABLE"] for state in analysis.states[-1].values()]
+            state = sum(states)/len(states)
+            check(analysis, 0.1 * _MU * math.asinh((velocity + 1.0e-3 * slip)/(0.2 * slip) * math.exp((1.0 + 0.05 * math.log(0.1 * state))/0.1)), 2)
+
+        # The friction coefficient depends on the accumulated slip, whatever the number of steps
+        accumulated_slips = []
+        for time_step in (1.0, 0.25):
+            analysis = run("SlipWeakening", {**decay, "FRICTION_CRITICAL_SLIP" : slip}, time_step=time_step)
+            values = [state["ACCUMULATED_SLIP"] for state in analysis.states[-1].values()]
+            accumulated_slips.append(sum(values)/len(values))
+            check(analysis, 0.8 * _MU + 0.4 * _MU * math.exp(-accumulated_slips[-1]/slip), 2)
+        self.assertAlmostEqual(accumulated_slips[0]/slip, 1.0, delta=0.1) # A bit bigger than with Coulomb
+        self.assertAlmostEqual(accumulated_slips[1]/accumulated_slips[0], 1.0, 2 if method == "ALM" else 1) # The penalty formulation has a small slip in stick, which is not accumulated
+
+        # The wear of the previous steps modifies the friction coefficient
+        pressure = coulomb.Forces()[1]/coulomb.Overlap()
+        work = _MU * pressure * slip
+        analysis = run("WearCoulomb", {"FRICTION_COEFFICIENT" : _MU, "WORN_FRICTION_COEFFICIENT" : 1.5 * _MU, "FRICTION_CRITICAL_WORK" : work, "ARCHARD_WEAR_COEFFICIENT" : 1.0e-12}, drag_time=2.0)
+        works, depths = ([state[name] for state in analysis.states[-2].values()] for name in ("FRICTIONAL_WORK", "WEAR_DEPTH"))
+        previous_work = sum(works)/len(works)
+        self.assertAlmostEqual(previous_work/work, 1.0, 1)
+        self.assertAlmostEqual(sum(depths)/len(depths)/(1.0e-12 * previous_work/_MU), 1.0, 6 if dim == 2 else 3) # In 3D there is a small slip when both blocks are pressed
+        # In 3D the pairs have different pressures, so the work is not the same in all the nodes, and the mean one is approximate
+        check(analysis, 1.5 * _MU - 0.5 * _MU * math.exp(-previous_work/work), 2 if dim == 2 else 1)
+
+        # The friction coefficient depends on the temperature of the nodes
+        analysis = run("ThermalCoulomb", {"FRICTION_COEFFICIENT" : _MU/0.75, "FRICTION_REFERENCE_TEMPERATURE" : 20.0, "FRICTION_LIMIT_TEMPERATURE" : 220.0, "FRICTION_TEMPERATURE_EXPONENT" : 2.0}, temperature=120.0)
+        self.assertVectorAlmostEqual(analysis.Displacements(), coulomb.Displacements(), 10)
+
     def _CheckFrictionless(self, dim, method):
         reference = self._Run(dim, method, contact_type="Frictionless")
         self.assertGreater(reference.Forces()[1], 1.0e3)
@@ -366,6 +452,18 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
 
     def test_pressure_laws_penalty_3D(self):
         self._CheckPressureLaws(3, "Penalty")
+
+    def test_slip_laws_alm_2D(self):
+        self._CheckSlipLaws(2, "ALM")
+
+    def test_slip_laws_alm_3D(self):
+        self._CheckSlipLaws(3, "ALM")
+
+    def test_slip_laws_penalty_2D(self):
+        self._CheckSlipLaws(2, "Penalty")
+
+    def test_slip_laws_penalty_3D(self):
+        self._CheckSlipLaws(3, "Penalty")
 
     def test_wrong_parameters(self):
         with self.assertRaisesRegex(NameError, "FRICTION_FACTOR.*is not a parameter of CoulombFrictionalLaw"):
