@@ -287,11 +287,12 @@ std::vector<double> StiffnessEigenvalues(SsolagMesh& rMesh)
 // T1: r = dW/du
 KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_EnergyConsistency, KratosStructuralMechanicsFastSuite)
 {
-    // The last cases are without stabilization and with logarithmic strains
-    for (int order = 0; order < 7; ++order) {
+    // The last cases are without stabilization, with logarithmic strains, and with the enhanced deformation gradient
+    for (int order = 0; order < 8; ++order) {
         const double stabilization = order != 5 ? 0.15 : 0.0;
         SsolagMesh mesh(DistortedElement(), {{0, 1, 2, 3}}, 1.0e6, 0.3, order % 5, stabilization, stabilization);
         mesh.GetElement().GetProperties().SetValue(CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT, order == 6);
+        mesh.GetElement().GetProperties().SetValue(ENHANCED_DEFORMATION_GRADIENT_SSOLAG_ELEMENT, order == 7);
         mesh.Deform(GeneralState);
         auto& r_element = mesh.GetElement();
         const double h = 1.0e-6;
@@ -351,6 +352,10 @@ KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_TangentConsistency, KratosStructuralMechani
         CheckTangent(mesh);
         mesh.GetElement().GetProperties().SetValue(CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT, true);
         CheckTangent(mesh);
+        mesh.GetElement().GetProperties().SetValue(ENHANCED_DEFORMATION_GRADIENT_SSOLAG_ELEMENT, true);
+        CheckTangent(mesh);
+        mesh.GetElement().GetProperties().SetValue(CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT, false);
+        CheckTangent(mesh);
     }
 
     // Logarithmic strains with equal eigenvalues: three (with stress and without it), two, and almost equal ones
@@ -369,9 +374,10 @@ KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_TangentConsistency, KratosStructuralMechani
 // T3: a rigid rotation does not change the strains and rotates the forces
 KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_RigidRotation, KratosStructuralMechanicsFastSuite)
 {
-    for (const bool logarithmic_strain : {false, true}) {
+    for (int option = 0; option < 3; ++option) {
         SsolagMesh mesh(DistortedElement(), {{0, 1, 2, 3}});
-        mesh.GetElement().GetProperties().SetValue(CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT, logarithmic_strain);
+        mesh.GetElement().GetProperties().SetValue(CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT, option == 1);
+        mesh.GetElement().GetProperties().SetValue(ENHANCED_DEFORMATION_GRADIENT_SSOLAG_ELEMENT, option == 2);
         mesh.Deform(GeneralState);
         auto& r_element = mesh.GetElement();
         const Vector forces = mesh.InternalForces(r_element);

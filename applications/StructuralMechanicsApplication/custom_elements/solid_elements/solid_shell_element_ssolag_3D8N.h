@@ -46,6 +46,9 @@ namespace Kratos
  * The transverse normal component has one enhanced parameter, C33 = C33_centre * exp(2 * ALPHA_EAS * zeta), which does not modify C13 and C23.
  * It is solved in each evaluation of the element for the current displacements, so the result does not depend on the previous calls, and it is condensed in the local system.
  *
+ * With ENHANCED_DEFORMATION_GRADIENT_SSOLAG_ELEMENT (in the properties) the enhancement is applied to the third column of F, so C13 and C23 are multiplied by exp(ALPHA_EAS * zeta) too.
+ * This is a prototype to compare with the formulation of the paper, it is not used by default.
+ *
  * With PURE_EXPLICIT_RHS_COMPUTATION (in the properties) the parameter is not solved. It is updated twice in each step, equations (92) and (93) of the paper:
  * with its residual when the internal forces are calculated, and with the increment of the displacements in FinalizeNonLinearIteration. The constitutive matrix is not calculated, the elastic one is used.
  *
@@ -484,6 +487,11 @@ private:
      * @brief If the enhanced parameter is updated explicitly
      */
     bool IsExplicit() const;
+
+    /**
+     * @brief If the enhanced parameter also modifies the transverse shear
+     */
+    bool IsDeformationGradientEnhanced() const;
 
     /**
      * @brief The product of the explicit coupling vector by the current displacements

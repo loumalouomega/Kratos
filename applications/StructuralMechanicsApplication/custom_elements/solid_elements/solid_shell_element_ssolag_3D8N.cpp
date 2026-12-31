@@ -416,6 +416,15 @@ void SolidShellElementSsolag3D8N::CalculateConstitutiveVariables(
 /***********************************************************************************/
 /***********************************************************************************/
 
+bool SolidShellElementSsolag3D8N::IsDeformationGradientEnhanced() const
+{
+    const auto& r_properties = GetProperties();
+    return r_properties.Has(ENHANCED_DEFORMATION_GRADIENT_SSOLAG_ELEMENT) && r_properties[ENHANCED_DEFORMATION_GRADIENT_SSOLAG_ELEMENT];
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 double SolidShellElementSsolag3D8N::CalculateExplicitCouplingProduct() const
 {
     const auto& r_geometry = GetGeometry();
@@ -858,18 +867,22 @@ void SolidShellElementSsolag3D8N::CalculateAll(
     const double alpha = this->GetValue(ALPHA_EAS);
     EnhancedOperators enhanced_operators;
     r_cl_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, condense && !is_explicit);
-    if (is_explicit) { // Row of the elastic matrix, the only one needed for the enhanced parameter
+    if (is_explicit) { // Only used for the enhanced parameter
         const double young_modulus = GetProperties()[YOUNG_MODULUS];
         const double poisson_ratio = GetProperties()[POISSON_RATIO];
         const double factor = young_modulus / ((1.0 + poisson_ratio) * (1.0 - 2.0 * poisson_ratio));
-        this_constitutive_variables.D(2, 0) = factor * poisson_ratio;
-        this_constitutive_variables.D(2, 1) = factor * poisson_ratio;
-        this_constitutive_variables.D(2, 2) = factor * (1.0 - poisson_ratio);
+        noalias(this_constitutive_variables.D) = ZeroMatrix(6, 6);
+        for (IndexType i = 0; i < 3; ++i) {
+            for (IndexType j = 0; j < 3; ++j) {
+                this_constitutive_variables.D(i, j) = factor * (i == j ? 1.0 - poisson_ratio : poisson_ratio);
+            }
+            this_constitutive_variables.D(i + 3, i + 3) = 0.5 * young_modulus / (1.0 + poisson_ratio);
+        }
     }
 
     // Stress resultants of the faces, used in the geometric stiffness
     std::array<array_1d<double, 3>, 2> membrane_forces{ZeroVector(3), ZeroVector(3)}; // S11, S22, S12
-    std::array<array_1d<double, 2>, 2> shear_forces{ZeroVector(2), ZeroVector(2)};    // S13, S23
+    std::array<array_1d<double, 2>, 2> shear_forces{ZeroVector(2), ZeroVector(2)};    // S13, S23 (* exp(alpha * zeta) if F is enhanced)
     double normal_force = 0.0;                                                        // S33 * exp(2 * alpha * zeta)
 
     const auto& integration_points = ThicknessRule(mThisIntegrationMethod);
@@ -889,12 +902,13 @@ void SolidShellElementSsolag3D8N::CalculateAll(
             CalculateAndAddKm(rLeftHandSideMatrix, this_kinematic_variables.B, this_constitutive_variables.D, weight);
 
             const double face_weights[2] = {0.5 * (1.0 - zeta) * weight, 0.5 * (1.0 + zeta) * weight};
+            const double shear_factor = IsDeformationGradientEnhanced() ? std::exp(alpha * zeta) : 1.0;
             for (IndexType i_face = 0; i_face < 2; ++i_face) {
                 membrane_forces[i_face][0] += face_weights[i_face] * r_stress[0];
                 membrane_forces[i_face][1] += face_weights[i_face] * r_stress[1];
                 membrane_forces[i_face][2] += face_weights[i_face] * r_stress[3];
-                shear_forces[i_face][0] += face_weights[i_face] * r_stress[5];
-                shear_forces[i_face][1] += face_weights[i_face] * r_stress[4];
+                shear_forces[i_face][0] += shear_factor * face_weights[i_face] * r_stress[5];
+                shear_forces[i_face][1] += shear_factor * face_weights[i_face] * r_stress[4];
             }
             normal_force += weight * std::exp(2.0 * alpha * zeta) * r_stress[2];
         }
@@ -939,7 +953,7 @@ void SolidShellElementSsolag3D8N::CalculateAll(
     }
 
     if (is_explicit) {
-        KRATOS_ERROR_IF(enhanced_operators.Stiffness <= 0.0) << "The stiffness of the enhanced parameter of element " << this->Id() << " is not positive" << std::endl;
+        KRATOS_ERROR_IF(enhanced_operators.Stiffness <= 0.0) << "The stiffness of the enhanced parameter of element " << this->Id() << " is not positive. With the Green-Lagrange strain it happens in large compressions, see CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT" << std::endl;
         this->GetValue(ALPHA_EAS) -= enhanced_operators.Residual / enhanced_operators.Stiffness;
         noalias(mExplicitCoupling) = enhanced_operators.Coupling / enhanced_operators.Stiffness;
         mExplicitReference = CalculateExplicitCouplingProduct();
@@ -964,13 +978,25 @@ void SolidShellElementSsolag3D8N::AddEnhancedOperators(
     const Matrix& r_F = rThisKinematicVariables.F;
     const Matrix& r_B = rThisKinematicVariables.B;
     const Matrix& r_D = rThisConstitutiveVariables.D;
-    const double S33 = rThisConstitutiveVariables.StressVector[2];
-    const double C33 = r_F(0, 2) * r_F(0, 2) + r_F(1, 2) * r_F(1, 2) + r_F(2, 2) * r_F(2, 2);
+    const Vector& r_S = rThisConstitutiveVariables.StressVector;
 
-    rOperators.Residual += Weight * Zeta * S33 * C33;
-    rOperators.Stiffness += Weight * Zeta * Zeta * C33 * (r_D(2, 2) * C33 + 2.0 * S33);
-    const Vector D3_B = prod(row(r_D, 2), r_B);
-    noalias(rOperators.Coupling) += Weight * Zeta * (C33 * D3_B + 2.0 * S33 * row(r_B, 2));
+    // Derivatives of the strains with respect to the parameter, divided by zeta. The ones of C33, C23 and C13 are 2 * C33, C23 and C13
+    const Matrix C = prod(trans(r_F), r_F);
+    Vector strain_derivative = ZeroVector(6);
+    strain_derivative[2] = C(2, 2);
+    double second_derivative = 2.0 * r_S[2] * C(2, 2);
+    Vector stress_derivative = 2.0 * r_S[2] * row(r_B, 2);
+    if (IsDeformationGradientEnhanced()) {
+        strain_derivative[4] = C(1, 2);
+        strain_derivative[5] = C(0, 2);
+        second_derivative += r_S[4] * C(1, 2) + r_S[5] * C(0, 2);
+        noalias(stress_derivative) += r_S[4] * row(r_B, 4) + r_S[5] * row(r_B, 5);
+    }
+
+    const Vector D_strain = prod(r_D, strain_derivative);
+    rOperators.Residual += Weight * Zeta * inner_prod(r_S, strain_derivative);
+    rOperators.Stiffness += Weight * Zeta * Zeta * (inner_prod(strain_derivative, D_strain) + second_derivative);
+    noalias(rOperators.Coupling) += Weight * Zeta * (prod(trans(r_B), D_strain) + stress_derivative);
 }
 
 /***********************************************************************************/
@@ -1002,7 +1028,7 @@ bool SolidShellElementSsolag3D8N::SolveEnhancedParameter(
             const double weight = GetIntegrationWeight(integration_points, i_point, this_kinematic_variables.detJ0);
             AddEnhancedOperators(operators, this_kinematic_variables, this_constitutive_variables, integration_points[i_point].Z(), weight);
         }
-        KRATOS_ERROR_IF(operators.Stiffness <= 0.0) << "The stiffness of the enhanced parameter of element " << this->Id() << " is not positive" << std::endl;
+        KRATOS_ERROR_IF(operators.Stiffness <= 0.0) << "The stiffness of the enhanced parameter of element " << this->Id() << " is not positive. With the Green-Lagrange strain it happens in large compressions, see CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT" << std::endl;
 
         const double increment = -operators.Residual / operators.Stiffness;
         r_alpha += increment;
@@ -1301,6 +1327,7 @@ void SolidShellElementSsolag3D8N::CalculateKinematicVariables(
     const double face_weights[2] = {0.5 * (1.0 - zeta), 0.5 * (1.0 + zeta)};
     Matrix C = ZeroMatrix(3, 3);
     const double enhanced_factor = std::exp(2.0 * Alpha * zeta);
+    const double shear_factor = IsDeformationGradientEnhanced() ? std::exp(Alpha * zeta) : 1.0;
     C(2, 2) = enhanced_factor * rAssumedStrains.CNormal;
     noalias(rThisKinematicVariables.B) = ZeroMatrix(6, 24);
     noalias(row(rThisKinematicVariables.B, 2)) = enhanced_factor * row(rAssumedStrains.BNormal, 0);
@@ -1310,13 +1337,13 @@ void SolidShellElementSsolag3D8N::CalculateKinematicVariables(
         C(0, 0) += weight * r_face.CMembrane[0];
         C(1, 1) += weight * r_face.CMembrane[1];
         C(0, 1) += weight * r_face.CMembrane[2];
-        C(0, 2) += weight * r_face.CShear[0];
-        C(1, 2) += weight * r_face.CShear[1];
+        C(0, 2) += shear_factor * weight * r_face.CShear[0];
+        C(1, 2) += shear_factor * weight * r_face.CShear[1];
         noalias(row(rThisKinematicVariables.B, 0)) += weight * row(r_face.BMembrane, 0);
         noalias(row(rThisKinematicVariables.B, 1)) += weight * row(r_face.BMembrane, 1);
         noalias(row(rThisKinematicVariables.B, 3)) += weight * row(r_face.BMembrane, 2);
-        noalias(row(rThisKinematicVariables.B, 4)) += weight * row(r_face.BShear, 1);
-        noalias(row(rThisKinematicVariables.B, 5)) += weight * row(r_face.BShear, 0);
+        noalias(row(rThisKinematicVariables.B, 4)) += shear_factor * weight * row(r_face.BShear, 1);
+        noalias(row(rThisKinematicVariables.B, 5)) += shear_factor * weight * row(r_face.BShear, 0);
     }
     C(1, 0) = C(0, 1);
     C(2, 0) = C(0, 2);

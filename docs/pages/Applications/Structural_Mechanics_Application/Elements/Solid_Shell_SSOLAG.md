@@ -24,9 +24,11 @@ The first four nodes are the lower face and the last four the upper one, so the 
 | `MEMBRANE_STABILIZATION_SSOLAG_ELEMENT` | 0.15 | Factor $$\beta_m$$ of the membrane hourglass stabilization |
 | `SHEAR_STABILIZATION_SSOLAG_ELEMENT` | 0.15 | Factor $$\beta_s$$ of the transverse shear hourglass stabilization |
 | `CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT` | `false` | The law receives the logarithmic strain instead of the Green-Lagrange one |
+| `ENHANCED_DEFORMATION_GRADIENT_SSOLAG_ELEMENT` | `false` | Prototype, see below |
 | `PURE_EXPLICIT_RHS_COMPUTATION` | `false` | The enhanced parameter is updated explicitly. Only for explicit strategies |
 
 - **Large strains with small strain laws** (for instance, the plasticity ones): use the logarithmic strain. In a tension test of 30 % with perfect plasticity the Kirchhoff stress is exactly the yield stress, but with the Green-Lagrange strain it is 69 % higher.
+- **Large compressions across the thickness**: with the Green-Lagrange strain and an elastic law the element stops with an error when the stiffness of the enhanced parameter is not positive (a stretch of 0.71 in a confined compression). This is a limit of the Saint Venant-Kirchhoff material, and it does not appear with the logarithmic strain.
 - **Nearly incompressible materials**: the lowest residual that can be reached is proportional to the bulk modulus. With $$\nu = 0.4999$$ and thin shells a relative tolerance of $$10^{-6}$$ may not be reachable.
 - **Local axes**: the laws work in the axes of the element, $$\mathbf{t}_1$$ along $$\mathbf{X}_\xi$$ in the tangent plane at the centre, and $$\mathbf{t}_3$$ normal to it. `LOCAL_AXIS_1` and `LOCAL_AXIS_2` are not supported.
 
@@ -67,6 +69,10 @@ These are the changes needed to pass the consistency tests (forces from the ener
 | 4.3 | $$F = 40$$ | $$F = 4$$, which gives the results of the paper and the solution of the elastica (7.063) |
 
 The membrane stabilization only considers the component 12, so in distorted elements it depends slightly on which side is the first one.
+
+### Enhanced deformation gradient (prototype)
+
+With `ENHANCED_DEFORMATION_GRADIENT_SSOLAG_ELEMENT` the enhancement is applied to $$\mathbf{F}$$, so $$\bar C_{13}$$ and $$\bar C_{23}$$ are also multiplied by $$e^{\alpha \zeta}$$. In the tests it gives the same patch tests and iterations similar to the ones of the paper formulation, differences of $$10^{-6}$$ in the cantilever, and forces that change up to 0.5 % in single elements with a compression of 50 %, shear and different stretches of the faces. It is not more robust, so the formulation of the paper is recommended.
 
 ## Results
 
