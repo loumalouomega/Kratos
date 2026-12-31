@@ -236,6 +236,19 @@ protected:
      */
     void FinalizeNonLinearIteration(const ProcessInfo &rCurrentProcessInfo) override;
 
+    /**
+     * @brief This functions computes the integration weight to consider
+     * @details It includes the radius in axisymmetric problems (strain size equal to 4)
+     * @param rThisIntegrationPoints The array containing the integration points
+     * @param PointNumber The id of the integration point considered
+     * @param detJ The determinant of the jacobian of the element
+     */
+    double GetIntegrationWeight(
+        const GeometryType::IntegrationPointsArrayType& rThisIntegrationPoints,
+        const IndexType PointNumber,
+        const double detJ
+        ) const override;
+
     ///@}
     ///@name Protected Operations
     ///@{

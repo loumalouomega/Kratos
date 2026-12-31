@@ -314,6 +314,7 @@ KRATOS_TEST_CASE_IN_SUITE(TotalLagrangianQ1P0MixedAxisymWeightAndPressure, Krato
     for (auto& r_node : r_model_part.Nodes()) {
         r_node.FastGetSolutionStepValue(DISPLACEMENT_X) = 0.10 * r_node.X0();
         r_node.FastGetSolutionStepValue(DISPLACEMENT_Y) = 0.05 * r_node.Y0();
+        r_node.Coordinates() = r_node.GetInitialPosition() + r_node.FastGetSolutionStepValue(DISPLACEMENT);
     }
     p_elem->FinalizeNonLinearIteration(r_process_info);
     const double bulk_modulus = 1.0e6 / (3.0 * (1.0 - 2.0 * 0.45));

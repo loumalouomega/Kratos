@@ -243,16 +243,10 @@ void TotalLagrangianQ1P0MixedElement::FinalizeNonLinearIteration(
     KRATOS_TRY
 
     const auto &r_geometry = GetGeometry();
-    const SizeType number_of_nodes = r_geometry.size();
     const SizeType dimension = r_geometry.WorkingSpaceDimension();
-    const auto strain_size = GetStrainSize();
     const auto &r_props = GetProperties();
 
-    KinematicVariables this_kinematic_variables(strain_size, dimension, number_of_nodes);
-    ConstitutiveVariables this_constitutive_variables(strain_size);
-
-    // Resizing as needed the LHS
-    const SizeType mat_size = number_of_nodes * dimension;
+    KinematicVariables this_kinematic_variables(GetStrainSize(), dimension, r_geometry.size());
 
     // Reading integration points
     const GeometryType::IntegrationPointsArrayType& integration_points = r_geometry.IntegrationPoints(this->GetIntegrationMethod());
@@ -263,29 +257,11 @@ void TotalLagrangianQ1P0MixedElement::FinalizeNonLinearIteration(
 
     double Kpp = 0.0;
     double Fp = 0.0;
-    Vector Kup(mat_size);
-    noalias(Kup) = ZeroVector(mat_size);
-    Matrix inv_C(dimension, dimension);
-    Vector inv_c_voigt(strain_size);
-    double det;
 
     for (IndexType point_number = 0; point_number < integration_points.size(); ++point_number) {
 
         // Compute element kinematics B, F, DN_DX ...
         this->CalculateKinematicVariables(this_kinematic_variables, point_number, this->GetIntegrationMethod());
-
-        const Matrix& r_C = prod(trans(this_kinematic_variables.F), this_kinematic_variables.F);
-        MathUtils<double>::InvertMatrix(r_C, inv_C, det);
-        noalias(inv_c_voigt) = MathUtils<double>::StrainTensorToVector(inv_C, strain_size);
-        if (strain_size == 3) {
-            inv_c_voigt[2] /= 2.0;
-        } else if (strain_size == 4) {
-            inv_c_voigt[3] /= 2.0;
-        } else {
-            inv_c_voigt[3] /= 2.0;
-            inv_c_voigt[4] /= 2.0;
-            inv_c_voigt[5] /= 2.0;
-        }
 
         // Calculating weights for integration on the reference configuration
         int_to_reference_weight = GetIntegrationWeight(integration_points, point_number, this_kinematic_variables.detJ0);
@@ -294,17 +270,37 @@ void TotalLagrangianQ1P0MixedElement::FinalizeNonLinearIteration(
             int_to_reference_weight *= r_props[THICKNESS];
 
         // we compute u-p entities
-        noalias(Kup) -= int_to_reference_weight * this_kinematic_variables.detF * prod(trans(this_kinematic_variables.B), inv_c_voigt);
         Kpp          -= int_to_reference_weight / bulk_modulus;
         Fp           -= int_to_reference_weight * ((this_kinematic_variables.detF - 1.0) + (this->GetValue(PRESSURE) / bulk_modulus));
 
     } // IP loop
 
-    Vector displ, displ_old;
-    GetValuesVector(displ, 0);
-    GetValuesVector(displ_old, 1);
-    this->GetValue(PRESSURE) -= (Fp + inner_prod(Kup, displ - displ_old)) / Kpp;
+    // The displacements are already updated, so Fp includes their increment
+    this->GetValue(PRESSURE) -= Fp / Kpp;
     KRATOS_CATCH( "" )
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+double TotalLagrangianQ1P0MixedElement::GetIntegrationWeight(
+    const GeometryType::IntegrationPointsArrayType& rThisIntegrationPoints,
+    const IndexType PointNumber,
+    const double detJ
+    ) const
+{
+    const double integration_weight = BaseType::GetIntegrationWeight(rThisIntegrationPoints, PointNumber, detJ);
+
+    if (GetStrainSize() != 4)
+        return integration_weight;
+
+    // We calculate the axisymmetric coefficient
+    Vector N;
+    N = GetGeometry().ShapeFunctionsValues(N, rThisIntegrationPoints[PointNumber].Coordinates());
+    const double radius = StructuralMechanicsMathUtilities::CalculateInitialRadius(N, GetGeometry());
+    const double thickness = GetProperties().Has(THICKNESS) ? GetProperties()[THICKNESS] : 1.0;
+
+    return 2.0 * Globals::Pi * radius / thickness * integration_weight;
 }
 
 /***********************************************************************************/
