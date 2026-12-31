@@ -590,7 +590,9 @@ private:
 
         // Imaginary part: i*omega*C
         if (mAssembleDampingMatrix) {
+            // The damping matrices of the elements include their Rayleigh damping
             AddRealMatrixToComplex(rA, rC, ComplexType(0.0, omega));
+            return;
         }
 
         // Rayleigh damping contribution: i*omega*(alpha*M + beta*K)

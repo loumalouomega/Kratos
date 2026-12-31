@@ -185,7 +185,7 @@ Smaller observations:
 | [FND-03](#fnd-03) | Kinematic hardening in shear | CLA | High | S | 0 | none | TODO |
 | [FND-04](#fnd-04) | Correct plane-strain and axisymmetric inelastic laws | CLA | High | M | 0 | [FND-07](#fnd-07) | TODO |
 | [FND-05](#fnd-05) | Objective finite-strain generic plasticity | CLA | Medium | S | 0 | [FND-07](#fnd-07), [FND-10](#fnd-10) | TODO |
-| [FND-06](#fnd-06) | Damped direct harmonic analysis | SMA | High | S | 0 | none | TODO |
+| [FND-06](#fnd-06) | Damped direct harmonic analysis | SMA | High | S | 0 | none | DONE |
 | [FND-07](#fnd-07) | Material-point driver and constitutive-law robustness suite | CLA | High | M | 0 | none | TODO |
 | [FND-08](#fnd-08) | Shared local implicit integrator with consistent tangent | CLA | High | M | 0 | [FND-07](#fnd-07) | TODO |
 | [FND-09](#fnd-09) | Generic plane-stress and 1D wrapper for 3D laws | CLA | High | M | 0 | [FND-07](#fnd-07) | TODO |
@@ -806,7 +806,7 @@ against a reference integrated with very small steps.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | High | S | 0 | none | none | [DY-07](#dy-07), [DY-09](#dy-09), [DY-16](#dy-16) |
+| DONE | SMA | High | S | 0 | none | none | [DY-07](#dy-07), [DY-09](#dy-09), [DY-16](#dy-16) |
 
 **Why.** Direct harmonic analysis is the standard way to get a damped frequency response. The damped option raises an
 error today, and [DY-07](#dy-07), [DY-09](#dy-09) and [DY-16](#dy-16) all need it.
@@ -833,6 +833,11 @@ test, `applications/StructuralMechanicsApplication/tests/test_direct_harmonic_an
 ```text
 |u(w)| = F / sqrt( (k - w^2 m)^2 + (w c)^2 ),   |u(w0)| = 1 / (2 zeta k) = 0.0025,  phase -90 degrees at w0
 ```
+
+**Implementation.** `EigensolverDynamicScheme` assembles the damping matrix with `BUILD_LEVEL = 3`. The elements include their Rayleigh
+damping in that matrix, so the direct strategy no longer adds it a second time when `assemble_damping_matrix` is true.
+Elements without a damping matrix of their own get the Rayleigh one from the scheme. Tests in
+`applications/StructuralMechanicsApplication/tests/test_direct_harmonic_analysis.py`.
 
 <a id="fnd-07"></a>
 ### FND-07 · Material-point driver and constitutive-law robustness suite

@@ -15,6 +15,7 @@
 
 
 // System includes
+#include <cmath>
 
 // External includes
 
@@ -26,6 +27,7 @@
 #include "solving_strategies/schemes/scheme.h"
 
 // Application includes
+#include "custom_utilities/structural_mechanics_element_utilities.h"
 #include "structural_mechanics_application_variables.h"
 
 namespace Kratos
@@ -109,6 +111,18 @@ public:
         {
             rCurrentElement.CalculateLocalSystem(LHS_Contribution,RHS_Contribution,CurrentProcessInfo);
         }
+        else if (CurrentProcessInfo[BUILD_LEVEL] == 3) // damping matrix
+        {
+            rCurrentElement.CalculateDampingMatrix(LHS_Contribution,CurrentProcessInfo);
+            if (LHS_Contribution.size1() == 0) {
+                AddRayleighDamping(rCurrentElement, LHS_Contribution, CurrentProcessInfo);
+            }
+            const std::size_t local_size = LHS_Contribution.size1();
+            if (RHS_Contribution.size() != local_size) {
+                RHS_Contribution.resize(local_size, false);
+            }
+            noalias(RHS_Contribution) = ZeroVector(local_size);
+        }
         else
         {
             KRATOS_ERROR <<"Invalid BUILD_LEVEL" << std::endl;
@@ -177,6 +191,15 @@ public:
         {
             rCurrentCondition.CalculateLocalSystem(LHS_Contribution,RHS_Contribution,CurrentProcessInfo);
         }
+        else if (CurrentProcessInfo[BUILD_LEVEL] == 3) // damping matrix
+        {
+            rCurrentCondition.CalculateDampingMatrix(LHS_Contribution,CurrentProcessInfo);
+            const std::size_t local_size = LHS_Contribution.size1();
+            if (RHS_Contribution.size() != local_size) {
+                RHS_Contribution.resize(local_size, false);
+            }
+            noalias(RHS_Contribution) = ZeroVector(local_size);
+        }
         else
         {
             KRATOS_ERROR <<"Invalid BUILD_LEVEL" << std::endl;
@@ -220,6 +243,45 @@ public:
         rCurrentCondition.EquationIdVector(EquationId,CurrentProcessInfo);
 
         KRATOS_CATCH("")
+    }
+
+    ///@}
+
+private:
+    ///@name Private Operations
+    ///@{
+
+    /**
+     * @brief Rayleigh damping of the elements that do not have a damping matrix of their own
+     * @param rElement The element
+     * @param rDampingMatrix The damping matrix. It is not changed if there is no Rayleigh damping
+     * @param rCurrentProcessInfo The current process info
+     */
+    static void AddRayleighDamping(
+        Element& rElement,
+        LocalSystemMatrixType& rDampingMatrix,
+        const ProcessInfo& rCurrentProcessInfo)
+    {
+        const double alpha = StructuralMechanicsElementUtilities::GetRayleighAlpha(rElement.GetProperties(), rCurrentProcessInfo);
+        const double beta = StructuralMechanicsElementUtilities::GetRayleighBeta(rElement.GetProperties(), rCurrentProcessInfo);
+
+        const auto add_matrix = [&rDampingMatrix](const LocalSystemMatrixType& rMatrix, const double Factor) {
+            if (rDampingMatrix.size1() == 0) {
+                rDampingMatrix.resize(rMatrix.size1(), rMatrix.size2(), false);
+                noalias(rDampingMatrix) = ZeroMatrix(rMatrix.size1(), rMatrix.size2());
+            }
+            noalias(rDampingMatrix) += Factor * rMatrix;
+        };
+
+        LocalSystemMatrixType matrix;
+        if (std::abs(alpha) > 0.0) {
+            rElement.CalculateMassMatrix(matrix, rCurrentProcessInfo);
+            if (matrix.size1() != 0) add_matrix(matrix, alpha);
+        }
+        if (std::abs(beta) > 0.0) {
+            rElement.CalculateLeftHandSide(matrix, rCurrentProcessInfo);
+            if (matrix.size1() != 0) add_matrix(matrix, beta);
+        }
     }
 
     ///@}
