@@ -928,7 +928,7 @@ public:
     /// The ALM parameters
     double TangentFactor = 0.0;
 
-    /// Previous step displacement increments
+    /// Offsets from X1 and X2 to the positions of the previous step
     GeometryDoFMatrixSlaveType u1old = ZeroMatrix(TNumNodes, TDim);
     GeometryDoFMatrixMasterType u2old = ZeroMatrix(TNumNodesMaster, TDim);
 
@@ -950,8 +950,8 @@ public:
 
         TangentFactor = rCurrentProcessInfo[TANGENT_FACTOR];
 
-        noalias(u1old) = MortarUtilities::GetVariableMatrix<TDim, TNumNodes>(SlaveGeometry, DISPLACEMENT, 1)
-                       - MortarUtilities::GetVariableMatrix<TDim, TNumNodes>(SlaveGeometry, DISPLACEMENT, 2);
+        // NOTE: X1 is already the previous position (except in the first step), so this offset is zero then
+        noalias(u1old) = MortarUtilities::GetCoordinates<TDim, TNumNodes>(SlaveGeometry, false, 1) - this->X1;
     }
 
     /**
@@ -966,8 +966,8 @@ public:
     {
         BaseClassType::UpdateMasterPair(MasterGeometry, rCurrentProcessInfo);
 
-        noalias(u2old) = MortarUtilities::GetVariableMatrix<TDim, TNumNodesMaster>(MasterGeometry, DISPLACEMENT, 1)
-                       - MortarUtilities::GetVariableMatrix<TDim, TNumNodesMaster>(MasterGeometry, DISPLACEMENT, 2);
+        // NOTE: X2 is already the previous position (except in the first step), so this offset is zero then
+        noalias(u2old) = MortarUtilities::GetCoordinates<TDim, TNumNodesMaster>(MasterGeometry, false, 1) - this->X2;
     }
 
     ///@}
