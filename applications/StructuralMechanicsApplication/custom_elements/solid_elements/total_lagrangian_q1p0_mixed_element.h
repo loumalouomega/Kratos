@@ -223,6 +223,18 @@ protected:
         const Properties &rProperties);
 
     /**
+     * @brief It computes the derivative of J * inv(C) with respect to the Green-Lagrange strain, in Voigt notation
+     * @param rPressureTangent The derivative, already with the size of the strain vector
+     * @param rInverseC The inverse of the right Cauchy-Green tensor
+     * @param DetF The determinant of the deformation gradient
+     */
+    void CalculatePressureTangent(
+        Matrix& rPressureTangent,
+        const Matrix& rInverseC,
+        const double DetF
+        ) const;
+
+    /**
      * @brief This function provides the place to perform checks on the completeness of the input.
      * @details It is designed to be called only once (or anyway, not often) typically at the beginning
      * of the calculations, so to verify that nothing is missing from the input

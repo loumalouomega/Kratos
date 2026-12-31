@@ -170,6 +170,13 @@ void TotalLagrangianQ1P0MixedElement::CalculateAll(
     Vector inv_c_voigt(strain_size);
     double det;
 
+    // Minus the derivative of Kup with respect to the displacements, and its constitutive part
+    Matrix pressure_stiffness, pressure_tangent;
+    if (CalculateStiffnessMatrixFlag) {
+        pressure_stiffness = ZeroMatrix(mat_size, mat_size);
+        pressure_tangent.resize(strain_size, strain_size, false);
+    }
+
     // Computing in all integrations points
     for (IndexType point_number = 0; point_number < integration_points.size(); ++point_number) {
 
@@ -221,6 +228,16 @@ void TotalLagrangianQ1P0MixedElement::CalculateAll(
                 const double original_radius = StructuralMechanicsMathUtilities::CalculateOriginalRadius(this_kinematic_variables.N, GetGeometry());
                 this->CalculateAndAddHoopKg(rLeftHandSideMatrix, this_kinematic_variables.N, this_constitutive_variables.StressVector[2], original_radius, int_to_reference_weight);
             }
+
+            /* Derivative of Kup, which is multiplied by the condensed pressure after the loop */
+            const Vector pressure_stress = this_kinematic_variables.detF * inv_c_voigt;
+            CalculatePressureTangent(pressure_tangent, inv_C, this_kinematic_variables.detF);
+            this->CalculateAndAddKm(pressure_stiffness, this_kinematic_variables.B, pressure_tangent, int_to_reference_weight);
+            this->CalculateAndAddKg(pressure_stiffness, this_kinematic_variables.DN_DX, pressure_stress, int_to_reference_weight);
+            if (IsAxisymmetric()) {
+                const double original_radius = StructuralMechanicsMathUtilities::CalculateOriginalRadius(this_kinematic_variables.N, GetGeometry());
+                this->CalculateAndAddHoopKg(pressure_stiffness, this_kinematic_variables.N, pressure_stress[2], original_radius, int_to_reference_weight);
+            }
         }
 
         if (CalculateResidualVectorFlag) { // Calculation of the matrix is required
@@ -229,7 +246,7 @@ void TotalLagrangianQ1P0MixedElement::CalculateAll(
     } // IP loop
 
     if (CalculateStiffnessMatrixFlag)
-        noalias(rLeftHandSideMatrix) -= outer_prod(Kup, Kup) / Kpp;
+        noalias(rLeftHandSideMatrix) += (Fp / Kpp) * pressure_stiffness - outer_prod(Kup, Kup) / Kpp;
     if (CalculateResidualVectorFlag)
         noalias(rRightHandSideVector) += Kup * Fp / Kpp;
 
@@ -322,6 +339,33 @@ double TotalLagrangianQ1P0MixedElement::CalculateBulkModulus(const Properties& r
     const double E = rProperties[YOUNG_MODULUS];
     const double nu = rProperties[POISSON_RATIO];
     return E / (3.0 * (1.0 - 2.0 * nu));
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void TotalLagrangianQ1P0MixedElement::CalculatePressureTangent(
+    Matrix& rPressureTangent,
+    const Matrix& rInverseC,
+    const double DetF
+    ) const
+{
+    // Tensor indices of each Voigt component
+    using IndexPairs = std::vector<std::pair<IndexType, IndexType>>;
+    static const IndexPairs indices_3 = {{0, 0}, {1, 1}, {0, 1}};
+    static const IndexPairs indices_4 = {{0, 0}, {1, 1}, {2, 2}, {0, 1}};
+    static const IndexPairs indices_6 = {{0, 0}, {1, 1}, {2, 2}, {0, 1}, {1, 2}, {0, 2}};
+
+    const SizeType strain_size = rPressureTangent.size1();
+    const auto& r_indices = strain_size == 3 ? indices_3 : (strain_size == 4 ? indices_4 : indices_6);
+
+    for (IndexType a = 0; a < strain_size; ++a) {
+        const auto [i, j] = r_indices[a];
+        for (IndexType b = 0; b < strain_size; ++b) {
+            const auto [k, l] = r_indices[b];
+            rPressureTangent(a, b) = DetF * (rInverseC(i, j) * rInverseC(k, l) - rInverseC(i, k) * rInverseC(j, l) - rInverseC(i, l) * rInverseC(j, k));
+        }
+    }
 }
 
 /***********************************************************************************/
