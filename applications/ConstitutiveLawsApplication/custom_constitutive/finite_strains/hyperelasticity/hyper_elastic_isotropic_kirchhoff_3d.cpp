@@ -140,10 +140,12 @@ void HyperElasticIsotropicKirchhoff3D::CalculateMaterialResponseKirchhoff (Const
     }
 
     if( r_flags.Is( ConstitutiveLaw::COMPUTE_STRESS ) ) {
+        // The stress is a function of the Green-Lagrange strain, which must not overwrite the strain vector
+        Vector green_lagrange_strain = strain_vector;
         if (rValues.IsSetDeformationGradientF()) {
-            this->CalculateGreenLagrangianStrain(rValues, strain_vector);
+            this->CalculateGreenLagrangianStrain(rValues, green_lagrange_strain);
         }
-        this->CalculateKirchhoffStress(strain_vector, stress_vector, deformation_gradient_f ,young_modulus, poisson_coefficient);
+        this->CalculateKirchhoffStress(green_lagrange_strain, stress_vector, deformation_gradient_f ,young_modulus, poisson_coefficient);
     }
 }
 
@@ -235,23 +237,13 @@ double& HyperElasticIsotropicKirchhoff3D::CalculateValue(
     const double young_modulus = material_properties[YOUNG_MODULUS];
     const double poisson_coefficient = material_properties[POISSON_RATIO];
 
-    // The LAME parameters
-    const double lame_lambda = (young_modulus * poisson_coefficient)/((1.0 + poisson_coefficient)*(1.0 - 2.0 * poisson_coefficient));
-    const double lame_mu = young_modulus/(2.0 * (1.0 + poisson_coefficient));
-
-    // We compute the right Cauchy-Green tensor (C):
     if (rThisVariable == STRAIN_ENERGY) {
         CalculateGreenLagrangianStrain(rParameterValues,strain_vector);
-        const Matrix E_tensor=MathUtils<double>::StrainVectorToTensor(strain_vector);
-        const Matrix E_tensor_sq=prod(E_tensor,E_tensor);
-        double E_trace = 0.0;
-        double E_trace_sq = 0.0;
-        for (IndexType i = 0; i < E_tensor.size1();i++) {
-            E_trace     += E_tensor (i,i);
-            E_trace_sq  += E_tensor_sq(i,i);
-        }
 
-        rValue = 0.5 * lame_lambda * E_trace * E_trace  + 0.5 *lame_mu *E_trace_sq ;
+        // W = 0.5 * S : E, as the stress is linear with respect to the strain. Also valid in plane stress
+        Vector pk2_stress(strain_vector.size());
+        this->CalculatePK2Stress(strain_vector, pk2_stress, young_modulus, poisson_coefficient);
+        rValue = 0.5 * inner_prod(pk2_stress, strain_vector);
     }
 
     return( rValue );
@@ -378,7 +370,7 @@ Matrix& HyperElasticIsotropicKirchhoff3D::CalculateValue(
         } else if (rThisVariable == CONSTITUTIVE_MATRIX_PK2) {
             HyperElasticIsotropicKirchhoff3D::CalculateMaterialResponsePK2(rParameterValues);
         } else if (rThisVariable == CONSTITUTIVE_MATRIX_KIRCHHOFF) {
-            HyperElasticIsotropicKirchhoff3D::CalculateMaterialResponsePK2(rParameterValues);
+            HyperElasticIsotropicKirchhoff3D::CalculateMaterialResponseKirchhoff(rParameterValues);
         }
 
         rValue = rParameterValues.GetConstitutiveMatrix();
