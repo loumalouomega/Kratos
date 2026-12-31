@@ -80,7 +80,12 @@ class StructuralMechanicsAdjointStaticSolver(MechanicalSolver):
                     "SmallDisplacementSurfaceLoadCondition3D3N" : "AdjointSemiAnalyticSmallDisplacementSurfaceLoadCondition3D3N",
                     "SmallDisplacementSurfaceLoadCondition3D4N" : "AdjointSemiAnalyticSmallDisplacementSurfaceLoadCondition3D4N",
                     "LineLoadCondition3D2N"                     : "AdjointSemiAnalyticLineLoadCondition3D2N",
-                    "SmallDisplacementLineLoadCondition3D2N"    : "AdjointSemiAnalyticSmallDisplacementLineLoadCondition3D2N"
+                    "SmallDisplacementLineLoadCondition3D2N"    : "AdjointSemiAnalyticSmallDisplacementLineLoadCondition3D2N",
+                    "LineLoadCondition2D2N"                     : "AdjointSemiAnalyticLineLoadCondition2D2N",
+                    "LineLoadCondition2D3N"                     : "AdjointSemiAnalyticLineLoadCondition2D3N",
+                    "AxisymPointLoadCondition2D1N"              : "AdjointSemiAnalyticAxisymPointLoadCondition2D1N",
+                    "AxisymLineLoadCondition2D2N"               : "AdjointSemiAnalyticAxisymLineLoadCondition2D2N",
+                    "AxisymLineLoadCondition2D3N"               : "AdjointSemiAnalyticAxisymLineLoadCondition2D3N"
                 },
                 "ignore_conditions" : [
                     "SurfaceCondition3D3N",

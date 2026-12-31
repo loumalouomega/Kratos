@@ -122,6 +122,7 @@
 /* Adding the adjoint conditions */
 #include "custom_response_functions/adjoint_conditions/adjoint_semi_analytic_point_load_condition.h"
 #include "custom_response_functions/adjoint_conditions/adjoint_semi_analytic_base_condition.h"
+#include "custom_response_functions/adjoint_conditions/adjoint_semi_analytic_follower_load_condition.h"
 
 /* Constitutive Laws */
 #include "custom_constitutive/truss_constitutive_law.h"
@@ -551,6 +552,11 @@ private:
     const AdjointSemiAnalyticBaseCondition<SmallDisplacementSurfaceLoadCondition3D> mAdjointSemiAnalyticSmallDisplacementSurfaceLoadCondition3D4N;
     const AdjointSemiAnalyticBaseCondition<LineLoadCondition<3>> mAdjointSemiAnalyticLineLoadCondition3D2N;
     const AdjointSemiAnalyticBaseCondition<SmallDisplacementLineLoadCondition<3>> mAdjointSemiAnalyticSmallDisplacementLineLoadCondition3D2N;
+    const AdjointSemiAnalyticFollowerLoadCondition<LineLoadCondition<2>> mAdjointSemiAnalyticLineLoadCondition2D2N;
+    const AdjointSemiAnalyticFollowerLoadCondition<LineLoadCondition<2>> mAdjointSemiAnalyticLineLoadCondition2D3N;
+    const AdjointSemiAnalyticFollowerLoadCondition<AxisymPointLoadCondition> mAdjointSemiAnalyticAxisymPointLoadCondition2D1N;
+    const AdjointSemiAnalyticFollowerLoadCondition<AxisymLineLoadCondition2D> mAdjointSemiAnalyticAxisymLineLoadCondition2D2N;
+    const AdjointSemiAnalyticFollowerLoadCondition<AxisymLineLoadCondition2D> mAdjointSemiAnalyticAxisymLineLoadCondition2D3N;
 
     // Displacement-Control Conditions
     const DisplacementControlCondition mDisplacementControlCondition3D1N;

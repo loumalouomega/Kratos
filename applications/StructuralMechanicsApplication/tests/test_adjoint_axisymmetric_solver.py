@@ -10,8 +10,8 @@ class TestAdjointAxisymmetricSolver(KratosUnittest.TestCase):
     traced_node_id = 6 # It is also the last node of an element
 
     @classmethod
-    def _FillModelPart(cls, model_part, perturbation=None):
-        """Annular plate of 2x2 elements, clamped at the inner radius"""
+    def _FillModelPart(cls, model_part, load_variable, axisymmetric, perturbation=None):
+        """Annular plate of 2x2 elements, clamped at the inner radius and loaded at the outer one. Without symmetry it is a plane strain cantilever"""
         for i in range(3):
             for j in range(3):
                 position = [1.0 + 0.5 * i, 0.2 * j]
@@ -25,12 +25,20 @@ class TestAdjointAxisymmetricSolver(KratosUnittest.TestCase):
         properties[KM.POISSON_RATIO] = 0.3
         properties[KM.DENSITY] = 1000.0
         properties[KM.VOLUME_ACCELERATION] = [0.0, -5.0, 0.0]
-        properties[KM.CONSTITUTIVE_LAW] = SMA.LinearElasticAxisym2DLaw()
+        properties[KM.CONSTITUTIVE_LAW] = SMA.LinearElasticAxisym2DLaw() if axisymmetric else SMA.LinearElasticPlaneStrain2DLaw()
+        prefix = "Axisym" if axisymmetric else ""
 
         for i in range(2):
             for j in range(2):
                 n = 3 * i + j + 1
-                model_part.CreateNewElement("AxisymTotalLagrangianElement2D4N", 2 * i + j + 1, [n, n + 3, n + 4, n + 1], properties)
+                model_part.CreateNewElement(prefix + "TotalLagrangianElement2D4N", 2 * i + j + 1, [n, n + 3, n + 4, n + 1], properties)
+
+        if load_variable == SMA.POINT_LOAD:
+            model_part.CreateNewCondition(prefix + "PointLoadCondition2D1N", 1, [9], properties).SetValue(load_variable, [300.0, -500.0, 0.0])
+        elif load_variable is not None:
+            load = 5.0e3 if load_variable == KM.PRESSURE else [2.0e3, -2.0e3, 0.0]
+            for i, nodes in enumerate([[7, 8], [8, 9], [9, 6]]): # The last one is not in the outer radius
+                model_part.CreateNewCondition(prefix + "LineLoadCondition2D2N", i + 1, nodes, properties).SetValue(load_variable, load)
 
         traced_part = model_part.CreateSubModelPart("traced_node")
         traced_part.AddNodes([cls.traced_node_id])
@@ -38,14 +46,14 @@ class TestAdjointAxisymmetricSolver(KratosUnittest.TestCase):
         clamped_part.AddNodes([1, 2, 3])
 
     @classmethod
-    def _SolvePrimal(cls, perturbation=None):
+    def _SolvePrimal(cls, load_variable, axisymmetric, perturbation=None):
         model = KM.Model()
         model_part = model.CreateModelPart("Structure", 2)
         model_part.ProcessInfo[KM.DOMAIN_SIZE] = 2
         model_part.AddNodalSolutionStepVariable(KM.DISPLACEMENT)
         model_part.AddNodalSolutionStepVariable(KM.REACTION)
         model_part.AddNodalSolutionStepVariable(KM.VOLUME_ACCELERATION)
-        cls._FillModelPart(model_part, perturbation)
+        cls._FillModelPart(model_part, load_variable, axisymmetric, perturbation)
         KM.VariableUtils().AddDof(KM.DISPLACEMENT_X, KM.REACTION_X, model_part)
         KM.VariableUtils().AddDof(KM.DISPLACEMENT_Y, KM.REACTION_Y, model_part)
         for node in model_part.GetSubModelPart("clamped").Nodes:
@@ -57,14 +65,29 @@ class TestAdjointAxisymmetricSolver(KratosUnittest.TestCase):
             KM.ResidualBasedIncrementalUpdateStaticScheme(),
             KM.ResidualCriteria(1.0e-11, 1.0e-9),
             KM.ResidualBasedBlockBuilderAndSolver(KM.SkylineLUFactorizationSolver()),
-            20, False, False, True)
+            50, False, False, True)
         strategy.SetEchoLevel(0)
         strategy.Initialize()
         strategy.Solve()
         return [[node.GetSolutionStepValue(KM.DISPLACEMENT_X), node.GetSolutionStepValue(KM.DISPLACEMENT_Y)] for node in model_part.Nodes]
 
     def test_shape_sensitivities(self):
-        displacements = self._SolvePrimal()
+        self._CheckShapeSensitivities(None)
+
+    def test_shape_sensitivities_pressure(self):
+        self._CheckShapeSensitivities(KM.PRESSURE)
+
+    def test_shape_sensitivities_line_load(self):
+        self._CheckShapeSensitivities(SMA.LINE_LOAD)
+
+    def test_shape_sensitivities_point_load(self):
+        self._CheckShapeSensitivities(SMA.POINT_LOAD)
+
+    def test_shape_sensitivities_plane_strain_pressure(self):
+        self._CheckShapeSensitivities(KM.PRESSURE, axisymmetric=False)
+
+    def _CheckShapeSensitivities(self, load_variable, axisymmetric=True):
+        displacements = self._SolvePrimal(load_variable, axisymmetric)
 
         settings = KM.Parameters("""{
             "solver_type"                : "adjoint_static",
@@ -96,7 +119,7 @@ class TestAdjointAxisymmetricSolver(KratosUnittest.TestCase):
         model_part.ProcessInfo[KM.DOMAIN_SIZE] = 2
         solver = structural_mechanics_adjoint_static_solver.CreateSolver(model, settings)
         solver.AddVariables()
-        self._FillModelPart(model_part)
+        self._FillModelPart(model_part, load_variable, axisymmetric)
         solver.ImportModelPart()
         solver.PrepareModelPart()
         solver.AddDofs()
@@ -117,7 +140,7 @@ class TestAdjointAxisymmetricSolver(KratosUnittest.TestCase):
         for node in model_part.Nodes:
             sensitivity = node.GetSolutionStepValue(KM.SHAPE_SENSITIVITY)
             for direction in range(2):
-                response = [self._SolvePrimal((node.Id, direction, sign * delta))[self.traced_node_id - 1][1] for sign in (1.0, -1.0)]
+                response = [self._SolvePrimal(load_variable, axisymmetric, (node.Id, direction, sign * delta))[self.traced_node_id - 1][1] for sign in (1.0, -1.0)]
                 finite_difference = (response[0] - response[1]) / (2.0 * delta)
                 self.assertAlmostEqual(sensitivity[direction], finite_difference, delta=1.0e-5 + 1.0e-4 * abs(finite_difference))
 

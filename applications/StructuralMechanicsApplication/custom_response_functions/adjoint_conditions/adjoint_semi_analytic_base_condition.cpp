@@ -20,9 +20,11 @@
 #include "adjoint_semi_analytic_base_condition.h"
 #include "structural_mechanics_application_variables.h"
 #include "custom_conditions/point_load_condition.h"
+#include "custom_conditions/axisym_point_load_condition.h"
 #include "custom_conditions/surface_load_condition_3d.h"
 #include "custom_conditions/small_displacement_surface_load_condition_3d.h"
 #include "custom_conditions/line_load_condition.h"
+#include "custom_conditions/axisym_line_load_condition_2d.h"
 #include "custom_conditions/small_displacement_line_load_condition.h"
 #include "custom_response_functions/response_utilities/finite_difference_utility.h"
 
@@ -412,7 +414,7 @@ namespace Kratos
         // For shape derivatives the size of the geometry (length, area, ...) is used as default perturbation size modification factor.
         // Later on this value is multiplied with a user defined factor. This product is then used as final perturbation size for computing
         // derivatives with finite differences.
-        if(rDesignVariable == SHAPE_SENSITIVITY) {
+        if(rDesignVariable == SHAPE_SENSITIVITY && mpPrimalCondition->GetGeometry().size() > 1) { // The points have no size
             const double domain_size = mpPrimalCondition->GetGeometry().DomainSize();
             KRATOS_DEBUG_ERROR_IF(domain_size <= 0.0)
                 << "Pertubation size for shape derivatives of condition" << this->Id() << "<= 0.0" << std::endl;
@@ -427,9 +429,12 @@ namespace Kratos
 
     // TODO find out what to do with KRATOS_API
     template class AdjointSemiAnalyticBaseCondition<PointLoadCondition>;
+    template class AdjointSemiAnalyticBaseCondition<AxisymPointLoadCondition>;
     template class AdjointSemiAnalyticBaseCondition<SurfaceLoadCondition3D>;
     template class AdjointSemiAnalyticBaseCondition<SmallDisplacementSurfaceLoadCondition3D>;
+    template class AdjointSemiAnalyticBaseCondition<LineLoadCondition<2>>;
     template class AdjointSemiAnalyticBaseCondition<LineLoadCondition<3>>;
+    template class AdjointSemiAnalyticBaseCondition<AxisymLineLoadCondition2D>;
     template class AdjointSemiAnalyticBaseCondition<SmallDisplacementLineLoadCondition<3>>;
 
 
