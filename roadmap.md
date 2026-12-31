@@ -1,12 +1,12 @@
 # Roadmap: new mechanics features for Kratos
 
 This document lists features worth adding to Kratos and specifies each one in enough detail to be implemented later,
-one item at a time. The candidates come from a survey of Code_Aster, of its newer public releases, and of the open
+one item at a time. The candidates come from a survey of Code_Aster, of its version 18 manuals, and of the open
 literature. It covers constitutive laws, fracture and damage, dynamics and earthquake engineering, elements, contact,
-thermo-hydro-mechanics and numerical methods.
+thermo-hydro-mechanics, numerical methods and engineering checks.
 
-It contains 86 items in five phases. [Phase 0](#phases) fixes defects found in Kratos during the survey and builds the
-pieces that many later items share, so it comes first.
+It contains 112 items in five phases. [Phase 0](#phases) fixes defects found in Kratos during the survey and builds
+the pieces that many later items share, so it comes first.
 
 **Contents**
 
@@ -23,6 +23,7 @@ pieces that many later items share, so it comes first.
    - [Dynamics and seismic (DY)](#track-dy)
    - [Structural elements (EL)](#track-el) and [contact (CT)](#track-ct)
    - [Thermo-hydro-mechanics (TH)](#track-th), [numerics (NU)](#track-nu) and [post-processing (PP)](#track-pp)
+   - [Engineering checks (EN)](#track-en)
 8. [Considered and left out](#left-out)
 9. [Definition of done](#done)
 10. [References](#references)
@@ -81,7 +82,12 @@ the result a derived work that Kratos could not ship under its own licence. Ever
 | Code_Aster's name for a feature, its parameter names, and which tests exist | Copying or paraphrasing its Fortran, Python, C++ or MFront files |
 | Running Code_Aster as a black box and comparing numbers | Copying its test input files, meshes or material data files |
 | Rebuilding a test from its physical description | Reusing its generated tables or coefficients without a published source |
+| Reading its manuals for the theory, and citing them by number | Copying or translating sentences, figures or pseudo-code from its manuals into Kratos code or documentation |
 
+- The manuals are under the GNU Free Documentation License, which is not compatible with the licence of Kratos. State
+  the theory in your own words and cite both the manual and the original paper.
+- Tables of allowable stresses, stress indices and fatigue curves in ASME, RCC-M and RCC-MRx are not free to copy.
+  Kratos reads them from user files.
 - The same rule applies to TFEL/MFront behaviour files and to any other GPL code.
 - MGIS, the library that loads compiled MFront behaviours, is LGPL. Kratos may link to it dynamically as an optional
   dependency ([FND-11](#fnd-11)). Confirm the licence text of the release that is used.
@@ -97,8 +103,10 @@ This section records a working rule for the project. It is not legal advice.
 ## 3. How the survey was done, and its limits
 
 **What was compared.** The Kratos tree at commit `865777ba` (December 2026) and a Code_Aster snapshot of May 2017
-(version 13). The public release notes of code_aster 15.4, 16.5, 17.1, 17.2, 17.4 and 18.1, and the names in its
-current behaviour catalogue, were used to see what was added, replaced or dropped since 2017.
+(version 13). The version 18 manuals were then read in a second pass: theory (R), guides and commands (U) and
+validation (V). They are public at `gitlab.com/codeaster/doc/docaster`, read in the state of December 2026. The public
+release notes of code_aster 15.4, 16.5, 17.1, 17.2, 17.4 and 18.1, and the names in its current behaviour catalogue,
+were used to see what was added, replaced or dropped since 2017.
 
 **How "not in Kratos" was decided.** By searching all applications and the core for the feature's usual names and by
 reading the lists of registered elements, conditions and laws. A feature that exists under an unusual name could have
@@ -110,13 +118,18 @@ been missed. Every item starts by repeating the search.
   starts with a test that reproduces it. If the test passes, the defect report is wrong and the item is closed.
 - Code_Aster was not run. Numbers quoted from its tests are reference values stored in the test files. Closed-form
   numbers were recomputed independently for this document.
-- The formulations were written from general knowledge of the theory, not copied line by line from the papers. These
-  were checked numerically for this document: the logarithmic-strain projection of FND-10, the consistent tangent of
-  FND-08, the one-equation Chaboche update of CL-01, the Kelvin chain update of CL-07, the equivalent strains of the
-  `mu` model in CL-05, the strengths in FR-05, the kink angle in FR-02, undrained heating in TH-02, and every number
-  quoted as a closed form. **Check all other formulas against the cited source before coding.**
-- The official Code_Aster documentation sites were not reachable, so theory manual numbers such as R7.02.01 come from
-  the snapshot and are pointers only.
+- The formulations were written from general knowledge of the theory and from the manuals, not copied line by line
+  from the papers. These were checked numerically for this document: the logarithmic-strain projection of FND-10, the
+  consistent tangent of FND-08, the one-equation Chaboche update of CL-01, the Kelvin chain update of CL-07, the
+  equivalent strains of the `mu` model in CL-05, the strengths in FR-05, the kink angle in FR-02, undrained heating in
+  TH-02, the uniaxial response of CL-19 and CL-20, the time-domain impedance weights of DY-17, the error functional of
+  DY-18, the equipment transfer function of DY-19, the footing uplift curve of EL-13, the shear stiffness of NU-06,
+  two slopes of EN-03, the tank coefficients of EN-06, and every number quoted as a closed form. **Check all other
+  formulas against the cited source before coding.**
+- Document numbers such as R7.02.01 refer to version 18 of the manuals. Code_Aster tests are cited by name. Tests
+  marked "2017 version" no longer exist in version 18.
+- The manuals contain some misprints. Where a formula in a manual disagreed with a derivation or with its own
+  reference values, the derived form is given here.
 
 **One known bad reference.** Release note 16.5 reports that the older response-spectrum command gave wrong results for
 the double-sum rule, for correlated multi-support excitation with quadratic combination, for decorrelated
@@ -141,6 +154,7 @@ to commit `865777ba`.
 | 6 | The arc-length strategy rescales loads by `mLambda / mLambda_old`, which is undefined if the load factor reaches exactly zero, and it does not support nodal vector loads (there is a `TODO`) | `kratos/solving_strategies/strategies/arc_length_strategy.h:411`, `:422`, `:427` | [FND-02](#fnd-02) |
 | 7 | Cohesive laws store their history only when `ProcessInfo[IS_CONVERGED]` is true. Only Poro, Dam and Geo code refers to that variable, so in other solvers the damage would never advance | `applications/PoromechanicsApplication/custom_constitutive/interface_element_laws/` | [FND-01](#fnd-01) |
 | 8 | The 3D cohesive laws serialise only their base class. Five of the six lose their history on restart (the elastic one has none) | same folder | [FND-01](#fnd-01) |
+| 9 | The absorbing boundary of the U-Pw solver takes its P-wave speed from the drained stiffness of the skeleton with the density of the saturated soil. In saturated ground the undrained speed is much higher, so P waves are partly reflected | `applications/GeoMechanicsApplication/custom_conditions/U_Pw_normal_lysmer_absorbing_condition.cpp:178`, `:317-329` | [FND-14](#fnd-14) |
 
 Smaller observations:
 
@@ -152,6 +166,8 @@ Smaller observations:
   (`applications/ConstitutiveLawsApplication/constitutive_laws_application.cpp:157`). Handled in [FND-04](#fnd-04).
 - The Geo solver wrapper accepts `"twophase"` but builds the ordinary U-Pw solver
   (`applications/GeoMechanicsApplication/python_scripts/geomechanics_solvers_wrapper.py:17`). See [TH-03](#th-03).
+- `kratos/python_scripts/line_output_process.py:50` rejects `"entity_type": "condition"`, although the error message
+  says that it is allowed: the `not` applies only to the first comparison. See [EN-07](#en-07).
 - `applications/ConvectionDiffusionApplication/custom_elements/conv_diff_change_of_phase_2d.h` exists but no
   registration was found for it. See [TH-01](#th-01).
 
@@ -177,6 +193,7 @@ Smaller observations:
 | [FND-11](#fnd-11) | MGIS bridge (MFront behaviours) and general UMAT | CLA | High | L | 1 | [FND-07](#fnd-07) | TODO |
 | [FND-12](#fnd-12) | Reference-based convergence, event-driven steps, inexact Newton | Core, SMA | High | M | 1 | none | TODO |
 | [FND-13](#fnd-13) | `ModalBasis`: participation, effective mass, static modes | SMA | High | M | 0 | none | TODO |
+| [FND-14](#fnd-14) | Absorbing boundary with the undrained wave speed | Geo | High | S | 0 | none | TODO |
 
 **Constitutive laws**
 
@@ -200,6 +217,10 @@ Smaller observations:
 | [CL-16](#cl-16) | Global laws for reinforced-concrete plates | CLA, SMA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
 | [CL-17](#cl-17) | Visco-hyperelasticity | CLA | Medium | S | 2 | [FND-07](#fnd-07) | TODO |
 | [CL-18](#cl-18) | Irradiation creep and swelling | CLA | Low | S | 4 | [CL-02](#cl-02) | TODO |
+| [CL-19](#cl-19) | Local tension-compression damage for reinforced concrete | CLA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
+| [CL-20](#cl-20) | Rubber and foam hyperelasticity | CLA | Medium | S | 1 | [FND-07](#fnd-07) | TODO |
+| [CL-21](#cl-21) | Viscous stabilisation for softening laws | CLA | High | S | 1 | [FND-07](#fnd-07) | TODO |
+| [CL-22](#cl-22) | Two-branch law for polyethylene pipes | CLA | Low | S | 3 | [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
 
 **Fracture, damage and fatigue**
 
@@ -217,6 +238,9 @@ Smaller observations:
 | [FR-10](#fr-10) | Multiaxial and critical-plane fatigue | SMA, CLA | Medium | M | 2 | [FR-09](#fr-09) | TODO |
 | [FR-11](#fr-11) | XFEM for solids | SMA | Medium | XL | 4 | [FR-01](#fr-01), [FR-03](#fr-03) | TODO |
 | [FR-12](#fr-12) | Dam joints with hydro-mechanical coupling | Dam, Poro | Medium | M | 3 | [FR-03](#fr-03) | TODO |
+| [FR-13](#fr-13) | J-integral with residual stress or prior plasticity | SMA | Medium | M | 3 | [FR-01](#fr-01) | TODO |
+| [FR-14](#fr-14) | Crack path and opening from a damage field | SMA | Medium | S | 2 | none | TODO |
+| [FR-15](#fr-15) | Micro-dilation regularisation for soils | Geo | Medium | M | 3 | none | TODO |
 
 **Dynamics and seismic**
 
@@ -225,7 +249,7 @@ Smaller observations:
 | [DY-01](#dy-01) | Response-spectrum analysis | SMA | High | M | 1 | [FND-13](#fnd-13) | TODO |
 | [DY-02](#dy-02) | Transient analysis on a modal basis with local nonlinearities | SMA | High | M | 2 | [FND-13](#fnd-13) | TODO |
 | [DY-03](#dy-03) | Accelerograms and signal tools | SMA | High | S | 1 | none | TODO |
-| [DY-04](#dy-04) | Absorbing boundaries, incident waves, domain reduction | SMA, Geo | High | L | 2 | none | TODO |
+| [DY-04](#dy-04) | Absorbing boundaries, incident waves, domain reduction | SMA, Geo | High | L | 2 | [FND-14](#fnd-14) | TODO |
 | [DY-05](#dy-05) | Quadratic eigenproblem and complex modes | SMA, LinSolvers | Medium | M | 2 | [FND-13](#fnd-13) | TODO |
 | [DY-06](#dy-06) | Craig-Bampton, superelements, cyclic symmetry | SMA | High | L | 3 | [FND-13](#fnd-13) | TODO |
 | [DY-07](#dy-07) | Hysteretic and viscoelastic damping in frequency | SMA | Medium | M | 2 | [FND-06](#fnd-06) | TODO |
@@ -238,6 +262,10 @@ Smaller observations:
 | [DY-14](#dy-14) | Nonlinear normal modes | SMA | Low | L | 4 | [FR-07](#fr-07), [FND-13](#fnd-13) | TODO |
 | [DY-15](#dy-15) | Soil impedance and soil-structure interaction | SMA | Low | XL | 4 | [DY-04](#dy-04), [DY-06](#dy-06) | TODO |
 | [DY-16](#dy-16) | Reduced frequency sweeps with a greedy basis | ROM, SMA | Medium | M | 3 | [FND-06](#fnd-06) | TODO |
+| [DY-17](#dy-17) | Time-domain soil impedance by convolution quadrature | SMA | Medium | M | 3 | none | TODO |
+| [DY-18](#dy-18) | Model updating by constitutive relation error | SysId | Medium | M | 3 | [DY-13](#dy-13) | TODO |
+| [DY-19](#dy-19) | Floor spectra with equipment interaction | SMA | Medium | S | 2 | [DY-03](#dy-03) | TODO |
+| [DY-20](#dy-20) | Random matrices for model uncertainty | SMA | Low | S | 3 | [FND-13](#fnd-13) | TODO |
 
 **Structural elements**
 
@@ -254,6 +282,8 @@ Smaller observations:
 | [EL-09](#el-09) | Axisymmetric shell and Fourier harmonics | SMA | Low | M | 4 | none | TODO |
 | [EL-10](#el-10) | Pipe element with ovalisation | SMA | Low | XL | 4 | [EL-01](#el-01) | TODO |
 | [EL-11](#el-11) | 3D-beam and shell-beam junctions | SMA | Medium | S | 2 | none | TODO |
+| [EL-12](#el-12) | Beam or pile embedded in solids with an interface law | SMA, CLA | High | M | 2 | none | TODO |
+| [EL-13](#el-13) | Shallow-footing macro-element | SMA, CLA | Medium | M | 2 | [EL-07](#el-07) | TODO |
 
 **Contact**
 
@@ -262,6 +292,7 @@ Smaller observations:
 | [CT-01](#ct-01) | Friction-law interface in the mortar conditions | CSMA | High | M | 1 | none | TODO |
 | [CT-02](#ct-02) | Local average contact (LAC) | CSMA | Medium | L | 3 | none | TODO |
 | [CT-03](#ct-03) | Thickness offset, thermal contact, wear | CSMA | Medium | M | 3 | [CT-01](#ct-01) | TODO |
+| [CT-04](#ct-04) | Nitsche contact | CSMA | Medium | M | 3 | none | TODO |
 
 **Thermo-hydro-mechanics**
 
@@ -280,6 +311,9 @@ Smaller observations:
 | [NU-03](#nu-03) | Arlequin coupling | SMA | Medium | XL | 4 | none | TODO |
 | [NU-04](#nu-04) | Low-rank direct solvers and robust domain decomposition | LinSolvers | Medium | M | 3 | none | TODO |
 | [NU-05](#nu-05) | Limit analysis by regularisation | SMA | Medium | S | 3 | [CL-02](#cl-02), [EL-03](#el-03) | TODO |
+| [NU-06](#nu-06) | Homogenised periodic cells and plates with local recovery | SMA | High | M | 2 | none | TODO |
+| [NU-07](#nu-07) | Stability check during nonlinear runs | SMA | High | M | 2 | none | TODO |
+| [NU-08](#nu-08) | Manufactured-solution tests for solids and heat | SMA, ConvDiff | High | S | 1 | none | TODO |
 
 **Post-processing and tools**
 
@@ -291,6 +325,19 @@ Smaller observations:
 | [PP-04](#pp-04) | Progressive excavation release | Geo | Medium | S | 2 | none | TODO |
 | [PP-05](#pp-05) | Material parameter identification | CLA, SysId | Medium | S | 2 | [FND-07](#fnd-07) | TODO |
 
+**Engineering checks**
+
+| ID | Title | Target | Value | Size | Phase | Depends on | Status |
+|---|---|---|---|---|---|---|---|
+| [EN-01](#en-01) | Section-cut forces and moments | SMA | High | S | 1 | none | TODO |
+| [EN-02](#en-02) | Verification of existing reinforcement and load envelopes | SMA | High | S | 2 | [PP-01](#pp-01) | TODO |
+| [EN-03](#en-03) | Slope stability by limit equilibrium | Geo | High | M | 2 | none | TODO |
+| [EN-04](#en-04) | Sliding displacement and liquefaction ratio | Geo | Medium | S | 2 | [EN-01](#en-01), [EN-03](#en-03) | TODO |
+| [EN-05](#en-05) | Seismic fragility curves | SMA | Medium | S | 2 | [DY-03](#dy-03) | TODO |
+| [EN-06](#en-06) | Seismic pressure on liquid tanks | SMA | Medium | S | 2 | none | TODO |
+| [EN-07](#en-07) | Stress linearisation, stress range and fatigue usage | SMA | Medium | M | 2 | none | TODO |
+| [EN-08](#en-08) | Piping checks with stress indices and moment relaxation | SMA | Medium | M | 3 | [EN-07](#en-07) | TODO |
+
 ---
 
 <a id="phases"></a>
@@ -298,45 +345,50 @@ Smaller observations:
 
 ### Phase 0: Repairs and shared foundations
 
-*Exit criterion.* The eight defects of [section 4](#defects) are confirmed or refuted, and the confirmed ones fixed. A
+*Exit criterion.* The nine defects of [section 4](#defects) are confirmed or refuted, and the confirmed ones fixed. A
 new 3D law gets a consistent tangent, plane strain, axisymmetry, plane stress, 1D and finite strain without extra
 code. `ModalBasis` gives effective masses.
 
-*Suggested order (11 items).* [FND-07](#fnd-07) → [FND-08](#fnd-08) → [FND-13](#fnd-13) → [FND-10](#fnd-10) →
-[FND-04](#fnd-04) → [FND-06](#fnd-06) → [FND-01](#fnd-01) → [FND-02](#fnd-02) → [FND-03](#fnd-03) → [FND-09](#fnd-09)
-→ [FND-05](#fnd-05)
+*Suggested order (12 items).* [FND-07](#fnd-07) → [FND-08](#fnd-08) → [FND-13](#fnd-13) → [FND-10](#fnd-10) →
+[FND-04](#fnd-04) → [FND-06](#fnd-06) → [FND-01](#fnd-01) → [FND-02](#fnd-02) → [FND-03](#fnd-03) → [FND-14](#fnd-14)
+→ [FND-09](#fnd-09) → [FND-05](#fnd-05)
 
 ### Phase 1: High value, limited size
 
 *Exit criterion.* A user can run: a cyclic metal test, creep relaxation, a reinforced-concrete frame with fibre
-sections, a response-spectrum check with steel design of shells, stress intensity factors of a crack, and a fatigue
-count, all from project files.
+sections, a response-spectrum check with steel design of shells, stress intensity factors of a crack, a fatigue count,
+and the forces across any section cut, all from project files.
 
-*Suggested order (15 items).* [CL-02](#cl-02) → [CL-04](#cl-04) → [CL-05](#cl-05) → [FR-08](#fr-08) → [FR-09](#fr-09)
-→ [DY-03](#dy-03) → [PP-01](#pp-01) → [PP-03](#pp-03) → [FND-12](#fnd-12) → [CL-01](#cl-01) → [FR-01](#fr-01) →
-[DY-01](#dy-01) → [EL-01](#el-01) → [CT-01](#ct-01) → [FND-11](#fnd-11)
+*Suggested order (19 items).* [CL-02](#cl-02) → [CL-04](#cl-04) → [CL-05](#cl-05) → [CL-21](#cl-21) → [FR-08](#fr-08)
+→ [FR-09](#fr-09) → [DY-03](#dy-03) → [NU-08](#nu-08) → [PP-01](#pp-01) → [PP-03](#pp-03) → [EN-01](#en-01) →
+[FND-12](#fnd-12) → [CL-01](#cl-01) → [FR-01](#fr-01) → [DY-01](#dy-01) → [EL-01](#el-01) → [CT-01](#ct-01) →
+[FND-11](#fnd-11) → [CL-20](#cl-20)
 
 ### Phase 2: Core methods
 
 *Exit criterion.* Cracks can start and grow (cohesive, phase field, remeshing) with post-peak control. Seismic soil
 and structure models have proper boundaries and soil laws. Prestress and concrete creep work together in one bridge
-example.
+example. Slopes, tanks, reinforcement and vessel walls can be checked against a code from project files.
 
-*Suggested order (28 items).* [CL-06](#cl-06) → [CL-07](#cl-07) → [CL-12](#cl-12) → [CL-13](#cl-13) → [CL-14](#cl-14)
-→ [CL-16](#cl-16) → [FR-03](#fr-03) → [FR-07](#fr-07) → [DY-02](#dy-02) → [EL-06](#el-06) → [TH-01](#th-01) →
-[FR-02](#fr-02) → [FR-05](#fr-05) → [DY-04](#dy-04) → [CL-17](#cl-17) → [DY-12](#dy-12) → [DY-13](#dy-13) →
-[EL-11](#el-11) → [PP-04](#pp-04) → [PP-05](#pp-05) → [CL-03](#cl-03) → [FR-10](#fr-10) → [DY-05](#dy-05) →
-[DY-07](#dy-07) → [DY-08](#dy-08) → [DY-10](#dy-10) → [EL-05](#el-05) → [EL-07](#el-07)
+*Suggested order (41 items).* [EN-02](#en-02) → [CL-06](#cl-06) → [CL-07](#cl-07) → [CL-12](#cl-12) → [CL-13](#cl-13)
+→ [CL-14](#cl-14) → [CL-16](#cl-16) → [CL-19](#cl-19) → [FR-03](#fr-03) → [FR-07](#fr-07) → [DY-02](#dy-02) →
+[EL-06](#el-06) → [EL-12](#el-12) → [TH-01](#th-01) → [NU-06](#nu-06) → [NU-07](#nu-07) → [EN-03](#en-03) →
+[FR-02](#fr-02) → [FR-05](#fr-05) → [DY-04](#dy-04) → [CL-17](#cl-17) → [FR-14](#fr-14) → [DY-12](#dy-12) →
+[DY-13](#dy-13) → [DY-19](#dy-19) → [EL-11](#el-11) → [PP-04](#pp-04) → [PP-05](#pp-05) → [EN-04](#en-04) →
+[EN-05](#en-05) → [EN-06](#en-06) → [CL-03](#cl-03) → [FR-10](#fr-10) → [DY-05](#dy-05) → [DY-07](#dy-07) →
+[DY-08](#dy-08) → [DY-10](#dy-10) → [EL-05](#el-05) → [EL-07](#el-07) → [EL-13](#el-13) → [EN-07](#en-07)
 
 ### Phase 3: Large developments
 
 *Exit criterion.* Ductile tearing, welding residual stress, gradient damage, substructuring and coupled
 thermo-hydro-mechanics each have one validated structural example.
 
-*Suggested order (22 items).* [CL-09](#cl-09) → [CL-10](#cl-10) → [DY-06](#dy-06) → [EL-03](#el-03) → [TH-02](#th-02)
-→ [NU-05](#nu-05) → [CL-08](#cl-08) → [FR-12](#fr-12) → [DY-11](#dy-11) → [DY-16](#dy-16) → [EL-02](#el-02) →
-[CT-03](#ct-03) → [NU-01](#nu-01) → [NU-04](#nu-04) → [PP-02](#pp-02) → [CL-11](#cl-11) → [FR-04](#fr-04) →
-[FR-06](#fr-06) → [DY-09](#dy-09) → [EL-04](#el-04) → [CT-02](#ct-02) → [NU-02](#nu-02)
+*Suggested order (30 items).* [CL-09](#cl-09) → [CL-10](#cl-10) → [DY-06](#dy-06) → [EL-03](#el-03) → [TH-02](#th-02)
+→ [NU-05](#nu-05) → [CL-08](#cl-08) → [FR-12](#fr-12) → [FR-13](#fr-13) → [FR-15](#fr-15) → [DY-11](#dy-11) →
+[DY-16](#dy-16) → [DY-17](#dy-17) → [DY-18](#dy-18) → [EL-02](#el-02) → [CT-03](#ct-03) → [CT-04](#ct-04) →
+[NU-01](#nu-01) → [NU-04](#nu-04) → [PP-02](#pp-02) → [EN-08](#en-08) → [CL-11](#cl-11) → [FR-04](#fr-04) →
+[FR-06](#fr-06) → [DY-09](#dy-09) → [EL-04](#el-04) → [CT-02](#ct-02) → [NU-02](#nu-02) → [CL-22](#cl-22) →
+[DY-20](#dy-20)
 
 ### Phase 4: Specialised or very large
 
@@ -365,6 +417,7 @@ graph LR
   FND11["FND-11"]:::p1
   FND12["FND-12"]:::p1
   FND13["FND-13"]:::p0
+  FND14["FND-14"]:::p0
   CL01["CL-01"]:::p1
   CL02["CL-02"]:::p1
   CL03["CL-03"]:::p2
@@ -383,6 +436,10 @@ graph LR
   CL16["CL-16"]:::p2
   CL17["CL-17"]:::p2
   CL18["CL-18"]:::p4
+  CL19["CL-19"]:::p2
+  CL20["CL-20"]:::p1
+  CL21["CL-21"]:::p1
+  CL22["CL-22"]:::p3
   FR01["FR-01"]:::p1
   FR02["FR-02"]:::p2
   FR03["FR-03"]:::p2
@@ -394,6 +451,7 @@ graph LR
   FR10["FR-10"]:::p2
   FR11["FR-11"]:::p4
   FR12["FR-12"]:::p3
+  FR13["FR-13"]:::p3
   DY01["DY-01"]:::p1
   DY02["DY-02"]:::p2
   DY03["DY-03"]:::p1
@@ -410,20 +468,33 @@ graph LR
   DY14["DY-14"]:::p4
   DY15["DY-15"]:::p4
   DY16["DY-16"]:::p3
+  DY18["DY-18"]:::p3
+  DY19["DY-19"]:::p2
+  DY20["DY-20"]:::p3
   EL01["EL-01"]:::p1
   EL02["EL-02"]:::p3
   EL03["EL-03"]:::p3
   EL04["EL-04"]:::p3
   EL05["EL-05"]:::p2
+  EL07["EL-07"]:::p2
   EL08["EL-08"]:::p4
   EL10["EL-10"]:::p4
+  EL13["EL-13"]:::p2
   CT01["CT-01"]:::p1
   CT03["CT-03"]:::p3
   TH02["TH-02"]:::p3
   TH03["TH-03"]:::p4
   NU02["NU-02"]:::p3
   NU05["NU-05"]:::p3
+  PP01["PP-01"]:::p1
   PP05["PP-05"]:::p2
+  EN01["EN-01"]:::p1
+  EN02["EN-02"]:::p2
+  EN03["EN-03"]:::p2
+  EN04["EN-04"]:::p2
+  EN05["EN-05"]:::p2
+  EN07["EN-07"]:::p2
+  EN08["EN-08"]:::p3
   FND07 --> FND04
   FND07 & FND10 --> FND05
   FND07 --> FND08
@@ -448,6 +519,10 @@ graph LR
   FND07 & FND08 --> CL16
   FND07 --> CL17
   CL02 --> CL18
+  FND07 & FND08 --> CL19
+  FND07 --> CL20
+  FND07 --> CL21
+  FND07 & FND08 --> CL22
   FR01 --> FR02
   FND01 --> FR03
   FR03 & FR07 --> FR04
@@ -457,8 +532,10 @@ graph LR
   FR09 --> FR10
   FR01 & FR03 --> FR11
   FR03 --> FR12
+  FR01 --> FR13
   FND13 --> DY01
   FND13 --> DY02
+  FND14 --> DY04
   FND13 --> DY05
   FND13 --> DY06
   FND06 --> DY07
@@ -471,6 +548,9 @@ graph LR
   FR07 & FND13 --> DY14
   DY04 & DY06 --> DY15
   FND06 --> DY16
+  DY13 --> DY18
+  DY03 --> DY19
+  FND13 --> DY20
   CL04 --> EL01
   EL01 --> EL02
   FND10 --> EL03
@@ -478,11 +558,16 @@ graph LR
   CL04 --> EL05
   FND08 & FND10 --> EL08
   EL01 --> EL10
+  EL07 --> EL13
   CT01 --> CT03
   TH02 & CL12 --> TH03
   FND12 --> NU02
   CL02 & EL03 --> NU05
   FND07 --> PP05
+  PP01 --> EN02
+  EN01 & EN03 --> EN04
+  DY03 --> EN05
+  EN07 --> EN08
   classDef p0 fill:#1f4e79,stroke:#16385a,color:#ffffff
   classDef p1 fill:#3f7fb5,stroke:#1f4e79,color:#ffffff
   classDef p2 fill:#a9cce3,stroke:#3f7fb5,color:#10243a
@@ -748,7 +833,7 @@ test, `applications/StructuralMechanicsApplication/tests/test_direct_harmonic_an
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | M | 0 | none | none | [FND-04](#fnd-04), [FND-05](#fnd-05), [FND-08](#fnd-08), [FND-09](#fnd-09), [FND-10](#fnd-10), [FND-11](#fnd-11), [CL-01](#cl-01), [CL-02](#cl-02), [CL-04](#cl-04), [CL-05](#cl-05), [CL-07](#cl-07), [CL-16](#cl-16), [CL-17](#cl-17), [FR-05](#fr-05), [PP-05](#pp-05) |
+| TODO | CLA | High | M | 0 | none | none | [FND-04](#fnd-04), [FND-05](#fnd-05), [FND-08](#fnd-08), [FND-09](#fnd-09), [FND-10](#fnd-10), [FND-11](#fnd-11), [CL-01](#cl-01), [CL-02](#cl-02), [CL-04](#cl-04), [CL-05](#cl-05), [CL-07](#cl-07), [CL-16](#cl-16), [CL-17](#cl-17), [CL-19](#cl-19), [CL-20](#cl-20), [CL-21](#cl-21), [CL-22](#cl-22), [FR-05](#fr-05), [PP-05](#pp-05) |
 
 **Why.** Testing a law through a finite element mesh is slow and hides errors. A driver that solves one material point
 under mixed stress and strain control is the tool that every constitutive item below relies on. It is also what
@@ -829,7 +914,7 @@ shear.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | M | 0 | [FND-07](#fnd-07) | none | [CL-01](#cl-01), [CL-02](#cl-02), [CL-06](#cl-06), [CL-07](#cl-07), [CL-09](#cl-09), [CL-10](#cl-10), [CL-11](#cl-11), [CL-12](#cl-12), [CL-13](#cl-13), [CL-14](#cl-14), [CL-16](#cl-16), [FR-06](#fr-06), [EL-08](#el-08) |
+| TODO | CLA | High | M | 0 | [FND-07](#fnd-07) | none | [CL-01](#cl-01), [CL-02](#cl-02), [CL-06](#cl-06), [CL-07](#cl-07), [CL-09](#cl-09), [CL-10](#cl-10), [CL-11](#cl-11), [CL-12](#cl-12), [CL-13](#cl-13), [CL-14](#cl-14), [CL-16](#cl-16), [CL-19](#cl-19), [CL-22](#cl-22), [FR-06](#fr-06), [EL-08](#el-08) |
 
 **Why.** The items [CL-01](#cl-01) to [CL-16](#cl-16) all solve a small nonlinear system at each integration point.
 Writing that solver once, with an exact consistent tangent, saves work and avoids a common source of poor convergence.
@@ -1006,7 +1091,9 @@ CSSM and several concrete laws there. A bridge lets Kratos users run compiled MF
 implementation to compare ours with.
 
 **Origin.** MFrontGenericInterfaceSupport (MGIS), a C++ library that loads behaviours at run time. Several finite
-element codes use it. The general UMAT convention comes from Abaqus.
+element codes use it. Code_Aster 18 pairs MGIS 3.0.1 with MFront 5.0.1 and accepts Green-Lagrange strain, cohesive
+laws and laws with the gradient of an internal variable through this route. The general UMAT convention comes from
+Abaqus.
 
 **Kratos today.** `applications/GeoMechanicsApplication/custom_constitutive/small_strain_umat_law.h` calls UMAT
 routines for small strain. It passes null pointers for temperature, predefined fields, coordinates, rotation
@@ -1073,19 +1160,39 @@ manager. The adaptive linear tolerance is due to Eisenstat and Walker [Eisenstat
 reference nodal force is what an element at that stress produces:
 
 ```text
-F_ref,i = sum_elements integral |grad N_i| dV * sigma_ref            (solids)
+F_e,i   = integral over element e of |grad N_i| dV * sigma_ref       (solids)
+F_ref,i = min of F_e,i over the elements connected to node i
 converged if  max_i |R_i| / F_ref,i <= tol
 ```
 
-*Events.* After each attempt evaluate a list: no convergence, local integration failure, an increment of a chosen
-variable above a limit, a change of contact state. Each has an action: cut the step, continue, or stop. After success
-the next step is `dt * min( (target / largest observed increment), growth limit )`.
+The minimum is the choice of code_aster (R5.03.01). A sum over the elements also works, but it gives a larger
+reference and so a looser test for the same tolerance. The document must say which one is used. Bars, cables and
+membranes give zero in some directions: use an estimate from the element size and thickness there. For coupled
+problems a second criterion helps: the residual of each variable divided by the largest internal force of that same
+variable.
+
+*Events.* After each attempt evaluate a list: no convergence, local integration failure, a residual that stops falling
+or exceeds a ceiling, an increment of a chosen variable above a limit, excessive penetration, loss of stability
+([NU-07](#nu-07)). Each has an action: cut the step, continue, or stop. Two rules for the size:
+
+```text
+cut:     fit a line to log |R_k| over the last iterations and predict how many are missing;
+         if that number is within the allowance, continue, else cut in proportion
+growth:  dt_new = dt * min over active rules of c,   only after several easy steps in a row
+         c = target / largest observed increment,    c = sqrt( N_ref / (N_it + 1) ),    c = fixed growth limit
+```
 
 *Inexact Newton.* The relative tolerance of the linear solver at iteration `k` is
 
 ```text
-eta_k = 0.9 ( |R_k| / |R_(k-1)| )^2,   not below 0.9 eta_(k-1)^2 when that exceeds 0.1,   eta <= eta_max
+eta_k = g ( |R_k| / |R_(k-1)| )^2,   not below g eta_(k-1)^2 when that exceeds 0.1,   eta <= eta_max
 ```
+
+with `g = 0.9` in [Eisenstat 1996](#ref-eisenstat1996). Code_Aster uses `g = 0.1`, starts at 0.9 and does not let
+`eta` fall below 0.4 of its last value in one iteration; both are worth testing.
+
+*Last resort.* A static problem that fails near a limit point can be run as damped slow dynamics (R5.05.05, U2.04.07).
+The report must then give the ratio of kinetic and damping energy to strain energy.
 
 **Design.** `ReferenceResidualCriteria` in the core, with settings `{"DISPLACEMENT": {"reference_stress": 1.0e6},
 "ROTATION": {"reference_moment": 1.0e4}}`. An `event_step_controller.py` in SMA that reuses the interface of
@@ -1099,8 +1206,8 @@ it in `kratos/future/solving_strategies/strategies/` if that branch is in use by
    very small load increment, the accepted residual corresponds to the same stress error. Record what the present
    relative criterion accepts in both cases.
 2. Rotations, pressures, multipliers. *Check:* scaling the units of the model does not change the iteration count.
-3. Event controller with convergence and increment events. *Check:* a softening bar completes with fewer total
-   iterations than geometric cutting.
+3. Event controller with convergence, residual and increment events. *Check:* a softening bar completes with fewer
+   total iterations than geometric cutting.
 4. Local failure flag from [FND-08](#fnd-08). *Check:* a law that fails on purpose leads to a cut, not to an exit.
 5. Adaptive tolerance. *Check:* same converged solution, fewer total Krylov iterations on a 3D plastic problem.
 
@@ -1113,7 +1220,7 @@ of each.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | High | M | 0 | none | none | [DY-01](#dy-01), [DY-02](#dy-02), [DY-05](#dy-05), [DY-06](#dy-06), [DY-08](#dy-08), [DY-10](#dy-10), [DY-13](#dy-13), [DY-14](#dy-14) |
+| TODO | SMA | High | M | 0 | none | none | [DY-01](#dy-01), [DY-02](#dy-02), [DY-05](#dy-05), [DY-06](#dy-06), [DY-08](#dy-08), [DY-10](#dy-10), [DY-13](#dy-13), [DY-14](#dy-14), [DY-20](#dy-20) |
 
 **Why.** Response spectra, modal transient analysis, substructuring and random vibration all start from the same data:
 modes, participation factors, effective masses and static corrections. Kratos computes modes but nothing after them.
@@ -1127,11 +1234,16 @@ conditions to the mass matrix, while effective masses need the mass matrix befor
 ```text
 m_i = phi_i^T M phi_i                      generalised mass
 Gamma_i = phi_i^T M r / m_i                participation factor
-M_eff,i = ( phi_i^T M r )^2 / m_i          effective mass;   sum over all modes = r^T M r
+M_eff,i = ( phi_i^T M r )^2 / m_i          effective mass;   sum over all modes = r^T M r over the free nodes
 psi_r = K^-1 M r                           static response to a unit acceleration
 psi_f = K^-1 f                             attachment mode for a unit force
 M_res = M r - sum_i Gamma_i M phi_i        inertia not carried by the kept modes
 ```
+
+The mass carried by fixed nodes never appears in the modes. Report it on its own, or the total never reaches 100 % on
+coarse meshes. With supports that move independently, `r` is replaced by the static shape of each group of supports,
+and the participation factors can be cross-checked from the modal reactions: `Gamma_i m_i w_i^2` equals the reaction
+of mode `i` summed over the supports along the direction.
 
 The number of eigenvalues below a shift equals the number of negative pivots in the `L D L^T` factorisation of `K -
 shift M` (Sturm count), which shows whether the eigensolver missed modes.
@@ -1151,10 +1263,70 @@ participation table. `modal_basis_process.py` exposes it in project files. `r` f
    reliably for indefinite matrices.
 5. Save and load. *Check:* round trip, and a clear error if the mesh has changed.
 6. Repeated eigenvalues. *Check:* the sum of effective masses over a repeated pair does not depend on the solver.
+7. Participation from reactions, and groups of supports. *Check:* equal to step 2 for one rigid support.
 
 **Validation.** Uniform Bernoulli cantilever, transverse direction: effective mass fractions 0.6131, 0.1883 and 0.0647
 for the first three bending modes; frequencies `w_i = (beta_i L)^2 sqrt(EI / (rho A L^4))` with `beta L` = 1.8751,
 4.6941, 7.8548. Code_Aster tests for a comparison: `sdld27a`, `sdlx201a`.
+
+<a id="fnd-14"></a>
+### FND-14 · Absorbing boundary with the undrained wave speed
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | Geo | High | S | 0 | none | none | [DY-04](#dy-04) |
+
+**Why.** The absorbing boundary of Geo sets its pressure-wave damper from the stiffness of the soil skeleton and the
+density of the saturated mixture. In saturated soil under fast loading the water cannot escape, so the wave travels
+much faster. The boundary then reflects most of the compression wave instead of absorbing it.
+
+**Origin.** Lysmer and Kuhlemeyer [Lysmer 1969](#ref-lysmer1969) for the boundary. Version 18 of code_aster has a
+saturated element, `D_PLAN_ABSO_HM` (R4.02.05).
+
+**Kratos today.** `UPwLysmerAbsorbingCondition` in
+`applications/GeoMechanicsApplication/custom_conditions/U_Pw_normal_lysmer_absorbing_condition.cpp` reads
+`CONFINED_STIFFNESS` from the neighbour element (lines 317 to 318), builds the mixture density (lines 327 to 329) and
+takes `vp = sqrt(Ec / rho)` (line 178). The two integration tests, `lysmer_boundary_column2d_quad` and
+`lysmer_boundary_stiff_column2d_quad`, set the bulk modulus of the fluid to 2e-30, which removes the effect of the
+water. So the present tests cannot show the problem.
+
+**Formulation.** With `b` the Biot coefficient and `Q` the Biot modulus:
+
+```text
+1/Q = n/K_f + (b - n)/K_s
+undrained wave speed   vp_u = sqrt( (lam + 2 mu + b^2 Q) / rho ),     vs = sqrt( mu / rho ),     rho: mixture
+damper on the total traction:   t = - ( rho vp_u n n + rho vs (I - n n) ) . du/dt
+spring part:                    ( lam + 2 mu + b^2 Q ) / L  normal,   mu / L  tangential
+reflection of a normal wave with the drained damper:   R = (vp_u - vp_d) / (vp_u + vp_d)
+drainage frequency              f_dr = vp_u^2 / ( 2 pi kap Q ),    kap = permeability / viscosity
+```
+
+The undrained speed holds for `f` well below `f_dr`: the wave is long compared with the distance water can move in a
+period. That is the case for most soils in the seismic range. Only near permeabilities of 0.1 m/s does the drained
+speed start to be relevant. The shear part does not change. The water boundary stays at zero flux.
+
+**Design.** A switch on the condition, `"undrained_boundary_stiffness"`, on by default once the test confirms the
+defect. The term `b^2 Q` is available from the element properties that build the compressibility matrix. For partly
+saturated elements, multiply it by zero when air is present: a few percent of air removes most of the stiffness of the
+water.
+
+**Steps**
+
+1. Pulse test in a saturated column with a real fluid bulk modulus and low permeability. *Check:* measure the
+   reflected share. With the values below, expect about 73 % if the reading of the code is right. **If the pulse is
+   absorbed, close this item and correct [section 4](#defects).**
+2. Undrained modulus in the damper. *Check:* reflected share below 2 % at normal incidence.
+3. The same modulus in the spring part. *Check:* static settlement of the column unchanged with and without water
+   flow.
+4. Dry and drained cases. *Check:* the two present tests give the same results as before.
+5. Warning when the main frequency of the load is above a tenth of `f_dr`. *Check:* on a coarse gravel example.
+
+**Validation.** Soil with `E` = 117 MPa, `nu` = 0.3, porosity 0.35, `b` = 1, `rho` = 2000 kg/m3 and `K_f` = 2.22 GPa:
+`vp_d` = 281 m/s, `vp_u` = 1804 m/s, so `R` = 0.73. [DY-04](#dy-04) extends the boundary to incident waves; the
+pressure carried by the incident wave must then be part of the total traction.
+
+**Risks.** Found by reading only. The solver may be used with undrained material parameters (total-stress analysis);
+there the present formula is right, and the switch must not add the water twice.
 
 <a id="track-cl"></a>
 ## 7.2 Constitutive laws (CL)
@@ -1179,8 +1351,9 @@ data set.
 `VMIS_CIN1_CHAB`, `VMIS_CIN2_CHAB`, `VISC_CIN1_CHAB`, `VISC_CIN2_CHAB`, `VMIS_CIN2_MEMO`, `VISCOCHAB`.
 
 **Kratos today.** `GenericSmallStrainKinematicPlasticity` with linear, Armstrong-Frederick and Araujo-Voyiadjis
-hardening, one back stress, no rate effect, no `R(p)` curve. `PlasticityIsotropicKinematicJ2Law` combines isotropic
-and linear kinematic hardening in 3D.
+hardening, one back stress, no rate effect. Its isotropic curves are functions of dissipated energy or a table of
+points (`CurveDefinedByPoints`), not a sum of exponentials of `p`. `PlasticityIsotropicKinematicJ2Law` combines
+isotropic and linear kinematic hardening in 3D.
 
 **Formulation**
 
@@ -1207,7 +1380,12 @@ covers both.
 
 *Extensions, in this order:* strain-range memory (a surface in plastic strain space whose size `q` drives `R_inf(q) =
 Q_M + (Q_0 - Q_M) exp(-2 MU q)`); non-proportional effect on the back stress (`DELTA1`, `DELTA2`); static recovery a
-term `- (X_i / tau_i) (J(X_i)/ M_i)^(m_i - 1)` added to `dX_i/dt` for high temperature.
+term `- (X_i / tau_i) (J(X_i)/ M_i)^(m_i - 1)` added to `dX_i/dt` for high temperature; an isotropic curve with one
+linear term, two exponentials and a power law, plus a Lüders plateau, as in the version 18 law `VMIS_ISOT_NL`; and a
+hardening restoration factor that depends on temperature, for repeated heating.
+
+*Memory surface.* In `VISCOCHAB` (R5.03.12) the share of normality in the memory rule is a parameter `eta`: `eta =
+1/2` keeps the largest strain range for ever, smaller values forget it progressively. Keep `eta` as an input.
 
 **Design.** `ChabocheViscoplasticity3D`, with any number of back stresses. New variables: `CHABOCHE_C`,
 `CHABOCHE_GAMMA` (vectors of equal length), `YIELD_STRESS_INFINITY`, `ISOTROPIC_HARDENING_EXPONENT`, `NORTON_K`,
@@ -1233,7 +1411,8 @@ History: `eps_p` (6), `p`, `X_i` (6 each), and memory data if active.
   0.5 %.
 - Ratcheting with a mean stress: constant strain per cycle with one nonlinear back stress; near arrest if one `g_i` is
   zero.
-- Code_Aster tests: `hsnv124a`, `hsnv125c` to `g`, `ssna107b`, `ssnd105b`, `ssnd115a` (304L steel), `ssnv118a`.
+- Code_Aster tests (R5.03.04, R5.03.12): `hsnv124a`, `hsnv125c` to `g`, `ssna107b`, `ssnd105b`, `ssnd115a` (304L
+  steel), `ssnv118a`.
 
 **Risks.** Two conventions exist for `C` (with or without the factor 2/3). State the convention in the documentation
 and give the uniaxial formula above.
@@ -1248,7 +1427,9 @@ and give the uniaxial formula above.
 **Why.** Creep and relaxation of metals at high temperature, bolts and pressure equipment. It is also the base of
 [CL-03](#cl-03), [CL-18](#cl-18) and [NU-05](#nu-05).
 
-**Origin.** [Lemaitre & Chaboche 1990](#ref-lemaitrechaboche1990). Code_Aster: `NORTON`, `LEMAITRE`, `LEMA_SEUIL`.
+**Origin.** [Lemaitre & Chaboche 1990](#ref-lemaitrechaboche1990). Code_Aster: `NORTON`, `LEMAITRE`, `LEMA_SEUIL`
+(R5.03.08); newer versions add `VISC_MAXWELL`, a linear deviatoric dashpot, and `VISC_MAXWELL_MT` with hydrostatic
+flow as well.
 
 **Kratos today.** No Norton or strain-hardening creep. `viscoplasticity/` in CLA has a generic Perzyna-type law with a
 yield surface, and `viscous/` has linear Maxwell and Kelvin models.
@@ -1293,7 +1474,7 @@ stress when `dp` is close to zero, because the exponents make the slope infinite
 **Why.** Remaining life of components in the creep range, including tertiary creep and rupture.
 
 **Origin.** Kachanov and Rabotnov; Hayhurst and co-workers [Hayhurst 1972](#ref-hayhurst1972), [Kowalewski
-1994](#ref-kowalewski1994). Code_Aster: `VENDOCHAB`, `VISC_ENDO_LEMA`, `HAYHURST`.
+1994](#ref-kowalewski1994). Code_Aster: `VENDOCHAB`, `VISC_ENDO_LEMA`, `HAYHURST` (R5.03.13, R5.03.15).
 
 **Formulation**
 
@@ -1335,8 +1516,9 @@ acts on a chosen variable and threshold.
 trusses have only linear isotropic hardening, and Geo has a truss law with a tabulated backbone curve.
 
 **Origin.** Steel: Menegotto and Pinto [Menegotto & Pinto 1973](#ref-menegottopinto1973), with the isotropic shift of
-Filippou, Popov and Bertero [Filippou 1983](#ref-filippou1983). Concrete: Kent-Park or Mander envelope. Code_Aster had
-`PINTO_MENEGOTTO` until it was removed in recent versions, and has `VMIS_CINE_GC`.
+Filippou, Popov and Bertero [Filippou 1983](#ref-filippou1983). Concrete: Kent-Park or Mander envelope. Code_Aster:
+uniaxial steel laws of R5.03.09, including `VMIS_CINE_GC` and a law for corroded bars; `PINTO_MENEGOTTO` was removed
+in recent versions.
 
 **Formulation**
 
@@ -1348,7 +1530,8 @@ s* = b e* + (1-b) e* / (1 + |e*|^R)^(1/R),     R = R_0 - A_1 xi / (A_2 + xi)
 xi = |eps_max - eps_0| / eps_y                  plastic excursion of the previous half cycle
 ```
 
-The tangent is explicit. Bar buckling can be added as a softening compressive asymptote that depends on the
+The tangent is explicit. Corrosion is a loss of section plus a lower ultimate strain, both functions of one corrosion
+ratio, so it needs no new law. Bar buckling can be added as a softening compressive asymptote that depends on the
 slenderness of the bar.
 
 *Concrete.* Compression envelope `sig = fc (2 e/e_c - (e/e_c)^2)` up to `e_c`, linear softening to a residual,
@@ -1370,7 +1553,7 @@ so trusses use them directly.
 5. Energy regularisation. *Check:* bar with 1, 5 and 20 elements dissipates the same energy.
 
 **Validation.** `s*(2) = 1.0100` for `b = 0.01`, `R = 20`. Compare a symmetric strain history with the published
-curves of [Filippou 1983](#ref-filippou1983). Code_Aster tests: `ssnl112c`, `ssnl112e`, `ssnl112k`, `ssns111a`.
+curves of [Filippou 1983](#ref-filippou1983). Code_Aster tests: `ssnl112c`, `ssnl112e`, `ssnl112k`.
 
 <a id="cl-05"></a>
 ### CL-05 · Mazars and mu damage for concrete
@@ -1382,8 +1565,9 @@ curves of [Filippou 1983](#ref-filippou1983). Code_Aster tests: `ssnl112c`, `ssn
 **Why.** A widely used damage model for concrete, robust and cheap. The newer `mu` version handles crack closure and
 cyclic loading.
 
-**Origin.** [Mazars 1986](#ref-mazars1986), [Mazars 2015](#ref-mazars2015). Code_Aster: `MAZARS`; its 1D version was
-replaced by `MAZARS_UNIL`.
+**Origin.** [Mazars 1986](#ref-mazars1986), [Mazars 2015](#ref-mazars2015). Code_Aster: `MAZARS` (R7.01.08) and
+`MAZARS_UNIL` (R7.01.51). The second is the unilateral `mu` model in 3D, plane stress and 1D, not only a uniaxial
+version of the first.
 
 **Kratos today.** CLA has generic isotropic damage with a choice of yield surfaces, `d+/d-` laws and masonry laws, but
 not this model. Poro and Dam have a Simo-Ju damage law.
@@ -1399,9 +1583,15 @@ Mazars:   eps_eq = sqrt( sum <eps_i>^2 )                      eps_i principal st
 
 mu model: Y_t = max[ I/(2(1-2nu)) + sqrt(J)/(2(1+nu)) ],   Y_c = max[ I/(5(1-2nu)) + 6 sqrt(J)/(5(1+nu)) ]
           I = tr eps,   J = 1/2 [ (e1-e2)^2 + (e2-e3)^2 + (e3-e1)^2 ]
-          r = sum <sig_i> / sum |sig_i|  (effective stress),   Y = r Y_t + (1-r) Y_c,   Y_0 likewise
-          D = 1 - (1-A) Y_0 / Y - A exp( -B (Y - Y_0) ),   A(r), B(r) interpolated as in the paper
+          r = sum <sig_i> / sum |sig_i|  (effective stress),   Y = r Y_t + (1-r) Y_c
+          Y_0 = r e_0t + (1-r) e_0c                             e_0t, e_0c: thresholds in tension, compression
+          D = 1 - (1-A) Y_0 / Y - A exp( -B (Y - Y_0) )
+          A = A_t [ 2 r^2 (1-2k) - r (1-4k) ] + A_c ( 2 r^2 - 3 r + 1 )
+          B = q B_t + (1-q) B_c,   q = r^(r^2 - 2r + 2)         k: residual shear strength, about 0.7
 ```
+
+`r = 1` gives `(A_t, B_t)` and `r = 0` gives `(A_c, B_c)`; in pure shear `r = 1/2` and `A = k A_t`. `Y_t` and `Y_c`
+are both history maxima, so damage made in tension is not active in compression.
 
 In uniaxial tension `Y_t` equals the strain, and in uniaxial compression `Y_c` equals its absolute value, which is a
 quick check of the invariants. Softening is regularised by making `B` depend on the element length and fracture
@@ -1420,7 +1610,8 @@ energy.
 5. Plane stress and plane strain through the wrappers.
 
 **Validation.** Uniaxial tension: `sigma = E [ eps_d0 (1 - A_t) + A_t eps exp( -B_t (eps - eps_d0) ) ]`. Notched
-three-point bending with published data [Mazars 2015](#ref-mazars2015). Code_Aster tests: `ssnp113a`, `ssnl120b`.
+three-point bending with published data [Mazars 2015](#ref-mazars2015). Code_Aster tests: `ssnp113a`, `ssnp113b`,
+`ssnl119a`, `ssnl120b`; `ssnp161c` and `ssnp161d` compare with the biaxial envelope measured by Kupfer.
 
 **Risks.** Total secant models do not produce permanent strain. For that use [CL-06](#cl-06).
 
@@ -1429,14 +1620,15 @@ three-point bending with published data [Mazars 2015](#ref-mazars2015). Code_Ast
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08), [FND-09](#fnd-09) | [FND-12](#fnd-12) | none |
+| TODO | CLA | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08), [FND-09](#fnd-09) | [FND-12](#fnd-12), [CL-21](#cl-21) | none |
 
 **Why.** Concrete with permanent strain, stiffness loss in tension and compression, and stiffness recovery. It is the
 basis of the plastic damage law in Abaqus, so users have parameter sets for it.
 
 **Origin.** [Lee & Fenves 1998](#ref-leefenves1998), [Lubliner 1989](#ref-lubliner1989). Related: [Grassl & Jirasek
 2006](#ref-grassljirasek2006), better in confined compression but with one damage variable. Code_Aster:
-`BETON_DOUBLE_DP`, and newer `ENDO_LOCA_TC`.
+`BETON_DOUBLE_DP` (R7.01.03). Its newer damage laws `ENDO_LOCA_EXP` and `ENDO_LOCA_TC` are local laws without
+permanent strain; see [CL-19](#cl-19).
 
 **Kratos today.** `plastic_damage/` in CLA couples a generic plasticity with a generic damage in one law, and `d+/d-`
 laws have no plasticity. Neither reproduces the two-hardening-variable structure of this model.
@@ -1477,7 +1669,8 @@ meaning before reuse.
 **Validation.** Points of the biaxial envelope; cyclic curves in [Lee & Fenves 1998](#ref-leefenves1998). Code_Aster
 tests: `ssnv143a`, `ssnp116a` (different model, similar physics).
 
-**Risks.** Convergence after the peak depends on step control and on a path-following method ([FR-07](#fr-07)).
+**Risks.** Convergence after the peak depends on step control and on a path-following method ([FR-07](#fr-07)), or on
+the viscous branch of [CL-21](#cl-21).
 
 <a id="cl-07"></a>
 ### CL-07 · Concrete creep and shrinkage
@@ -1490,8 +1683,8 @@ tests: `ssnv143a`, `ssnp116a` (different model, similar physics).
 shrinkage. Kratos has the hydration heat models in Dam but no creep model for ageing or drying concrete.
 
 **Origin.** [Granger 1995](#ref-granger1995), [Benboudjema 2005](#ref-benboudjema2005), [Bazant & Baweja
-2000](#ref-bazantbaweja2000). Code_Aster: `BETON_GRANGER`, `BETON_UMLV`, `BETON_BURGER`; newer `BETON_AGEING` and
-`FLUA_ENDO_PORO`.
+2000](#ref-bazantbaweja2000). Code_Aster: `BETON_GRANGER` (R7.01.01), `BETON_UMLV` (R7.01.06), `BETON_BURGER`
+(R7.01.35); newer `BETON_AGEING` and `FLUA_ENDO_PORO`.
 
 **Formulation.** Strain is split as `eps = eps_e + eps_basic creep + eps_drying creep + eps_autogenous + eps_drying
 shrinkage + eps_thermal`.
@@ -1514,10 +1707,15 @@ long-term creep that tests show.
 *Moisture effects.* `C` is the water content and `h` the relative humidity:
 
 ```text
-basic creep multiplied by h,        drying creep:  d eps_dc/dt = |dh/dt| sigma / eta_dc
+basic creep multiplied by h
+drying creep:      d eps_dc/dt = < -dh/dt > sigma / eta_dc   only while h < h_min,   h_min = min over time of h
 drying shrinkage:  eps = - k_ds (C_0 - C) I,       autogenous:  eps = - b_en xi I     (xi: hydration degree)
 Arrhenius factor on viscosities:  exp( Q/R (1/T - 1/T_ref) )
 ```
+
+Drying creep acts only during first drying: wetting, and drying again above the lowest humidity already reached, add
+nothing. So `h_min` is a history variable. In the Burgers model of R7.01.35 the Arrhenius factor also multiplies the
+Kelvin spring stiffnesses and `kappa`, not only the viscosities, and the fit holds up to about 55 °C.
 
 **Design.** `ConcreteKelvinChainCreep3D` and `ConcreteBurgersCreep3D`. Moisture and hydration are read as nodal
 variables, so either a prescribed field or [TH-01](#th-01) can supply them. A Python helper converts the fib Model
@@ -1531,11 +1729,11 @@ Code 2010, EN 1992-1-1 and B4 compliance functions into chain parameters by leas
 4. Shrinkage terms. *Check:* free strain gives no stress; restrained strain gives `-E eps` without creep.
 5. Burgers model with the shared integrator. *Check:* long-term slope in logarithmic time.
 6. Drying creep with a prescribed humidity history. *Check:* no creep without load; total larger than the sum of basic
-   creep and shrinkage.
+   creep and shrinkage; a cycle of wetting and drying adds nothing until `h` passes its earlier minimum.
 7. Coupling with damage ([CL-05](#cl-05)) through effective stress. *Check:* tertiary creep appears at high stress.
 
-**Validation.** Code_Aster tests: `ssnv142a` (Granger), `ssnv180a` and `ssnv180b`. Creep tests reported in [Granger
-1995](#ref-granger1995).
+**Validation.** Code_Aster tests: `ssnv142a` (Granger), `ssnv180a`, `ssnv180b`, `ssnv181a` and `ssnv235a`. Creep tests
+reported in [Granger 1995](#ref-granger1995).
 
 <a id="cl-08"></a>
 ### CL-08 · Alkali-aggregate reaction and delayed ettringite
@@ -1563,6 +1761,12 @@ d eps_aar = dxi eps_inf g_h(h) g_t(sig_1) g_c(sig) diag(W1, W2, W3)     in princ
 The weights `W` share the volume expansion between the principal directions: a compressed direction expands less.
 Stiffness and strength drop linearly with `xi`.
 
+*Pressure-driven alternative.* Instead of an imposed strain, let the gel create a pressure in the pores: `P_g = M_g <
+A V_g - < A_0 V_g + b tr(eps) > >`, with `V_g` the gel volume per unit volume, `A` the reaction degree, `A_0` the
+share needed to fill the porosity next to the aggregates, and `b` a Biot-type coefficient. Compression then reduces
+the free volume and the effect of stress on swelling comes from mechanics, not from the weights. This is the core idea
+of the RGI model, with four parameters instead of 55.
+
 **Design.** `AlkaliAggregateReactionLaw`, which adds the expansion strain to a base law chosen in the material file
 (creep, damage or both), as the generic thermal strain does. Reaction data are stored per integration point.
 
@@ -1574,7 +1778,8 @@ Stiffness and strength drop linearly with `xi`.
 4. Coupling with creep from [CL-07](#cl-07). *Check:* restrained stress relaxes to a realistic level.
 5. Delayed ettringite with a precipitation threshold from the early temperature. *Check:* no expansion below the
    threshold.
-6. Dam example with a seasonal temperature field.
+6. Pressure-driven option. *Check:* free swelling equals the imposed-strain option after fitting one constant.
+7. Dam example with a seasonal temperature field.
 
 **Validation.** `xi(tl) = (1 - exp(-tl/tc)) / 2` = 0.4371 for `tc` = 83 and `tl` = 172 days. Expansion tests under
 axial and radial restraint in [Larive 1998](#ref-larive1998) and [Multon 2006](#ref-multon2006).
@@ -1592,7 +1797,7 @@ axial and radial restraint in [Larive 1998](#ref-larive1998) and [Multon 2006](#
 
 **Origin.** [Gurson 1977](#ref-gurson1977), [Tvergaard & Needleman 1984](#ref-tvergaardneedleman1984), [Rousselier
 1987](#ref-rousselier1987), [Zhang 2018](#ref-zhang2018). Code_Aster: `ROUSSELIER`, `ROUSS_PR`, `ROUSS_VISC`; newer
-built-in `GTN` and `VISC_GTN` with a gradient version.
+built-in `GTN` and `VISC_GTN` with a gradient version (R5.03.29).
 
 **Formulation**
 
@@ -1606,7 +1811,17 @@ Rousselier:  F = J(sigma)/rho + D f s_1 exp( s_m / (rho s_1) ) - R(p) = 0,     r
 ```
 
 Unknowns of the local problem for the GTN law: `dp`, the volumetric plastic strain, `q`, `s_m` and `f`. A stable
-method first extrapolates the porosity, solves the rest as a set of scalar equations, then corrects the porosity.
+method, used in [Zhang 2018](#ref-zhang2018) and extended in R5.03.29, is staggered:
+
+1. Extrapolate the damage `d = q1 f*` over the step: `d_ex = d_n + theta dt (d_n - d_n-1)/dt_n`. `theta = 0` is first
+   order and simple; `theta = 1/2` allows larger steps for the same error.
+2. With `d_ex` fixed, solve plasticity by nested scalar equations, each monotonic, so each can be bracketed.
+3. Update `f` and `d` with the new plastic strain. Coalescence damage never decreases; growth porosity can, down to
+   `f_0`.
+
+*Two definitions of hardening.* If the yield function is written with an equivalent stress `T*(T, d)` that is
+homogeneous of degree one, normality gives `T : d_eps_p = R(kappa) d_kappa`, without the factor `(1 - f)` of the
+matrix-work form above. `kappa` and `p` then differ by that factor. State which one the hardening curve refers to.
 
 *Two numerical obstacles.* Volume locking, since plastic flow is dilatant and then nearly isochoric: needs
 [EL-03](#el-03), or the existing mixed elements. Mesh dependence: use an element size as a material length at first,
@@ -1619,13 +1834,15 @@ when `f*` reaches `1/q1`: stress goes to zero over a few steps.
 
 1. GTN with fixed porosity. *Check:* hydrostatic limit below; `f = 0` gives von Mises.
 2. Porosity growth and nucleation. *Check:* one element under constant triaxiality against a separate ODE solution.
-3. Coalescence and failure. *Check:* smooth stress drop, no loss of convergence.
+3. Coalescence and failure. *Check:* smooth stress drop, no loss of convergence; the error falls faster with the step
+   for `theta = 1/2` than for `theta = 0`.
 4. Rousselier law. *Check:* the exponential form at high triaxiality.
 5. Notched round bars at three notch radii. *Check:* order of failure strains; load-diameter curves.
 6. Compact specimen with the gradient version. *Check:* tearing curve independent of the mesh.
 
 **Validation.** Hydrostatic tension: `s_m / s_y = 2/(3 q2) acosh( (1 + (q1 f)^2) / (2 q1 f) )` = 2.7998 for `q1 =
-1.5`, `q2 = 1`, `f = 1 %`. Code_Aster tests: `ssnv103a`, `ssnv147i`, `ssnp117b`, `mfron05c`.
+1.5`, `q2 = 1`, `f = 1 %`. Code_Aster tests: `ssnv103a`, `ssnv147i`, `ssnp117b`, `mfron05c`; GTN in `ssnv250`,
+`ssnv257`, `ssnv265` (nucleation) and `ssnv266`.
 
 <a id="cl-10"></a>
 ### CL-10 · Metallurgical phases and transformation plasticity
@@ -1638,8 +1855,8 @@ when `f*` reaches `1/q1`: stress goes to zero over a few steps.
 problem but ignores phase changes in the solid.
 
 **Origin.** [Leblond & Devaux 1984](#ref-leblonddevaux1984), [Leblond 1989](#ref-leblond1989), [Koistinen & Marburger
-1959](#ref-koistinenmarburger1959). Code_Aster: `META_ACIER`, `META_ZIRC` and 24 mechanical laws; newer versions add
-tempering and an annealing model that does not depend on the time step.
+1959](#ref-koistinenmarburger1959). Code_Aster: `META_ACIER`, `META_ZIRC` and 24 mechanical laws (R4.04.01, R4.04.02);
+newer versions add tempering and an annealing model that does not depend on the time step.
 
 **Formulation**
 
@@ -1650,8 +1867,15 @@ transformation strain:  eps_th = sum_k z_k ( alpha_k (T - T_ref) + d_eps_k )
 transformation plasticity:  d eps_tp = 3/2 s sum_k K_k F'(z_k) <dz_k>,     F'(z) = 2 (1 - z)
 mixture yield:      s_y = (1 - h(z)) s_y,gamma + h(z) sum_k (z_k/z) s_y,k     z = sum_k z_k, the non-austenitic share
 hardening recovery: new phases start with p = 0 (or a share of the parent's), so p_k is stored per phase
-annealing:          dp_k/dt = - p_k / tau_ann(T),  integrated exactly over the step
+annealing:          dp_k/dt = - (p_k - r_inf(T) p_k,0) / tau_ann(T),  integrated exactly over the step
+tempering:          Z = 1 - exp( -b(T) t^n(T) )            tempered share of bainite or martensite
+   at each step:    t_eq = ( -ln(1 - Z_n) / b(T) )^(1/n(T)),   Z_n+1 = 1 - exp( -b(T) (t_eq + dt)^n(T) )
 ```
+
+`t_eq` is the time that would have given the present share at the present temperature, so the rule works for any
+temperature history. `b` and `n` are fitted from hardness after holding: `Z = (H_max - H)/(H_max - H_min)`. `r_inf` is
+the part of the hardening that annealing does not remove; zero gives full recovery. Tempering applies only below the
+austenite start temperature.
 
 **Design**
 
@@ -1669,11 +1893,13 @@ annealing:          dp_k/dt = - p_k / tau_ann(T),  integrated exactly over the s
 3. Mechanical law without transformation plasticity. *Check:* free dilatometry curve.
 4. Transformation plasticity. *Check:* integral below.
 5. Hardening recovery and annealing. *Check:* same result for 10 and 1000 time steps.
-6. Welding benchmark: single bead on plate. *Check:* residual stress profile against published measurements.
+6. Tempering. *Check:* one hold split into 1 and 100 steps gives the same share; values below.
+7. Welding benchmark: single bead on plate. *Check:* residual stress profile against published measurements.
 
 **Validation.** `z_m` = 0.667 and 0.889 at 100 and 200 K below `Ms`. Constant stress during a full transformation
-gives `eps_tp = K sigma`, since `integral F' dz = 1`. Code_Aster tests: `hsnv101b`, `hsnv102b`, `hsnv104a`,
-`hsnv134a`, `mtlp103a`.
+gives `eps_tp = K sigma`, since `integral F' dz = 1`. Tempered share of bainite after one hour, from the hardness
+values in R4.04.01 (`H_max` = 271, `H_min` = 168): 0.272, 0.485 and 0.680 at 600, 650 and 700 °C. Code_Aster tests:
+`hsnv101b`, `hsnv102b`, `hsnv104a`, `hsnv134a`, `mtlp103a`.
 
 <a id="cl-11"></a>
 ### CL-11 · Crystal plasticity and polycrystals
@@ -1685,7 +1911,8 @@ gives `eps_tp = K sigma`, since `integral F' dz = 1`. Code_Aster tests: `hsnv101
 **Why.** Texture, grain-scale stress, and single-crystal turbine blades.
 
 **Origin.** Méric, Poubanne and Cailletaud [Meric 1991](#ref-meric1991); polycrystal rule of Berveiller and Zaoui
-[Berveiller & Zaoui 1979](#ref-berveillerzaoui1979). Code_Aster: `MONOCRISTAL`, `POLYCRISTAL` with several flow rules.
+[Berveiller & Zaoui 1979](#ref-berveillerzaoui1979). Code_Aster: `MONOCRISTAL`, `POLYCRISTAL` with several flow rules
+(R5.03.11).
 
 **Formulation**
 
@@ -1728,8 +1955,9 @@ Code_Aster tests: `ssnd109a`, `ssnd110a`.
 strain in MPM and the older PFEM solid application, where small-strain elements cannot use them.
 
 **Origin.** Roscoe and Burland [Roscoe & Burland 1968](#ref-roscoeburland1968); [Alonso 1990](#ref-alonso1990);
-implicit integration in [Borja & Lee 1990](#ref-borjalee1990). Code_Aster had `CAM_CLAY` and `BARCELONE`, now moved to
-MFront, so [FND-11](#fnd-11) can supply comparison results.
+implicit integration in [Borja & Lee 1990](#ref-borjalee1990). Code_Aster: `CAM_CLAY` (R7.01.14), a newer MFront
+version written with potentials (R7.01.48), `BARCELONE` (R7.01.17) and a swelling-clay law (R7.01.41).
+[FND-11](#fnd-11) can supply comparison results.
 
 **Formulation.** Pressure `p' > 0` in compression, `q = J(s)`:
 
@@ -1741,10 +1969,28 @@ d p_c = p_c v / (lambda - kappa) d eps_v_p
 Barcelona:  p_0(s) / p_ref = ( p_0*/p_ref )^( (lambda(0) - kappa) / (lambda(s) - kappa) )
             lambda(s) = lambda(0) [ (1 - r) exp(-beta s) + r ]
             f = q^2 - M^2 ( p + k_s s ) ( p_0(s) - p ),     s: suction, p: net stress
+            second surface  f_2 = s - s_0,   s_0 grows with the same eps_v_p       (suction increase)
+            suction elasticity  d eps_v_e = kappa_s / v  ds / (s + p_atm)
+            flow of f: factor a on q^2 / M^2,   a = M (9-M)(3-M) / ( 9 (6-M) )  lambda(0) / (lambda(0) - kappa)
 ```
 
+The factor `a` is the choice of [Alonso 1990](#ref-alonso1990): it makes one-dimensional compression agree with `K0 =
+1 - sin(phi')`. For `M = 1.2`, `lambda(0) = 0.2`, `kappa = 0.04` it is 0.4875. The associated law (`a = 1`)
+overestimates `K0`.
+
 The nonlinear elasticity must keep `p' > 0`. Use the exponential form above, not a pressure-dependent modulus updated
-explicitly. A small tensile offset avoids the singular point at `p' = 0`.
+explicitly. A small tensile offset avoids the singular point at `p' = 0`: the ellipse is moved by a constant so that
+it starts at a small tensile strength. A stored energy exists for this elasticity, with a shear modulus proportional
+to the pressure; using it removes the energy created in closed loops when only `K` depends on `p'`.
+
+*Swelling clay.* For bentonite, a nonlinear elastic law on the net stress is often enough:
+
+```text
+d s_net = K_0 d eps_v + b (1 + s/A) exp( -beta (s/A)^2 ) ds          compression negative; ds < 0 on wetting
+swelling pressure from very dry to saturated, no strain:  P = b A [ sqrt(pi/beta)/2 + 1/(2 beta) ]
+```
+
+It has two parameters, `A` and `beta`, and the formula for `P` fits `beta`.
 
 **Design.** `ModifiedCamClay3D` and `BarcelonaBasicModel3D` in CLA with an adapter for Geo elements. Suction comes
 from the water pressure through the retention laws in `applications/GeoMechanicsApplication/custom_retention/`.
@@ -1756,8 +2002,10 @@ Initial `p_c` is set from the overconsolidation ratio by a process, after the K0
 2. Cam-Clay. *Check:* slopes `lambda` and `kappa` in the `v - ln p'` plane.
 3. Triaxial tests, drained and undrained. *Check:* values below; both hardening and softening sides.
 4. Barcelona model at constant suction. *Check:* reduces to Cam-Clay at `s = 0`.
-5. Wetting under load. *Check:* collapse strain equals the closed-form value.
-6. Footing on clay in Geo with U-Pw elements.
+5. Wetting under load and drying beyond the largest past suction. *Check:* collapse strain equals the closed-form
+   value; drying below `s_0` is reversible.
+6. Swelling law. *Check:* swelling pressure at zero strain equals the formula above.
+7. Footing on clay in Geo with U-Pw elements.
 
 **Validation.** Undrained triaxial compression from isotropic normal consolidation at `p_0`:
 
@@ -1766,7 +2014,7 @@ p'_f = p_0 (1/2)^((lambda - kappa)/lambda),    q_f = M p'_f,    u = p_0 + q_f/3 
 lambda = 0.2, kappa = 0.04, M = 1.2, p_0 = 100 kPa :   57.43,  68.92,  65.54 kPa
 ```
 
-Code_Aster tests: `ssnv202a`, `ssnv160c`, `wtnv124a`, `wtnv126a`.
+Code_Aster tests: `ssnv202a`, `ssnv160c`, `wtnv124a`, `wtnv126a`; potential form `ssnv160g`, `ssnv202c`.
 
 <a id="cl-13"></a>
 ### CL-13 · Hoek-Brown
@@ -1778,7 +2026,7 @@ Code_Aster tests: `ssnv202a`, `ssnv160c`, `wtnv124a`, `wtnv126a`.
 **Why.** The standard strength criterion for rock masses in tunnelling and slopes. Geo has Mohr-Coulomb only.
 
 **Origin.** [Hoek 2002](#ref-hoek2002), [Clausen 2008](#ref-clausen2008). Code_Aster: `HOEK_BROWN`, `HOEK_BROWN_EFF`,
-`HOEK_BROWN_TOT`.
+`HOEK_BROWN_TOT` (R7.01.18), and a smoothed Mohr-Coulomb law `MOHR_COULOMB_AS` (R7.01.43).
 
 **Formulation.** Compression positive in this item, `s1 >= s3`:
 
@@ -1793,6 +2041,18 @@ Work in principal stress space with the exact corners: return to the face, to on
 in [Clausen 2008](#ref-clausen2008). The face return is one scalar equation. Softening: `GSI`, or `mb` and `s`, fall
 with plastic strain.
 
+*Smoothed Mohr-Coulomb.* The present Geo law returns to exact corners. A smooth surface [Abbo & Sloan
+1995](#ref-abbosloan1995) gives a tangent without jumps, which helps strength reduction near failure:
+
+```text
+f = (I1/3) sin(phi) + sqrt( J2 K(theta) + a^2 sin^2(phi) ) - c cos(phi)              tension positive
+K = ( cos(theta) - sin(phi) sin(theta)/sqrt(3) )^2          for |theta| < theta_T      theta: Lode angle
+K = ( A + B sin(3 theta) + C sin^2(3 theta) )^2             beyond; A, B, C make it twice differentiable
+```
+
+`a` rounds the apex and `theta_T` the edges. Usual values are `a = 0.05 c cot(phi)` and `theta_T = 25°`; near 30° the
+coefficients are badly conditioned.
+
 **Design.** `HoekBrownLaw` next to `applications/GeoMechanicsApplication/custom_constitutive/mohr_coulomb_law.h`,
 sharing its principal-stress tools. Inputs `UNIAXIAL_COMPRESSIVE_STRENGTH`, `HOEK_BROWN_MI`,
 `GEOLOGICAL_STRENGTH_INDEX`, `DISTURBANCE_FACTOR`. Extend `apply_c_phi_reduction_process.h` with a strength reduction
@@ -1806,10 +2066,12 @@ for this criterion.
 3. Geo tests: triaxial and plane strain. *Check:* peak stress for several confinements.
 4. Softening with regularisation. *Check:* energy independent of the mesh.
 5. Strength reduction. *Check:* slope safety factor against published charts.
+6. Smoothed Mohr-Coulomb as an option of the existing law. *Check:* distance to the exact surface below the value set
+   by `a` and `theta_T`; slope safety factor changes by less than 1 % and Newton iterations drop.
 
 **Validation.** `GSI = 50`, `mi = 10`, `D = 0` give `mb` = 1.6768, `s` = 0.003866, `a` = 0.50573. With `sci` = 50 MPa
 and `s3` = 5 MPa, `s1` = 25.50 MPa. Circular tunnel under isotropic stress: published ground reaction curve.
-Code_Aster test: `ssna116b`.
+Code_Aster tests: `ssna116b`; smoothed Mohr-Coulomb in `ssnv232a`, `ssnv233a`, `ssnp104a`.
 
 <a id="cl-14"></a>
 ### CL-14 · Small-strain cyclic soil laws: Iwan, CSSM, HS-small
@@ -1822,22 +2084,30 @@ Code_Aster test: `ssna116b`.
 excavations depend on it.
 
 **Origin.** Iwan and Mróz nested surfaces [Iwan 1967](#ref-iwan1967); HS-small [Benz 2007](#ref-benz2007). Code_Aster:
-`Iwan` through MFront, and newer `CSSM`, which combines modified Cam-Clay with Iwan surfaces.
+`Iwan` through MFront (R7.01.38), and newer `CSSM` (R7.01.44), which combines modified Cam-Clay with Iwan surfaces.
 
 **Formulation**
 
 ```text
 backbone:       tau = G0 g / ( 1 + (g/g_ref)^n )
 Iwan:           N von Mises surfaces with radii R_i and Prager moduli C_i chosen so that the piecewise-linear shear
-                curve passes through the backbone; sigma_dev = sum over elements in series or parallel
+                curve passes through the backbone
+   in series:   all elements carry the same stress s,   eps_dev = s/(2 G0) + sum_i eps_p,i
+   in parallel: all elements have the same strain,      s = sum_i s_i
 Masing damping: hyperbolic case n = 1, x = g/g_ref:
                 xi = (4/pi)(1 + 1/x)[ 1 - ln(1+x)/x ] - 2/pi
 HS-small:       tangent G = G0 / (1 + 0.385 g_hist/g_0.7)^2, with a strain-history tensor and a reversal rule, on top
                 of a double-hardening model (shear and cap)
 ```
 
-With the series arrangement each surface has its own plastic strain and the sum gives the total. Ten to twenty
-surfaces are usually enough.
+The two arrangements give the same shear curve but not the same local problem. In series each surface has its own
+plastic strain and back stress and the active ones are coupled through the common stress. In parallel each element is
+an independent radial return. Start with the parallel form. Ten surfaces spaced evenly in log strain between 1e-5 and
+1e-2 are a usual start.
+
+*Combination with Cam-Clay.* As in CSSM: the two branches act in parallel for the deviator and in series for the
+volume, so the Iwan part controls stiffness and damping at small strain, and Cam-Clay controls strength and volume
+change.
 
 **Design.** `IwanMultiSurface3D` first, then `CamClayIwan3D` sharing surfaces with [CL-12](#cl-12), then
 `HardeningSoilSmall3D`. Surface data are computed once per property set from `G0`, `REFERENCE_SHEAR_STRAIN` and `n`,
@@ -1852,7 +2122,8 @@ or from a table of `G/G0`.
 5. HS-small. *Check:* oedometer and triaxial curves of [Benz 2007](#ref-benz2007).
 6. Soil column. *Check:* against [DY-12](#dy-12) at small strain.
 
-**Validation.** Masing damping for `x` = 0.1, 1 and 10: 2.02 %, 14.48 %, 42.81 %. Code_Aster test: `ssnv205b`.
+**Validation.** Masing damping for `x` = 0.1, 1 and 10: 2.02 %, 14.48 %, 42.81 %. Code_Aster tests: `ssnv205b`,
+`ssnv207b` (small unloading loops); CSSM in `ssnv160f`, `ssnv205c`, `ssnv207c`.
 
 <a id="cl-15"></a>
 ### CL-15 · Advanced cyclic soil: SANISAND, PM4Sand, Hujeux
@@ -1864,8 +2135,8 @@ or from a table of `G/G0`.
 **Why.** Liquefaction and cyclic mobility of sands under earthquakes.
 
 **Origin.** [Dafalias & Manzari 2004](#ref-dafaliasmanzari2004), PM4Sand [Boulanger & Ziotopoulou
-2015](#ref-boulangerziotopoulou2015), Hujeux [Hujeux 1985](#ref-hujeux1985). Code_Aster: `HUJEUX` (21 parameters, 50
-internal variables).
+2015](#ref-boulangerziotopoulou2015), Hujeux [Hujeux 1985](#ref-hujeux1985). Code_Aster: `HUJEUX` (R7.01.23; 21
+parameters, 50 internal variables).
 
 **Formulation (outline).** SANISAND: bounding surface in stress-ratio space; `eta = s/p`, back-stress ratio `alpha`,
 state parameter `psi = e - e_c(p)`; dilatancy `D = A_d (alpha_d - alpha) : n` with `alpha_d` depending on `psi`;
@@ -1893,52 +2164,66 @@ calibration path. SANISAND in 3D next. Hujeux only if a user asks, and first thr
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA, SMA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | none | none |
+| TODO | CLA, SMA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | [NU-06](#nu-06) | none |
 
 **Why.** Whole-building seismic analysis cannot afford layered concrete shells everywhere. Global laws relate membrane
 forces and moments directly to membrane strain and curvature.
 
-**Origin.** Code_Aster: `GLRC_DM` (damage), `GLRC_DAMAGE` (plasticity and damage), `DHRC` (homogenised). Theory:
-[Combescure 2013](#ref-combescure2013) for the homogenised model.
+**Origin.** Code_Aster: `GLRC_DM` (damage, R7.01.32), `GLRC_DAMAGE` (plasticity and damage, R7.01.31), `DHRC`
+(homogenised, R7.01.37). Theory: [Combescure 2013](#ref-combescure2013) for the homogenised model.
 
 **Kratos today.**
 `applications/StructuralMechanicsApplication/custom_constitutive/reissner_mindlin_shell_elastic_constitutive_law.h`
 shows the generalised 8-component shell law interface. No nonlinear global law exists.
 
-**Formulation (GLRC_DM type).** `E` membrane strain, `K` curvature, `d1` and `d2` damage of the two faces:
+**Formulation (GLRC_DM type).** `E_i` principal membrane strains, `K_i` principal curvatures, `d1` and `d2` damage of
+the two faces, `l_m, m_m` and `l_f, m_f` membrane and bending Lamé constants:
 
 ```text
-W(E, K, d1, d2) = W_m(E) xi_m(tr E, d) + W_b(K) xi_b(K, d)
-xi(x, d) = 1/2 sum_j ( 1 + g_x d_j ) / ( 1 + d_j )           g depends on the sign of its argument
-N = dW/dE,   M = dW/dK,    Y_j = - dW/dd_j,    criterion Y_j <= k_0
+W = l_m/2 (tr E + E_zz)^2 x_m(tr E) + m_m ( sum_i E_i^2 x_m(E_i) + E_zz^2 )
+  + l_f/2 (tr K)^2 x_f(tr K)        + m_f sum_i K_i^2 x_f(K_i)
+
+x_m(x) = 1/2 sum_j ( 1 + g_mt d_j ) / ( 1 + d_j )           for x > 0
+       = 1/2 sum_j ( a_c + g_mc d_j ) / ( a_c + d_j )       for x < 0
+x_f(x) = ( a + g_f d1 ) / ( a + d1 )  for x > 0,     ( a + g_f d2 ) / ( a + d2 )  for x < 0
+
+E_zz from dW/dE_zz = 0,   N = dW/dE,   M = dW/dK,    Y_j = - dW/dd_j,    criterion Y_j <= k_0
 ```
 
-`g_mt`, `g_mc` and `g_f` are the ratios of cracked to elastic slope in tension, compression and bending. All are
-identified from uniaxial curves of the section, which a layered shell or [EL-01](#el-01) can provide.
+Three details matter:
+
+- Each principal strain has its own factor. With one factor on `tr E`, pure in-plane shear would show no cracking.
+- In bending, a curvature of one sign opens only one face, so `x_f` uses `d1` or `d2`, not their mean.
+- The dissipated energy is `k_0 (d1 + d2)`, a direct check of the implementation.
+
+`g_mt`, `g_mc` and `g_f` are the ratios of cracked to elastic slope in tension, compression and bending, all between 0
+and 1. They are identified from uniaxial curves of the section, which a layered shell or [EL-01](#el-01) can provide.
 
 **Steps**
 
-1. Law in generalised components. *Check:* slopes before and after cracking in tension and bending.
+1. Law in generalised components. *Check:* slopes before and after cracking in tension and bending; damage in pure
+   in-plane shear; work done minus stored energy equals `k_0 (d1 + d2)`.
 2. Tangent. *Check:* robustness suite adapted to 8 components.
 3. Identification tool from concrete, steel and geometry. *Check:* recovers known parameters from a layered section.
 4. Kinematic plasticity for the steel (sum with a Johansen-type criterion). *Check:* residual curvature.
 5. Shear wall under cyclic load. *Check:* against a layered model, with the cost ratio.
-6. `DHRC` as a separate later item: needs homogenisation tables from cell problems, which `rve_analysis.py` could
-   provide.
+6. `DHRC` as a separate later item: its tables need three membrane, three bending and four bar-slip problems on a
+   plate cell for each damage state. `applications/StructuralMechanicsApplication/python_scripts/rve_analysis.py`
+   gives only a 3D elastic tensor, so this waits for [NU-06](#nu-06).
 
 **Validation.** Pure bending of a plate strip: cracking moment and post-cracking slope by hand. Code_Aster tests:
-`ssns106a`, `sdnv114a`, `ssls118t`; for DHRC `sdnv114b`, `ssnl119d`.
+`ssns106a`, `ssns112a`, `ssls118t`; for DHRC `ssns106c`, `ssnl119d`.
 
 <a id="cl-17"></a>
 ### CL-17 · Visco-hyperelasticity
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | Medium | S | 2 | [FND-07](#fnd-07) | none | none |
+| TODO | CLA | Medium | S | 2 | [FND-07](#fnd-07) | [CL-20](#cl-20) | none |
 
 **Why.** Rubber bearings, seals and dampers need rate effects at large strain.
 
-**Origin.** Simo [Simo 1987](#ref-simo1987); Holzapfel. Newer code_aster: `ELAS_HYPER_VISC`.
+**Origin.** Simo [Simo 1987](#ref-simo1987); Holzapfel. Newer code_aster: `ELAS_HYPER_VISC` (R5.03.19).
 
 **Kratos today.** Several hyperelastic laws in CLA; linear generalised Maxwell and Kelvin laws for small strain, the
 Maxwell law with an approximate tangent (see [section 4](#defects)).
@@ -1947,9 +2232,14 @@ Maxwell law with an approximate tangent (see [section 4](#defects)).
 
 ```text
 S = S_vol(J) + S_iso + sum_i H_i,      H_i relaxes with time tau_i towards beta_i S_iso
-H_i,n+1 = exp(-dt/tau_i) H_i,n + exp(-dt/(2 tau_i)) beta_i ( S_iso,n+1 - S_iso,n )
-tangent = C_vol + ( 1 + sum_i beta_i exp(-dt/(2 tau_i)) ) C_iso
+H_i,n+1 = exp(-dt/tau_i) H_i,n + m_i beta_i ( S_iso,n+1 - S_iso,n )
+m_i     = (tau_i/dt) ( 1 - exp(-dt/tau_i) )
+tangent = C_vol + ( 1 + sum_i beta_i m_i ) C_iso
 ```
+
+`m_i` is exact when `S_iso` varies linearly in the step. The common alternative `m_i = exp(-dt/(2 tau_i))` is also
+second order for small steps, but at `dt = 10 tau_i` it gives 0.0067 instead of 0.100, so it loses the viscous stress
+in large steps.
 
 **Steps**
 
@@ -1958,12 +2248,12 @@ tangent = C_vol + ( 1 + sum_i beta_i exp(-dt/(2 tau_i)) ) C_iso
 2. `ViscoHyperelasticWrapperLaw` over any hyperelastic law that can return its volumetric and isochoric parts.
    *Check:* infinitely fast and slow limits equal the elastic law with instantaneous and long-term moduli.
 3. Relaxation in simple shear at 100 % strain. *Check:* the exponential decay is exact for a constant strain after a
-   jump.
+   jump; constant strain rate in the small-strain limit is exact for any step.
 4. Time-temperature shift (WLF). *Check:* curves superpose.
 5. Optional Mullins damage. *Check:* first loading differs from the second only.
 
 **Validation.** Relaxation: `S(t)/S(0) = (1 + sum beta_i e^(-t/tau_i)) / (1 + sum beta_i)`. Dissipated energy per
-cycle against `pi E'' eps^2` for small amplitude.
+cycle against `pi E'' eps^2` for small amplitude. Code_Aster tests: `ssnv518a`, `ssnv519a`.
 
 <a id="cl-18"></a>
 ### CL-18 · Irradiation creep and swelling
@@ -1975,7 +2265,7 @@ cycle against `pi E'' eps^2` for small amplitude.
 **Why.** Reactor internals and fuel assemblies. Specialised, but short to add after [CL-02](#cl-02).
 
 **Origin.** Code_Aster: `LEMAITRE_IRRA`, `VISC_IRRA_LOG`, `GRAN_IRRA_LOG`, `IRRAD3M`; theory manuals R5.03.08,
-R5.03.09, R5.03.13.
+R5.03.09 and, for austenitic internals, R5.03.23.
 
 **Formulation.** Creep driven by neutron fluence `Phi` instead of time, plus growth strain in material directions:
 
@@ -1991,6 +2281,223 @@ form.
 
 **Validation.** Code_Aster tests: `ssnl128b`, `ssna117a`.
 
+<a id="cl-19"></a>
+### CL-19 · Local tension-compression damage for reinforced concrete
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | CLA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | [CL-21](#cl-21), [FR-07](#fr-07), [EL-05](#el-05) | none |
+
+**Why.** In walls, slabs and containment shells the rebar forces many fine cracks at a regular spacing. A nonlocal
+model then costs a very fine mesh for no benefit. A local law whose fracture energy is spread over the crack spacing
+is enough, if it is robust. This one is explicit in compression, needs one scalar equation in tension, and does not
+soften in compression.
+
+**Origin.** Tension part from [Lorentz 2017](#ref-lorentz2017); the local form with compression is recent. Code_Aster:
+`ENDO_LOCA_EXP` (R7.01.42) and `ENDO_LOCA_TC` (R7.01.47).
+
+**Kratos today.** CLA has `d+/d-` damage laws and isotropic damage with an element length. None has a tension
+threshold that stays valid under confinement together with a bounded, non-softening compression branch.
+
+**Formulation.** `s+` and `s-` are the parts of the elastic stress that come from positive and negative principal
+strains (and from positive and negative `tr eps` for the volume part):
+
+```text
+sigma = C(c) [ A(a) s+ + s- ],      a: 0 to 1 (tension damage),   c: 1 to infinity (compression damage)
+
+A(a) = (1-a) / e(a),   e(a) = 1 - a + (w/2) [ m0 a + (D1 - m0) a^r ]
+m0 = (3 pi/2)(p+2)^(-3/2),   D1 = (3 pi/4) sqrt(1+p),   r = ( 2 (D1 - 1) - m0 ) / ( 2 - m0 )
+C(c) = (1/c) [ 1 + q tanh( (c-1)/q ) ],   q = fc/sig_0 - 1
+
+tension:      < S + (1/A(a) - 1) S- >  / ft  <=  e(a)        S: largest principal value of s = s+ + s-,  S- of s-
+compression:  c = max over time of ( - smallest principal value of s- ) / sig_0
+```
+
+`w` is the fracture energy per unit volume divided by the elastic energy at the peak in confined tension. It carries
+the crack spacing `L`:
+
+```text
+w = 2 Ec Gf / ( L ft^2 ),     Ec = E (1-nu) / ((1+nu)(1-2nu))
+conditions:  w > (4/(3 pi)) (p+2)^(3/2),   fc > sig_0 >= 2 ft,   p between -0.2 and 9
+```
+
+`p` sets the shape of the softening curve; 1 to 4 fits plain concrete. The conditions keep the tension response free
+of local snap-back and stop tension damage from starting under compression.
+
+Uniaxial responses are explicit. Compression: `sigma = -[ sig_0 + (fc - sig_0) tanh( (E |eps| - sig_0)/(fc - sig_0) )
+]` beyond `sig_0`. Confined tension: `sigma = (1-a) ft` at `eps = e(a) ft / Ec`.
+
+**Design.** `TensionCompressionLocalDamage3D`. Inputs `YOUNG_MODULUS`, `POISSON_RATIO`, `YIELD_STRESS_TENSION`,
+`YIELD_STRESS_COMPRESSION`, `FRACTURE_ENERGY`, plus new `CRACK_SPACING`, `DAMAGE_ONSET_STRESS_COMPRESSION` and
+`SOFTENING_SHAPE_PARAMETER`. The law checks the three conditions at input. Without `CRACK_SPACING` it uses the element
+length and prints a warning.
+
+**Steps**
+
+1. Principal split and compression branch. *Check:* value below, and saturation at `fc`.
+2. Tension branch with a bracketed scalar solve for `a`. *Check:* dissipated work equals `w ft^2 / (2 Ec)`.
+3. Tangent, including the change of principal frame. *Check:* robustness suite with crack closing paths; the law is
+   nonlinear elastic at fixed damage.
+4. Confinement. *Check:* biaxial strength points in tension-compression against published biaxial tests.
+5. Viscous terms: a rate form for `a` and the branch of [CL-21](#cl-21). *Check:* results converge to the
+   rate-independent ones as both times go to zero; report the viscous energy.
+6. Reinforced tie. *Check:* tension stiffening curve independent of the mesh once elements are smaller than `L`.
+
+**Validation.** `E` = 34000, `nu` = 0.2, `ft` = 3, `w` = 3.5, `p` = 1, `fc` = 40, `sig_0` = 16 (MPa), typical of
+concrete with cracks every 30 cm (`Gf` = 125 N/m):
+
+- Uniaxial compression at a strain of 1.1765e-3: 34.28 MPa.
+- Confined tension: zero stress at a strain of 4.631e-4; dissipated energy 4.169e-4 MPa.
+- Code_Aster tests: `ssnv272`, `ssnv273`, `ssnv274`, `ssnv275`, `ssnp180`.
+
+**Risks.** In plain concrete, or when one crack dominates, the law localises in one row of elements and `L` has no
+meaning. Use [FR-06](#fr-06) there. There is no permanent strain; use [CL-06](#cl-06) when it matters. The crack
+spacing is an input, not a result.
+
+<a id="cl-20"></a>
+### CL-20 · Rubber and foam hyperelasticity
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | CLA | Medium | S | 1 | [FND-07](#fnd-07) | [EL-03](#el-03) | none |
+
+**Why.** Seals, bearings, tyres and foams need more than a neo-Hookean law. [CL-17](#cl-17) also needs realistic
+elastic laws to wrap.
+
+**Origin.** Rivlin's polynomial series, Yeoh and Ogden; compressible foams after [Hill 1978](#ref-hill1978).
+Code_Aster: `ELAS_HYPER` and `HYPER_HILL` (R5.03.19).
+
+**Kratos today.** CLA has neo-Hookean, Kirchhoff and Hencky laws; Ogden exists only in 1D
+(`applications/ConstitutiveLawsApplication/custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_isotropic_ogden_1d.h`).
+A search finds no Mooney-Rivlin, Yeoh or foam law.
+
+**Formulation.** `Ib1`, `Ib2` are the isochoric invariants and `lb_i` the isochoric stretches:
+
+```text
+Mooney-Rivlin:  W = C10 (Ib1 - 3) + C01 (Ib2 - 3) + U(J)
+Yeoh:           W = C10 (Ib1 - 3) + C20 (Ib1 - 3)^2 + C30 (Ib1 - 3)^3 + U(J)
+Ogden:          W = sum_i (2 mu_i / al_i^2) ( lb_1^al_i + lb_2^al_i + lb_3^al_i - 3 ) + U(J)
+Foam:           W = sum_i (2 mu_i / al_i^2) [ l_1^al_i + l_2^al_i + l_3^al_i - 3 + ( J^(-al_i be_i) - 1 ) / be_i ]
+                be_i = nu_i / (1 - 2 nu_i)                       no volume split: foams change volume
+U(J) = K/2 (J - 1)^2,     initial shear modulus: mu = 2 (C10 + C01)  or  sum_i mu_i
+```
+
+Laws in invariants need only `dW/dIb1` and `dW/dIb2`. Laws in stretches need the spectral form, with its limit when
+two stretches are equal: use the series expansion, not a perturbation of the stretches.
+
+**Design.** One base class for invariant laws and one for stretch laws, so a new potential is two short functions.
+Each law can return its volumetric and isochoric parts separately, as [CL-17](#cl-17) needs. Nearly incompressible use
+needs a mixed element ([EL-03](#el-03)).
+
+**Steps**
+
+1. Invariant base class with Mooney-Rivlin and Yeoh. *Check:* tangent by finite differences; the neo-Hookean case
+   equals the existing law.
+2. Stretch base class with Ogden. *Check:* two and three equal stretches; `al = 2` equals neo-Hookean, `al = 2` and
+   `-2` equals Mooney-Rivlin.
+3. Foam law. *Check:* uniaxial formula below, including free lateral expansion.
+4. Plane strain, plane stress and membranes. *Check:* balloon inflation curve with its limit point.
+5. Fit from uniaxial, equibiaxial and shear data by least squares with a stability check (positive tangent in the
+   range of the data).
+
+**Validation**
+
+- Incompressible Mooney-Rivlin, nominal stress `P = 2 (l - l^-2)(C10 + C01/l)`: 1.1375 MPa at `l = 2` for `C10 = 0.3`,
+  `C01 = 0.05` MPa.
+- One-term foam in uniaxial load: lateral stretch `l^(-nu)` and `P = 2 mu / (al l) ( l^al - l^(-nu al) )`: `-1.6644
+  mu` at `l = 0.6` for `al = 2`, `nu = 0.3`.
+- Code_Aster tests: `ssnv187`, `ssnv520`.
+
+<a id="cl-21"></a>
+### CL-21 · Viscous stabilisation for softening laws
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | CLA | High | S | 1 | [FND-07](#fnd-07) | [FND-10](#fnd-10) | none |
+
+**Why.** Softening laws often fail to converge where a crack forms suddenly. A small viscous stress in parallel lets
+the solution pass the jump. As a wrapper it serves every damage, cohesive and ductile law at once.
+
+**Origin.** A linear Maxwell branch in parallel with the law. Code_Aster: `REGU_VISC` (R5.03.34), used with its
+concrete and ductile laws.
+
+**Kratos today.** No wrapper does this. The parallel mixture law in
+`applications/ConstitutiveLawsApplication/custom_constitutive/composites/rule_of_mixtures_law.cpp` combines laws, but
+scales its factors so that they add to one, so the base law would lose part of its stiffness.
+
+**Formulation**
+
+```text
+sigma = sigma_base(eps) + sv
+d sv/dt + sv / tau = k d eps/dt
+sv_n+1 = exp(-dt/tau) sv_n + B d_eps,    B = (k tau/dt) ( 1 - exp(-dt/tau) )
+tangent = C_base + B I
+stored energy  sv : sv / (2 k),    dissipation rate  sv : sv / (k tau)
+```
+
+`k` is a stiffness and `tau` a time. For slow loading `sv` tends to `k tau d eps/dt`, so only the product `k tau`
+matters there.
+
+**Design.** `ViscousStabilisationLaw`, holding a base law from the sub-properties like the existing composite laws. It
+adds six history values and outputs the stored and dissipated viscous energies. With the logarithmic wrapper of
+[FND-10](#fnd-10) it works on logarithmic strain.
+
+**Steps**
+
+1. Wrapper. *Check:* exact for constant strain rate, whatever the step; `k = 0` returns the base law bit for bit.
+2. Energies. *Check:* stored plus dissipated equals the work of `sv`.
+3. A process that reports the ratio of viscous to total energy and warns above a set limit. *Check:* on a softening
+   bar.
+4. Application to the notched beam of [FR-05](#fr-05) and to [CL-06](#cl-06). *Check:* peak load converges as `tau`
+   goes to zero; number of iterations against the unregularised law.
+
+**Validation.** Constant strain rate `r` from rest: `sv = k tau r (1 - exp(-t/tau))` = 1.9989 MPa for `k` = 1000 MPa,
+`tau` = 2 s, `r` = 1e-3 per second and `t` = 15 s, with three steps or three hundred.
+
+**Risks.** Too much viscosity hides the failure load. The energy report of step 3 is part of the feature, not an
+option. This does not cure mesh dependence.
+
+<a id="cl-22"></a>
+### CL-22 · Two-branch law for polyethylene pipes
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | CLA | Low | S | 3 | [FND-07](#fnd-07), [FND-08](#fnd-08) | [FND-10](#fnd-10), [CL-02](#cl-02) | none |
+
+**Why.** Polyethylene gas and water pipes creep, relax and keep permanent strain. The present laws cover only one of
+the three effects at a time.
+
+**Origin.** [Kichenin 1996](#ref-kichenin1996). Code_Aster: `KICHENIN_NL` (R5.03.36).
+
+**Kratos today.** No such law. The generalised Maxwell law of CLA is linear.
+
+**Formulation.** Two branches in parallel, with total strain as the input:
+
+```text
+branch 1:  linear elasticity (E_p, nu_p) + von Mises, yield stress s_c, linear kinematic hardening C       closed form
+branch 2:  linear elasticity (E_v, nu_v) + dashpot   d eps_v/dt = ||s2||_d^(g-1) / eta^g  V : s2,    g = 1/n
+           ||s||_d = sqrt( s : V : s ),   V: compliance operator of unit modulus with Poisson ratio nu_d
+sigma = s1 + s2,    initial modulus = E_p + E_v
+```
+
+Branch 2 with backward Euler has one unknown, the ratio `x` between 0 and 1 of the final to the instantaneous stress
+norm. The equation is monotonic, so a bracketed Newton is safe.
+
+**Design.** `TwoBranchPolymerLaw3D`. Strain from [FND-10](#fnd-10) when strains exceed a few percent.
+
+**Steps**
+
+1. Branch 1. *Check:* cyclic loop against the closed form.
+2. Branch 2. *Check:* relaxation formula below; `n = 1` equals the linear Maxwell law of CLA.
+3. Sum and tangent. *Check:* robustness suite.
+4. Temperature-dependent parameters. *Check:* no stress from a temperature change at zero load.
+5. Pipe under pressure and squeeze-off. *Check:* permanent ovalisation after release.
+
+**Validation.** Relaxation of branch 2 in uniaxial stress: `s^(1-g) = s_0^(1-g) + (g-1) E_v t / eta^g`. With `E_v` =
+1000 MPa, `eta` = 20 (MPa, s), `n` = 0.25, `s_0` = 10 MPa: 0.8108 MPa after 100 s. Code_Aster tests: `ssnv267`
+(viscous branch), `ssnv268` (plastic branch). Compare a tension-relaxation-unloading test with [Kichenin
+1996](#ref-kichenin1996).
+
 <a id="track-fr"></a>
 ## 7.3 Fracture, damage and fatigue (FR)
 
@@ -2002,7 +2509,7 @@ elements in Poro, a high-cycle fatigue law in CLA and good remeshing.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | High | M | 1 | none | none | [FR-02](#fr-02), [FR-11](#fr-11) |
+| TODO | SMA | High | M | 1 | none | none | [FR-02](#fr-02), [FR-11](#fr-11), [FR-13](#fr-13) |
 
 **Why.** Energy release rate and stress intensity factors are the first thing asked of a cracked model. They are pure
 post-processing, so they work with every existing solid element.
@@ -2022,6 +2529,8 @@ and zero outside a ring:
 G(theta) = integral [ sigma : (grad u . grad theta) - W div theta ] dV
          + integral [ (grad f . theta) . u + f . u div theta ] dV              body force
          - integral [ dW/dT (grad T . theta) ] dV                              temperature
+         + integral over lips [ p ( u.n div_s theta ) + (grad p . theta) u.n ] dS   pressure p on the lips, u.n opening
+         + inertia and initial-stress terms when present
 integral along the front of G(s) theta(s).n ds = G(theta)    for a set of theta fields
 ```
 
@@ -2035,6 +2544,12 @@ asymptotic fields for unit intensity factors:
 K_I = E/(1-nu^2) g(u, v_I),   K_II = E/(1-nu^2) g(u, v_II),   K_III = 2 mu g(u, v_III)
 Irwin:  G = (1-nu^2)/E (K_I^2 + K_II^2) + K_III^2 / (2 mu)           plane strain; use 1/E in plane stress
 ```
+
+*T-stress*, the constant stress parallel to the crack: from the mean `u_t` of the two lips behind the front, `T = E' (
+u_t(r) - u_t(0) ) / r`, extrapolated to `r = 0`. It ranks specimens by constraint.
+
+*Modal superposition.* For a crack that stays open, `K(s,t) = sum_i q_i(t) K_i(s)` with one static run per mode. It
+stops being valid as soon as the lips touch, so the process must check the opening.
 
 **Design**
 
@@ -2068,8 +2583,12 @@ Irwin:  G = (1-nu^2)/E (K_I^2 + K_II^2) + K_III^2 / (2 mu)           plane strai
 4. 3D `G(s)` with both smoothings. *Check:* penny-shaped crack.
 5. 3D modes. *Check:* lens or inclined penny crack.
 6. Thermal and body-force terms. *Check:* same `G` for a crack loaded by temperature and by the equivalent stress.
-7. Quarter-point tool. *Check:* error on a coarse mesh drops by about an order of magnitude.
-8. Large strain and plasticity: provide `J` under monotonic load with the same integral, and warn about unloading.
+7. Quarter-point tool. *Check:* the error of the displacement extrapolation drops by an order of magnitude on a coarse
+   mesh. The domain integral is already accurate there and should hardly change.
+8. Lip pressure and T-stress. *Check:* pressure on the lips equals remote tension of the same size; `T` below.
+9. Large strain and plasticity: provide `J` under monotonic load with the same integral. Print an indicator of lost
+   proportionality, `1 - |s : ds| / (|s| |ds|)`, at the points of the ring. For unloading and residual stress see
+   [FR-13](#fr-13).
 
 **Validation**
 
@@ -2079,13 +2598,16 @@ Irwin:  G = (1-nu^2)/E (K_I^2 + K_II^2) + K_III^2 / (2 mu)           plane strai
 | Inclined crack, 37 degrees (`sslp313a`) | `a` = 1e-3, `sigma` = 1e8, `E` = 2e11, plane stress | `K_I` = 3.57497e6, `K_II` = 2.69393e6, `G` = 100.188 |
 | Centre crack | `a` = 100, width 1000 (mm), 100 MPa | `K_I = sigma sqrt(pi a / cos(pi a / W))` = 1817.5 MPa sqrt(mm) |
 | Interface crack (`sslp314a`) | see literature | `G` = 85.46 |
+| T-stress, remote tension `sigma` | through crack; penny crack | `-sigma`; `-sigma (1 + 2 nu)/2` |
+
+Code_Aster test for the modal route: `sdls114`.
 
 <a id="fr-02"></a>
 ### FR-02 · Fatigue crack growth with remeshing
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA, Meshing | High | L | 2 | [FR-01](#fr-01) | [FR-09](#fr-09) | none |
+| TODO | SMA, Meshing | High | L | 2 | [FR-01](#fr-01) | [FR-09](#fr-09), [FR-14](#fr-14) | none |
 
 **Why.** Life of cracked components. Together with MMG, Kratos can follow a growing crack by remeshing, with no
 enriched elements.
@@ -2136,8 +2658,9 @@ duplicate the nodes of the lips with `split_internal_interfaces_process.h`, refi
 poromechanics application, and its laws have the limits of [FND-01](#fnd-01).
 
 **Origin.** [Hillerborg 1976](#ref-hillerborg1976), [Camanho 2003](#ref-camanho2003), [Turon 2006](#ref-turon2006),
-[Park 2009](#ref-park2009). Code_Aster: elements `*_JOINT`, laws `CZM_EXP_REG`, `CZM_LIN_REG`, `CZM_OUV_MIX`,
-`CZM_TAC_MIX`, `CZM_TRA_MIX`, `CZM_FAT_MIX`, newer `CZM_TURON` and `CZM_ELAS_MIX`.
+[Park 2009](#ref-park2009). Code_Aster: elements `*_JOINT`, laws `CZM_EXP_REG`, `CZM_LIN_REG`, `CZM_EXP_MIX`,
+`CZM_OUV_MIX`, `CZM_TAC_MIX`, `CZM_TRA_MIX`, `CZM_FAT_MIX`, `CZM_LAB_MIX` (steel-concrete bond), newer `CZM_TURON` and
+`CZM_ELAS_MIX` (R7.02.11, R7.02.21).
 
 **Kratos today.** Interface geometries in the core;
 `applications/DamApplication/custom_elements/small_displacement_interface_element.hpp`; Poro U-Pw interface elements;
@@ -2151,8 +2674,17 @@ bilinear law:    t = (1 - d) K delta (no damage under closing contact),
                  d = delta_f (delta_m - delta_0) / ( delta_m (delta_f - delta_0) )
 mixed mode:      delta_m = sqrt( <delta_n>^2 + delta_s^2 ),
                  Benzeggagh-Kenane: G_c = G_Ic + ( G_IIc - G_Ic ) B^eta,    B = G_shear / G_total
+onset:           (t_n/s_n)^2 + (t_s/s_s)^2 = 1   or   s_c^2 = s_n^2 + ( s_s^2 - s_n^2 ) B^eta
 fatigue:         extra damage rate linked to da/dN = C dG^m
 ```
+
+The second onset rule uses the same exponent as propagation. The damage surfaces then stay nested when the mode mix
+changes during loading; with the first rule a point can heal, which is not physical. Offer both, with the second as
+default.
+
+*Mesh rule.* At least four to five elements in the cohesive zone, whose length is about `E G_c / ((1 - nu^2) s_c^2)`.
+The insertion process should print this length and the element size. When symmetry leaves only one lip in the model,
+`G_c` must be halved.
 
 Integration: Newton-Cotes (nodal) points avoid the traction oscillations that Gauss points cause with a stiff
 interface.
@@ -2168,7 +2700,7 @@ clash with the Dam element. A process creates zero-thickness elements between tw
 2. Element with an elastic law. *Check:* patch test; correct stiffness for a rotated interface.
 3. Moved laws. *Check:* Poro tests unchanged.
 4. Mixed-mode bilinear law with consistent tangent, including the coupling terms. *Check:* mode I, II and a 45 degree
-   path give `G_Ic`, `G_IIc` and the mixed value.
+   path give `G_Ic`, `G_IIc` and the mixed value; damage never decreases on a path that turns from mode I to mode II.
 5. PPR law. *Check:* symmetry of the tangent, limits of the exponent.
 6. Insertion process. *Check:* no change of an elastic solution as `K` grows.
 7. DCB, ENF and mixed-mode bending. *Check:* below, with at least three elements in the process zone.
@@ -2176,7 +2708,7 @@ clash with the Dam element. A process creates zero-thickness elements between tw
 
 **Validation.** Double cantilever beam: `P_c = sqrt(b E I G_c) / a` and `delta = 2 P a^3 / (3 E I)`, so 140.3 N and
 2.97 mm for `E` = 70 GPa, `b` = 25, arm height 3, `a` = 50 mm, `G_c` = 0.5 N/mm. Code_Aster tests: `ssnp118`
-(one-element energies), `ssnp139a` (DCB), `ssna112a` (pull-out).
+(one-element energies), `ssna112a` (pull-out).
 
 **Risks.** Snap-back at propagation: use [FR-07](#fr-07) or viscous regularisation, and report the viscous energy.
 
@@ -2201,7 +2733,11 @@ stationary in u and lam at nodes; delta eliminated at each integration point fro
 spaces: u quadratic, lam linear on the interface
 ```
 
-The solution for `delta` is unique when `r` exceeds the largest softening slope of `psi`.
+The solution for `delta` is unique when `r` exceeds the largest softening slope of `psi`. Write `r = c s_c^2 / (2
+G_c)`: linear softening needs `c > 1`, an exponential law `c > 2`; code_aster uses 100 by default.
+
+*Integration.* A reduced rule on the interface satisfies the inf-sup condition better, but can give zero pivots on
+symmetry planes. Offer the full and the reduced rule.
 
 **Steps**
 
@@ -2211,8 +2747,8 @@ The solution for `delta` is unique when `r` exceeds the largest softening slope 
 4. Solver: indefinite matrix. *Check:* works with the direct solvers and the block solver settings documented.
 5. Crack path chosen among many interfaces. *Check:* independence from `r` over two decades.
 
-**Validation.** DCB of [FR-03](#fr-03) without initial compliance error. Code_Aster tests: `ssnp118` (mixed versions),
-`ssnp162`.
+**Validation.** DCB of [FR-03](#fr-03) without initial compliance error. Code_Aster tests (R3.06.13, R7.02.11):
+`ssnp118` (mixed versions), `ssnp162`.
 
 <a id="fr-05"></a>
 ### FR-05 · Phase-field fracture (AT1, AT2, PF-CZM)
@@ -2285,21 +2821,23 @@ its strength does not depend on `l`.
 **Validation.** One-dimensional strength for `E` = 210 GPa, `G_c` = 2.7 N/mm, `l` = 0.015 mm: AT2 `9/16 sqrt(E G_c /
 (3 l))` = 1996.7 MPa; AT1 `sqrt(3 E G_c / (8 l))` = 3765.0 MPa. Homogeneous AT2: `d = 2W / (2W + G_c/l)`.
 
-**Risks.** Slow staggered convergence near unstable growth, and cost: `h <= l/2` is needed around the crack.
+**Risks.** Slow staggered convergence near unstable growth, and cost: `h <= l/2` is needed around the crack. Crack
+widths come from [FR-14](#fr-14), not from the field itself.
 
 <a id="fr-06"></a>
 ### FR-06 · Gradient damage
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA, CLA | Medium | L | 3 | [FND-08](#fnd-08), [FR-05](#fr-05) | [FR-07](#fr-07) | none |
+| TODO | SMA, CLA | Medium | L | 3 | [FND-08](#fnd-08), [FR-05](#fr-05) | [FR-07](#fr-07), [CL-19](#cl-19) | none |
 
 **Why.** Damage and softening plasticity need an internal length. Kratos has only an integral nonlocal model in Poro
 and Dam. A gradient model fits the finite element structure better and is easier to parallelise.
 
 **Origin.** [Peerlings 1996](#ref-peerlings1996); [Lorentz & Godard 2011](#ref-lorentzgodard2011), [Lorentz
-2017](#ref-lorentz2017). Code_Aster: `GRAD_VARI`, `3D_GRAD_EPSI`, laws `ENDO_CARRE`, `ENDO_FISS_EXP`, newer
-`ENDO_LOCA_EXP`, `ENDO_LOCA_TC` and an incompressible version with log strain.
+2017](#ref-lorentz2017). Code_Aster: `GRAD_VARI` (R5.04.01), `3D_GRAD_EPSI`, laws `ENDO_SCALAIRE` (R5.03.25) and
+`ENDO_FISS_EXP` (R5.03.28), and an incompressible version with log strain. `ENDO_LOCA_EXP` and `ENDO_LOCA_TC` look
+similar but are local laws ([CL-19](#cl-19)).
 
 **Formulation**
 
@@ -2313,21 +2851,30 @@ Stage 2 (gradient of the internal variable a):
 Stage 2 keeps the local law nearly unchanged: it receives a modified driving force `phi = lam + r a_h` and adds `r a`
 to its criterion. The same elements then serve damage, plasticity and the GTN law.
 
+*A scalar law with closed-form results* for stage 2, damaged stiffness `A(a) E`:
+
+```text
+A(a) = ( (1-a) / (1 + g a) )^2,   dissipation k a + (c/2) |grad a|^2
+k = 3 G_f / (4 D),   c = 3 D G_f / 8,   g = 3 E G_f / (4 s_y^2 D) - 1          D: half width of the band
+final profile in 1D:  a(x) = (1 - |x|/D)^2,        no snap-back of the crack response for g >= 2.8 (R5.03.25)
+```
+
 **Design.** Stage 1 reuses the scalar element of [FR-05](#fr-05). Stage 2 adds `SmallDisplacementGradientElement` with
-displacement quadratic, `a_h` and `lam` linear, and an abstract `NonlocalLaw` interface with `phi` in and `a` out.
+displacement quadratic, `a_h` and `lam` linear, integrated with the points of the linear element to avoid stress
+oscillations, and an abstract `NonlocalLaw` interface with `phi` in and `a` out.
 
 **Steps**
 
 1. Stage 1 with [CL-05](#cl-05). *Check:* bar with a weak zone gives the same curve for four meshes.
 2. Mixed-mode beam. *Check:* path independent of the mesh orientation.
-3. Stage 2 with a scalar damage law. *Check:* closed-form 1D localisation profile of [Lorentz & Godard
-   2011](#ref-lorentzgodard2011).
+3. Stage 2 with the scalar law above. *Check:* profile, dissipated energy `G_f` and strength `s_y`, with three to ten
+   elements in the band.
 4. Behaviour at full damage. *Check:* band width does not keep growing; compare both stages.
 5. Plasticity with a softening `R(p)`. *Check:* shear band width scales with `sqrt(c)`.
 6. Interface for [CL-09](#cl-09).
 
 **Validation.** Code_Aster test `ssnl125a` is the best first case (bar, `E` = 30000 MPa, strength 3 MPa, `G_f` = 0.1
-N/mm, half band 50 mm). Others: `ssnv223`, `ssnv234`, `ssnp168`.
+N/mm, half band 50 mm, which gives `g` = 4 and `c` = 1.875 N). Others: `ssnv223`, `ssnv234`, `ssnp168`.
 
 <a id="fr-07"></a>
 ### FR-07 · Path-following framework and IMPL-EX
@@ -2361,10 +2908,15 @@ d_lam = - ( c + c_u . du_R ) / ( c_lam + c_u . du_f )
 | One degree of freedom, or a weighted sum | `w . du_n - ds` (covers crack mouth opening and mean opening) |
 | Largest strain increment | `max over points of ( eps_n . d_eps ) / norm(eps_n) - ds` |
 | Dissipation (secant unloading) | `1/2 ( lam_0 f . du_n - d_lam_n f . u_0 ) - d_tau` |
-| Elastic predictor | value of the yield function of the trial state at the most loaded point, `max f_el(lam) = ds` |
+| Elastic predictor, plasticity | value of the yield function of the trial state at the most loaded point, `max f_el(lam) = ds` |
+| Elastic predictor, damage | `f_el(lam, d_n + d_tau) = 0` at the most loaded point, so `d_tau` is the damage increment |
 
 `du_n` and `d_lam_n` are totals over the step. Switch from displacement to dissipation control when dissipation
 starts.
+
+The two "most loaded point" controls are piecewise linear in `lam` after linearising each point. Their solution is
+found by intersecting one interval per point, in one pass over the mesh. When two values of `lam` are possible, test
+both and keep the one with the smaller residual; the angle rule of the arc length fails at a load reversal.
 
 *IMPL-EX* is an alternative with no iterations: the internal variable is extrapolated linearly from two steps to
 compute the stress, so the step is linear, and corrected implicitly at its end. CLA uses it in two damage laws.
@@ -2380,13 +2932,15 @@ that any scalar-damage or plastic law can use, with an error measure that drives
 3. Strain and elastic-predictor controls. *Check:* notched beam with crossing cracks.
 4. Step adaptation from the iteration count. *Check:* no user tuning on five test problems.
 5. Limit points against bifurcations: detect a negative pivot and report it. *Check:* perfect and imperfect column.
-6. IMPL-EX mix-in and step control. *Check:* error falls linearly with the step; no divergence.
+6. IMPL-EX mix-in. *Check:* the difference from the implicit solution with the same steps falls quadratically while
+   damage grows smoothly, and linearly across its onset; no divergence. Step rule: `dt_new = Tol dt min over points
+   (1/d_alpha)`, kept between 0.5 and 1.2 times the last step.
 7. JSON interface, restart and documentation.
 
 **Validation.** Bar of length `L` with one cohesive crack and linear softening: snap-back occurs when `L > 2 E G_f /
 f_t^2`, which is 666.7 mm for `E` = 30000, `G_f` = 0.1, `f_t` = 3 (N, mm). The computed branch must have slope
-`d(elongation)/d(sigma) = L/E - w_c/f_t`, with `w_c = 2 G_f/f_t`. Code_Aster tests: `ssnv147a`, `ssnv168a`,
-`ssls126b`, `ssnl134a`, `ssnl137a`.
+`d(elongation)/d(sigma) = L/E - w_c/f_t`, with `w_c = 2 G_f/f_t`. Code_Aster tests (R5.03.80, R5.03.81): `ssnv147a`,
+`ssnv168a`, `ssls126b`, `ssnl134a`, `ssnl137a`.
 
 <a id="fr-08"></a>
 ### FR-08 · Local approach to fracture: Beremin, Rice-Tracey, Bordet
@@ -2400,31 +2954,42 @@ for pressure vessel steels, and needed to interpret [CL-09](#cl-09).
 
 **Origin.** [Beremin 1983](#ref-beremin1983), [Rice & Tracey 1969](#ref-ricetracey1969), [Bordet
 2005](#ref-bordet2005). Code_Aster: `POST_ELEM` options `WEIBULL` and `RICE_TRACEY`, `POST_BORDET`; newer
-`POST_BEREMIN` with a threshold.
+`POST_BEREMIN` with a threshold, and an energy criterion for notches, `CALC_GP` (R7.02.06, R7.02.09, R7.02.16).
 
 **Formulation**
 
 ```text
-Weibull stress:   sw = [ sum over plastic points of  max_t(s1)^m V_i / V_0 ]^(1/m)
-probability:      P = 1 - exp( -(sw / s_u)^m ),      threshold form replaces s1 by (s1 - s_th)
-void growth:      ln(R/R0) = integral 0.283 exp( 1.5 s_m / J ) dp
-Bordet:           couples nucleation and propagation; replaces the sum by a time integral of dp-weighted terms
+Weibull stress:   sw = [ sum_i  max_t ( s1 exp(-e1p/2) )^m V_i / V_0 ]^(1/m)      max over times with dp/dt > 0
+probability:      P = 1 - exp( -(sw / s_u)^m ),      s_u may depend on temperature: then use s1/s_u(T) in the maximum
+threshold:        replace s1 by <s1 - s_th>,   or keep s1 and restrict the volume to s1 > s_th      two different laws
+void growth:      ln(R/R0) = integral 0.283 sign(s_m) exp( 1.5 |s_m| / J ) dp
+Bordet:           sb^m = 1/V_0 integral over V, integral over dp of
+                         y ( s1^m - s_th^m ) exp( -y p / p_0 ),    y = s_y(T, dp/dt) / s_y0,    only while s1 > s_th
+notch energy:     G_p = max over D_a of ( tensile elastic energy in a strip of length D_a ahead of the notch ) / D_a
 ```
+
+`e1p` is the plastic strain along `s1`; the factor `exp(-e1p/2)` covers large strain. The filter is on *active*
+plastic flow: a point that has unloaded elastically no longer nucleates cracks. `G_p` treats the crack as a notch of
+small radius `R`, uses only the elastic energy, and is compared with a critical value measured on one specimen type;
+it works for cleavage after a warm prestress.
 
 **Design.** `LocalApproachFractureProcess` in SMA, on a sub model part, evaluated at each output time, with table
 output. A second tool fits `m` and `s_u` to a set of tests by maximum likelihood with censored data.
 
 **Steps**
 
-1. Weibull stress with history maximum and plastic zone filter. *Check:* uniform stress case below; symmetric model
-   factor.
-2. Rice-Tracey. *Check:* constant triaxiality values below.
+1. Weibull stress with history maximum and active plasticity filter. *Check:* uniform stress case below; symmetric
+   model factor.
+2. Rice-Tracey. *Check:* constant triaxiality values below; voids shrink in compression.
 3. Bordet. *Check:* reduces to Beremin in the limit given in the paper.
 4. Averaging over blocks of a fixed size. *Check:* less dependence on the mesh at a crack tip.
 5. Parameter fit. *Check:* recovers parameters from synthetic samples within the confidence interval.
+6. Notch energy `G_p`, strip width at most `R/5` in elements. *Check:* in elasticity it equals `G` of the notch from
+   [FR-01](#fr-01).
 
 **Validation.** Uniform stress: `sw = s1 (V/V_0)^(1/m)`, so a factor 1.3689 for `V/V_0` = 1000, `m` = 22. Growth rate
-`d ln R / dp` = 0.4666, 1.2683 and 25.475 for triaxiality 1/3, 1 and 3. Code_Aster tests: `ssnv148a`, `zzzz268a`.
+`d ln R / dp` = 0.4666, 1.2683 and 25.475 for triaxiality 1/3, 1 and 3. Code_Aster tests: `ssnv148a`, `zzzz268a`;
+`ssnp131` and `ssnv218` for `G_p`.
 
 <a id="fr-09"></a>
 ### FR-09 · Uniaxial fatigue post-processing
@@ -2436,7 +3001,8 @@ output. A second tool fits `m` and `s_u` to a set of tests by maximum likelihood
 **Why.** Every design office checks fatigue from stress histories. CLA has a fatigue law inside the material, but
 Kratos has no cycle counting or damage sum for a computed history.
 
-**Origin.** ASTM E1049 rainflow; Basquin, Coffin-Manson, Miner. Code_Aster: `POST_FATIGUE`, `CALC_FATIGUE`.
+**Origin.** ASTM E1049 rainflow; Basquin, Coffin-Manson, Miner. Code_Aster: `POST_FATIGUE`, `CALC_FATIGUE` (R7.04.01,
+U2.05.05).
 
 **Kratos today.** `applications/ConstitutiveLawsApplication/custom_constitutive/small_strains/fatigue/` tracks maxima
 and minima with three points, for constant or slowly varying amplitude, in 3D only.
@@ -2450,7 +3016,16 @@ strain-N:   d_eps/2 = (s_f'/E)(2N)^b + e_f'(2N)^c
 notch:      Neuber  K_t^2 S^2/E = sig eps   with a cyclic curve
 mean:       Goodman, Gerber, Smith-Watson-Topper, Morrow
 damage:     D = sum n_i / N_i;     nonlinear option of Chaboche or Lemaitre-Sermage
+vibration:  largest safe amplitude of a mode,  al = S_l ( 1 - s_stat/S_u ) / |s_mode|       Goodman
+                                               al = S_l ( 1 - (s_stat/S_u)^2 ) / |s_mode|   Gerber
 ```
+
+*Residue.* ASTM counts the cycles left open at the end as half cycles. Code_Aster repeats the residue once and returns
+whole cycles. Offer both; results from the two codes differ only through this choice.
+
+*Vibration.* `al` multiplies a mode shape whose stress is `s_mode` at the point. The smallest value over the part,
+times the modal displacement at a sensor, is the alarm level of that sensor. With several modes, `|s_mode|` becomes
+`sum_i b_i |s_i|` for given ratios `b_i`.
 
 **Design.** `RainflowCounter` in C++ (streaming, so only turning points are stored); `FatiguePostProcess` that
 collects a chosen scalar at integration points or nodes, or combines modal results from [DY-02](#dy-02) and unit load
@@ -2463,11 +3038,14 @@ cases with load histories. Output `FATIGUE_DAMAGE` and life. Allowable curves ar
 3. Mean stress and notch corrections. *Check:* published worked examples.
 4. Process on a finite element result. *Check:* memory use for 1e6 points; result equals offline counting.
 5. Linear superposition of unit cases. *Check:* equals the direct transient.
-6. Link with the CLA law: replace its three-point tracking by the counter as an option. *Check:* existing tests
+6. Safe vibration amplitude. *Check:* values below.
+7. Link with the CLA law: replace its three-point tracking by the counter as an option. *Check:* existing tests
    unchanged when off.
 
 **Validation.** ASTM sequence `-2, 1, -3, 5, -1, 3, -4, 4, -2`: ranges 3, 4, 6, 8, 9 with counts 0.5, 1.5, 0.5, 1.0,
-0.5. Code_Aster tests: `szlz101a`, `szlz105a`, `szlz106a`, `szlz108a`, `szlz109a`.
+0.5. Repeated-residue option: `0, 40, -10, 60, 20, 50, 30, 80, -70, 30, -50, 20, -30, 25, 0` gives 7 cycles
+(R7.04.01). Vibration: `s_stat` = 307.71, `s_mode` = 9.80, `S_l` = 500, `S_u` = 1000 MPa give 35.32 (Goodman) and
+46.18 (Gerber). Code_Aster tests: `szlz101a`, `szlz105a`, `szlz108a`, `szlz109a`, `sdlv129a` (vibration).
 
 <a id="fr-10"></a>
 ### FR-10 · Multiaxial and critical-plane fatigue
@@ -2484,11 +3062,20 @@ Code_Aster: criteria `MATAKE_MODI_AC`, `MATAKE_MODI_AV`, `DANG_VAN_MODI_AC`, `DA
 **Formulation**
 
 ```text
-Dang Van:      max_t [ tau(t) + a p(t) ] <= b,   a = 3 ( t_-1 / f_-1 - 1/2 ),  b = t_-1
-               tau(t): shear of the deviator measured from the centre of the smallest enclosing hypersphere
+Dang Van:      max_t [ tau(t) + a p(t) ] <= b,   b = t_-1        f_-1, t_-1: limits in tension and torsion
+   form 1:     tau = sqrt(J2) of the deviator measured from the centre of its smallest enclosing hypersphere
+               a = ( t_-1 - f_-1/sqrt(3) ) / ( f_-1/3 )
+   form 2:     tau = largest shear stress (Tresca/2) of the same shifted deviator
+               a = ( t_-1 - f_-1/2 ) / ( f_-1/3 )
+Crossland:     radius of the hypersphere + a max_t p <= b,   a and b as in form 1
 Fatemi-Socie:  (d_gamma/2) (1 + k s_n,max / s_y) = (t_f'/G)(2N)^b + g_f'(2N)^c      on the worst plane
 variable amplitude: rainflow on the shear in each plane, sum the damage, take the plane with the largest sum
 ```
+
+The constant `a` belongs to its form. Mixing them gives a wrong limit in tension or in torsion.
+
+Rainflow needs a scalar: in each plane, project the shear path on one or two directions first, for example the long
+side of the smallest rectangle that encloses the path.
 
 The shear amplitude on a plane is the radius of the smallest circle that encloses the path of the shear vector
 (Welzl's algorithm).
@@ -2498,13 +3085,14 @@ The shear amplitude on a plane is the radius of the smallest circle that enclose
 1. Smallest enclosing circle and hypersphere. *Check:* random point sets against a brute-force solution.
 2. Plane search: coarse grid on the half sphere, then local refinement. *Check:* pure torsion and tension planes to
    0.5 degree.
-3. Dang Van. *Check:* pure bending gives `f_-1`, pure torsion gives `t_-1`.
+3. Dang Van in both forms, and Crossland. *Check:* pure bending gives `f_-1`, pure torsion gives `t_-1`, for each
+   form.
 4. Fatemi-Socie with a cyclic law. *Check:* 90 degree out-of-phase life shorter than in-phase.
 5. Variable amplitude per plane. *Check:* reduces to [FR-09](#fr-09) for uniaxial load.
 6. Speed: skip points that a cheap bound shows harmless. *Check:* same critical point.
 
-**Validation.** Out-of-phase tension-torsion data of [Fatemi & Socie 1988](#ref-fatemisocie1988). Code_Aster tests:
-`sslv135`, `sdlv129a`, `szlz107a`.
+**Validation.** Out-of-phase tension-torsion data of [Fatemi & Socie 1988](#ref-fatemisocie1988). Code_Aster tests
+(R7.04.04): `sslv135a` to `d`, `szlz107a`.
 
 <a id="fr-11"></a>
 ### FR-11 · XFEM for solids
@@ -2544,8 +3132,8 @@ aligned; condition number; energy norm rate 1 with tip enrichment over a fixed a
 **Why.** Contraction and foundation joints control the safety of concrete dams. They open, slide, wear, and carry
 water pressure.
 
-**Origin.** Code_Aster: `JOINT_MECA_RUPT`, `JOINT_MECA_FROT`, `JOINT_BANDIS`, newer `JOINT_MECA_ENDO`; [Bandis
-1983](#ref-bandis1983) for normal closure.
+**Origin.** Code_Aster: `JOINT_MECA_RUPT`, `JOINT_MECA_FROT`, `JOINT_BANDIS`, newer `JOINT_MECA_ENDO` (R7.01.25), and
+`CZM_FROT_MIX`, a mixed form with friction (R7.02.23); [Bandis 1983](#ref-bandis1983) for normal closure.
 
 **Kratos today.** Poro has coupled interface elements and Mohr-Coulomb cohesive laws. Dam has interface elements
 without pressure.
@@ -2559,11 +3147,152 @@ flow:          q = - ( max(w, w_min)^3 / (12 mu) ) grad p,      uplift: t_total 
 damage:        cohesion lost with normalised opening and slip
 ```
 
+*Penalty or mixed.* Stiff penalty joints give oscillating contact pressure and poor conditioning. The mixed element of
+[FR-04](#fr-04) with friction avoids both, so use it for dry joints. No published version with water flow was found;
+keep the penalty form there at first.
+
 **Steps.** Law with closure and friction with consistent tangent; pressure coupling in one-way and two-way forms;
 construction events (grouting, sawing) as processes; Dam example with uplift. *Checks:* cube law flow rate; closure
 curve; no water flow through a closed grouted joint.
 
 **Validation.** Code_Aster tests: `ssnp162`, `wtnp125a`. ICOLD benchmark cases for gravity dams.
+
+<a id="fr-13"></a>
+### FR-13 · J-integral with residual stress or prior plasticity
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | SMA | Medium | M | 3 | [FR-01](#fr-01) | none | none |
+
+**Why.** Cracks often sit in welds. There the stress exists before the crack, and plastic strain was made by the weld,
+not by the load. The usual `J` then depends on the ring that is chosen, so it cannot be used.
+
+**Origin.** [Lei 2000](#ref-lei2000). Code_Aster: `POST_JMOD` (R7.02.22, U4.82.41).
+
+**Kratos today.** Nothing; this follows [FR-01](#fr-01).
+
+**Formulation.** Split the strain into an initial part `eps_0` and the rest. `eps_0` holds the plastic and thermal
+strain present before the crack:
+
+```text
+J = integral [ sigma : (grad u . grad q) - W div q ] dV  +  integral [ sigma : (grad eps_0 . q) ] dV
+W = energy density of the strain change after the initial state, without eps_0
+q: virtual extension field, as theta in FR-01
+```
+
+The second term cancels the path dependence. `grad eps_0` is computed from values projected to the nodes, so it is
+poor in the first rings near the front: leave out about three rings of elements in that term.
+
+*Order of the analysis:* (1) residual stress without crack; (2) one step with no load, to put the mapped stress field
+in equilibrium; (3) open the crack by releasing nodes; (4) apply the service load.
+
+**Steps**
+
+1. Mapping and equilibrium step. *Check:* reaction forces of a self-balanced field are zero; stress changes little.
+2. Release of the crack lips over several increments. *Check:* same result for 5 and 50 increments in elasticity.
+3. Extra term in the ring integral. *Check:* spread over four rings below 3 %, against the plain formula.
+4. Plastic case with a residual field and tension. *Check:* tends to the plain `J` when `eps_0 = 0`.
+5. Warning about lip pressure and unloading, which the formula does not cover.
+
+**Validation.** First without residual stress, where both formulas must agree: penny crack of radius 2 in a cylinder
+of radius 10 mm under 100 MPa tension, `E` = 197000 MPa, `nu` = 0.3. With `x = a/b`, `K = (2/pi) sigma sqrt(pi a) F`
+and `F = (1 - 0.5 x + 0.148 x^3)/sqrt(1-x)`: `K` = 160.8 MPa sqrt(mm), `J` = 0.1194 N/mm. Code_Aster test: `ssnv259`,
+which quotes 0.118. Then a weld-like field in a plate, by superposition: `K` of the residual field on the lips plus
+`K` of the load, in elasticity.
+
+<a id="fr-14"></a>
+### FR-14 · Crack path and opening from a damage field
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | SMA | Medium | S | 2 | none | [FR-05](#fr-05), [FR-06](#fr-06), [CL-06](#cl-06) | none |
+
+**Why.** Damage and phase-field models give a smeared band. Engineers need crack position and width, for leakage,
+durability and design rules.
+
+**Origin.** Code_Aster: `POST_ENDO_FISS` (R7.02.17, U4.86.01).
+
+**Kratos today.** The variable `CRACK_OPENING` is declared in `kratos/includes/variables.h`, line 296, but no code
+sets it. Poro has a crack-tip search for its own propagation tools.
+
+**Formulation (2D)**
+
+```text
+march:     from the last point P_i, predict P = P_i + a t                      t: last direction, a: step
+sample:    damage X(s) on a line through P normal to t
+smooth:    Xs(s) = conv( X, exp( -(2 s / l_reg)^2 ) ) / norm
+correct:   P_i+1 = point of largest Xs;      stop when Xs < threshold, or at the boundary
+opening:   w = [ u(s2) - u(s1) ] . n,   s1, s2: points on each side where X falls to a bound (0.8 for damage)
+```
+
+Start from the largest value of `X` and march both ways; repeat on the rest of the mesh to find several cracks.
+Without smoothing, the path sticks to element edges. In 3D, use the same idea on a set of parallel planes, or extract
+the ridge surface.
+
+**Design.** `DamageCrackExtractionProcess` in SMA. It works on any nodal or integration-point scalar, uses the core
+point locator to sample, writes `CRACK_OPENING` on the points of the path, and exports a line mesh.
+
+**Steps**
+
+1. March on a given field. *Check:* a curved ridge defined by a formula, path error below a third of the element size.
+2. Several cracks, branches and stop rules. *Check:* two parallel ridges.
+3. Opening. *Check:* below.
+4. Use with [FR-05](#fr-05), [FR-06](#fr-06) and [CL-06](#cl-06). *Check:* opening at the notch equals the relative
+   displacement of its lips.
+
+**Validation.** A bar split by a band of width `l` with uniform strain `e` in the band and zero outside has opening `e
+l`. Notched bar: opening against the imposed elongation minus the elastic part. Code_Aster test: `zzzz264` (`a` with a
+prescribed field, `b` with a notched bar).
+
+<a id="fr-15"></a>
+### FR-15 · Micro-dilation regularisation for soils
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | Geo | Medium | M | 3 | none | [FR-06](#fr-06) | none |
+
+**Why.** Strain-softening soil laws give shear bands as thin as one element, so failure loads depend on the mesh. This
+method leaves the soil law untouched and adds a stiffness on the gradient of the volume strain. It suits dilatant
+soils and rocks.
+
+**Origin.** [Chambon 2001](#ref-chambon2001), [Fernandes 2008](#ref-fernandes2008). Code_Aster: `*_DIL` elements
+(R5.04.03). Its full second-gradient version was removed, which is a reason to start with this one.
+
+**Kratos today.** Nothing with second gradient or micro-dilation.
+`small_displacement_mixed_volumetric_strain_element.h` in SMA has the volume strain as a nodal field, but no term on
+its gradient. Geo has no regularisation.
+
+**Formulation.** `chi` is a nodal volume strain and `lam` its multiplier:
+
+```text
+integral [ sigma : eps* + S . grad chi* - lam ( eps_v* - chi* ) + r ( eps_v - chi )( eps_v* - chi* ) ] dV = external work
+integral [ lam* ( eps_v - chi ) ] dV = 0
+S = 3 a1 grad chi  in plane strain,     S = 4 a1 grad chi  in 3D
+u quadratic, chi and lam linear
+```
+
+`a1` is a force. Its size follows from the band width wanted: `a1 = l_c^2 A`, where `A` comes from the tangent modulus
+`H` in the axes of the band:
+
+```text
+A = ( H_1211 H_1112 - H_1111 H_1212 ) / ( 3 H_1212 (2 pi)^2 ),    largest value over the band angle
+```
+
+Use at least six elements across `l_c`.
+
+**Steps**
+
+1. Element with a linear elastic law. *Check:* closed-form layer with a prescribed gradient at its edges.
+2. Coupling with a softening Drucker-Prager or Mohr-Coulomb law. *Check:* biaxial test, same load curve and band width
+   on three meshes.
+3. Utility that computes `A` at each point. *Check:* predicts the band width of step 2 within a factor of 1.5.
+4. Version with water pressure for Geo. *Check:* undrained limit; [TH-02](#th-02) can use it later.
+5. Material with no dilatancy. *Check:* the method stops working, as theory says; print a warning.
+
+**Validation.** Code_Aster tests: `ssll117` (one-dimensional), `ssnv208a`, `ssnp125a`.
+
+**Risks.** No effect when plastic flow keeps the volume constant. [FR-06](#fr-06) on the hardening variable is the
+alternative; the two share the element structure, so write them together if both are wanted.
 
 <a id="track-dy"></a>
 ## 7.4 Dynamics and seismic (DY)
@@ -2584,7 +3313,7 @@ cost is small.
 
 **Origin.** [Der Kiureghian 1981](#ref-derkiureghian1981), [Wilson 1981](#ref-wilson1981), [Gupta
 1990](#ref-gupta1990). Code_Aster: `COMB_SISM_MODAL` (theory manual R4.05.03). Newer versions add the NRC grouping,
-ten-percent and double-sum rules and a signed CQC.
+ten-percent and double-sum rules, envelopes over spectra, and a signed CQC.
 
 **Kratos today.** Nothing. The data come from [FND-13](#fnd-13).
 
@@ -2597,15 +3326,26 @@ CQC:  R_k^2 = sum_i sum_j rho_ij R_ik R_jk
       equal damping:  rho = 8 z^2 (1+r) r^(3/2) / [ (1-r^2)^2 + 4 z^2 r (1+r)^2 ]
 SRSS: rho = identity;   others: absolute sum, ten percent, double sum with duration, Gupta split
 missing mass:  R_ps,k = R( psi_k - sum_i Gamma_ik phi_i / w_i^2 ) * ZPA_k         psi_k = K^-1 M r_k
-directions:    sqrt(sum R_k^2),  or  max over permutations of  +-R_1 +-0.3 R_2 +-0.3 R_3  (0.4 in some codes)
+in one direction, one support:       R_k = sqrt( R_dyn^2 + ( R_rigid + R_ps )^2 )          R_rigid: rigid part of Gupta, else 0
+in one direction, several supports:  R_k = sqrt( R_dyn^2 + R_ps^2 + R_anchor^2 )
+directions:    sqrt(sum R_k^2),  or  max over permutations of  +-R_1 +-c R_2 +-c R_3,   c = 0.3 or 0.4 depending on the code
 multi-support: per support group, using the static modes psi_s of unit support motions, combined with or without correlation;
                the differential anchor motion is a separate static part
 ```
 
-The Gupta rule splits each response into a damped-periodic and a rigid part between two key frequencies.
+The Gupta rule splits each response into a damped-periodic part `sqrt(1 - a^2) R` and a rigid part `a R`, with `a =
+ln(f/f1) / ln(f2/f1)` between two key frequencies. The first parts combine by CQC and the second add with their signs.
+
+*Order with several supports.* (1) add the responses of correlated supports, mode by mode, with signs; (2) combine
+modes; (3) combine independent support groups; (4) combine directions. Return the inertial part and the anchor-motion
+part separately, because design codes give them different limits.
+
+*Absolute acceleration* needs its own missing term, `ZPA ( 1 - sum_i Gamma_i phi_i )`. The default `ZPA` is the
+spectrum value at the last mode kept.
 
 Combine **after** computing the requested quantity, never on displacements first: internal forces of a combined
-displacement are wrong.
+displacement are wrong. For the same reason never combine von Mises or principal stresses; combine components, then
+see [EN-02](#en-02) and [PP-01](#pp-01) for their use.
 
 **Design**
 
@@ -2619,7 +3359,7 @@ displacement are wrong.
 ```json
 {
     "modal_combination"      : {"type": "CQC", "missing_mass_correction": true, "cut_off_frequency": 35.0},
-    "directional_combination": {"type": "newmark", "factor": 0.3},
+    "directional_combination": {"type": "newmark", "factor": 0.3, "signed_by_mode": null},
     "directions"             : [
         {"direction": [1,0,0], "scale": 1.0, "spectrum": {"type": "EN1998-1", "ag": 2.5, "soil": "C", "q": 1.5}}
     ],
@@ -2636,9 +3376,12 @@ displacement are wrong.
    different value, documented in the test.
 4. Missing mass. *Check:* total base shear of a very stiff structure equals `mass * ZPA`.
 5. Directions. *Check:* permutation results on a symmetric model.
-6. Other rules. *Check:* identical results for well separated modes.
-7. Multi-support excitation. *Check:* equal motion of all supports recovers the single-support result.
-8. Signed results: sign of the dominant mode. *Check:* moment and axial force remain compatible in one test section.
+6. Other rules. *Check:* for well separated modes, SRSS, CQC, double sum, ten percent and grouping agree. The absolute
+   sum and Gupta do not, and the test should show it.
+7. Multi-support excitation. *Check:* equal motion of all supports, treated as correlated and without missing mass,
+   recovers the single-support result exactly; with missing mass a small difference is expected.
+8. Signed results: each directional result takes the sign of one mode that the user picks per direction. Allow it only
+   with the permutation rule for directions. *Check:* moment and axial force remain compatible in one test section.
 
 **Validation.** CQC coefficients for 5 % damping and `r` = 0.95, 0.9, 0.8 and 0.5: 0.7914, 0.4730, 0.1656, 0.0185. A
 response spectrum result must be close to the mean peak of transient runs with ten matching accelerograms from
@@ -2664,7 +3407,8 @@ friction, buckling and wear.
 m_i q_i'' + c_i q_i' + k_i q_i = phi_i^T [ f(t) + f_nl(u_loc, v_loc, t) ],    u_loc = sum_i phi_i(node) q_i
 relative motion under support acceleration:  phi_i^T f = - m_i Gamma_i a_g(t)
 shock:     g = gap - relative normal displacement;   Fn = < - k_n g - c_n g' >+ when g < 0
-friction:  sticking spring k_t with memory, limited by mu Fn
+friction:  sticking spring k_t with memory, limited by mu_s Fn;  sliding force mu_d Fn with mu_d <= mu_s
+           damping while sticking, per mode:  c_t = 2 sqrt( (k_i + k_t) m_i ) - 2 z_i sqrt( k_i m_i )
 dampers:   F = C |v|^a sign(v),  Zener and other laws from EL-07
 ```
 
@@ -2682,24 +3426,27 @@ coordinates; physical fields are rebuilt on demand for chosen nodes, elements an
 3. Runge-Kutta with error control. *Check:* tolerance controls the energy error.
 4. Normal shock. *Check:* bouncing mass against the exact piecewise solution.
 5. Friction and dampers. *Check:* stick-slip amplitude of a mass on a belt.
-6. Basis enrichment. *Check:* contact force error with and without static modes.
-7. Event output: impact times, impulses, wear work (Archard).
+6. Basis enrichment. *Check:* below; contact force error with and without static modes.
+7. Event output: impact times, impulses, wear work (Archard). Rebounds closer than a chosen rest time count as one
+   impact.
 
-**Validation.** Code_Aster tests: `sdld21a`, `sdld103a`, `sdld325a`, `sdnd104a` (wear), `sdnd105a`, `sdnd107a`.
+**Validation.** Chain fixed at one end with three equal masses and springs, reduced to its first mode plus the static
+shape of a load on the last mass: `w^2` = 0.198 and 1.667 in units of `k/m`, against 0.198 and 1.555 for the first two
+exact modes. Code_Aster tests: `sdld21a`, `sdld103a`, `sdld325a`, `sdnd104a` (wear), `sdnd105a`, `sdnd107a`.
 
 <a id="dy-03"></a>
 ### DY-03 · Accelerograms and signal tools
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | High | S | 1 | none | none | [DY-12](#dy-12) |
+| TODO | SMA | High | S | 1 | none | none | [DY-12](#dy-12), [DY-19](#dy-19), [EN-05](#en-05) |
 
 **Why.** Every seismic transient starts with a ground motion that must be read, corrected, checked against a spectrum,
 or generated.
 
-**Origin.** Code_Aster: `CALC_FONCTION` (spectra, baseline, power density), `GENE_ACCE_SEISME`. Theory: [Nigam &
-Jennings 1969](#ref-nigamjennings1969), [Gasparini & Vanmarcke 1976](#ref-gasparinivanmarcke1976), [Boore
-2003](#ref-boore2003).
+**Origin.** Code_Aster: `CALC_FONCTION` (spectra, baseline, power density), `GENE_ACCE_SEISME` (R4.05.05, U4.36.04).
+Theory: [Nigam & Jennings 1969](#ref-nigamjennings1969), [Gasparini & Vanmarcke 1976](#ref-gasparinivanmarcke1976),
+[Boore 2003](#ref-boore2003).
 
 **Formulation**
 
@@ -2708,8 +3455,10 @@ spectrum:      exact recurrence for a linear oscillator and piecewise-linear acc
 Arias:         Ia = pi/(2g) integral a^2 dt;     CAV = integral |a| dt
 baseline:      remove a fitted polynomial from velocity, then band-pass (zero-phase Butterworth)
 generation:    a(t) = env(t) sum_k sqrt(2 S(w_k) dw) cos(w_k t + phase_k),  random phases
-spectrum fit:  S(w) <- S(w) [ target(w) / computed(w) ]^2, iterate; or wavelet adjustment in time that keeps the record's character
-stochastic:    evolutionary density with moving central frequency (Kanai-Tajimi filter with a low-frequency cut)
+spectrum fit:  start from the density that gives the target spectrum for white-noise-like input (Vanmarcke),
+               S(w) <- S(w) [ target(w) / computed(w) ]^2, iterate; or wavelet adjustment in time that keeps the record's character
+stochastic:    evolutionary density with moving central frequency (Kanai-Tajimi filter, times a Clough-Penzien low cut)
+components:    a_2 = c a_1 + sqrt(1 - c^2) b,   b independent of a_1 with the same density
 ```
 
 **Design.** Pure Python with NumPy, in a new folder `seismic` under
@@ -2725,18 +3474,19 @@ stochastic:    evolutionary density with moving central frequency (Kanai-Tajimi 
 4. Baseline and filters. *Check:* zero final velocity; displacement within tolerance.
 5. Generation to a target spectrum with a random seed. *Check:* mean of 10 records within -10 % and +30 % of the
    target in the band.
-6. Three components with controlled correlation, and time lag for multi-support input.
+6. Three components with controlled correlation, coherency between supports ([DY-15](#dy-15)) and time lag. *Check:*
+   sample correlation.
 7. Base acceleration process. *Check:* relative and absolute formulations give the same stress.
 
 **Validation.** `a = a0 sin(2 pi f t)` over a whole number of cycles and duration `T`: `Ia = pi a0^2 T / (4 g)`,
-`CAV = 2 a0 T / pi`. Code_Aster tests: `zzzz317a`, `zzzz317e`, `sdlv135a`.
+`CAV = 2 a0 T / pi`. Code_Aster tests: `zzzz317a`, `zzzz317e`.
 
 <a id="dy-04"></a>
 ### DY-04 · Absorbing boundaries, incident waves, domain reduction
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA, Geo | High | L | 2 | none | [DY-03](#dy-03), [DY-12](#dy-12) | [DY-15](#dy-15) |
+| TODO | SMA, Geo | High | L | 2 | [FND-14](#fnd-14) | [DY-03](#dy-03), [DY-12](#dy-12) | [DY-15](#dy-15) |
 
 **Why.** Soil and rock models need boundaries that let waves leave and let the earthquake enter. Without them the
 energy stays trapped.
@@ -2759,8 +3509,13 @@ free-field columns: side boundaries carry the 1D column solution plus dampers on
 domain reduction:   on one layer of elements between boundary nodes b (inside) and e (outside)
                     P_b = - M_be u0_e'' - C_be u0_e' - K_be u0_e
                     P_e = + M_eb u0_b'' + C_eb u0_b' + K_eb u0_b
+saturated soil:     viscous boundary with total density and undrained speed,  Vp = sqrt( (lam + 2 mu + b^2 Q) / rho )
+                    incident traction in total stress:  t_inc = ( sigma'_inc - b p_inc I ) . n,   p_inc = - b Q div u_inc
 PML:                stretched coordinates in a layer; displacement form with extra history (stress and strain integrals)
 ```
+
+`Q` is the storage modulus of soil and water, `b` the Biot coefficient. The existing Geo condition uses the skeleton
+modulus instead; see [FND-14](#fnd-14).
 
 `u0` is the free-field motion: analytical for plane waves in a layered half-space, or from [DY-12](#dy-12), or from a
 larger regional model.
@@ -2771,7 +3526,9 @@ the element layer. Works with the Bossak and explicit schemes. Geo reuses the wa
 
 **Steps**
 
-1. Viscous condition. *Check:* a pulse in a bar leaves with a reflected amplitude below 1 %.
+1. Viscous condition. *Check:* a pulse in a bar leaves with a reflected amplitude below 1 %. For scalar waves at angle
+   `t` from the normal the reflected part is `(1 - cos t)/(1 + cos t)`: 0.072 at 30 and 0.333 at 60 degrees, so keep
+   the boundary away from the structure.
 2. Compliant base. *Check:* values below.
 3. Oblique plane waves P and SV with the free-surface reflections. *Check:* field in a homogeneous half-space against
    the closed form.
@@ -2782,7 +3539,7 @@ the element layer. Works with the Bossak and explicit schemes. Geo reuses the wa
 7. Reaction to static load: provide the static-to-dynamic change of boundary conditions between stages.
 
 **Validation.** Elastic column, upward shear wave of amplitude `A`: surface amplitude `2A`, arrival time `H/Vs`.
-Code_Aster tests: `sdlv120a`, `sdlv121a`, `wdnp102a`.
+Code_Aster tests: `sdlv120a`, `sdlv121a`, `wdnp102a`; `wdnp103` for the saturated version.
 
 **Risks.** Split into two pull requests at least: steps 1 to 4, then 5 to 7.
 
@@ -2838,7 +3595,7 @@ eigenvalues.
 cyclic symmetry for wheels and turbines.
 
 **Origin.** [Craig & Bampton 1968](#ref-craigbampton1968), MacNeal. Code_Aster: `DEFI_BASE_MODALE`, `MACR_ELEM_DYNA`,
-`ASSE_MAILLAGE`, `MODE_ITER_CYCL` (R4.06.02 to R4.06.04).
+`ASSE_MAILLAGE`, `MODE_ITER_CYCL` (R4.06.02, R4.06.03).
 
 **Kratos today.** `static_condensation_utility.h` for elements, no superelement. Mapping tools exist for non-matching
 interfaces.
@@ -2879,7 +3636,7 @@ from a model part and saves it to HDF5. `CyclicSymmetryProcess` for eigenvalues.
 **Why.** Rubber and constrained-layer damping cannot be represented by Rayleigh coefficients. In frequency response
 their stiffness is complex and depends on frequency.
 
-**Origin.** Code_Aster: `AMOR_HYST`, `DYNA_VISCO`; test `sdll151a`.
+**Origin.** Code_Aster: `AMOR_HYST`, `DYNA_VISCO` (R5.05.09, U2.06.04); test `sdll151a`.
 
 **Formulation**
 
@@ -2888,6 +3645,7 @@ hysteretic:      K* = K (1 + i eta)                                   per materi
 viscoelastic:    K*(w) = sum_m ( E_m'(w) + i E_m''(w) ) K_m           K_m: matrix of part m for unit modulus
 modal estimate:  eta_i = sum_m eta_m (phi_i^T K_m phi_i) / (phi_i^T K phi_i),   z = eta / 2
 nonlinear eigenvalue: iterate on E(w_i) for each mode
+   with strong damping use  K' + beta K'',  beta = tr K'' / tr K',   and add the static response with K at zero frequency
 master curve:    fractional or Prony model fitted to data, with temperature shift
 ```
 
@@ -2898,7 +3656,8 @@ strategy keeps one real matrix per viscoelastic part and combines them at each f
 
 1. Constant loss factor per property. *Check:* below.
 2. Frequency-dependent moduli. *Check:* single oscillator with a Zener material against the closed form.
-3. Modal strain energy estimate. *Check:* within a few percent for small damping.
+3. Modal strain energy estimate, with soil springs counted as parts; codes cap the result, for example at 0.3.
+   *Check:* within a few percent for small damping.
 4. Iterated modes. *Check:* sandwich beam from the literature.
 5. Conversion to a time-domain Prony series ([CL-17](#cl-17)). *Check:* frequency and time results agree.
 
@@ -2914,8 +3673,8 @@ strategy keeps one real matrix per viscoelastic part and combines them at each f
 **Why.** Wind, traffic, launch and turbulence loads are known through their spectral density. Mean square stress and
 fatigue follow directly in the frequency domain.
 
-**Origin.** Code_Aster: `DYNA_ALEA_MODAL`, `POST_DYNA_ALEA`. Fatigue in the frequency domain: [Dirlik
-1985](#ref-dirlik1985).
+**Origin.** Code_Aster: `DYNA_ALEA_MODAL`, `POST_DYNA_ALEA`, `POST_FATI_ALEA` (R4.07.02, R7.10.01, R7.04.02). Fatigue
+in the frequency domain: [Dirlik 1985](#ref-dirlik1985).
 
 **Formulation**
 
@@ -2925,12 +3684,17 @@ moments:  m_n = integral w^n S dw,   rms = sqrt(m_0),   zero up-crossing rate v 
 peak:     g = sqrt(2 ln(v T)) + 0.5772 / sqrt(2 ln(v T))                 Davenport
 fatigue, narrow band:  D = v T / A (sqrt(2) rms)^m Gamma(1 + m/2);   Dirlik formula for wide band
 von Mises stress:      quadratic form of the covariance matrix of the stress components
+distributed loads:     S_ff(x1, x2) = S_0 exp( -|x1 - x2| / l_c ):  integrate over both points with the mode shape
 ```
+
+State in the interface whether a density is one-sided or two-sided, and per Hz or per rad/s. A factor of 2 or `2 pi`
+here is the most common error.
 
 **Steps**
 
 1. Modal transfer functions and response density. *Check:* white noise below.
-2. Correlated loads and base motion. *Check:* full correlation equals one load.
+2. Correlated loads and base motion. *Check:* full correlation equals one load. A uniform mode of unit length gives
+   the factor `2 l_c ( 1 - l_c (1 - exp(-1/l_c)) )`.
 3. Moments, peak factors. *Check:* against long simulated histories from [DY-03](#dy-03).
 4. Stress and von Mises rms. *Check:* uniaxial case.
 5. Fatigue. *Check:* below; Dirlik against rainflow ([FR-09](#fr-09)) on simulated histories.
@@ -2941,7 +3705,7 @@ von Mises stress:      quadratic form of the covariance matrix of the stress com
 - Base acceleration as white noise with two-sided density `S0` (per rad/s): `rms = sqrt( pi S0 / (2 z w0^3) )` =
   0.12582 for `S0` = 1, 2 Hz, 5 %.
 - Narrow-band damage 0.0423 for `rms` = 50 MPa, `m` = 5, `A` = 1e15, `v` = 2 Hz, `T` = 3600 s.
-- Code_Aster tests: `sdld101a`, `sdld23a`, `zzzz180a`.
+- Code_Aster tests: `sdld101a`, `sdld23a`, `zzzz180a`, and `szlz106a` for fatigue under random load.
 
 <a id="dy-09"></a>
 ### DY-09 · Vibro-acoustics with the symmetric u-p-phi form
@@ -2984,7 +3748,11 @@ maintainers.
 3. Free surface. *Check:* sloshing frequencies of a rectangular tank, `w^2 = g k tanh(k H)`.
 4. Harmonic response. *Check:* same as the pressure-only form.
 5. Radiation condition. *Check:* pulsating sphere.
-6. Reuse in Dam: reservoir modes, and gravity from input.
+6. Incompressible shortcut: added mass from one Laplace solve per dry mode. *Check:* equals step 2 when `c` grows.
+7. Reuse in Dam: reservoir modes, and gravity from input.
+
+**Risks.** The minus sign of `H` matters: with a plus sign the reduced problem has negative energy. Some published
+versions print it wrongly, so derive it again in the pull request.
 
 **Validation.** Closed tube, `c` = 343 m/s, `L` = 1 m: 171.5, 343.0, 514.5 Hz. Code_Aster tests: `ahlv100a`,
 `adlv100a` (13.8285 Hz), `fdlv101a` (1.696 and 4.128 Hz).
@@ -2999,9 +3767,10 @@ maintainers.
 **Why.** Kratos has Newmark, Bossak and BDF schemes. Problems with contact and long earthquakes gain from controlled
 dissipation and from damping given mode by mode.
 
-**Origin.** Generalised-alpha [Chung & Hulbert 1993](#ref-chunghulbert1993); TR-BDF2 [Bathe 2005](#ref-bathe2005);
-energy-conserving form [Krenk 2006](#ref-krenk2006). Code_Aster: `NEWMARK`, `HHT`, `DIFF_CENT`, `TCHAMWA`, newer
-`NOHHT` and TR-BDF2.
+**Origin.** Generalised-alpha [Chung & Hulbert 1993](#ref-chunghulbert1993); TR-BDF2 [Bank 1985](#ref-bank1985),
+[Bathe 2005](#ref-bathe2005); energy-conserving form [Krenk 2006](#ref-krenk2006). Code_Aster: `NEWMARK`, `HHT`,
+`DIFF_CENT`, `TCHAMWA`, newer `NOHHT` (a two-parameter variant without overshoot in the first steps, for displacement
+form only) and TR-BDF2 (R5.05.05).
 
 **Formulation**
 
@@ -3023,9 +3792,12 @@ right-hand side implicit through a few iterations.
    value.
 4. Rigid-body motion. *Check:* modal damping does not brake it, while mass-proportional damping does.
 5. Energy output per step from [PP-03](#pp-03). *Check:* balance closes.
+6. First-step overshoot. *Check:* stiff mass-spring chain, one very stiff spring in series with a soft one and a
+   prescribed end motion; the high mode must not appear in the acceleration of the last mass.
 
 **Validation.** `r = 0.8` gives `am` = 0.3333, `af` = 0.4444, `g` = 0.6111, `b` = 0.3086. Measured numerical damping
-and period error against the published curves.
+and period error against the published curves. Code_Aster test for step 6: `sdld110` (`k1` = 1e7, `k2` = 1, unit
+masses, `u1 = sin 2t`).
 
 <a id="dy-11"></a>
 ### DY-11 · Rotordynamics
@@ -3046,20 +3818,29 @@ disc:          G couples the two tilt rotations with the polar inertia Ip
 rotating frame (any solid):  + 2 W integral rho N^T [e x] N  (Coriolis)  - W^2 integral rho N^T N  (spin softening) + centrifugal prestress
 unbalance:     f = m e W^2 ( cos W t, sin W t )
 bearings:      8 coefficients (k and c) as functions of speed
+cracked shaft: extra hinge, in rotating axes, with moment jump angle th = |th| (cos p, sin p):
+               W = EI/(4L) k(p) |th|^2,    M = dW/dth = EI/(2L) [ k  -k'/2 ; k'/2  k ] th
 ```
+
+The crack opens and closes as the shaft turns under its weight. The function `k(p)` comes once from a 3D static model
+with contact on the crack lips [Andrieux & Vare 2002](#ref-andrieuxvare2002); the rotor model then has one nonlinear
+hinge.
 
 **Steps**
 
 1. Gyroscopic matrix for beam sections and discs. *Check:* skew symmetry; values below.
-2. Campbell diagram by a loop over speeds with mode tracking (uses the MAC of [DY-13](#dy-13)). *Check:* forward and
-   backward branches.
+2. Campbell diagram by a loop over speeds with mode tracking (uses the MAC of [DY-13](#dy-13), or the whirl
+   direction). *Check:* forward and backward branches.
 3. Unbalance response and critical speeds. *Check:* Jeffcott rotor.
 4. Bearing tables and stability. *Check:* onset speed of instability in a published case.
 5. Rotating-frame solids with [PP-03](#pp-03) prestress. *Check:* same frequencies as the beam model, shifted by the
    rotation speed.
+6. Breathing crack. *Check:* `k` constant gives a linear hinge; a real `k(p)` gives a response at twice the rotation
+   speed.
 
 **Validation.** Disc tilting on a spring, thin disc `Ip = 2 Id`, 10 Hz at rest, spinning at 50 Hz: whirl frequencies
-`A +- sqrt(A^2 + k/Id)` with `A = Ip W / (2 Id)`, so -0.990 Hz and 100.990 Hz.
+`A +- sqrt(A^2 + k/Id)` with `A = Ip W / (2 Id)`, so -0.990 Hz and 100.990 Hz. Code_Aster test for the crack:
+`sdnl133a`.
 
 <a id="dy-12"></a>
 ### DY-12 · Equivalent-linear soil column
@@ -3071,8 +3852,8 @@ bearings:      8 coefficients (k and c) as functions of speed
 **Why.** The usual first step for a site: filter the rock motion through soil layers and get strain-compatible
 properties. Also feeds [DY-04](#dy-04).
 
-**Origin.** Schnabel, Lysmer and Seed (SHAKE) [Schnabel 1972](#ref-schnabel1972). Code_Aster: `DEFI_SOL_EQUI`, tests
-`sdnx100e`, `sdnx100h`.
+**Origin.** Schnabel, Lysmer and Seed (SHAKE) [Schnabel 1972](#ref-schnabel1972). Code_Aster: `DEFI_SOL_EQUI`
+(R4.05.06), tests `sdls128`, `sdls141`.
 
 **Formulation**
 
@@ -3080,23 +3861,39 @@ properties. Also feeds [DY-04](#dy-04).
 each layer:  u = A exp(i k* z) + B exp(-i k* z),   k* = w / Vs*,   Vs* = sqrt( G (1 + 2 i xi) / rho )
 transfer between layers by continuity of displacement and stress; outcrop or within motion at the base
 iterate:  g_eff = 0.65 max |g(t)|  ->  G(g_eff), xi(g_eff)  until change < 5 %, about 10 iterations
+modulus with exact amplitude (Lysmer):  G* = G ( 1 - 2 xi^2 + 2 i xi sqrt(1 - xi^2) ),   |G*| = G
 ```
+
+*Water pressure in sand*, simplified [Byrne 1991](#ref-byrne1991). Count half cycles of shear strain `g`; `N` is the
+corrected blow count:
+
+```text
+d(ev)/g = 1/2 C1 exp( -C2 ev/g )  per half cycle,   C1 = 8.7 / N^1.25,   C2 = 0.4 / C1
+r_u = 1 - exp( -M ev ),   M = 10 N + 160,           G_max = G_max0 sqrt( 1 - c max r_u )
+```
+
+*Without an accelerogram*, start from the density that matches the rock spectrum, multiply by the squared transfer
+function, and take the peak strain as peak factor times rms ([DY-08](#dy-08)).
+
+Changing `G` leaves one elastic constant free. Let the user keep Poisson's ratio, the bulk modulus or `Vp`; below the
+water table keep the bulk modulus.
 
 **Design.** Pure Python and NumPy next to [DY-03](#dy-03). Curves by table, with a few published sets. Output: motion
 at any depth, and `G`, `xi`, Rayleigh coefficients per layer as Kratos properties.
 
-**Steps.** Linear transfer function; deconvolution; iteration; export to a model part. *Checks:* value below; surface
-to base and back recovers the input; a published SHAKE example.
+**Steps.** Linear transfer function; deconvolution; iteration; export to a model part; pore pressure option; route
+without accelerogram. *Checks:* value below; surface to base and back recovers the input; a published SHAKE example.
 
 **Validation.** Uniform layer, `H` = 30 m, `Vs` = 200 m/s, 5 % damping, rigid base: peak amplification 12.77 near
-`Vs/(4H)` = 1.667 Hz (approximation `2/(pi xi)` = 12.73).
+`Vs/(4H)` = 1.667 Hz (approximation `2/(pi xi)` = 12.73). Sand with `N` = 10 under uniform cycles of `g` = 0.1 %:
+`r_u` = 0.109, 0.304 and 0.407 after 1, 5 and 10 cycles.
 
 <a id="dy-13"></a>
 ### DY-13 · Test-analysis correlation: MAC and expansion
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA, SysId | Medium | S | 2 | [FND-13](#fnd-13) | none | none |
+| TODO | SMA, SysId | Medium | S | 2 | [FND-13](#fnd-13) | none | [DY-18](#dy-18) |
 
 **Why.** Comparing computed modes with measured ones is needed for model updating, which SysId now addresses only for
 static measurements.
@@ -3110,6 +3907,7 @@ tests `sdls112a`, `sdll137a`, `sdld107a`.
 MAC_ij = |a_i^H b_j|^2 / ( a_i^H a_i  b_j^H b_j ),   weighted form uses M
 expansion:  q = argmin | P Phi q - y |^2 + reg |q|^2,     u = Phi q       P: sensors (position, direction)
 frequency sensitivity:  d(w_i^2)/dp = phi_i^T ( dK/dp - w_i^2 dM/dp ) phi_i / m_i
+force from response:    f(w) = argmin | H(w) f - y(w) |^2 + reg |f|^2      H: transfer matrix; or truncated SVD
 ```
 
 **Steps**
@@ -3120,6 +3918,9 @@ frequency sensitivity:  d(w_i^2)/dp = phi_i^T ( dK/dp - w_i^2 dM/dp ) phi_i / m_
 4. UNV import of measured modes. *Check:* a sample file.
 5. Eigenfrequency response function for SysId with the sensitivity above. *Check:* finite differences; repeated
    eigenvalues raise a clear message.
+6. Force identification at given points. *Check:* recovers a known force with 5 % noise; plot of error against
+   regularisation.
+7. For updating with incomplete data see [DY-18](#dy-18).
 
 **Validation.** Updating the stiffness of one part of a beam from three synthetic frequencies.
 
@@ -3148,7 +3949,7 @@ stability by Floquet multipliers. *Checks:* Duffing oscillator against its first
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | Low | XL | 4 | [DY-04](#dy-04), [DY-06](#dy-06) | none | none |
+| TODO | SMA | Low | XL | 4 | [DY-04](#dy-04), [DY-06](#dy-06) | [DY-17](#dy-17) | none |
 
 **Why.** Frequency-dependent soil stiffness for nuclear and heavy foundations. Specialised, and overlaps with
 [DY-04](#dy-04).
@@ -3156,13 +3957,19 @@ stability by Floquet multipliers. *Checks:* Duffing oscillator against its first
 **Origin.** Code_Aster delegates it to the boundary element code MISS3D (`CALC_MISS`). Incoherent motion: [Luco & Wong
 1986](#ref-lucowong1986).
 
+This item is for linear structures. If the structure or the contact with the soil is nonlinear, use [DY-17](#dy-17).
+
 **Formulation.** `[ K_s - w^2 M_s + Z(w) ] u_b = Z(w) u_free(w)`, with `Z` the impedance of the foundation, from an
 external tool, tables, or a cone model. Incoherency: `exp( -(a w d / Vs)^2 )` between two points at distance `d`, then
-decomposition in a few independent patterns.
+decomposition in a few independent patterns. A simpler variant takes real springs `Re Z(f_1)` at the first coupled
+frequency and iterates; spread over a raft, node `i` gets the share `A_i / A` of the translation stiffness, and
+rocking is corrected by rotation springs.
 
 **Steps.** Read impedance tables; solve with the superelement of [DY-06](#dy-06) in frequency; return to time by
 Fourier transform; cone models for circular foundations; incoherency. *Checks:* rigid mass on a half-space; coherent
-limit; coherency of 0.334 for `a` = 0.2, 5 Hz, `d` = 50 m, `Vs` = 300 m/s.
+limit; coherency of 0.334 for `a` = 0.2, 5 Hz, `d` = 50 m, `Vs` = 300 m/s; rigid massless disc with `a` = 0.5 at `w R
+/ Vs` = 1, 2, 3: power transfer 0.732, 0.402, 0.251 in the literature quoted by code_aster test `sdls118`, which finds
+0.767, 0.437, 0.251.
 
 **Risks.** Writing a boundary element code for layered soil is out of scope.
 
@@ -3199,6 +4006,173 @@ Residual norms are computed from small precomputed products, so the search over 
 
 **Validation.** Sweep of 500 frequencies: response error below 1 % at all of them.
 
+<a id="dy-17"></a>
+### DY-17 · Time-domain soil impedance by convolution quadrature
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | SMA | Medium | M | 3 | none | [DY-15](#dy-15) | none |
+
+**Why.** The soil under a large foundation has a stiffness that depends on frequency, while uplift and cracking need a
+time-domain run. This method brings the first into the second without a soil mesh.
+
+**Origin.** Convolution quadrature [Lubich 1988](#ref-lubich1988); soil-structure use [Wolf 1988](#ref-wolf1988),
+[Nieto Ferro 2013](#ref-nietoferro2013). Code_Aster: Laplace-time method (R4.05.07).
+
+**Kratos today.** Nothing with impedance functions.
+
+**Formulation.** `Z(s)` is the impedance matrix for complex `s`, `dt` the time step:
+
+```text
+reaction:  R_n = sum_(k=0..n) Z_k u_(n-k)
+weights:   Z_k = rho^-k / L  sum_(l=0..L-1) Z(s_l) exp( -2 pi i k l / L ),    s_l = d( rho exp(2 pi i l / L) ) / dt
+           d(z) = 3/2 - 2 z + z^2/2                                              second-order backward differences
+```
+
+`Z_0` goes into the system matrix, the rest is a known force. With `L = 2N` and `rho^N = sqrt(eps)`, weights are
+accurate to about `sqrt(eps)`. If `Z` grows like `s^2`, first remove a mass, a damper and a spring from it, treat
+these with the time scheme, and apply the method to the rest.
+
+The static stiffness is `Z(0) = sum_k Z_k`, but the matrix used in the first step is `Z_0`, which is much stiffer. A
+static stage before the earthquake must use `Z(0)`.
+
+**Design.** `ConvolutionQuadratureImpedance` condition on the foundation nodes, or on the reduced unknowns of a rigid
+foundation. Impedance input: table at the points `s_l`, or a function. A boundary element code must be run at complex
+frequencies; tables at real frequencies only are not enough.
+
+**Steps**
+
+1. Weights from a given function. *Check:* `Z = K + C s + M s^2` gives five nonzero weights whose sum is `K`.
+2. Condition with history, constant step. *Check:* linear oscillator against its exact solution, second order.
+3. Rod on an elastic foundation, `Z = (EA/c) sqrt(s^2 + wc^2)`. *Check:* below.
+4. Nonlinear structure: a rocking block above the impedance. *Check:* no uplift gives the result of [DY-15](#dy-15).
+5. Memory: keep a window and compress the old part. *Check:* error against the full sum.
+
+**Validation.** Rod of step 3 with `EA/c` = 1, `wc` = 5, displacement `sin 8t`: force amplitude `sqrt(64 - 25)` =
+6.245 after the transient, and `wc EA/c` = 5 in statics.
+
+**Risks.** Changing the time step means computing the weights again. Accuracy falls towards the end of the window, so
+make it about 1.5 times longer than the analysis.
+
+<a id="dy-18"></a>
+### DY-18 · Model updating by constitutive relation error
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | SysId | Medium | M | 3 | [DY-13](#dy-13) | none | none |
+
+**Why.** Updating a model from measured modes with a least-squares misfit needs many sensors and says nothing about
+where the model is wrong. This method expands the measurement with the model itself and gives an error map by element.
+
+**Origin.** Ladeveze's constitutive relation error; dynamic form [Deraemaeker 2002](#ref-deraemaeker2002). Code_Aster:
+`CALC_ERC_DYN` (R4.10.07, U4.53.41).
+
+**Kratos today.** `applications/SystemIdentificationApplication` has displacement and strain sensors and one
+measurement residual response, for static data.
+
+**Formulation.** At a measured frequency `w` with data `y` at sensors `H`:
+
+```text
+min over u, v, z:   g/2 (u-v)^T K (u-v) + (1-g)/2 w^2 (u-z)^T M (u-z) + (1-a)/a (H u - y)^T G (H u - y)
+subject to:         K v = w^2 M z
+```
+
+`u - v` measures the stiffness error, `u - z` the mass error. The conditions reduce to one symmetric indefinite system
+of size `2n` per frequency, with `u` and `u - v` as unknowns, and `u - z = -g/(1-g) (u - v)`. The first two terms
+split by element: the large ones show where the model is wrong. `G` may be the stiffness plus mass reduced to the
+sensors.
+
+**Design.** `ConstitutiveRelationErrorResponseFunction` in the SysId application. Gradients with respect to stiffness
+parameters need no adjoint solve, because the system is a minimisation. Use the sensors of [DY-13](#dy-13).
+
+**Steps**
+
+1. Assemble and solve the system on a small dense problem. *Check:* the test below.
+2. Sparse version with a direct solver for indefinite matrices. *Check:* same values on a beam.
+3. Element error map. *Check:* a spring made 20 % softer in the synthetic data has the largest value.
+4. Gradient. *Check:* finite differences.
+5. Updating loop: correct only the few worst regions, repeat. *Check:* recovers the spring with 2 % noise, better than
+   the plain misfit.
+
+**Validation.** Three unit masses between four unit springs, sensors on masses 1 and 2, `a = g = 0.5`, `G = [3, -1;
+-1, 2.75]`. Exact first mode: value 0. Second mode `(-1, 0)` with its frequency raised by 25 %: total 0.0896433, model
+part 0.0834547, `u = (-0.95742, 0.03811, 0.49458)`. This is code_aster test `sdld107`.
+
+<a id="dy-19"></a>
+### DY-19 · Floor spectra with equipment interaction
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | SMA | Medium | S | 2 | [DY-03](#dy-03) | none | none |
+
+**Why.** Heavy equipment changes the motion of the floor that carries it. Usual floor spectra ignore this and can be
+much too severe near resonance.
+
+**Origin.** [Igusa & Der Kiureghian 1985](#ref-igusaderkiureghian1985). Code_Aster: `CALC_SPECTRE_IPM` (R4.05.08,
+U4.32.12), spectrum smoothing and broadening (U4.32.13).
+
+**Kratos today.** Nothing; needs the tools of [DY-03](#dy-03).
+
+**Formulation.** The building model contains the equipment as plain mass. Its floor mode has mass `m_1 (1+L)`,
+circular frequency `w_1`, damping `x_1`, where `L = sum_i L_i` and `L_i` is the mass ratio of equipment oscillator `i`
+(`w_i`, `x_i`):
+
+```text
+D_i = w_i^2 - p^2 + 2 i x_i w_i p,    T_i = 1 + p^2 / D_i                        motion of oscillator i relative to its floor
+D_1* = w_1^2 (1+L) - p^2 + 2 i x_1 w_1 (1+L) p
+floor with real equipment:     T_B = 1 + p^2 ( 1 + sum L_i T_i ) / ( D_1* - p^2 sum L_i T_i )
+floor with equipment as mass:  T_A = 1 + p^2 / D_1,      D_1 = w_1^2 - p^2 + 2 i x_1 w_1 p
+corrected motion:  A_new(p) = A(p) T_B / T_A,   back to time, then the response spectrum
+```
+
+**Steps**
+
+1. Transfer function. *Check:* `T_B / T_A = 1` for zero mass and for very stiff equipment; `T_B` equals a direct solve
+   with four masses.
+2. Correction of a time history. *Check:* direct transient of the full system.
+3. Spectra for several dampings, envelope of several runs, broadening by a given percentage, smoothing. *Check:* never
+   below the raw curve.
+4. Process that takes the floor node history of an analysis.
+
+**Validation.** `m_1` = 1, `k_1` = 4000, `x_1` = 0.07, equipment masses 0.05, 0.025, 0.025 with stiffness 200, 800, 50
+and damping 0.05. Near 10 Hz, `|T_B/T_A|` = 0.263. With a 20 Hz sine at the base, code_aster test `sdld109` lists
+spectrum values 0.4259, 1.4405, 1.9375, 3.3982 and 1.4601 at 5, 10, 15, 20 and 25 Hz.
+
+<a id="dy-20"></a>
+### DY-20 · Random matrices for model uncertainty
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | SMA | Low | S | 3 | [FND-13](#fnd-13) | [DY-02](#dy-02), [DY-06](#dy-06) | none |
+
+**Why.** Parameter studies cover uncertain data, but not a model that is itself wrong. Random matrices around the
+reduced model give an estimate of that, with one number per matrix.
+
+**Origin.** [Soize 2000](#ref-soize2000). Code_Aster: `GENE_MATR_ALEA` (R4.03.05).
+
+**Formulation.** For a positive definite reduced matrix `A = L_A^T L_A` of size `n` and a dispersion `d` between 0 and
+`sqrt((n+1)/(n+5))`:
+
+```text
+A_rand = L_A^T G L_A,    G = L^T L,   L upper triangular, independent entries,   s = d / sqrt(n+1)
+i < j:   L_ij = s U,                 U normal (0, 1)
+i = j:   L_jj = s sqrt(2 V_j),       V_j gamma variable with shape (n+1)/(2 d^2) + (1-j)/2 and scale 1
+E[G] = I,    G is always positive definite
+```
+
+**Design.** A Python module with NumPy on the reduced matrices of [FND-13](#fnd-13) or [DY-06](#dy-06). A driver runs
+samples through [DY-02](#dy-02) or the harmonic response, and collects quantiles.
+
+**Steps**
+
+1. Generator. *Check:* mean of 20 000 samples equals the identity within statistical error; for `n = 1` the variance
+   is `d^2`.
+2. Driver with fixed seed and parallel samples. *Check:* same result for any number of threads.
+3. Quantiles and convergence plot. *Check:* standard error falls as the square root of the number of samples.
+4. Free structures: keep rigid modes. *Check:* their frequencies stay zero.
+
+**Validation.** Code_Aster tests: `sdns01`, `shls200`.
+
 <a id="track-el"></a>
 ## 7.5 Structural elements (EL)
 
@@ -3212,8 +4186,8 @@ Residual norms are computed from small precomputed products, so the search over 
 **Why.** Frames in reinforced concrete and steel under earthquake or fire need a section that yields point by point.
 Kratos beams take a generalised law already, so the missing part is the section.
 
-**Origin.** [Spacone 1996](#ref-spacone1996). Code_Aster: `POU_D_EM`, `POU_D_TGM`, `DEFI_GEOM_FIBRE`, and
-`MACR_CARA_POUTRE` for section constants.
+**Origin.** [Spacone 1996](#ref-spacone1996). Code_Aster: `POU_D_EM`, `POU_D_TGM`, `DEFI_GEOM_FIBRE` (R3.08.08,
+R3.08.09), and `MACR_CARA_POUTRE` for section constants (R3.08.03).
 
 **Kratos today.**
 `applications/StructuralMechanicsApplication/custom_elements/beam_elements/non_linear_timoshenko_beam_element_3D2N.h`
@@ -3281,7 +4255,7 @@ function. It gives the torsion constant, shear centre and shear coefficients.
 
 **Why.** Open thin-walled steel sections twist and warp; without warping, lateral buckling loads are wrong.
 
-**Origin.** Vlasov theory. Code_Aster: `POU_D_TG`, `POU_D_TGM`; newer `POU_D_SQUE`.
+**Origin.** Vlasov theory. Code_Aster: `POU_D_TG`, `POU_D_TGM` (R3.08.04); newer `POU_D_SQUE`.
 
 **Kratos today.** No warping degree of freedom in SMA. The Bernoulli beam in IgaApplication states that warping is
 neglected.
@@ -3316,7 +4290,7 @@ tanh(kL)/k )` with `k = sqrt(GJ/EIw)`; the factor on `T L / GJ` is 0.518 for `k 
 elements for this, but most are for small strain or not designed for laws written in log strain.
 
 **Origin.** [Taylor 2000](#ref-taylor2000), [Simo & Taylor & Pister 1985](#ref-simotaylorpister1985). Code_Aster:
-`3D_INCO_UPG` with `GDEF_LOG`; tests `ssnv231`, `ssnv112k`, `sslv130`.
+`3D_INCO_UPG` with `GDEF_LOG` (R3.06.08, R5.03.24); tests `ssnv231`, `ssnv112k`, `sslv130`.
 
 **Kratos today.** `total_lagrangian_q1p0_mixed_element.h`, `total_lagrangian_mixed_volumetric_strain_element.h`, the
 small-displacement mixed families, B-bar. Check which already cover quadratic simplices with an inf-sup stable pair.
@@ -3329,6 +4303,7 @@ u:   integral ( T_dev + p I ) : dE(du) dV = external work
 p:   integral ( tr E - th ) dp dV = 0
 th:  integral ( Tm - p ) dth dV = 0
 spaces: P2 - P1 - P1 (nodal), or P2+ - P1 discontinuous
+linear simplices: add a bubble to u, or stabilise p with the part of its gradient orthogonal to the finite element space
 ```
 
 The two-field form (`u`, `p`) follows by eliminating `th` when the bulk response is elastic.
@@ -3360,19 +4335,28 @@ limit load. Thick sphere, fully plastic: `p = 2 sigma_y ln(b/a)`.
 **Why.** One element for thin and thick parts, with solid connections and 3D laws, no rotations. Useful for contact on
 both faces.
 
-**Origin.** [Abed & Meraim & Combescure 2009](#ref-abedmeraimcombescure2009). Code_Aster: the `SHB` family (6, 8, 15
-and 20 nodes); newer `COQUE_SOLIDE` with a ninth node for pinching.
+**Origin.** [Abed-Meraim & Combescure 2009](#ref-abedmeraimcombescure2009), [Dia 2020](#ref-dia2020). Code_Aster: the
+`SHB` family (6, 8, 15 and 20 nodes) in the 2017 version; `COQUE_SOLIDE`, an eight-node solid-shell with a ninth node
+for pinching, in version 18 (R3.07.10).
 
 **Kratos today.**
 `applications/StructuralMechanicsApplication/custom_elements/solid_elements/solid_shell_element_sprism_3D6N.h` (six
 nodes, needs neighbours). Processes to make solid-shell meshes from shells exist.
 
-**Formulation.** One integration point in the plane and `n >= 5` through the thickness; strain projected to remove
-shear and membrane locking; six hourglass modes controlled with an assumed strain, in a corotational frame. Plasticity
-works per point with the 3D law.
+**Formulation (main route).** Eight corner nodes plus one node at the centre, which holds a single unknown: the extra
+thickness displacement `w9`.
 
-**Alternative.** Full in-plane integration with ANS and EAS terms: heavier, no hourglass parameters. Decide after
-step 1.
+```text
+one integration point in the plane, five Gauss-Lobatto points through the thickness (surface points included)
+E = E_compatible(u, w9)  with assumed natural shear and thickness strain  +  one enhanced parameter: E33 += z a
+w9 and a make E33 linear in z, so bending with Poisson effect and pressure on one face are right
+hourglass control: only on the deviatoric part, with the initial or the current modulus; w9 is kept global, a condensed
+```
+
+This gives a full 3D stress with a realistic normal component, which contact and forming need.
+
+**Alternative.** The `SHB8` type without a ninth node: strain projected to remove locking, six hourglass modes
+controlled in a corotational frame. It is cheaper but gives poor pinching. Decide after step 1.
 
 **Steps**
 
@@ -3384,7 +4368,7 @@ step 1.
 5. Mass matrix and critical step for explicit use.
 6. Pressure and contact on both faces. *Check:* thickness pinching.
 
-**Validation.** Code_Aster tests: `ssls123a`, `ssls125a`, `ssls133a`, `ssns101a`.
+**Validation.** Code_Aster tests: `ssls123a`, `ssls125a`; `ssls133a` and `ssns101a` exist only in the 2017 version.
 
 <a id="el-05"></a>
 ### EL-05 · Reinforcement grids
@@ -3395,7 +4379,8 @@ step 1.
 
 **Why.** Reinforcement mats in shells and walls: one direction of steel per layer, at some offset.
 
-**Origin.** Code_Aster: `GRILLE_EXCENTRE`, `GRILLE_MEMBRANE`.
+**Origin.** Code_Aster: `GRILLE_EXCENTRE`, `GRILLE_MEMBRANE` (R3.08.07); corroded bars (R7.01.20) and bond joint
+`JOINT_BA` (R7.01.21).
 
 **Kratos today.** Membranes and layered shells; serial-parallel mixture in solids. No unidirectional membrane.
 
@@ -3410,9 +4395,9 @@ N = As sig(e) d (x) d,   M = h N                     As: steel area per unit wid
 solid face); a layer in the shell section; an embedded version without shared nodes, tied by interpolation
 (constraints) for surface meshes inside solids.
 
-**Steps.** Law; shell layer with offset; embedded option; bond-slip as an extension with [FR-03](#fr-03). *Checks:*
-two orthogonal mats at 45 degrees give the hand value of shear stiffness; bending of a doubly reinforced strip;
-embedded and shared-node versions agree.
+**Steps.** Law; shell layer with offset; embedded option; bond-slip as an extension with [FR-03](#fr-03); corrosion as
+a loss of area, of ductility and of bond, given by the user. *Checks:* two orthogonal mats at 45 degrees give the hand
+value of shear stiffness; bending of a doubly reinforced strip; embedded and shared-node versions agree.
 
 **Validation.** Cracked reinforced panel in tension: stiffness between bare steel and the uncracked section.
 
@@ -3426,26 +4411,35 @@ embedded and shared-node versions agree.
 **Why.** Prestressed bridges, tanks and containment vessels. Users now impose the force by hand and must compute
 losses outside Kratos.
 
-**Origin.** EN 1992-1-1 section 5.10. Code_Aster: `DEFI_CABLE_BP`, `CALC_PRECONT`; tests `ssnv137a`, `ssnv164a` to
-`d`, `sslv115a`, `ssls137`.
+**Origin.** EN 1992-1-1 section 5.10. Code_Aster: `DEFI_CABLE_BP`, `CALC_PRECONT` (R7.01.02), sheathed tendon
+`CABLE_GAINE` (R3.08.10); tests `ssnv137a`, `ssnv164a` to `d`, `sslv115a`, `ssls137`.
 
 **Kratos today.**
 `applications/ConstitutiveLawsApplication/python_scripts/set_up_pre_stressed_oriented_composite_materials.py` imposes
 a prestrain in solids crossed by tendons, through the mixture law. No losses, no tensioning sequence.
+`applications/CableNetApplication/custom_elements/sliding_cable_element_3D.hpp` is a cable that slides over nodes with
+friction; it is not tied to a solid.
 
 **Formulation**
 
 ```text
 friction:       P(x) = P0 exp( - mu ( th(x) + k x ) )       th: cumulated angle
-anchorage slip: find w with  integral_0^w ( P - P_after ) / (E A) dx = slip;   P_after mirrors P about P(w)
+anchorage slip: find w with  integral_0^w ( P - P_after ) / (E A) dx = slip;   P_after = P(w)^2 / P(x)
+                if w exceeds the tendon length: P falls everywhere, P_after = c / P(x), with c from the same integral
+two jacks:      P = max( P_1, P_2 ),  each computed from its own end;   if both slips overlap, take the smaller of the two
 relaxation:     EN 1992-1-1 3.3.2 classes 1 to 3
 elastic, creep and shrinkage losses follow from the model once the tendon is bonded
 coupling:       tendon nodes tied to the host element by its shape functions (linear constraints), eccentricity included for shells
 ```
 
-*Tensioning in stages.* During jacking the tendon has no stiffness and pushes on the concrete with the known force
-distribution; then it is anchored and becomes an active truss. This avoids the elastic loss that would appear if
-stiffness were active during jacking.
+*Tensioning in three steps.* (1) Compute the nodal forces that balance the force profile on the tendon alone. (2)
+Apply them to the concrete, with zero tendon stiffness. (3) Replace them by the initial stress of an active truss;
+nothing should move. This avoids the elastic loss that would appear if stiffness were active during jacking.
+
+*Unbonded tendon.* A line element with three unknown fields: the displacement `u` of the sheath, tied to the concrete;
+the slip `g` of the tendon along it (both quadratic); and a multiplier for the axial interface force (linear). Coulomb
+friction with the threshold `( mu dth/dx + mu k ) P` gives back the exponential law. Free, fixed and rubbing tendons
+are the same element with three laws.
 
 **Design.** `PrestressingTendonProcess`: reads a polyline or spline, meshes trusses, finds host elements with
 `kratos/utilities/binbased_fast_point_locator.h`, creates `MasterSlaveConstraint` objects, computes the force profile,
@@ -3456,25 +4450,27 @@ and handles the stages. Uses existing truss elements with an initial stress.
 1. Geometry and angles. *Check:* circular arc.
 2. Losses by friction and slip. *Check:* below, and equilibrium of slip.
 3. Coupling. *Check:* force and moment resultants on the concrete are zero for a closed tendon system.
-4. Two-stage tensioning. *Check:* final tendon force equals the computed one to 0.1 %.
+4. Three-step tensioning. *Check:* final tendon force equals the computed one to 0.1 %.
 5. Several tendons in sequence. *Check:* elastic shortening loss of the first tendons by hand.
 6. Relaxation, creep and shrinkage with [CL-07](#cl-07). *Check:* long-term loss against the code formula.
-7. Unbonded option: slip along the duct with one force unknown per tendon.
+7. Unbonded tendon element. *Check:* jacking one end gives the profile of step 2; with zero friction the force is
+   uniform.
 
 **Validation.** `mu` = 0.2, `k` = 0.01 per m, 20 m, 0.5 rad: `P/P0` = 0.8694. Simply supported beam with a parabolic
-tendon: equivalent load `8 P e / L^2`.
+tendon: equivalent load `8 P e / L^2`. With the mirror rule, `P(x) P_after(x)` is constant over the slip length.
 
 <a id="el-07"></a>
 ### EL-07 · General discrete element with nonlinear laws
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | Medium | M | 2 | none | none | none |
+| TODO | SMA | Medium | M | 2 | none | none | [EL-13](#el-13) |
 
 **Why.** Connections, bearings, isolators, stops, soil springs. One element with a law per direction covers them all.
 
 **Origin.** Code_Aster: `DIS_T`, `DIS_TR` with laws `DIS_CHOC`, `DIS_ECRO_TRAC`, `DIS_VISC`, `DIS_BILI_ELAS`,
-`DIS_GOUJ2E_PLAS`; newer `CHOC_ENDO`, `FONDATION`, `DASHPOT`.
+`DIS_GOUJ2E_PLAS`; newer `CHOC_ENDO`, `JONC_ENDO_PLAS` (R5.03.17) and `DASHPOT`. The last one is not a damper: its
+force is proportional to the displacement increment of the step.
 
 **Kratos today.** `BushingElement3D2N` and `SpringDamperElement` in
 `applications/StructuralMechanicsApplication/custom_elements/nodal_elements/`; stiffness is linear or a table, with no
@@ -3486,8 +4482,12 @@ history.
 local frame R;  d = R (u2 - u1) with rigid offsets;   F = law(d, v, history),   K = dF/dd,  C = dF/dv
 laws: general 12x12 matrix · elastic-plastic with kinematic hardening · gap and friction · v^a damper · Zener ·
       bilinear isolator with coupled horizontal directions (Bouc-Wen) · friction pendulum: F = N u/R + mu(v) N sign(v) ·
-      foundation macro-element with uplift and bearing capacity
+      impact with a force cap, plastic gap, and stiffness that falls with damage ·
+      wall-slab hinge: moment-rotation with a crack in each direction, then plastic rotation with kinematic hardening ·
+      quasi-static stabiliser: F = c (d_n+1 - d_n) per step, to hold rigid motion until contact closes
 ```
+
+Shallow footings have their own item, [EL-13](#el-13).
 
 **Design.** `DiscreteElement3D2N` and a one-node version, with a constitutive law of strain size 6 (relative
 displacement and rotation). The laws are ordinary Kratos laws, so the driver of [FND-07](#fnd-07) tests them, and
@@ -3500,12 +4500,13 @@ displacement and rotation). The laws are ordinary Kratos laws, so the driver of 
 3. Plastic and Bouc-Wen. *Check:* loop area; circular path in the plane.
 4. Rate laws. *Check:* tangent with respect to velocity in the Bossak scheme.
 5. Friction pendulum. *Check:* period `2 pi sqrt(R/g)`.
-6. Foundation macro-element. *Check:* uplift moment `N B / 6` for a strip on an elastic base.
+6. Impact with damage and wall-slab hinge. *Check:* force never exceeds the cap; stiffness after a cycle equals the
+   damaged value; positive and negative cracks are independent.
 7. Large rotation of the frame. *Check:* a rotating element keeps its force in the local frame.
 
 **Validation.** One-dimensional impact of a mass on a gap spring against the exact solution. Isolated mass on four
 pendulum bearings: base shear and residual displacement against a published test. Code_Aster tests: `sdnd105a`,
-`sdnd107a`.
+`sdnd107a`, `ssnd114`.
 
 <a id="el-08"></a>
 ### EL-08 · Hybrid high-order elements
@@ -3518,7 +4519,8 @@ pendulum bearings: base shear and residual displacement against a published test
 for elasticity, plasticity and heat.
 
 **Origin.** [Di Pietro & Ern 2015](#ref-dipietroern2015), [Abbas & Ern & Pignet 2019](#ref-abbasernpignet2019). Newer
-code_aster: `3D_HHO`, `PLAN_HHO`, `AXIS_HHO`, `GRAD_HHO`.
+code_aster (R3.06.14): `D_PLAN_HHO`, `3D_HHO` and their `GRAD_HHO` versions with an internal length for mechanics;
+`PLAN_HHO`, `AXIS_HHO` and `3D_HHO` for heat.
 
 **Formulation.** Unknowns are polynomials of order `k` on faces and on the cell. Cell unknowns are condensed. A
 gradient is reconstructed in the cell:
@@ -3526,19 +4528,24 @@ gradient is reconstructed in the cell:
 ```text
 ( G(v), tau )_T = ( grad v_T, tau )_T + ( v_F - v_T, tau n )_dT      for all tau of order k
 energy = sum_T  integral W( I + G(u) ) + beta mu / h | S(u) |^2_dT
+S uses a displacement of order k+1 rebuilt in the cell, which keeps the high order;   k >= 1 in mechanics (k = 0 has a rigid rotation problem)
 convergence: h^(k+1) in energy norm, h^(k+2) in displacement
 ```
 
-**Kratos fit.** Degrees of freedom sit on faces, while Kratos stores them on nodes. Two ways: an auxiliary mesh whose
-nodes are the faces, holding several scalar unknowns each; or the master entity feature if it becomes available. This
-is the main design question.
+**Kratos fit.** Degrees of freedom sit on faces, while Kratos stores them on nodes. Code_aster solves the same problem
+without new data structures: it uses meshes with one node at the centre of every face and of every cell (7-node
+triangle, 9-node quadrangle, 27-node hexahedron, 15-node tetrahedron) and attaches the polynomial coefficients to
+these nodes. The corner nodes only carry geometry. The assembly then needs no change. Kratos would need a mesh
+converter, a few missing geometries, and variables for the coefficients. The master entity feature is an alternative
+if it becomes available.
 
 **Steps.** Feasibility note on face unknowns; Poisson equation in 2D; elasticity with condensation; plasticity with
 the integrator; log strain; tools for loads, output and contact. *Checks:* convergence rates; quasi-incompressible
 Cook's membrane; iteration counts as in [Abbas & Ern & Pignet 2019](#ref-abbasernpignet2019).
 
-**Risks.** Processes that read nodal displacement will not work on face unknowns. Decide on a stand-alone application
-before starting.
+**Risks.** Processes that read nodal displacement will not work on face unknowns; project the result to the corner
+nodes for output. Code_aster itself still has no contact, buckling or modal analysis with these elements. Decide on a
+stand-alone application before starting.
 
 <a id="el-09"></a>
 ### EL-09 · Axisymmetric shell and Fourier harmonics
@@ -3549,7 +4556,7 @@ before starting.
 
 **Why.** Tanks, pipes and cooling towers can be solved as lines, and non-axisymmetric loads as a sum of harmonics.
 
-**Origin.** Code_Aster: `COQUE_AXIS`, `AXIS_FOURIER`.
+**Origin.** Code_Aster: `COQUE_AXIS` (R3.07.02), `AXIS_FOURIER` (R3.06.04).
 
 **Formulation.** Line element with 3 unknowns `(u_r, u_z, beta)`; hoop strain `u_r/r + z beta/r`. For harmonics: `u =
 sum_n ( u_n cos n th, v_n sin n th, w_n cos n th )`, uncoupled for linear problems.
@@ -3567,14 +4574,15 @@ element; load expansion; sum of results. *Checks:* long cylinder under pressure,
 
 **Why.** Elbows ovalise and are more flexible than beams. Useful for power plant piping only.
 
-**Origin.** Code_Aster: `TUYAU_3M`, `TUYAU_6M`; tests `ssll106a`, `ssnl117a`.
+**Origin.** Code_Aster: `TUYAU_3M`, `TUYAU_6M` (R3.08.06); tests `ssll106a`, `ssnl117a`.
 
 **Formulation.** Beam kinematics plus Fourier modes of the wall displacement around the section, up to order 3 or 6;
-integration through the wall and around the circumference with 2D laws.
+integration through the wall and around the circumference with 2D laws. Integrate along the axis with two points for
+three-node elements and three for four-node elements, or thin pipes lock.
 
 **Steps.** First provide elbow flexibility and stress factors for ordinary beams (quick win): `k = 1.65/h`, `h = t R /
 r^2`, with the code limits. Only then the full element. *Checks:* published elbow flexibility; shell model of a 90
-degree elbow.
+degree elbow. Code checks on the results are in [EN-08](#en-08).
 
 <a id="el-11"></a>
 ### EL-11 · 3D-beam and shell-beam junctions
@@ -3585,7 +4593,8 @@ degree elbow.
 
 **Why.** Local 3D detail joined to beams, or columns joined to slabs, without artificial stress.
 
-**Origin.** Code_Aster: `LIAISON_ELEM` options `3D_POU`, `COQ_POU`, `COQ_TUYAU`; tests `sslv159c`, `sslx100b`.
+**Origin.** Code_Aster: `LIAISON_ELEM` options `3D_POU`, `COQ_POU`, `COQ_TUYAU` (R3.03.03, R3.03.06); tests
+`sslv159c`, `sslx100b`.
 
 **Kratos today.** `RBE2_process.py` and `RBE3_process.py` in SMA. The second already gives an averaged coupling with
 nodal weights.
@@ -3596,6 +4605,7 @@ weights:
 ```text
 U = (1/A) integral_S u dS,     Theta = I^-1 integral_S x (cross) u dS,     x measured from the centroid
 shell edge:  same with line integrals over edge and thickness, including the shell rotations
+solid-shell: multiplier field on the cut,  l(s, z) = l_1(s) + (z / (t/2)) l_2(s):   integral l . ( u_solid - u_shell(z) ) dA = 0
 ```
 
 Warping and Poisson contraction remain free, so a beam in tension gives a uniform stress in the solid.
@@ -3606,10 +4616,106 @@ Warping and Poisson contraction remain free, so a beam in tension gives a unifor
    a new one.
 2. Solid-beam junction. *Check:* tension, bending and torsion patch tests with no local stress.
 3. Shell-beam junction. *Check:* I-section web and flange.
-4. Large rotation: update the constraint each step. *Check:* a rotated cantilever gives the rotated solution.
+4. Solid-shell junction in this weak form, which works with non-matching meshes and needs only two vector multipliers
+   per edge node. *Check:* bending patch test; shear force transmitted.
+5. Large rotation: update the constraint each step; the published forms are for small displacement. *Check:* a rotated
+   cantilever gives the rotated solution.
 
 **Validation.** Cantilever, half solid and half beam: tip deflection equal to the full beam within the mesh error of
 the solid, and no stress peak at the junction. Code_Aster tests: `sslv159c`, `sslx100b`.
+
+<a id="el-12"></a>
+### EL-12 · Beam or pile embedded in solids with an interface law
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | SMA, CLA | High | M | 2 | none | [EL-06](#el-06), [FND-08](#fnd-08) | none |
+
+**Why.** Piles, anchors, rock bolts and dowels are beams inside solids. Tied to the solid without slip they are too
+stiff and carry too much load.
+
+**Origin.** Multiphase model for reinforced soils [de Buhan & Sudret 2000](#ref-debuhansudret2000). Code_Aster:
+`3D_INTERF_POU` with law `INTERF_POU_CINE` (R7.01.49, R7.01.50).
+
+**Kratos today.** Not found for beams in solids.
+`applications/IgaApplication/custom_elements/truss_embedded_edge_element.h` places a truss on an IGA surface without
+slip. The tools of [EL-06](#el-06) (host search, shape-function coupling) can be shared.
+
+**Formulation.** An interface element along the beam axis links beam and solid by their relative displacement in the
+beam frame:
+
+```text
+ur = R ( N_solid(x) U_solid - N_beam(x) U_beam ),     force per unit length  s = ( s_t, s_n1, s_n2 )
+s = C ( ur - ur_p ),    C = diag( k_t, k_n, k_n )
+f = | Y^-1 ( s - r ) |^2 - 1 <= 0,    Y = diag( s_yt, s_yn, s_yn )            r: kinematic hardening,  dr = G dur_p
+flow normal to f;  implicit return map with one scalar unknown
+```
+
+Integrate with one point per beam element for a two-node shear-flexible beam, or shear locks. For end bearing add a
+point spring with a limit at the tip.
+
+**Design.** `EmbeddedBeamInterfaceElement` in SMA, with a law in CLA. Host elements come from the bin search, so
+meshes need not match; code_aster needs the pile to run through hexahedra centres. The stiffness depends on the size
+of the host elements: a line load in a solid gives a displacement that grows without bound as the mesh is refined.
+Take host elements about as wide as the pile, or spread the coupling over the pile perimeter.
+
+**Steps**
+
+1. Elastic interface. *Check:* head stiffness below.
+2. Law with slip, one-element test. *Check:* limit in each direction and in combination; dissipation per cycle.
+3. Pull-out of one pile. *Check:* `s_yt L`; load curve starts with the elastic stiffness.
+4. Lateral load with softening soil. *Check:* against a p-y calculation.
+5. Mesh study with host elements from 0.25 to 4 pile diameters, line and perimeter coupling. *Check:* document the
+   usable range.
+6. Pile group and piled raft in Geo, with staged installation. *Check:* published case.
+
+**Validation.** Pile with free tip in rigid ground: head stiffness `EA m tanh(m L)`, `m = sqrt(k_t/EA)`. `EA` = 5e8 N,
+`k_t` = 2e8 N/m2, `L` = 20 m give 3.162e8 N/m. Code_Aster tests: `ssnx102`, `ssnx103`.
+
+<a id="el-13"></a>
+### EL-13 · Shallow-footing macro-element
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | SMA, CLA | Medium | M | 2 | [EL-07](#el-07) | [DY-15](#dy-15) | none |
+
+**Why.** Under earthquake a footing slides, sinks and lifts. A single nonlinear element at its centre captures this
+with six unknowns, which makes many long transients affordable.
+
+**Origin.** [Nova & Montrasio 1991](#ref-novamontrasio1991), [Grange 2009](#ref-grange2009). Code_Aster: law
+`FONDATION` (R5.03.31).
+
+**Kratos today.** Nothing. It is a law for the one-node version of the element of [EL-07](#el-07).
+
+**Formulation.** `N > 0` in compression, footing `Lx` by `Ly`, moments `Mx`, `My`, horizontal force `H`:
+
+```text
+sliding:   |H - q| - N tan(phi) - c A' <= 0,                                        A': part of the area in contact
+bearing:   N - (V_lim + R) (1 - |H|/N)^3 (1 - 2|Mx|/(Ly N)) (1 - 2|My|/(Lx N)) <= 0
+           R: isotropic hardening up to V_ult;  H and M shifted by kinematic hardening
+uplift:    elastic until M = N L / 6;  then secant stiffness  K = K_0 (27/4) m (1 - m)^2,     m = 2 M / (N L)
+```
+
+The uplift rule is exact for a strip on springs that take no tension: `M = (N L / 2) ( 1 - (2/3) sqrt(th_l / th) )`
+with `th_l = N L / (6 K_0)`.
+
+**Design.** A law of strain size 6 with three mechanisms. Solve both plastic multipliers together, drop one if it is
+negative. The bearing surface has corners at zero moment and force: treat them as separate surfaces. Initial stiffness
+from classical formulas of a rigid plate on a half-space, with a helper that computes them. Output: contact ratio,
+permanent settlement and slip.
+
+**Steps**
+
+1. Uplift only. *Check:* curve above; no energy lost in a cycle.
+2. Sliding with cohesion. *Check:* friction block; loop area.
+3. Bearing. *Check:* vertical load limit `V_ult`; combined loads stay on the surface.
+4. All together, with substeps. *Check:* result independent of the step size; quadratic convergence of the local
+   solve.
+5. Transient of a rocking oscillator. *Check:* against a plane strain model with contact and soil plasticity.
+6. Added soil damping from [DY-15](#dy-15) as a separate damper. *Check:* free decay.
+
+**Validation.** Formula above at `th = 2 th_l`: `M` = 0.5286 `N L / 2`. Code_Aster tests: `ssnl201d`, `sdnd127c`. Then
+a published shaking-table or centrifuge test.
 
 ---
 
@@ -3651,6 +4757,10 @@ tangent needs dg/dp and dg/dv, already in the interface with derivatives
 5. Read the law from JSON per contact pair. *Check:* two pairs with different laws in one model.
 6. Penalty and augmented Lagrangian forms give the same result. *Check:* both on each test.
 
+*Cycling.* When a point alternates between two states, first double the augmentation factor for that point, then halve
+it, inside [1e-8, 1e8], and keep the value that settles it. For open-closed cycles mix the tangents of the last two
+iterations. The result does not change, because the factor does not affect the solution of the augmented form.
+
 **Validation.** Cylinder between plates with partial slip (Cattaneo-Mindlin): stick radius `c = a sqrt(1 - Q/(mu P))`
 in 2D. Code_Aster test: `ssnv128a`.
 
@@ -3665,19 +4775,21 @@ in 2D. Code_Aster test: `ssnv128a`.
 without dual shape functions or special treatment of corners.
 
 **Origin.** Local average contact [Abbas & Drouet & Hild 2018](#ref-abbasdrouethild2018), [Drouet & Hild
-2017](#ref-drouethild2017). Code_Aster: `ALGO_CONT='LAC'`; tests `ssnp170`, `ssnp173`.
+2017](#ref-drouethild2017). Code_Aster: `ALGO_CONT='LAC'` (R5.03.55); tests `ssnp170`, `ssnp173`.
 
 **Formulation**
 
 ```text
-macro-elements: each slave face is split so that every group M has an interior node
+macro-elements: groups M of slave faces such that every group has a node inside it
+                linear faces are split to obtain them; 3-node edges and 9-node faces already qualify as they are
 unknown p_M (one per group);   conditions:  p_M <= 0,  integral_M g dS >= 0 (separation),  p_M integral_M g dS = 0
 solved as a non-smooth equation:   p_M + < - p_M - r avg_M(g) >+ = 0
 ```
 
 **Steps**
 
-1. Mesh preparation that splits the slave faces and parent solids. *Check:* the volume is unchanged.
+1. Mesh preparation that splits linear slave faces and their parent solids. *Check:* the volume is unchanged;
+   quadratic meshes are left alone.
 2. Integration over the intersection of the two sides, reusing the mortar segmentation. *Check:* gap average for a
    known geometry.
 3. 2D and 3D conditions, linear and quadratic. *Check:* patch test to solver precision.
@@ -3697,7 +4809,7 @@ solved as a non-smooth equation:   p_M + < - p_M - r avg_M(g) >+ = 0
 **Why.** Shells need contact on their outer faces; hot forming and brakes need heat across the interface; wear matters
 over many cycles.
 
-**Origin.** Code_Aster: `DIST_MAIT`, `DIST_COQUE`; wear in `DYNA_VIBRA`.
+**Origin.** Code_Aster: `DIST_MAIT`, `DIST_COQUE`; wear in `DYNA_VIBRA` and `POST_USURE` (R7.10.02).
 
 **Kratos today.** A search found no thermal contact and no shell thickness in the gap of CSMA. Confirm at the start.
 
@@ -3707,12 +4819,62 @@ over many cycles.
 gap offset:       g = g_mid - (t1 + t2)/2                 or a user function
 contact heat:     q = h_c(p) (T1 - T2),    h_c = h0 (p/H)^0.95;    radiation and gas conduction when open
 friction heat:    q_f = f |t_T . v|,   shared by the effusivity ratio
-wear depth:       dw/dt = k_w p |v|,      added to the gap or applied by moving the surface nodes
+wear depth:       dw/dt = k_w p |v|,      added to the gap or applied by moving the surface nodes;  k_w may fall with total wear
 ```
 
 **Steps.** Offset in search and in the gap; thermal mortar condition for ConvDiff; coupling of the two in a staggered
 solver; wear with cycle jump and surface update. *Checks:* sandwich plate pressure; temperature jump `q/h_c` between
 two bars; total frictional work equals heat; wear volume `K F s`.
+
+<a id="ct-04"></a>
+### CT-04 · Nitsche contact
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | CSMA | Medium | M | 3 | none | none | none |
+
+**Why.** Contact without multipliers and without the error of a pure penalty method. It keeps the number of unknowns
+and gives a matrix that iterative solvers accept.
+
+**Origin.** [Chouly 2015](#ref-chouly2015). Code_Aster: `ALGO_CONT='NITSCHE'` in `DEFI_CONT` (U4.44.13).
+
+**Kratos today.** Not in the contact application. IGA has Nitsche support and coupling conditions
+(`applications/IgaApplication/custom_conditions/coupling_nitsche_condition.h`), with a process that computes the
+stabilisation factor.
+
+**Formulation.** `sn(u)` is the normal stress of the slave solid at the surface, `g(u) = u_n - g_0` the closing
+displacement minus the gap, `y = y_0 h / E`:
+
+```text
+P(u) = sn(u) - g(u)/y,       contact condition:  sn(u) = [ P(u) ]_-          [x]_- = min(x, 0)
+a(u, v) - integral  t y sn(u) sn(v) dS  +  integral [ P(u) ]_-  ( t y sn(v) - v_n ) dS  =  l(v)
+
+t = 1:   symmetric, needs y_0 small enough
+t = 0:   simplest, few terms
+t = -1:  not symmetric, stable for any y_0 > 0
+friction (Tresca, Coulomb): same form with the projection on the disc given by the friction limit
+```
+
+The method is consistent: the exact solution satisfies it for any `y`, while a penalty method only approaches it.
+
+**Design.** `NitscheMortarContactCondition` in CSMA. It needs the stress of the parent element, so the condition must
+know its neighbour and all its nodes. Reuse the segmentation and search of the mortar conditions. With nonlinear laws
+use the stress and tangent of the parent's law; the published implementation is limited to linear elasticity.
+
+**Steps**
+
+1. Access to parent stress and its derivative at surface points. *Check:* uniform stress state; finite differences.
+2. Contact with a rigid plane, `t = 0`. *Check:* block pressed on a plane, exact to solver precision.
+3. Two bodies, non-matching. *Check:* patch test; same result when master and slave are swapped, within the mesh
+   error.
+4. All three variants. *Check:* convergence rate; table of iterations against `y_0` over six decades.
+5. Friction. *Check:* partial slip of [CT-01](#ct-01).
+6. Large strain and plasticity. *Check:* quadratic convergence.
+
+**Validation.** Hertz contact with the data of [CT-02](#ct-02).
+
+**Risks.** Large matrix blocks, because all nodes of the parent element take part. For low-order elements the stress
+is constant, so expect poorer pressure than with multipliers.
 
 <a id="track-th"></a>
 ## 7.7 Thermo-hydro-mechanics (TH)
@@ -3728,7 +4890,8 @@ two bars; total frictional work equals heat; wear volume `K F s`.
 diffusion, and it feeds [CL-07](#cl-07).
 
 **Origin.** Code_Aster: `THER_NON_LINE` with enthalpy, `SECH_GRANGER`, `SECH_MENSI`, `SECH_BAZANT`, `SECH_NAPPE`;
-newer `SECH_NON_LINE` and `SECH_RFT`. Tests: `ttnl02a`, `tpnl301a`, `tplv102a`, `hsna102a`.
+newer drying operator `SECH_NON_LINE` with law `SECH_RFT`, and steady moving sources (R5.02.02, R5.02.04, R7.01.12).
+Tests: `ttnl02a`, `tpnl301a`, `tplv102a`, `hsna102a`.
 
 **Kratos today.** Conductivity and capacity from tables, thermal faces with convection and radiation. A
 change-of-phase element in 2D is in the source tree but not registered. Temperature-dependent properties are possible
@@ -3742,6 +4905,11 @@ heat:      d b(T)/dt = div( k(T) grad T ) + Q,     b(T) = enthalpy, piecewise li
 drying:    dC/dt = div( D(C, T) grad C ),    boundary: flux from the difference of humidity, or prescribed C
 Granger:   D = a exp(b C) (T/T0) exp( -Q/R (1/T - 1/T0) )
 Bazant:    D(h) = D1 [ al + (1 - al) / ( 1 + ((1-h)/(1-hc))^n ) ]
+physical:  D = D_l + D_v   from saturation S = C / (n rho_w), porosity n, capillary pressure pc(S)
+           D_l = k k_rl(S) / (n mu) |dpc/dS|          D_v = D_0(T) n^a (1-S)^b (P_v/n) ( M / (rho_w R T) )^2 |dpc/dS|
+           P_v = P_vs(T) h,   h = exp( - pc M / (rho_w R T) )
+surface:   outward flux  q = (B/2) (C - C_eq) (2 C_0 - C_eq - C) / (C_0 - C_eq)^2       zero at C_eq, B/2 at C_0
+steady frame moving with the source at speed V:   - rho c V . grad T - div( k grad T ) = Q       needs upwind stabilisation
 ```
 
 Newton on the enthalpy form needs a line search near the phase front. Lumped capacity avoids overshoots.
@@ -3756,11 +4924,14 @@ The drying case uses the same element with other variables (`WATER_CONTENT`) and
 2. Enthalpy form. *Check:* below, with large and small time steps; heat balance closes to 1e-8.
 3. Radiation and conduction in cavities: out of scope, note it.
 4. Drying laws. *Check:* linear case against the error function; mass balance.
-5. Humidity boundary with a desorption curve (van Genuchten). *Check:* weight loss of a cylinder.
+5. Humidity boundary with a desorption curve (van Genuchten), and the surface flux above. *Check:* weight loss of a
+   cylinder; flux is zero at equilibrium and always outward while drying.
 6. Coupling with mechanics. *Check:* shrinkage stress in a drying wall changes sign between skin and core.
+7. Steady moving frame, for long welds. *Check:* Rosenthal below; it also gives the start state for [CL-10](#cl-10).
 
 **Validation.** One-phase Stefan problem with Stefan number 1: front `s = 2 L sqrt(a t)` with `L exp(L^2) erf(L) =
-1/sqrt(pi)`, `L` = 0.62006.
+1/sqrt(pi)`, `L` = 0.62006. Point source `q` on a half-space moving along `x`: `T - T0 = q / (2 pi k R) exp( -V (R +
+x) / (2 a) )`, `x` positive ahead of the source, `a = k/(rho c)`.
 
 <a id="th-02"></a>
 ### TH-02 · Thermo-hydro-mechanical coupling
@@ -3772,7 +4943,8 @@ The drying case uses the same element with other variables (`WATER_CONTENT`) and
 **Why.** Nuclear waste storage, geothermal energy, energy piles. Geo has U-Pw and thermal elements, but not all three
 fields together.
 
-**Origin.** [Coussy 2004](#ref-coussy2004). Code_Aster: `KIT_THM`; tests `wtnl100a`, `wtnl102a`, `wtnp117a`.
+**Origin.** [Coussy 2004](#ref-coussy2004). Code_Aster: `KIT_THM` (R7.01.10, R7.01.11); tests `wtnl100a`, `wtnl102a`,
+`wtnp117a`.
 
 **Kratos today.** Geo: `U_Pw_small_strain_element.h`, `small_strain_U_Pw_diff_order_element.h`,
 `transient_thermal_element.h`, staged analysis. First check how the existing thermal and U-Pw solvers can already be
@@ -3800,6 +4972,8 @@ with displacement quadratic and `p`, `T` linear.
    from 20 to 55 °C.
 5. Monolithic element. *Check:* equals the converged staggered result.
 6. Unsaturated extension with retention laws. *Check:* reduces to the saturated case.
+7. Boundary for ventilated galleries: vapour flux `al rho_vs(T) (h - h_air)` with `h` from Kelvin's law, and a Biot
+   tensor for bedded rock. *Check:* the suction settles at the value in equilibrium with the air.
 
 **Validation.** Terzaghi column: consolidation 50 % at time factor 0.197 and 90 % at 0.848. Point heat source in a
 porous medium (Booker and Savvidou closed form [Booker & Savvidou 1985](#ref-bookersavvidou1985)).
@@ -3813,14 +4987,24 @@ porous medium (Booker and Savvidou closed form [Booker & Savvidou 1985](#ref-boo
 
 **Why.** Gas storage, desaturation, hydrogen migration. Specialised.
 
-**Origin.** Code_Aster: `LIQU_GAZ`, `LIQU_VAPE_GAZ`, `LIQU_AD_GAZ`; tests `wtnp124` (Liakopoulos), `wtnp127a`.
+**Origin.** Code_Aster: `LIQU_GAZ`, `LIQU_VAPE_GAZ`, `LIQU_AD_GAZ`; tests `wtnp124` (Liakopoulos), `wtnp127a`. An
+older choice of main unknowns handles gas appearance (R7.01.34).
 
 **Kratos today.** The Geo solver wrapper accepts `"twophase"` but returns the ordinary U-Pw solver. Until this item is
 done, that keyword should raise an error.
 
 **Formulation.** Water and gas mass balances with capillary pressure `pc = pg - pw`, `S(pc)`, relative permeabilities,
-vapour and dissolved gas; effective stress `s + b ( S pw + (1-S) pg ) I`. Choose unknowns that survive phase
-disappearance (for example liquid pressure and total hydrogen density [Bourgeat 2009](#ref-bourgeat2009)).
+vapour and dissolved gas. Effective stress has two forms, which differ when the saturation changes:
+
+```text
+total:          s = s' - b ( S pw + (1-S) pg ) I = s' - b ( pg - S pc ) I
+incremental:    ds = ds' - b ( dpg - S dpc ) I             code_aster; follows from the free energy of the interfaces
+difference:     the total form adds  + b pc dS
+```
+
+Use the incremental form for new laws, store the pore-pressure stress as a state variable, and say so in the
+documentation. Laws fitted with the total form need new parameters. Choose unknowns that survive phase disappearance
+(for example liquid pressure and total hydrogen density [Bourgeat 2009](#ref-bourgeat2009)).
 
 **Steps.** Reject the keyword (do now); 1D two-phase flow with a rigid skeleton; deformation; vapour and dissolution;
 phase appearance. *Checks:* Buckley-Leverett front; Liakopoulos drainage; MoMaS benchmark for gas appearance.
@@ -3870,8 +5054,8 @@ builder; iteration count of AMG on the reduced matrix.
 **Why.** Newton stalls when a small zone is strongly nonlinear. Solving that zone locally before each global step
 removes the stall.
 
-**Origin.** [Cai & Keyes 2002](#ref-caikeyes2002), RASPEN [Dolean 2016](#ref-dolean2016). Newer code_aster includes
-it.
+**Origin.** [Cai & Keyes 2002](#ref-caikeyes2002), RASPEN [Dolean 2016](#ref-dolean2016). Code_aster has it since
+version 17.2, and since 17.4 with a coarse level and step cutting inside the local solves.
 
 **Formulation**
 
@@ -3883,6 +5067,7 @@ exact Jacobian product:  G' v = - sum_i P~_i ( R_i J(u_i) P_i )^-1 R_i J(u_i) v 
 
 **Steps.** Serial prototype with a colouring of the mesh into subdomains; matrix-free Krylov solve using
 `kratos/future/linear_operators/`; coarse level; MPI in TrilinosApplication; automatic switch on when Newton stalls.
+Defaults to start from: local tolerance 1e-8, at most five local iterations; the local result need not be converged.
 *Checks:* Bratu or p-Laplace problem from the paper; total linear work against Newton with line search on a localised
 plastic problem.
 
@@ -3898,15 +5083,21 @@ plastic problem.
 **Why.** Superpose a fine patch on a coarse model with a volume overlap: local detail without remeshing, or coupling
 of different models.
 
-**Origin.** [Ben Dhia & Rateau 2005](#ref-bendhiarateau2005). Code_Aster: tests `sslv159a`, `sslv160a`.
+**Origin.** [Ben Dhia & Rateau 2005](#ref-bendhiarateau2005). Code_Aster: tests `sslv159a`, `sslv160a`; beam in solid
+(R3.03.09).
 
 **Formulation.** `a1(x) + a2(x) = 1` weights for energy and mass in the overlap; coupling by multipliers in the H1
 product `integral ( l . (u1 - u2) + ell^2 grad l : grad(u1 - u2) )`.
 
 **Kratos today.** Chimera and mortar tools give intersection and search, not energy sharing.
 
-**Steps.** Weight fields and scaled integration; overlap quadrature by intersection; coupling matrices; solver; beam
-in solid. *Checks:* patch test with constant strain; crack patch in a coarse plate against [FR-01](#fr-01); no
+**Cheap first version: beam in solid.** Keep the solid zone inside the length of whole beam elements, so that no
+element is cut. Put the multiplier in the space of the beam motion and use the product of displacements only. A
+multiplier in the solid space would lock the solid. This is a volume version of the junction of [EL-11](#el-11) and
+could be done before the rest.
+
+**Steps.** Beam in solid as above; weight fields and scaled integration; overlap quadrature by intersection; coupling
+matrices; solver. *Checks:* patch test with constant strain; crack patch in a coarse plate against [FR-01](#fr-01); no
 reflection of waves for well-chosen weights.
 
 <a id="nu-04"></a>
@@ -3935,7 +5126,9 @@ to MUMPS; AMGCL.
 4. Return inertia for the Sturm count of [FND-13](#fnd-13).
 5. Near-null space (rigid modes) passed to AMGCL for all structural solvers where missing. *Check:* iteration counts
    for beams, shells and solids.
-6. HPDDM through its C++ headers as an optional dependency, in MPI. *Check:* composite with high contrast.
+6. HPDDM through its C++ headers as an optional dependency, in MPI: one method for symmetric positive matrices, one
+   for the others. Start with 30 local modes, or a threshold. *Check:* composite with high contrast; iterations stay
+   flat as subdomains are added.
 
 **Validation.** Three reference problems, kept as a benchmark set: a 3D solid, a stiffened shell, and a composite with
 a stiffness contrast of 1e4. For each solver report time, peak memory and iterations at three mesh sizes.
@@ -3956,17 +5149,173 @@ manual R7.07.01), test `ssnv124a`.
 
 ```text
 for m -> 1:   minimise  integral  (s_y / m) ( 2/3 e:e )^(m/2) dV     with  div u = 0  and  external power  F(u) = 1
-upper bound from the velocity field, lower bound from the stress field scaled to satisfy the criterion everywhere
+upper bound: from the velocity field, valid because div u = 0 is imposed; decreases as m -> 1
+lower value: stress field scaled to satisfy the criterion. In finite elements it is only an estimate:
+             equilibrium holds in the weak sense and the criterion is tested at Gauss points only
 ```
 
 **Design.** Purely viscous law from [CL-02](#cl-02) with incompressible element [EL-03](#el-03) and a constraint on
 the external power.
 
+The lower value also needs all loads to scale together; with a permanent load only the upper bound can be used.
+
+**Second route.** Perfect plasticity with path-following ([FR-07](#fr-07)) and an elastic predictor. It costs more but
+needs no new law, so use it to check the first.
+
 **Steps.** Law and normalisation; continuation in `m` from 2 to 1.01; both bounds; Drucker-Prager extension. *Checks:*
-bounds close as `m` tends to 1; cylinder below; punch problem `(2 + pi) k`.
+upper bound decreases with `m`; the gap closes as `m` tends to 1; cylinder below; punch problem `(2 + pi) k`.
 
 **Validation.** Thick cylinder: `2/sqrt(3) ln(b/a)` = 0.8004 `s_y` for `b/a = 2`. Code_Aster test `ssnv124a` stores
 14.6837 and 11.547 as reference results.
+
+<a id="nu-06"></a>
+### NU-06 · Homogenised periodic cells and plates with local recovery
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | SMA | High | M | 2 | none | none | none |
+
+**Why.** Perforated plates, composites, masonry and sandwich panels are too detailed to mesh in full. Compute
+equivalent properties on one cell, solve the coarse model, then recover the local stress in chosen cells.
+
+**Origin.** Periodic homogenisation [Caillerie 1984](#ref-caillerie1984), averages [Hill 1978](#ref-hill1978), thick
+plates [Lebee & Sab 2012](#ref-lebeesab2012). Code_Aster: `CALC_MATE_HOMO`, `REST_HOMO_LOCAL` (R5.03.37).
+
+**Kratos today.** `applications/StructuralMechanicsApplication/python_scripts/rve_analysis.py` imposes periodic strain
+cases and returns the elastic tensor. It gives equal weight to all Gauss points of an element, which its own comment
+marks as a limit, so meshes with distorted or quadratic elements are wrong. No conductivity, expansion, plates or
+recovery.
+
+**Formulation.** `<.>` is the integral over the material divided by the volume of the whole cell, voids included:
+
+```text
+corrector for a unit strain E_k:   <  e(v) : A : ( E_k + e(X_k) )  > = 0    for all periodic v
+A_hom,kl = < E_k : A : E_l > - < e(X_k) : A : e(X_l) >
+expansion:    X_T: same problem with al I in place of E_k;    al_hom = A_hom^-1 : ( < al A : I > - < e(X_k) : A : e(X_T) > )
+conductivity: same with unit gradients
+plates:       periodic in the plane, faces free;  loads  E_k  and  z E_k  give membrane and bending stiffness
+recovery:     u = u0 + E0 . z + sum E0_k X_k - (T - T_ref) X_T + p X_p            p: pressure in the voids
+```
+
+*Transverse shear of plates.* Load the cell with body forces made from its own bending stress, not with an imposed
+shear strain:
+
+```text
+f_1 = (2/3) s(M11) . e1 + (1/3) s(M12) . e2,       s(M): local stress for a unit moment
+1 / G_11 = energy of the response x 2 / (area of the cell)
+```
+
+For a uniform plate this returns `5/6 mu h`. An imposed shear strain returns `mu h`, 20 % too stiff.
+
+**Design.** Move the cell problem to a `PeriodicCellHomogenization` class in SMA with a list of load cases and one
+factorisation. Output: a materials JSON for orthotropic solids or shells, with tables in temperature.
+`LocalFieldRecoveryProcess` reads the coarse result at a point and writes the fields of the cell. Cells with three
+planes of symmetry can use one eighth with simple supports.
+
+**Steps**
+
+1. Correct weights in `rve_analysis.py`. *Check:* quadratic distorted mesh of a uniform material returns the material.
+2. Expansion and conductivity. *Check:* with one value of `al` in all phases, `al_hom = al` to solver precision, for
+   any stiffness and any voids.
+3. Coupling terms by energy as above. *Check:* equal to averaged stress; symmetric; between Voigt and Reuss bounds.
+4. Plates. *Check:* laminate theory; shear as above.
+5. Recovery. *Check:* the average of the recovered stress is the coarse stress; a panel of 10 cells solved in full
+   agrees away from the edges.
+6. Nonlinear cells for [CL-11](#cl-11): out of scope here, only keep the interface open.
+
+**Validation.** Sandwich 1/8/1 mm with `E` = 70000, 1000, 70000 MPa and `nu` = 0.3: bending stiffness 3.1751e6 N mm.
+Hexagonal arrays: isotropic in the plane. Code_Aster tests: `hplv101a`, `hplv106`, `hplv108`, `hplv109`, `hplv111`.
+
+**Risks.** Recovery is not valid within about one cell of edges, supports and point loads.
+
+<a id="nu-07"></a>
+### NU-07 · Stability check during nonlinear runs
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | SMA | High | M | 2 | none | [FND-12](#fnd-12), [FR-07](#fr-07), [NU-04](#nu-04) | none |
+
+**Why.** A nonlinear run can pass a buckling load and go on along an unstable path without any warning. A check after
+each step finds it.
+
+**Origin.** Code_Aster: `CRIT_STAB` in the nonlinear operators (R7.05.01).
+
+**Kratos today.**
+`applications/StructuralMechanicsApplication/custom_strategies/custom_strategies/prebuckling_strategy.hpp` finds
+buckling loads in its own analysis. The ordinary nonlinear solvers make no check.
+
+**Formulation**
+
+```text
+small displacement:   ( K_T + m K_geo(s) ) v = 0        unstable at the present load if 0 < m < 1;  buckling load = m x load
+large displacement:   ( K_T - m I ) v = 0               K_T already holds K_geo;  unstable when the lowest m passes zero
+cheap test first:     number of negative pivots (inertia) of the factorised matrix, K_T + K_geo or K_T; solve for modes only if it changes
+damage models:        minimise  v^T K v / v^T v  with  da >= 0  on the damage unknowns
+```
+
+With multipliers the matrix always has negative pivots, one for each independent constraint: subtract them, or remove
+these unknowns. The same goes for pressure unknowns. The theory needs a symmetric matrix; for non-associated laws
+report that the check does not apply.
+
+**Design.** `StabilityCheckProcess`, called at the end of a converged step, every `n` steps, or on a time interval. It
+reads the current matrix, asks the solver for the inertia ([NU-04](#nu-04)), and otherwise uses the eigenvalue solvers
+of LinSolvers. It writes the mode and the critical factor, and may stop the run or cut the step through the events of
+[FND-12](#fnd-12).
+
+**Steps**
+
+1. Inertia from one direct solver. *Check:* counts for matrices with known eigenvalues; constraints handled.
+2. Small displacement. *Check:* elastic column; the factor falls as 1/load.
+3. Plastic column. *Check:* below; the factor jumps down at yield.
+4. Large displacement. *Check:* shallow arch: sign change at the limit point found by the arc-length run.
+5. Switch of branch: add a small part of the mode to the predictor ([FR-07](#fr-07)). *Check:* perfect column follows
+   the bent path.
+6. Damage with irreversibility, by projected power iterations on a reduced basis. *Check:* bar in tension: long bars
+   become unstable, short ones do not.
+
+**Validation.** Cantilever of length `L` in compression: `pi^2 E I / (4 L^2)`, and `E_t` in place of `E` after yield.
+With `E` = 210000, `E_t` = 70000, yield 4 MPa, radius 10 mm, `L` = 1 m the critical stress is 12.95 MPa before yield
+and 4.318 MPa after. Code_Aster tests: `ssnl126a`, `ssll105d`.
+
+<a id="nu-08"></a>
+### NU-08 · Manufactured-solution tests for solids and heat
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | SMA, ConvDiff | High | S | 1 | none | none | none |
+
+**Why.** Choose a displacement field, compute the load that belongs to it, and compare. This tests any element and law
+on any mesh, with a known rate of convergence.
+
+**Origin.** [Salari & Knupp 2000](#ref-salariknupp2000). Code_Aster guide U2.08.08, test `tplp107a`.
+
+**Kratos today.** Used in `applications/FluidDynamicsApplication/tests/manufactured_solution_test.py` and in
+SwimmingDEM. Nothing for solids or heat.
+
+**Formulation**
+
+```text
+choose u(x, y, z);   e = sym grad u;   s = law(e);   f = - div s;   t = s . n
+|| u_h - u ||_L2 = C h^(p+1),    || u_h - u ||_H1 = C h^p,     observed order = log( E1/E2 ) / log( h1/h2 )
+```
+
+**Design.** A Python tool that derives `f` and `t` with SymPy (already used by Kratos to generate elements) and
+applies them through `assign_vector_by_direction_process.py` style expressions, and a second-order norm utility that
+integrates with a rule three orders higher than the element. A test case is a table: element, law, field, mesh family,
+expected order.
+
+**Steps**
+
+1. Heat, linear and with `k(T)`. *Check:* error at rounding level if the field is in the finite element space; else
+   the rates above.
+2. Linear elasticity, all solid elements, regular and distorted meshes.
+3. Nearly incompressible, with fields of zero divergence. *Check:* rates do not depend on `nu`; shows locking at once.
+4. Finite strain with a hyperelastic law.
+5. Time integrators, with fields that vary in time. *Check:* order in time with the mesh error removed.
+6. Run small cases in the ordinary test suite, large ones at night.
+
+**Validation.** The method validates itself. Insert a wrong factor in a scratch copy of one element and confirm that
+the order drops.
 
 ---
 
@@ -3978,14 +5327,14 @@ bounds close as `m` tends to 1; cylinder below; punch problem `(2 + pi) k`.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | High | S | 1 | none | none | none |
+| TODO | SMA | High | S | 1 | none | none | [EN-02](#en-02) |
 
 **Why.** Engineers need steel areas, not stresses. A small, self-contained tool that makes shell results directly
 useful for design.
 
-**Origin.** [Capra & Maury 1978](#ref-capramaury1978); EN 1992-1-1. Code_Aster: `CALC_FERRAILLAGE`; tests `ssls134a`,
-`ssls135a`. Its own validation note says that the data in the original paper are limited, so check against hand
-calculations.
+**Origin.** [Capra & Maury 1978](#ref-capramaury1978); EN 1992-1-1. Code_Aster: `CALC_FERRAILLAGE` (R7.04.05); tests
+`ssls134a`, `ssls135a`. Its own validation note says that the data in the original paper are limited, so check against
+hand calculations.
 
 **Formulation.** For a facet with normal at angle `t` in the plane of the shell:
 
@@ -3993,7 +5342,8 @@ calculations.
 N(t) = Nx cos^2 t + Ny sin^2 t + 2 Nxy sin t cos t,     same for M(t)
 A_low(t), A_up(t) = steel needed by the section in combined bending and axial force (N(t), M(t))
 find Ax, Ay >= 0 with   Ax cos^2 t + Ay sin^2 t >= A(t)  for all t,   minimising Ax + Ay       (each face)
-transverse shear:  V = sqrt(Vx^2 + Vy^2)  on its principal direction, with the code check
+transverse shear:  V(t) = |Vx cos t + Vy sin t|,  same loop over t, with the code check; keep the largest steel area
+                   some national rules use V = sqrt(Vx^2 + Vy^2) instead: offer both
 ```
 
 With `t` sampled every 5 degrees or less this is a linear program in two variables, solved exactly by walking along
@@ -4002,7 +5352,8 @@ the convex boundary. An alternative is the three-layer (sandwich) model of EN 19
 **Design.** `ReinforcementDesignProcess` in SMA: reads shell forces and moments in a chosen frame, loops over load
 combinations, writes `STEEL_AREA_X_TOP`, `STEEL_AREA_Y_TOP`, the bottom ones, shear steel and a status code (concrete
 crushing, section too thin). Limit states: ultimate with parabola-rectangle concrete, and service with stress limits.
-Beam sections and minimum steel as a second step.
+Store which combination and which angle govern. Beam sections with biaxial bending, shear and torsion, and minimum
+steel as a second step. Coefficients that national annexes change are inputs, not constants.
 
 **Steps**
 
@@ -4015,7 +5366,7 @@ Beam sections and minimum steel as a second step.
 6. Process and visual output.
 
 **Validation.** Pure membrane shear `v`: `Ax fyd = Ay fyd = |v|`. Pure bending without twist: independent design in
-each direction.
+each direction. Checking given steel is a separate item, [EN-02](#en-02).
 
 <a id="pp-02"></a>
 ### PP-02 · Residual and goal-oriented error estimators
@@ -4027,8 +5378,8 @@ each direction.
 **Why.** Kratos adapts meshes with a recovered-stress estimator. Residual estimators work where recovery is poor
 (interfaces, singular points), and goal-oriented ones refine for the quantity of interest.
 
-**Origin.** [Becker & Rannacher 2001](#ref-beckerrannacher2001). Code_Aster: `ERME_ELEM`, `QIRE_ELEM`; tests
-`sslv110a`, `sslv111a`, `sslp317a`.
+**Origin.** [Becker & Rannacher 2001](#ref-beckerrannacher2001). Code_Aster: `ERME_ELEM`, `QIRE_ELEM` (R4.10.02,
+R4.10.06); tests `sslv110a`, `sslv111a`, `sslp317a`.
 
 **Kratos today.** `spr_error_process.h`, contact version in CSMA, adjoint elements in SMA, MMG and level-set tools.
 
@@ -4037,7 +5388,9 @@ each direction.
 ```text
 eta_K^2 = h_K^2 | f + div sigma_h |^2_K + 1/2 sum_faces h_F | [sigma_h n] |^2_F + boundary terms
 goal:   J(u) - J(u_h) = R( z - z_h ),    estimate  | J error | <= sum_K eta_K(u) eta_K(z)       z: adjoint solution
-target size:  h_new = h ( tol_K / eta_K )^(1/(p + d/2))
+target size:  h_new = h ( tol_K / eta_K )^(1/(p + d/2))      energy norm, tol_K = tol / sqrt(new number of elements)
+              h_new = h ( tol_K / eta_K )^(1/(2 p + d))      goal contributions eta_K = eta_K(u) eta_K(z), tol_K = tol / number
+              at a singular point replace p by the order of the singularity, 1/2 at a crack tip
 ```
 
 **Steps.** Residual estimator with neighbour search; effectivity index study; adjoint through the present response
@@ -4055,7 +5408,7 @@ stress or in the `K` of [FR-01](#fr-01).
 **Why.** Three short tools that users miss: rotating loads, an energy check for nonlinear runs, and a sign that a law
 has lost stability.
 
-**Origin.** Code_Aster: `ROTATION`, `ENERGIE`, `INDL_ELGA`.
+**Origin.** Code_Aster: `ROTATION`, `ENERGIE`, `INDL_ELGA`; load-path indicators (R4.20.01).
 
 **Kratos today.** SMA elements return strain energy. A centrifugal force exists only in SwimmingDEM. No energy balance
 and no localisation indicator were found.
@@ -4080,6 +5433,9 @@ with `LOCALIZATION_INDICATOR` in a CLA utility, searched on a coarse grid of nor
    value for one element.
 4. Indicator. *Check:* angle of the band for von Mises in plane stress (54.7 degrees from the tension axis) and in
    plane strain (45 degrees).
+5. Indicators of unloading and of a turning stress direction, `1 - s:ds / (|s| |ds|)`. They tell the user where a
+   nonlinear elastic result such as `J` is not valid. *Check:* zero for proportional loading, 1 for a stress increment
+   normal to the stress.
 
 **Validation.** Thin ring: `rho W^2 r^2`. Solid disc in plane stress: centre stress `(3 + nu)/8 rho W^2 b^2` = 0.4125
 `rho W^2 b^2` for `nu` = 0.3.
@@ -4140,6 +5496,406 @@ report; presets for tension, cyclic, creep, triaxial and oedometer tests; option
 *Checks:* recovers Chaboche parameters from synthetic noisy curves within their confidence interval; reports
 parameters that the data cannot determine.
 
+---
+
+<a id="track-en"></a>
+## 7.10 Engineering checks (EN)
+
+These items turn results into answers that a code or a safety report asks for. They are Python tools on top of
+existing fields, so they carry little risk and can be done in any order. Rules for all of them:
+
+- The tool never hides a code value. Partial factors, allowable stresses and fatigue curves are inputs with a stated
+  source. Tables of ASME, RCC-M and RCC-MRx are not free to copy, so Kratos ships none.
+- Each result names the governing case, place and time, not only a number.
+- Keep each tool a plain function on arrays, with a thin process around it. Then it can be tested without a model.
+
+<a id="en-01"></a>
+### EN-01 · Section-cut forces and moments
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | SMA | High | S | 1 | none | [DY-01](#dy-01) | [EN-04](#en-04) |
+
+**Why.** Designers need the force and moment that cross a wall, a weld or a storey. Summing reactions gives it only at
+supports.
+
+**Origin.** Code_Aster: `CALC_COUPURE` (U4.81.24), test `zzzz115`.
+
+**Kratos today.** `kratos/utilities/force_and_torque_utils.h` sums a nodal force and its moment about a point. It has
+nothing that separates the forces of the elements on one side of a cut.
+
+**Formulation.** Take the elements `S` on one side of the cut and the cut nodes `C`:
+
+```text
+f_i = sum over e in S of ( internal force of e at node i ),    m_i: same for rotational unknowns       i in C
+R = sum_i f_i,      M(P) = sum_i [ (x_i - x_P) x f_i + m_i ],      then rotate to the local axes of the cut
+```
+
+Exact equilibrium, because nodal forces balance the loads on `S` to solver precision. Integrating stress over the cut
+is less accurate. Loads and inertia on the elements next to the cut must be left out of `f_i`.
+
+*Response spectrum:* compute `R` and `M` for each mode, then combine. Never add nodal forces that were already
+combined, because the signs are lost. Include the static correction of [DY-01](#dy-01) as one more mode.
+
+**Design.** `SectionForcesOutputProcess` in SMA with a list of cuts: name, element group, node group, point, axes.
+Check on input that each cut node touches both sides, or lies on a support. Elements return internal force without
+loads through `CalculateLocalSystem` with loads removed; list which elements support this, and test it.
+
+**Steps**
+
+1. Static solid. *Check:* cantilever with end load: force `P`, moment `P (L - x)` at any cut, to rounding error on any
+   mesh.
+2. Shells, beams and mixed cuts. *Check:* same case; result does not depend on which side is chosen, except for the
+   sign.
+3. Own weight and pressure. *Check:* sum of forces on both sides plus the loads is zero.
+4. Transient, with inertia. *Check:* base force equals the sum of mass times acceleration.
+5. Modes and spectrum. *Check:* all modes kept equals the direct combination of base shear.
+
+**Validation.** As in the checks; they are exact.
+
+<a id="en-02"></a>
+### EN-02 · Verification of existing reinforcement and load envelopes
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | SMA | High | S | 2 | [PP-01](#pp-01) | [EL-01](#el-01) | none |
+
+**Why.** An existing wall has steel already. The question is not how much steel is needed, but how far the structure
+is from its limit, for hundreds of load combinations.
+
+**Origin.** Code_Aster: `VERI_FERRAILLAGE`, `POST_VERI_FERRAILLAGE`, `POST_COMBINAISON` (R7.04.05, U4.81.46); tests
+`ssls142a`, `ssls150a`, `zzzz147`.
+
+**Kratos today.**
+`applications/StructuralMechanicsApplication/python_scripts/linear_load_combination_solution_analysis.py` solves
+linear load combinations. No envelope and no check of sections.
+
+**Formulation.** For each facet angle `t` of [PP-01](#pp-01):
+
+```text
+steel on the facet:      A(t) = Ax cos^2 t + Ay sin^2 t,  each face
+interaction curve:       all (N, M) at the limit strain or stress state of the section with A(t)
+load path:               from C0 (permanent load) to C (load to check); it meets the curve at C_Rd
+utilisation:             u(t) = |C - C0| / |C_Rd - C0|,        margin = 1 - max over t of u(t)
+```
+
+If `C0` is already outside the curve, the ratio has no meaning. Report that state separately, never as a number.
+
+Out-of-plane shear is not in this check. It needs its own, with the rules of [PP-01](#pp-01).
+
+**Design.** `ReinforcementVerificationProcess` shares the section solver with PP-01. A `LoadCombinationEnvelope` tool
+takes the results of unit cases, forms combinations in memory, and keeps for each element the worst value, its
+combination and its facet. Do not combine maxima of separate components: `N`, `M` and shear must belong to the same
+combination.
+
+**Steps**
+
+1. Interaction curve for a rectangular section. *Check:* pure tension, balanced point and pure compression by hand;
+   curve is convex for a flat-topped steel law.
+2. Margin for one point. *Check:* `C` on the curve gives 0, `C = C0` gives 1.
+3. Facets. *Check:* steel designed by PP-01 for the same load gives a margin near zero, never clearly negative.
+4. Envelope. *Check:* the same as checking each combination alone; report memory for 1e5 elements and 500
+   combinations.
+5. Beam and column sections with biaxial bending, by the fibre section of [EL-01](#el-01).
+
+**Validation.** Closed loop with PP-01 (step 3) on the plates of that item.
+
+<a id="en-03"></a>
+### EN-03 · Slope stability by limit equilibrium
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | Geo | High | M | 2 | none | none | [EN-04](#en-04) |
+
+**Why.** Slope checks in practice use slices, which take seconds. Geo has strength reduction only. With both in one
+tool the engineer can compare them on the same mesh and pore pressure.
+
+**Origin.** [Bishop 1955](#ref-bishop1955), [Spencer 1967](#ref-spencer1967), [Morgenstern & Price
+1965](#ref-morgensternprice1965); compact algorithm [Zhu 2005](#ref-zhu2005). Code_Aster: `CALC_STAB_PENTE`
+(R7.05.02).
+
+**Kratos today.** `applications/GeoMechanicsApplication/python_scripts/apply_c_phi_reduction_process.py` reduces
+strength in a finite element run [Griffiths & Lane 1999](#ref-griffithslane1999). No limit-equilibrium method was
+found.
+
+**Formulation.** Slices of width `b`, base angle `a`, base length `l = b / cos a`, weight `W`, pore pressure `u`,
+horizontal seismic force `k W` at height `e` below the centre of the circle:
+
+```text
+Ordinary (Fellenius):  F = sum[ c l + ( W cos a - k W sin a - u l ) tan(phi) ] / sum[ W sin a + k W e / R ]
+Bishop, circle:        F = sum[ ( c b + ( W - u b ) tan(phi) ) / m_a ] / sum[ W sin a + k W e / R ]
+                       m_a = cos a + sin a tan(phi) / F            fixed-point iteration, 5 to 10 passes
+Morgenstern-Price:     force between slices  X = l_0 f(x) E;   find F and l_0 so that forces and moments both balance
+                       f = 1 is Spencer's method
+critical k_c:          set F = 1 and solve for k; explicit for Bishop
+```
+
+Reject a trial surface if `m_a` falls below about 0.2 in any slice.
+
+*Search.* Circles: scan entry point, exit point and radius, then refine around the lowest values. General surfaces:
+vary the points of a polyline by a global optimiser from SciPy, starting from the best circle.
+
+*Unsaturated soil.* Add `pc tan(phi_b)`, or `pc S_e tan(phi)` with the effective saturation of the retention law.
+
+**Design.** `SlopeLimitEquilibrium` in Geo python scripts. It needs only the outline and layers, or takes them from
+the mesh: weight by cutting elements into slices, strength from the element at the base, pore pressure by
+interpolation from a seepage run.
+
+**Steps**
+
+1. Bishop with a given circle. *Check:* one published slice table.
+2. Search. *Check:* first two rows below.
+3. Pore pressure from a ratio, a water table and a field. *Check:* the three agree for hydrostatic water.
+4. Spencer and Morgenstern-Price. *Check:* equal to Bishop on a circle within 1 %; row three.
+5. Seismic coefficient and direct `k_c`. *Check:* running with `k = k_c` returns `F = 1`; last row.
+6. Compare with strength reduction, and start that run from the slice result. *Check:* same `F` within 3 % on the
+   first case.
+
+**Validation**
+
+| Case | Data | Reference |
+|---|---|---|
+| Homogeneous, 1:2, height 4.5 m | weight 16 kN/m3, c 5 kPa, phi 20° | F = 1.534 |
+| Homogeneous, 36.87°, height 15 m, k = 0.025 | density 2000 kg/m3, c 35 kPa, phi 15° | F = 1.32 |
+| Undrained, 1:2, on a base of depth H, with a thin weak layer parallel to the slope | c 0.25 rho g H, strength ratio of the layer 0.2 [Griffiths & Lane 1999](#ref-griffithslane1999) | F = 0.5, plain circles overestimate |
+| Homogeneous, 1:3, height 25 m, pore pressure ratio 0.5 | density 2000 kg/m3, c 25 kPa, phi 30° [Loukidis 2003](#ref-loukidis2003) | k_c = 0.132 |
+
+A 30-line Bishop script with a coarse search, written while preparing this item, gave 1.542 and 1.329 for the first
+two and `k_c` = 0.127 for the last. The reference for the last comes from finite elements, so a gap of a few percent
+with circles is expected. Code_Aster tests: `ssnp006a`, `ssnp007a`, `ssnp010a`, `ssnp011a`; `ssnp008a` and `ssnp009a`
+for suction.
+
+**Risks.** Slices ignore how stress builds up. A search can stop at a local minimum: always plot `F` over the scanned
+range.
+
+<a id="en-04"></a>
+### EN-04 · Sliding displacement and liquefaction ratio
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | Geo | Medium | S | 2 | [EN-01](#en-01), [EN-03](#en-03) | [CL-14](#cl-14), [DY-04](#dy-04) | none |
+
+**Why.** After an earthquake run two questions remain: how far did the slope move, and where did the soil liquefy.
+
+**Origin.** [Newmark 1965](#ref-newmark1965). Code_Aster: `POST_NEWMARK`, `POST_LIQUEFACTION` (U4.84.45, U4.84.44);
+tests `sslp119a`, `sdlp200a`, `zzzz402a`, `zzzz403a`.
+
+**Kratos today.** Nothing found.
+
+**Formulation**
+
+```text
+mean acceleration of the sliding mass:   a_m(t) = ( force across the slip line ) / mass         see EN-01
+yield acceleration:                      a_y = k_c g   from EN-03, or from the regression of F(t) against a_m(t)
+block:     dv/dt = a_m - a_y  while sliding,   v >= 0;    D = integral v dt
+factor:    F(t) = sum ( c + s_n' tan(phi) ) dL / sum t_s dL         stress on the slip line: static plus dynamic
+liquefaction ratio:   r_u = ( p - p_ref ) / s_v',ref     or with the mean effective stress;   warn above 0.8
+```
+
+The block may move down the slope only. Run both signs of the record and keep the larger displacement.
+
+**Design.** Two processes in Geo. The slip line comes from EN-03 or from the user. Integrate the element stresses
+along the line, not nodal averages.
+
+**Steps**
+
+1. Block integration on a signal. *Check:* rectangular pulse below; result independent of the time step below 0.005 s.
+2. Static factor on a line. *Check:* agrees with EN-03 for the same circle within a few percent.
+3. Mean acceleration of the mass. *Check:* rigid slope: equal to the base motion.
+4. Ratio `r_u`. *Check:* undrained cyclic column of [CL-14](#cl-14); time history and maximum both saved.
+
+**Validation.** Pulse of `A` = 3, `T` = 0.5, `a_y` = 1: `D = (A - a_y) A T^2 / (2 a_y)` = 0.75. Homogeneous embankment
+of `sslp119a`: factor 1.82.
+
+**Risks.** The sliding block assumes that the strength is constant. With liquefaction or softening the result is not
+safe; use a full nonlinear run.
+
+<a id="en-05"></a>
+### EN-05 · Seismic fragility curves
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | SMA | Medium | S | 2 | [DY-03](#dy-03) | none | none |
+
+**Why.** Seismic risk studies need the probability of failure as a function of shaking, not one result.
+
+**Origin.** [Zentner 2010](#ref-zentner2010), [Baker 2015](#ref-baker2015). Code_Aster: `POST_DYNA_ALEA` (U2.08.05),
+test `zzzz233a`.
+
+**Kratos today.** Nothing found.
+
+**Formulation.** `a_i`: intensity of run `i`, `x_i`: 1 if it fails, `Y_i`: response, `Y_s`: limit:
+
+```text
+P_f(a) = Phi( ln(a / A_m) / b )
+likelihood:  max over (A_m, b) of  sum_i [ x_i ln P_f(a_i) + (1 - x_i) ln(1 - P_f(a_i)) ]
+regression:  ln Y = ln B + c ln a + error of standard deviation s;     A_m = (Y_s / B)^(1/c),   b = s / c
+confidence:  bootstrap: resample runs, fit again, take 5 % and 95 % curves
+```
+
+**Design.** `FragilityCurve` in python: input is a table of runs. A driver starts the runs with motions from
+[DY-03](#dy-03) and random material values, in parallel.
+
+**Steps**
+
+1. Likelihood fit with optimiser in `ln A_m`, `ln b`. *Check:* below; no failure or all failures gives a clear
+   message, not a number.
+2. Regression. *Check:* the same `A_m` as the likelihood on synthetic data.
+3. Bootstrap. *Check:* the band contains the true curve in about 90 % of repeated trials.
+4. Driver with restart after failed runs. *Check:* a run that did not converge is flagged; the user states whether it
+   counts as failure.
+
+**Validation.** Draw 200 runs from `A_m` = 0.68, `b` = 0.25 and recover both within the bootstrap band.
+
+<a id="en-06"></a>
+### EN-06 · Seismic pressure on liquid tanks
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | SMA | Medium | S | 2 | none | [FND-13](#fnd-13), [DY-09](#dy-09) | none |
+
+**Why.** Seismic design of tanks uses pressure formulas. Applying them by hand to a shell model is slow and
+error-prone.
+
+**Origin.** EN 1998-4, [Haroun & Housner 1981](#ref-harounhousner1981). Code_Aster: `DEFI_PRES_EC8` (U4.63.03).
+
+**Kratos today.** `applications/DamApplication/custom_processes/dam_westergaard_condition_load_process.hpp` for dams.
+Nothing for tanks.
+
+**Formulation.** Radius `R`, liquid height `H`, `z` from the bottom, `th` from the direction of shaking:
+
+```text
+rigid impulsive:   p_ir = c0(z) rho H A_h cos(th)
+   c0 = (8/pi^2) sum_n (-1)^n / (2n+1)^2  [ I1(x_n) / I1'(x_n) ] cos( (2n+1) pi z / (2H) ),    x_n = (2n+1) (pi/2) R/H
+convective:        p_c = 0.837 rho R [ cosh(1.841 z/R) / cosh(1.841 H/R) ] cos(th) S_a(f_c, 0.5 %)
+flexible impulsive: same mass times ( S_a(f_i) - A_h ), with the shape of the first shell mode
+vertical:          p_v = rho (H - z) A_v   and a flexible part
+total:             p = p_hydro + sign(cos th) sqrt( (p_ir + p_if)^2 + p_c^2 ) +- 0.4 (p_vr + p_vf)
+bottom:            replace I1(x_n) by I1(x_n r/R), and multiply p_c by J1(1.841 r/R) / J1(1.841)
+```
+
+Use scaled Bessel functions, since `I1` overflows for large arguments.
+
+**Design.** `TankSeismicPressureProcess` in SMA: sets `POSITIVE_FACE_PRESSURE` on the wet faces and writes the parts
+in a table. The free-surface wave height is reported.
+
+**Steps**
+
+1. Rigid impulsive and convective. *Check:* integrate over the wall for the mass ratios below.
+2. Flexible impulsive, with frequency from input or from [FND-13](#fnd-13). *Check:* zero for a rigid shell.
+3. Vertical and combination. *Check:* symmetric fields; both signs written.
+4. Bottom plate. *Check:* continuous with the wall at `r = R`.
+5. Compare with [DY-09](#dy-09). *Check:* base shear and overturning moment for a rigid tank.
+
+**Validation.** `c0(0)` = 0.0500 for `R/H` = 0.05, where the whole mass moves with the wall. Impulsive mass over total
+mass: 0.300, 0.548 and 0.763 for `H/R` = 0.5, 1 and 2, as tabulated in EN 1998-4. First convective mass for the same
+ratios: 0.660, 0.432, 0.227.
+
+**Risks.** The formulas hold for anchored tanks with a flat bottom. Uplift needs [CT-01](#ct-01).
+
+<a id="en-07"></a>
+### EN-07 · Stress linearisation, stress range and fatigue usage
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | SMA | Medium | M | 2 | none | [FR-09](#fr-09) | [EN-08](#en-08) |
+
+**Why.** Pressure vessel codes do not use the peak stress directly. They split it into membrane, bending and peak
+parts along a line through the wall, and count fatigue on stress ranges.
+
+**Origin.** ASME III NB-3200 and RCC-M B3200 rules. Code_Aster: `POST_RCCM` (R7.04.03), test `rccm01a`.
+
+**Kratos today.** `kratos/python_scripts/line_output_process.py` samples results on a line. Its check of `entity_type`
+rejects `"condition"`, although the message allows it. No linearisation.
+
+**Formulation.** Line of length `l` through the wall, coordinate `s`. Work on tensor components, then form the Tresca
+norm:
+
+```text
+membrane:  s_m = (1/l) integral s_ij ds            bending: s_b = (6/l^2) integral (s - l/2) s_ij ds
+linear part at the two faces:  s_m -+ s_b
+primary:   |s_m| <= S_m,     |s_m -+ s_b| <= 1.5 S_m
+range:     S_n = max over t1, t2 of | s_lin(t1) - s_lin(t2) | <= 3 S_m,        S_p: same with the total stress
+fatigue:   S_alt = (1/2) (E_c / E) K_e(S_n) S_p,    usage U = sum n_k / N(S_alt,k) <= 1
+K_e = 1 for S_n <= 3 S_m;   1 + (1-n)/(n(m-1)) (S_n/(3 S_m) - 1) up to 3 m S_m;   1/n above
+```
+
+*Combining events.* The worst range is often between two different events. Build the table of `S_alt` for all pairs
+(p, q), take the pair with the highest usage, remove `min(n_p, n_q)` cycles from both, and repeat until no cycles are
+left.
+
+**Design.** `StressLinearization` (function on arrays), `StressCategorizationProcess` (lines, load categories,
+limits), `FatigueUsageCalculator`. The user declares which load cases are primary; no tool can decide that.
+Interpolate element stresses to the line inside one material only, never across an interface.
+
+**Steps**
+
+1. Linearisation. *Check:* below; a linear field is returned unchanged.
+2. Limits and report per line. *Check:* cylinder under pressure by hand.
+3. Ranges with principal directions that turn. *Check:* rotating stress state: components are subtracted before the
+   norm.
+4. Pairing of events and usage. *Check:* two events by hand; order of input does not matter.
+5. Fatigue curve input with log interpolation, and correction for modulus. *Check:* points of the curve are returned
+   exactly.
+6. Thermal ratchet limit as a report line.
+
+**Validation.** Thick cylinder `a` = 1, `b` = 2, inner pressure 1: hoop stress 1.6667 at the bore, membrane `p a /
+(b - a)` = 1.0, linear part at the bore 1.4548.
+
+**Risks.** The place and direction of the line change the result near corners. Report the lines with the result.
+
+<a id="en-08"></a>
+### EN-08 · Piping checks with stress indices and moment relaxation
+
+| Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
+|---|---|---|---|---|---|---|---|
+| TODO | SMA | Medium | M | 3 | [EN-07](#en-07) | [DY-01](#dy-01), [EL-10](#el-10), [EL-01](#el-01) | none |
+
+**Why.** Piping is checked with beam models and stress indices for elbows and tees. Elastic seismic moments can be
+reduced where yielding relaxes them, which avoids needless supports.
+
+**Origin.** ASME III NB-3650, RCC-M B3600, RCC-MRx RB 3650. Code_Aster: `POST_RCCM` and `POST_ROCHE` (R7.10.04,
+U4.84.46); tests `sdll154a`, `sdll155a`, `sdll156a`.
+
+**Kratos today.** Nothing found. Beam elements give the moments; elbow flexibility comes with [EL-10](#el-10), or as a
+factor on the bending stiffness.
+
+**Formulation**
+
+```text
+indices:    B1 p D/(2 t) + B2 (D / 2I) M <= k S_m,     S_n = C1 p D/(2 t) + C2 (D / 2I) M + thermal terms <= 3 S_m
+elbow:      B2 = max( 1.30 / f^(2/3), 1 ),    f = t R_c / r_m^2,    r_m = (D - t)/2
+
+Relaxation of moments caused by imposed displacement (and the dynamic part of seismic inertia):
+s_ref^2 = ( 0.79 B2 M_b / Z )^2 + ( 0.87 M_t / Z )^2             M_b: resultant bending,  M_t: torsion
+local ratio     t = ( s_ref / E ) / e_p(s_ref),       e_p = K (s/E)^(1/n)
+line ratio      T = integral s_ref^2 A ds / integral ( s_ref^2 A / t ) ds            between two fixed points
+spring factor   r = max( T/t - 1, 0 ),   take the largest on the line
+true stress s   where the tensile curve meets the line of slope -E/r through ( e(s_P) + s_ref/E,  s_P + s_ref )
+reduction       g = ( s - s_P ) / s_ref,    M_reduced = g M                     s_P: stress from pressure
+```
+
+With `r = 0` the strain is imposed and the reduction is largest. With `r` infinite the load is a force and `g = 1`.
+
+**Design.** `PipingCheck` tool in SMA. Input: line geometry with bends, tees and reducers, material curves, and
+moments by load category from beam results. It uses the event pairing of EN-07. Tables of indices for tees and
+reducers are user input; the elbow formula above is included.
+
+**Steps**
+
+1. Index equations. *Check:* straight pipe and elbow by hand.
+2. Moment ranges per event, with sign-free seismic ranges. *Check:* signs that give the largest range are found.
+3. Spring factor. *Check:* uniform bending on a straight line gives `T = t` and `r = 0`; one highly loaded section
+   gives a large `r` there.
+4. Reduction. *Check:* `g <= 1`; `g = 1` in the elastic range; two limits of `r`.
+5. Verify the method. *Check:* against nonlinear pipe runs with [EL-01](#el-01) sections; the reduced elastic result
+   must stay on the safe side.
+
+**Validation.** Elbow of diameter 219.1 mm, wall 8.18 mm, bend radius 305 mm: `f` = 0.2243, `B2` = 3.521.
+
+**Risks.** The reduction rules are code-specific and changed in recent editions. State the edition, and keep the
+reduction off by default.
+
 <a id="left-out"></a>
 ## 8. Considered and left out
 
@@ -4152,6 +5908,7 @@ parameters that the data cannot determine.
 - Dual mortar contact with augmented Lagrangian, penalty and constraint forms, self-contact, adaptive penalty.
 - Reduced models by projection with empirical cubature.
 - In Geo: excavation, K0 procedure, strength reduction, seepage, retention laws.
+- Four-node thick shell with assumed shear (`mitc_thick_shell_element_3D4N.hpp`).
 - In Dam: heat of hydration, joint grouting temperature, added mass.
 - Staged analysis, initial state input, follower-load stiffness, output at integration points.
 
@@ -4161,9 +5918,14 @@ parameters that the data cannot determine.
 |---|---|
 | Fluid-elastic coupling correlations for tube bundles | Based on proprietary or narrow test data |
 | Boundary element code for layered soil | Large separate project; tables can be read ([DY-15](#dy-15)) |
-| Homogenisation command macros | `rve_analysis.py` in SMA already covers the need |
-| CJS, LETK, LKR, Laigle rock laws | Few users outside their authors' organisations; reachable through [FND-11](#fnd-11) |
-| Discrete reinforcement bond law with corrosion | Add to [EL-05](#el-05) if a user needs it |
+| CJS, LETK, LKR, Laigle and NLH_CSRM rock laws | Few users outside their authors' organisations; reachable through [FND-11](#fnd-11) |
+| Law for irradiated pressure-vessel steel (`VISC_ISOT_PLAS`, R5.03.38) | Fitted to one steel grade; reachable through [FND-11](#fnd-11) |
+| Moment-rotation law for bolted angles (`ASSE_CORN`) | One product type; a tabulated spring of [EL-07](#el-07) does the same |
+| Solids with one integration point and a second-gradient-type stabilisation | [EL-03](#el-03) and [EL-04](#el-04) cover the same need |
+| Older two-phase scheme with finite volumes (R7.01.34) | Better served by the choice of unknowns in [TH-03](#th-03) |
+| Closed-form crack formulas of RSE-M | Code-specific tables; compute `J` directly with [FR-01](#fr-01) and [FR-13](#fr-13) |
+| Parabola-rectangle concrete law in plane stress (`BETON_REGLE_PR`) | Design sections use the fibre laws of [CL-04](#cl-04) |
+| Cable over a pulley (R3.08.05) | `applications/CableNetApplication/custom_elements/sliding_cable_element_3D.hpp` covers it |
 | Own mesh generator or crack-block meshes | External tools and MMG are better |
 | Translating the Code_Aster command language | No benefit for Kratos users |
 | Older eigenvalue and nonlinear solver variants | Kratos already has equal or better ones |
@@ -4214,11 +5976,15 @@ Numerical Methods in Engineering; JMPS = Journal of the Mechanics and Physics of
 |---|---|---|
 | <a id="ref-abbasdrouethild2018"></a>Abbas & Drouet & Hild 2018 | M. Abbas, G. Drouet, P. Hild. The local average contact (LAC) method. CMAME, 2018. HAL hal-02483997. Journal volume and pages not confirmed. | checked |
 | <a id="ref-abbasernpignet2019"></a>Abbas & Ern & Pignet 2019 | M. Abbas, A. Ern, N. Pignet. A hybrid high-order method for incremental associative plasticity with small deformations / finite deformations. IJNME 120(3), 2019. arXiv 1901.04480. Check which of the two papers is meant. | checked |
-| <a id="ref-abedmeraimcombescure2009"></a>Abed & Meraim & Combescure 2009 | F. Abed-Meraim, A. Combescure. An improved assumed strain solid-shell element formulation with physical stabilization. IJNME 80, 1640-1686, 2009. | checked |
+| <a id="ref-abbosloan1995"></a>Abbo & Sloan 1995 | A. J. Abbo, S. W. Sloan. A smooth hyperbolic approximation to the Mohr-Coulomb yield criterion. Computers & Structures 54(3), 427-441, 1995. doi 10.1016/0045-7949(94)00339-5 | checked |
+| <a id="ref-abedmeraimcombescure2009"></a>Abed-Meraim & Combescure 2009 | F. Abed-Meraim, A. Combescure. An improved assumed strain solid-shell element formulation with physical stabilization. IJNME 80, 1640-1686, 2009. | checked |
 | <a id="ref-allemangbrown1982"></a>Allemang & Brown 1982 | R. J. Allemang, D. L. Brown. A correlation coefficient for modal vector analysis. Proc. 1st International Modal Analysis Conference, 1982. | unconfirmed |
 | <a id="ref-alonso1990"></a>Alonso 1990 | E. E. Alonso, A. Gens, A. Josa. A constitutive model for partially saturated soils. Géotechnique 40(3), 405-430, 1990. | checked |
 | <a id="ref-amestoy2015"></a>Amestoy 2015 | P. Amestoy et al. Improving multifrontal methods by means of block low-rank representations. SIAM J. Sci. Comput. 37(3), 2015. | unconfirmed |
+| <a id="ref-andrieuxvare2002"></a>Andrieux & Vare 2002 | S. Andrieux, C. Varé. A 3D cracked beam model with unilateral contact. Application to rotors. Eur. J. Mech. A/Solids 21, 2002. doi 10.1016/S0997-7538(02)01225-1 | checked |
+| <a id="ref-baker2015"></a>Baker 2015 | J. W. Baker. Efficient analytical fragility function fitting using dynamic structural analysis. Earthquake Spectra 31(1), 579-599, 2015. | checked |
 | <a id="ref-bandis1983"></a>Bandis 1983 | S. C. Bandis, A. C. Lumsden, N. R. Barton. Fundamentals of rock joint deformation. Int. J. Rock Mech. Min. Sci. 20(6), 249-268, 1983. | unconfirmed |
+| <a id="ref-bank1985"></a>Bank 1985 | R. E. Bank, W. M. Coughran, W. Fichtner, E. H. Grosse, D. J. Rose, R. K. Smith. Transient simulation of silicon devices and circuits. IEEE Trans. Electron Devices 32, 1985. | unconfirmed |
 | <a id="ref-barsoum1976"></a>Barsoum 1976 | R. S. Barsoum. On the use of isoparametric finite elements in linear fracture mechanics. IJNME 10(1), 25-37, 1976. doi 10.1002/nme.1620100103 | checked |
 | <a id="ref-basuchopra2004"></a>Basu & Chopra 2004 | U. Basu, A. K. Chopra. Perfectly matched layers for transient elastodynamics of unbounded domains. IJNME 59(8), 1039-1074, 2004. doi 10.1002/nme.896. An erratum exists: IJNME 61(1), 156-157. | checked |
 | <a id="ref-bathe2005"></a>Bathe 2005 | K.-J. Bathe, M. M. I. Baig. On a composite implicit time integration procedure for nonlinear dynamics. Computers & Structures 83, 2513-2524, 2005. | unconfirmed |
@@ -4230,6 +5996,7 @@ Numerical Methods in Engineering; JMPS = Journal of the Mechanics and Physics of
 | <a id="ref-beremin1983"></a>Beremin 1983 | F. M. Beremin. A local criterion for cleavage fracture of a nuclear pressure vessel steel. Metall. Trans. A 14, 2277-2287, 1983. | checked |
 | <a id="ref-berveillerzaoui1979"></a>Berveiller & Zaoui 1979 | M. Berveiller, A. Zaoui. An extension of the self-consistent scheme to plastically-flowing polycrystals. JMPS 26, 325-344, 1979. | checked |
 | <a id="ref-bielak2003"></a>Bielak 2003 | J. Bielak, K. Loukakis, Y. Hisada, C. Yoshimura. Domain reduction method for three-dimensional earthquake modeling in localized regions, Part I: Theory. Bull. Seism. Soc. Am. 93, 2003. Pages 817-824 not confirmed. | checked |
+| <a id="ref-bishop1955"></a>Bishop 1955 | A. W. Bishop. The use of the slip circle in the stability analysis of slopes. Géotechnique 5, 7-17, 1955. | unconfirmed |
 | <a id="ref-bookersavvidou1985"></a>Booker & Savvidou 1985 | J. R. Booker, C. Savvidou. Consolidation around a point heat source. Int. J. Numer. Anal. Methods Geomech. 9, 173-184, 1985. | unconfirmed |
 | <a id="ref-boore2003"></a>Boore 2003 | D. M. Boore. Simulation of ground motion using the stochastic method. Pure and Applied Geophysics 160, 635-676, 2003. | unconfirmed |
 | <a id="ref-bordet2005"></a>Bordet 2005 | S. R. Bordet, A. D. Karstensen, D. M. Knowles, C. S. Wiesner. A new statistical local criterion for cleavage fracture in steel. Eng. Fract. Mech. 72, 435-474, 2005. | unconfirmed |
@@ -4237,10 +6004,14 @@ Numerical Methods in Engineering; JMPS = Journal of the Mechanics and Physics of
 | <a id="ref-boulangerziotopoulou2015"></a>Boulanger & Ziotopoulou 2015 | R. W. Boulanger, K. Ziotopoulou. PM4Sand: a sand plasticity model for earthquake engineering applications. Report UCD/CGM-15/01, UC Davis, 2015. Look for later versions. | checked |
 | <a id="ref-bourdinfrancfortmarigo2000"></a>Bourdin & Francfort & Marigo 2000 | B. Bourdin, G. A. Francfort, J.-J. Marigo. Numerical experiments in revisited brittle fracture. JMPS 48(4), 797-826, 2000. doi 10.1016/S0022-5096(99)00028-9 | checked |
 | <a id="ref-bourgeat2009"></a>Bourgeat 2009 | A. Bourgeat, M. Jurak, F. Smaï. Two-phase, partially miscible flow and transport modeling in porous media. Computational Geosciences 13, 29-42, 2009. | unconfirmed |
+| <a id="ref-byrne1991"></a>Byrne 1991 | P. M. Byrne. A cyclic shear-volume coupling and pore pressure model for sand. 2nd Int. Conf. Recent Advances in Geotechnical Earthquake Engineering and Soil Dynamics, St. Louis, 1991. | checked |
 | <a id="ref-caikeyes2002"></a>Cai & Keyes 2002 | X.-C. Cai, D. E. Keyes. Nonlinearly preconditioned inexact Newton algorithms. SIAM J. Sci. Comput. 24(1), 183-200, 2002. | unconfirmed |
+| <a id="ref-caillerie1984"></a>Caillerie 1984 | D. Caillerie. Thin elastic and periodic plates. Math. Meth. Appl. Sci. 6(1), 159-191, 1984. doi 10.1002/mma.1670060112 | checked |
 | <a id="ref-camanho2003"></a>Camanho 2003 | P. P. Camanho, C. G. Dávila, M. F. de Moura. Numerical simulation of mixed-mode progressive delamination in composite materials. J. Composite Materials 37, 1415-1438, 2003. | unconfirmed |
 | <a id="ref-capramaury1978"></a>Capra & Maury 1978 | A. Capra, J.-F. Maury. Calcul automatique du ferraillage optimal des plaques et coques en béton armé. Annales de l'ITBTP 367, December 1978. | checked |
 | <a id="ref-chaboche2008"></a>Chaboche 2008 | J.-L. Chaboche. A review of some plasticity and viscoplasticity constitutive theories. Int. J. Plasticity 24, 1642-1693, 2008. doi 10.1016/j.ijplas.2008.03.009 | checked |
+| <a id="ref-chambon2001"></a>Chambon 2001 | R. Chambon, D. Caillerie, T. Matsuchima. Plastic continuum with microstructure, local second gradient theories for geomaterials. Int. J. Solids Struct. 38, 2001. | unconfirmed |
+| <a id="ref-chouly2015"></a>Chouly 2015 | F. Chouly, P. Hild, Y. Renard. Symmetric and non-symmetric variants of Nitsche's method for contact problems in elasticity: theory and numerical experiments. Math. Comp. 84(293), 1089-1112, 2015. doi 10.1090/S0025-5718-2014-02913-X | checked |
 | <a id="ref-chunghulbert1993"></a>Chung & Hulbert 1993 | J. Chung, G. M. Hulbert. A time integration algorithm for structural dynamics with improved numerical dissipation: the generalized-alpha method. J. Appl. Mech. 60, 371-375, 1993. | unconfirmed |
 | <a id="ref-clausen2008"></a>Clausen 2008 | J. Clausen, L. Damkilde. An exact implementation of the Hoek-Brown criterion for elasto-plastic finite element calculations. Int. J. Rock Mech. Min. Sci. 45(6), 831-847, 2008. doi 10.1016/j.ijrmms.2007.10.004 | checked |
 | <a id="ref-cochelinvergez2009"></a>Cochelin & Vergez 2009 | B. Cochelin, C. Vergez. A high order purely frequency-based harmonic balance formulation for continuation of periodic solutions. J. Sound Vib. 324, 243-262, 2009. arXiv 0808.3839 | checked |
@@ -4251,8 +6022,11 @@ Numerical Methods in Engineering; JMPS = Journal of the Mechanics and Physics of
 | <a id="ref-dafaliasmanzari2004"></a>Dafalias & Manzari 2004 | Y. F. Dafalias, M. T. Manzari. Simple plasticity sand model accounting for fabric change effects. J. Eng. Mech. 130(6), 622, 2004. doi 10.1061/(ASCE)0733-9399(2004)130:6(622) | checked |
 | <a id="ref-dangvan1999"></a>Dang Van 1999 | K. Dang Van. Introduction to fatigue analysis in mechanical design by the multiscale approach. In: High-Cycle Metal Fatigue, CISM Courses 392, Springer, 1999. | unconfirmed |
 | <a id="ref-deborst1991"></a>de Borst 1991 | R. de Borst. The zero-normal-stress condition in plane-stress and shell elastoplasticity. Commun. Appl. Numer. Methods 7, 29-33, 1991. | unconfirmed |
+| <a id="ref-debuhansudret2000"></a>de Buhan & Sudret 2000 | P. de Buhan, B. Sudret. Micropolar multiphase model for materials reinforced by linear inclusions. Eur. J. Mech. A/Solids 19, 669-687, 2000. | checked |
+| <a id="ref-deraemaeker2002"></a>Deraemaeker 2002 | A. Deraemaeker, P. Ladevèze, P. Leconte. Reduced bases for model updating in structural dynamics based on constitutive relation error. CMAME 191(21-22), 2427-2444, 2002. doi 10.1016/S0045-7825(01)00421-2 | checked |
 | <a id="ref-derkiureghian1981"></a>Der Kiureghian 1981 | A. Der Kiureghian. A response spectrum method for random vibration analysis of MDF systems. Earthquake Eng. Struct. Dyn. 9, 419-435, 1981. doi 10.1002/eqe.4290090503 | checked |
 | <a id="ref-destuynder1983"></a>Destuynder 1983 | P. Destuynder, M. Djaoua, S. Lescure. Quelques remarques sur la mécanique de la rupture élastique. J. de Mécanique Théorique et Appliquée 2, 113-135, 1983. | unconfirmed |
+| <a id="ref-dia2020"></a>Dia 2020 | M. Dia, N. Hamila, M. Abbas, A. Gravouil. A nine nodes solid-shell finite element with enhanced pinching stress. Computational Mechanics, 2020. doi 10.1007/s00466-020-01825-1 | checked |
 | <a id="ref-dipietroern2015"></a>Di Pietro & Ern 2015 | D. A. Di Pietro, A. Ern. A hybrid high-order locking-free method for linear elasticity on general meshes. CMAME 283, 1-21, 2015. | unconfirmed |
 | <a id="ref-dirlik1985"></a>Dirlik 1985 | T. Dirlik. Application of computers in fatigue analysis. PhD thesis, University of Warwick, 1985. | unconfirmed |
 | <a id="ref-dolean2016"></a>Dolean 2016 | V. Dolean, M. J. Gander, W. Kheriji, F. Kwok, R. Masson. Nonlinear preconditioning: how to use a nonlinear Schwarz method to precondition Newton's method. SIAM J. Sci. Comput. 38(6), A3357-A3380, 2016. doi 10.1137/15M102887X | checked |
@@ -4261,32 +6035,43 @@ Numerical Methods in Engineering; JMPS = Journal of the Mechanics and Physics of
 | <a id="ref-erdogansih1963"></a>Erdogan & Sih 1963 | F. Erdogan, G. C. Sih. On the crack extension in plates under plane loading and transverse shear. J. Basic Eng. 85, 519-525, 1963. | unconfirmed |
 | <a id="ref-fatemisocie1988"></a>Fatemi & Socie 1988 | A. Fatemi, D. F. Socie. A critical plane approach to multiaxial fatigue damage including out-of-phase loading. Fatigue Fract. Eng. Mater. Struct. 11(3), 149-165, 1988. | checked |
 | <a id="ref-feng1995"></a>Feng 1995 | Y. T. Feng, D. Peric, D. R. J. Owen. Determination of travel directions in path-following methods. Mathematical and Computer Modelling 21, 43-59, 1995. | unconfirmed |
+| <a id="ref-fernandes2008"></a>Fernandes 2008 | R. Fernandes, C. Chavant, R. Chambon. A simplified second gradient model for dilatant materials: theory and numerical implementation. Int. J. Solids Struct. 45(20), 5289-5307, 2008. doi 10.1016/j.ijsolstr.2008.05.032 | checked |
 | <a id="ref-filippou1983"></a>Filippou 1983 | F. C. Filippou, E. P. Popov, V. V. Bertero. Effects of bond deterioration on hysteretic behavior of reinforced concrete joints. Report UCB/EERC-83/19, Berkeley, 1983. | checked |
 | <a id="ref-friaa1979"></a>Friaa 1979 | A. Friaâ. La loi de Norton-Hoff généralisée en plasticité et viscoplasticité. Doctoral thesis, Université Paris VI, 1979. | unconfirmed |
 | <a id="ref-gasparinivanmarcke1976"></a>Gasparini & Vanmarcke 1976 | D. A. Gasparini, E. H. Vanmarcke. Simulated earthquake motions compatible with prescribed response spectra. MIT report R76-4, 1976. | unconfirmed |
+| <a id="ref-grange2009"></a>Grange 2009 | S. Grange, P. Kotronis, J. Mazars. A macro-element to simulate 3D soil-structure interaction considering plasticity and uplift. Int. J. Solids Struct. 46, 3651, 2009. | unconfirmed |
 | <a id="ref-granger1995"></a>Granger 1995 | L. Granger. Comportement différé du béton dans les enceintes de centrales nucléaires. Doctoral thesis, ENPC, 1995. | unconfirmed |
 | <a id="ref-grassljirasek2006"></a>Grassl & Jirasek 2006 | P. Grassl, M. Jirásek. Damage-plastic model for concrete failure. Int. J. Solids Struct. 43, 7166-7196, 2006. | checked |
 | <a id="ref-gravouilmoes2002"></a>Gravouil & Moes 2002 | A. Gravouil, N. Moës, T. Belytschko. Non-planar 3D crack growth by the extended finite element and level sets, Parts I and II. IJNME 53, 2549-2568 and 2569-2586, 2002. | checked |
+| <a id="ref-griffithslane1999"></a>Griffiths & Lane 1999 | D. V. Griffiths, P. A. Lane. Slope stability analysis by finite elements. Géotechnique 49(3), 387-403, 1999. doi 10.1680/geot.1999.49.3.387 | checked |
 | <a id="ref-gupta1990"></a>Gupta 1990 | A. K. Gupta. Response Spectrum Method in Seismic Analysis and Design of Structures. Blackwell, 1990. | unconfirmed |
 | <a id="ref-gurson1977"></a>Gurson 1977 | A. L. Gurson. Continuum theory of ductile rupture by void nucleation and growth, Part I. J. Eng. Mater. Technol. 99, 2-15, 1977. | unconfirmed |
 | <a id="ref-gutierrez2004"></a>Gutierrez 2004 | M. A. Gutiérrez. Energy release control for numerical simulations of failure in quasi-brittle solids. Commun. Numer. Methods Eng. 20, 19-29, 2004. | unconfirmed |
+| <a id="ref-harounhousner1981"></a>Haroun & Housner 1981 | M. A. Haroun, G. W. Housner. Seismic design of liquid storage tanks. J. Technical Councils ASCE 107(1), 191-207, 1981. Sources differ on the pages. | checked |
 | <a id="ref-hayhurst1972"></a>Hayhurst 1972 | D. R. Hayhurst. Creep rupture under multi-axial states of stress. JMPS 20, 381-390, 1972. | unconfirmed |
+| <a id="ref-hill1978"></a>Hill 1978 | R. Hill. Aspects of invariance in solid mechanics. Advances in Applied Mechanics 18, 1-75, 1978. doi 10.1016/S0065-2156(08)70264-3 | checked |
 | <a id="ref-hillerborg1976"></a>Hillerborg 1976 | A. Hillerborg, M. Modéer, P.-E. Petersson. Analysis of crack formation and crack growth in concrete by means of fracture mechanics and finite elements. Cement and Concrete Research 6(6), 773-782, 1976. doi 10.1016/0008-8846(76)90007-7 | checked |
 | <a id="ref-hoek2002"></a>Hoek 2002 | E. Hoek, C. Carranza-Torres, B. Corkum. Hoek-Brown failure criterion, 2002 edition. Proc. NARMS-TAC Conference, Toronto, 1, 267-273, 2002. | checked |
 | <a id="ref-hujeux1985"></a>Hujeux 1985 | J.-C. Hujeux. Une loi de comportement pour le chargement cyclique des sols. In: Génie Parasismique, Presses ENPC, 1985. See also Aubry, Hujeux, Lassoudière, Meimon, 1982. | unconfirmed |
+| <a id="ref-igusaderkiureghian1985"></a>Igusa & Der Kiureghian 1985 | T. Igusa, A. Der Kiureghian. Generation of floor response spectra including oscillator-structure interaction. Earthquake Eng. Struct. Dyn. 13(5), 661-676, 1985. doi 10.1002/eqe.4290130508 | checked |
 | <a id="ref-iwan1967"></a>Iwan 1967 | W. D. Iwan. On a class of models for the yielding behavior of continuous and composite systems. J. Appl. Mech. 34, 612-617, 1967. | unconfirmed |
+| <a id="ref-kichenin1996"></a>Kichenin 1996 | J. Kichenin, K. Dang Van, K. Boytard. Finite-element simulation of a new two-dissipative mechanisms model for bulk medium-density polyethylene. J. Mater. Sci. 31, 1653-1661, 1996. doi 10.1007/BF00357878 | checked |
 | <a id="ref-koistinenmarburger1959"></a>Koistinen & Marburger 1959 | D. P. Koistinen, R. E. Marburger. A general equation prescribing the extent of the austenite-martensite transformation in pure iron-carbon alloys and plain carbon steels. Acta Metallurgica 7, 59-60, 1959. | unconfirmed |
 | <a id="ref-kowalewski1994"></a>Kowalewski 1994 | Z. L. Kowalewski, D. R. Hayhurst, B. F. Dyson. Mechanisms-based creep constitutive equations for an aluminium alloy. J. Strain Analysis 29, 309-316, 1994. | unconfirmed |
 | <a id="ref-krenk2006"></a>Krenk 2006 | S. Krenk. Energy conservation in Newmark based time integration algorithms. CMAME, 2006. doi 10.1016/j.cma.2005.12.001 | checked |
 | <a id="ref-larive1998"></a>Larive 1998 | C. Larive. Apports combinés de l'expérimentation et de la modélisation à la compréhension de l'alcali-réaction et de ses effets mécaniques. Report OA 28, LCPC, 1998. | unconfirmed |
+| <a id="ref-lebeesab2012"></a>Lebee & Sab 2012 | A. Lebée, K. Sab. Homogenization of thick periodic plates: application of the Bending-Gradient plate theory to a folded core sandwich panel. Int. J. Solids Struct. 49(19-20), 2778-2792, 2012. | checked |
 | <a id="ref-leblond1989"></a>Leblond 1989 | J.-B. Leblond, J. Devaux, J.-C. Devaux. Mathematical modelling of transformation plasticity in steels, I: case of ideal-plastic phases. Int. J. Plasticity 5, 1989. Pages not confirmed. | checked |
 | <a id="ref-leblonddevaux1984"></a>Leblond & Devaux 1984 | J.-B. Leblond, J. Devaux. A new kinetic model for anisothermal metallurgical transformations in steels including effect of austenite grain size. Acta Metallurgica 32, 137-146, 1984. | checked |
 | <a id="ref-leefenves1998"></a>Lee & Fenves 1998 | J. Lee, G. L. Fenves. Plastic-damage model for cyclic loading of concrete structures. J. Eng. Mech. 124, 892-900, 1998. | checked |
+| <a id="ref-lei2000"></a>Lei 2000 | Y. Lei, N. P. O'Dowd, G. A. Webster. Fracture mechanics analysis of a crack in a residual stress field. Int. J. Fracture 106(3), 195-216, 2000. doi 10.1023/A:1026574400858 | checked |
 | <a id="ref-lemaitrechaboche1990"></a>Lemaitre & Chaboche 1990 | J. Lemaitre, J.-L. Chaboche. Mechanics of Solid Materials. Cambridge University Press, 1990. | unconfirmed |
 | <a id="ref-lorentz2008"></a>Lorentz 2008 | E. Lorentz. A mixed interface finite element for cohesive zone models. CMAME 198, 302-317, 2008. doi 10.1016/j.cma.2008.08.006 | checked |
 | <a id="ref-lorentz2017"></a>Lorentz 2017 | E. Lorentz. A nonlocal damage model for plain concrete consistent with cohesive fracture. Int. J. Fracture 207, 123-159, 2017. doi 10.1007/s10704-017-0225-z | checked |
 | <a id="ref-lorentzbadel2004"></a>Lorentz & Badel 2004 | E. Lorentz, P. Badel. A new path-following constraint for strain-softening finite element simulations. IJNME, 2004. doi 10.1002/nme.971 | checked |
 | <a id="ref-lorentzgodard2011"></a>Lorentz & Godard 2011 | E. Lorentz, V. Godard. Gradient damage models: toward full-scale computations. CMAME 200, 1927-1944, 2011. doi 10.1016/j.cma.2010.06.025 | checked |
+| <a id="ref-loukidis2003"></a>Loukidis 2003 | D. Loukidis, P. Bandini, R. Salgado. Stability of seismically loaded slopes using limit analysis. Géotechnique 53(5), 463-479, 2003. doi 10.1680/geot.53.5.463.37509 | checked |
+| <a id="ref-lubich1988"></a>Lubich 1988 | C. Lubich. Convolution quadrature and discretized operational calculus, I. Numer. Math. 52, 129-145, 1988. doi 10.1007/BF01398686 | checked |
 | <a id="ref-lubliner1989"></a>Lubliner 1989 | J. Lubliner, J. Oliver, S. Oller, E. Oñate. A plastic-damage model for concrete. Int. J. Solids Struct. 25, 299-326, 1989. Authors and year seen in a search result; volume and pages from memory. | checked |
 | <a id="ref-lucowong1986"></a>Luco & Wong 1986 | J. E. Luco, H. L. Wong. Response of a rigid foundation to a spatially random ground motion. Earthquake Eng. Struct. Dyn. 14, 891-908, 1986. | unconfirmed |
 | <a id="ref-lysmer1969"></a>Lysmer 1969 | J. Lysmer, R. L. Kuhlemeyer. Finite dynamic model for infinite media. J. Eng. Mech. Div. ASCE 95(4), 859-877, 1969. doi 10.1061/JMCEA3.0001144 | checked |
@@ -4298,8 +6083,12 @@ Numerical Methods in Engineering; JMPS = Journal of the Mechanics and Physics of
 | <a id="ref-miehehofacker2010"></a>Miehe & Hofacker 2010 | C. Miehe, M. Hofacker, F. Welschinger. A phase field model for rate-independent crack propagation. CMAME 199(45-48), 2765-2778, 2010. doi 10.1016/j.cma.2010.04.011 | checked |
 | <a id="ref-moesdolbowbelytschko1999"></a>Moes & Dolbow & Belytschko 1999 | N. Moës, J. Dolbow, T. Belytschko. A finite element method for crack growth without remeshing. IJNME 46, 131-150, 1999. | checked |
 | <a id="ref-morandohayon1995"></a>Morand & Ohayon 1995 | H. J.-P. Morand, R. Ohayon. Fluid Structure Interaction. Wiley, 1995. | unconfirmed |
+| <a id="ref-morgensternprice1965"></a>Morgenstern & Price 1965 | N. R. Morgenstern, V. E. Price. The analysis of the stability of general slip surfaces. Géotechnique 15, 79-93, 1965. Pages not confirmed. | checked |
 | <a id="ref-multon2006"></a>Multon 2006 | S. Multon, F. Toutlemonde. Effect of applied stresses on alkali-silica reaction-induced expansions. Cement and Concrete Research 36, 912-920, 2006. | unconfirmed |
+| <a id="ref-newmark1965"></a>Newmark 1965 | N. M. Newmark. Effects of earthquakes on dams and embankments. Géotechnique 15(2), 139-160, 1965. | checked |
+| <a id="ref-nietoferro2013"></a>Nieto Ferro 2013 | A. Nieto Ferro. Nonlinear dynamic soil-structure interaction in earthquake engineering. PhD thesis, École Centrale Paris, 2013. HAL tel-00944139 | checked |
 | <a id="ref-nigamjennings1969"></a>Nigam & Jennings 1969 | N. C. Nigam, P. C. Jennings. Calculation of response spectra from strong-motion earthquake records. Bull. Seism. Soc. Am. 59, 909-922, 1969. | unconfirmed |
+| <a id="ref-novamontrasio1991"></a>Nova & Montrasio 1991 | R. Nova, L. Montrasio. Settlements of shallow foundations on sand. Géotechnique 41, 243-256, 1991. | checked |
 | <a id="ref-oliver2008"></a>Oliver 2008 | J. Oliver, A. E. Huespe, J. C. Cante. An implicit/explicit integration scheme to increase computability of non-linear material and contact/friction problems. CMAME 197, 1865-1889, 2008. doi 10.1016/j.cma.2007.11.027 | checked |
 | <a id="ref-panet1995"></a>Panet 1995 | M. Panet. Le calcul des tunnels par la méthode convergence-confinement. Presses ENPC, 1995. | unconfirmed |
 | <a id="ref-park2009"></a>Park 2009 | K. Park, G. H. Paulino, J. R. Roesler. A unified potential-based cohesive model of mixed-mode fracture. JMPS 57(6), 891-908, 2009. | checked |
@@ -4307,19 +6096,25 @@ Numerical Methods in Engineering; JMPS = Journal of the Mechanics and Physics of
 | <a id="ref-ricetracey1969"></a>Rice & Tracey 1969 | J. R. Rice, D. M. Tracey. On the ductile enlargement of voids in triaxial stress fields. JMPS 17, 201-217, 1969. | unconfirmed |
 | <a id="ref-roscoeburland1968"></a>Roscoe & Burland 1968 | K. H. Roscoe, J. B. Burland. On the generalised stress-strain behaviour of wet clay. In: Engineering Plasticity, Cambridge University Press, 1968. | unconfirmed |
 | <a id="ref-rousselier1987"></a>Rousselier 1987 | G. Rousselier. Ductile fracture models and their potential in local approach of fracture. Nuclear Eng. Design 105, 97-111, 1987. | checked |
+| <a id="ref-salariknupp2000"></a>Salari & Knupp 2000 | K. Salari, P. Knupp. Code verification by the method of manufactured solutions. Report SAND2000-1444, Sandia National Laboratories, 2000. | checked |
 | <a id="ref-saoumaperotti2006"></a>Saouma & Perotti 2006 | V. Saouma, L. Perotti. Constitutive model for alkali-aggregate reactions. ACI Materials J. 103, 194-202, 2006. | unconfirmed |
 | <a id="ref-schnabel1972"></a>Schnabel 1972 | P. B. Schnabel, J. Lysmer, H. B. Seed. SHAKE: a computer program for earthquake response analysis of horizontally layered sites. Report EERC 72-12, Berkeley, 1972. | unconfirmed |
 | <a id="ref-simo1987"></a>Simo 1987 | J. C. Simo. On a fully three-dimensional finite-strain viscoelastic damage model. CMAME 60, 153-173, 1987. | unconfirmed |
 | <a id="ref-simohughes1998"></a>Simo & Hughes 1998 | J. C. Simo, T. J. R. Hughes. Computational Inelasticity. Springer, 1998. | unconfirmed |
 | <a id="ref-simotaylorpister1985"></a>Simo & Taylor & Pister 1985 | J. C. Simo, R. L. Taylor, K. S. Pister. Variational and projection methods for the volume constraint in finite deformation elasto-plasticity. CMAME 51, 177-208, 1985. | checked |
+| <a id="ref-soize2000"></a>Soize 2000 | C. Soize. A nonparametric model of random uncertainties for reduced matrix models in structural dynamics. Probabilistic Eng. Mech. 15, 277-294, 2000. HAL hal-00686293 | checked |
 | <a id="ref-spacone1996"></a>Spacone 1996 | E. Spacone, F. C. Filippou, F. F. Taucer. Fibre beam-column model for non-linear analysis of R/C frames, Parts I and II. Earthquake Eng. Struct. Dyn. 25, 711-725 and 727-742, 1996. | checked |
+| <a id="ref-spencer1967"></a>Spencer 1967 | E. Spencer. A method of analysis of the stability of embankments assuming parallel inter-slice forces. Géotechnique 17, 11-26, 1967. | unconfirmed |
 | <a id="ref-taylor2000"></a>Taylor 2000 | R. L. Taylor. A mixed-enhanced formulation for tetrahedral finite elements. IJNME 47(1-3), 205-227, 2000. | checked |
 | <a id="ref-tisseurmeerbergen2001"></a>Tisseur & Meerbergen 2001 | F. Tisseur, K. Meerbergen. The quadratic eigenvalue problem. SIAM Review 43, 235-286, 2001. | checked |
 | <a id="ref-turon2006"></a>Turon 2006 | A. Turon, P. P. Camanho, J. Costa, C. G. Dávila. A damage model for the simulation of delamination in advanced composites under variable-mode loading. Mechanics of Materials 38(11), 1072-1089, 2006. doi 10.1016/j.mechmat.2005.10.003 | checked |
 | <a id="ref-tvergaardneedleman1984"></a>Tvergaard & Needleman 1984 | V. Tvergaard, A. Needleman. Analysis of the cup-cone fracture in a round tensile bar. Acta Metallurgica 32, 157-169, 1984. | checked |
 | <a id="ref-verhoosel2009"></a>Verhoosel 2009 | C. V. Verhoosel, J. J. C. Remmers, M. A. Gutiérrez. A dissipation-based arc-length method for robust simulation of brittle and ductile failure. IJNME 77, 1290-1321, 2009. | unconfirmed |
 | <a id="ref-wilson1981"></a>Wilson 1981 | E. L. Wilson, A. Der Kiureghian, E. P. Bayo. A replacement for the SRSS method in seismic analysis. Earthquake Eng. Struct. Dyn. 9, 187-194, 1981. | checked |
+| <a id="ref-wolf1988"></a>Wolf 1988 | J. P. Wolf. Soil-Structure-Interaction Analysis in Time Domain. Prentice-Hall, 1988. | unconfirmed |
 | <a id="ref-wu2017"></a>Wu 2017 | J.-Y. Wu. A unified phase-field theory for the mechanics of damage and quasi-brittle failure. JMPS 103, 72-99, 2017. | checked |
 | <a id="ref-yau1980"></a>Yau 1980 | J. F. Yau, S. S. Wang, H. T. Corten. A mixed-mode crack analysis of isotropic solids using conservation laws of elasticity. J. Appl. Mech. 47, 335-341, 1980. The title was found by search; the journal data are from memory. A paper by nearly the same authors on anisotropic solids is in Int. J. Fracture 16, 247-259, 1980. | unconfirmed |
 | <a id="ref-yoshimura2003"></a>Yoshimura 2003 | C. Yoshimura, J. Bielak, Y. Hisada, A. Fernández. Domain reduction method for three-dimensional earthquake modeling in localized regions, Part II. Bull. Seism. Soc. Am. 93, 825-840, 2003. doi 10.1785/0120010251 | checked |
+| <a id="ref-zentner2010"></a>Zentner 2010 | I. Zentner. Numerical computation of fragility curves for NPP equipment. Nuclear Eng. Design 240, 1614-1621, 2010. doi 10.1016/j.nucengdes.2010.02.030 | checked |
 | <a id="ref-zhang2018"></a>Zhang 2018 | Y. Zhang, E. Lorentz, J. Besson. Ductile damage modelling with locking-free regularised GTN model. IJNME 113, 1871-1903, 2018. doi 10.1002/nme.5722 | checked |
+| <a id="ref-zhu2005"></a>Zhu 2005 | D. Y. Zhu, C. F. Lee, Q. H. Qian, G. R. Chen. A concise algorithm for computing the factor of safety using the Morgenstern-Price method. Canadian Geotechnical J. 42, 272-278, 2005. | unconfirmed |
