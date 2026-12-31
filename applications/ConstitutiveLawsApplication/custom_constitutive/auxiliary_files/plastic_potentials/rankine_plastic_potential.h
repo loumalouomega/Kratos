@@ -122,26 +122,16 @@ class RankinePlasticPotential
         AdvancedConstitutiveLawUtilities<VoigtSize>::CalculateJ3Invariant(rDeviator, J3);
         AdvancedConstitutiveLawUtilities<VoigtSize>::CalculateLodeAngle(J2, J3, lode_angle);
 
-        double c1, c3, c2;
-		double checker = std::abs(lode_angle * 180.0 / Globals::Pi);
-        const double sqrt_3 = std::sqrt(3.0);
+        const double checker = std::abs(lode_angle * 180.0 / Globals::Pi);
+        const double angle = lode_angle + Globals::Pi / 6.0;
 
-        if (std::abs(checker) < 29.0) { // If it is not the edge
-            const double sqrt_J2 = std::sqrt(J2);
-            const double square_sin_3_lode = std::pow(std::sin(3.0 * lode_angle), 2);
-            const double angle = lode_angle + Globals::Pi / 6.0;
-            const double dLode_dJ2 = (3.0 * sqrt_3 * J3) / (4.0 * J2 * J2 * sqrt_J2 * std::sqrt(1.0 - square_sin_3_lode));
-            const double dLode_dJ3 = -sqrt_3 / (2.0 * J2 * sqrt_J2 * std::sqrt(1.0 - square_sin_3_lode));
-            c1 = 1.0 / 3.0;
-            c2 = 2.0 * sqrt_3 / 3.0 * (std::cos(angle) / (2.0 * sqrt_J2) - 2.0 * sqrt_3 * sqrt_J2 / 3.0 * std::sin(angle) * dLode_dJ2) * 2.0 * sqrt_J2;
-            c3 = -2.0 * std::sqrt(3.0 * J2) / 3.0 * std::sin(angle) * dLode_dJ3;
-        } else { // smoothing with drucker-praguer
-            const double friction_angle = rValues.GetMaterialProperties()[FRICTION_ANGLE] * Globals::Pi / 180.0;
-            const double sin_phi = std::sin(friction_angle);
-            const double CFL = -sqrt_3 * (3.0 - sin_phi) / (3.0 * sin_phi - 3.0);
-            c1 = CFL * 2.0 * sin_phi / (sqrt_3 * (3.0 - sin_phi));
-            c2 = CFL;
-            c3 = 0.0;
+        // The largest principal stress is I1 / 3 + 2 * sqrt(J2 / 3) * cos(angle)
+        const double c1 = 1.0 / 3.0;
+        double c2 = 2.0 * std::cos(angle) / std::sqrt(3.0);
+        double c3 = 0.0;
+        if (checker < 29.0 && J2 > std::numeric_limits<double>::epsilon()) { // At the edges the lode angle is considered constant
+            c2 += 2.0 * std::sin(angle) * std::tan(3.0 * lode_angle) / std::sqrt(3.0);
+            c3 = std::sin(angle) / (J2 * std::cos(3.0 * lode_angle));
         }
         noalias(rGFlux) = c1 * first_vector + c2 * second_vector + c3 * third_vector;
     }

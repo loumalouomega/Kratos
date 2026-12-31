@@ -372,4 +372,29 @@ KRATOS_TEST_CASE_IN_SUITE(ParallelRuleOfMixturesClonePreservesPlasticDamageDissi
     KRATOS_EXPECT_DOUBLE_EQ(unchanged_source_dissipation, continued_source_dissipation);
 }
 
+/**
+* Check that the plastic strain of the Rankine plastic damage law is only in the direction of the largest principal stress
+*/
+KRATOS_TEST_CASE_IN_SUITE(AssociativePlasticDamageRankineFlow, KratosConstitutiveLawsFastSuite)
+{
+    Properties properties;
+    set_plastic_damage_properties(properties);
+    properties.SetValue(HARDENING_CURVE, 1);
+    properties.SetValue(FRACTURE_ENERGY_COMPRESSION, 50e5);
+    properties.SetValue(PLASTIC_DAMAGE_PROPORTION, 0.5);
+    properties.SetValue(TANGENT_OPERATOR_ESTIMATION, 4);
+
+    PlasticDamageTestSetup setup;
+    const auto p_law = KratosComponents<ConstitutiveLaw>::Get("AssociativePlasticDamageModel3DRankine").Clone();
+    setup.Initialize(*p_law, properties);
+    setup.CalculateAndFinalize(*p_law, properties, initial_strain);
+
+    Vector plastic_strain;
+    p_law->GetValue(PLASTIC_STRAIN_VECTOR, plastic_strain);
+    KRATOS_EXPECT_GT(plastic_strain[0], 1.0e-4);
+    for (std::size_t i = 1; i < 6; ++i) {
+        KRATOS_EXPECT_NEAR(plastic_strain[i] / plastic_strain[0], 0.0, 1.0e-6);
+    }
+}
+
 } // namespace Kratos::Testing

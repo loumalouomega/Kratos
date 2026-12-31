@@ -30,6 +30,7 @@
 #include "custom_constitutive/auxiliary_files/plastic_potentials/drucker_prager_plastic_potential.h"
 #include "custom_constitutive/auxiliary_files/plastic_potentials/mohr_coulomb_plastic_potential.h"
 #include "custom_constitutive/auxiliary_files/plastic_potentials/modified_mohr_coulomb_plastic_potential.h"
+#include "custom_constitutive/auxiliary_files/plastic_potentials/rankine_plastic_potential.h"
 
 // Yield surfaces
 #include "custom_constitutive/auxiliary_files/yield_surfaces/von_mises_yield_surface.h"
@@ -37,6 +38,7 @@
 #include "custom_constitutive/auxiliary_files/yield_surfaces/drucker_prager_yield_surface.h"
 #include "custom_constitutive/auxiliary_files/yield_surfaces/mohr_coulomb_yield_surface.h"
 #include "custom_constitutive/auxiliary_files/yield_surfaces/modified_mohr_coulomb_yield_surface.h"
+#include "custom_constitutive/auxiliary_files/yield_surfaces/rankine_yield_surface.h"
 #include "custom_constitutive/thermal/auxiliary_files/thermal_yield_surfaces/thermal_mohr_coulomb_yield_surface.h"
 
 namespace Kratos::Testing
@@ -139,7 +141,7 @@ StressType RotateStress(const StressType& rStress)
 
 /// Compares the derivatives with finite differences. The friction and dilatancy angles are the same, so the flow is associated
 template<class TYieldSurface>
-void CheckDerivatives(const std::string& rName)
+void CheckDerivatives(const std::string& rName, const double Perturbation = 1.0e-6, const double Tolerance = 1.0e-6)
 {
     // With shear in all the planes, at both corners (tension and compression), and with other angles in between
     const std::vector<StressType> stresses{StressType{1.0, 0.35, -0.5, 0.2, 0.3, -0.4}, StressType{1.0, 0.0, -0.8, 0.0, 0.0, 0.0}, StressType{1.0, 0.05, -1.2, 0.1, 0.3, 0.2},
@@ -157,15 +159,14 @@ void CheckDerivatives(const std::string& rName)
             TYieldSurface::CalculateYieldSurfaceDerivative(r_stress, deviator, J2, f_flux, parameters);
             TYieldSurface::CalculatePlasticPotentialDerivative(r_stress, deviator, J2, g_flux, parameters);
 
-            const double perturbation = 1.0e-6;
             for (std::size_t i = 0; i < 6; ++i) {
                 StressType stress_1 = r_stress, stress_2 = r_stress;
-                stress_1[i] -= perturbation;
-                stress_2[i] += perturbation;
-                reference[i] = (tester.CalculateEquivalentStress<TYieldSurface>(stress_2) - tester.CalculateEquivalentStress<TYieldSurface>(stress_1)) / (2.0 * perturbation);
+                stress_1[i] -= Perturbation;
+                stress_2[i] += Perturbation;
+                reference[i] = (tester.CalculateEquivalentStress<TYieldSurface>(stress_2) - tester.CalculateEquivalentStress<TYieldSurface>(stress_1)) / (2.0 * Perturbation);
             }
-            KRATOS_EXPECT_NEAR(norm_2(f_flux - reference) / norm_2(reference), 0.0, 1.0e-6) << rName << " yield surface " << r_stress << std::endl;
-            KRATOS_EXPECT_NEAR(norm_2(g_flux - reference) / norm_2(reference), 0.0, 1.0e-6) << rName << " plastic potential " << r_stress << std::endl;
+            KRATOS_EXPECT_NEAR(norm_2(f_flux - reference) / norm_2(reference), 0.0, Tolerance) << rName << " yield surface " << r_stress << std::endl;
+            KRATOS_EXPECT_NEAR(norm_2(g_flux - reference) / norm_2(reference), 0.0, Tolerance) << rName << " plastic potential " << r_stress << std::endl;
         }
     }
 }
@@ -219,6 +220,7 @@ KRATOS_TEST_CASE_IN_SUITE(PlasticityYieldSurfaceDerivatives, KratosConstitutiveL
     CheckDerivatives<DruckerPragerYieldSurface<DruckerPragerPlasticPotential<6>>>("DruckerPrager");
     CheckDerivatives<MohrCoulombYieldSurface<MohrCoulombPlasticPotential<6>>>("MohrCoulomb");
     CheckDerivatives<ModifiedMohrCoulombYieldSurface<ModifiedMohrCoulombPlasticPotential<6>>>("ModifiedMohrCoulomb");
+    CheckDerivatives<RankineYieldSurface<RankinePlasticPotential<6>>>("Rankine", 1.0e-3, 1.0e-4); // The principal stresses have an error of about 1.0e-8 when two of them are equal
     CheckDerivatives<ThermalMohrCoulombYieldSurface<MohrCoulombPlasticPotential<6>>>("ThermalMohrCoulomb");
 }
 
