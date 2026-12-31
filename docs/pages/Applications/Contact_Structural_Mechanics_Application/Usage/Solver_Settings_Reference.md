@@ -111,6 +111,7 @@ Defaults returned by `AuxiliaryContactSettings()` and merged into the structural
 | `simplified_semi_smooth_newton` | bool, `false` | `false`: the computing model part gets the `INTERACTION` flag and displacements, multipliers and active sets converge in one Newton loop (full semi-smooth Newton, thesis Algorithms 2–3). `true`: the sets are frozen during an inner Newton loop and re-checked up to `inner_loop_iterations` times. | `Initialize`, `ResidualBasedNewtonRaphsonContactStrategy` |
 | `rescale_linear_solver` | bool, `false` | Wraps the linear solver in a `ScalingSolver`. | `AuxiliaryCreateLinearSolver` |
 | `use_mixed_ulm_solver` | bool, `true` | Wraps the user linear solver in a `MixedULMLinearSolver` that condenses the dual multipliers. Applied only to vector-multiplier formulations (`ALMContactFrictional*`, `ALMContactFrictionlessComponents`). | `AuxiliaryCreateLinearSolver` |
+| `condense_mesh_tying` | bool, `false` | Condense also the multipliers of the mesh tying (`ScalarMeshTying`, `ComponentsMeshTying`), with linear and quadratic geometries. The solution is the one of the complete system. | `AuxiliaryCreateLinearSolver` |
 | `mixed_ulm_solver_parameters` | object | Settings of the mixed solver (`tolerance`, `max_iteration_number`, `echo_level`). | `MixedULMLinearSolver` |
 
 ### Forced settings and side effects

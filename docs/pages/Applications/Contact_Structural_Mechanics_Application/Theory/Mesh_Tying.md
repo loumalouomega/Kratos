@@ -177,6 +177,8 @@ where each scalar entry $$D_{jk}$$, $$M_{jl}$$ is expanded to `dof_size` compone
     "zero_tolerance_factor"        : 1.0,
     "integration_order"            : 2,
     "consider_tessellation"        : true,
+    "consider_quadratic_geometry"  : false,
+    "initial_configuration_correction" : false,
     "normal_check_proportion"      : 0.1,
     "search_parameters"            : {
         "type_search"                 : "in_radius_with_obb",
@@ -212,6 +214,7 @@ where each scalar entry $$D_{jk}$$, $$M_{jl}$$ is expanded to `dof_size` compone
 | `variable_name` | Tied variable; a scalar variable selects `ScalarMeshTying` (one `SCALAR_LAGRANGE_MULTIPLIER` per slave node), an `array_1d` variable `ComponentsMeshTying`. Written into the property `TYING_VARIABLE`. |
 | `consider_static_condensation` | Runs `AssignParentElementConditionsProcess` so that every tying condition knows its parent element (`PARENT_ELEMENT`), the information needed to condense the interface statically. |
 | `integration_order`, `consider_tessellation` | Property values `INTEGRATION_ORDER_CONTACT` and `CONSIDER_TESSELLATION` read by the condition; tessellation is *on* by default for tying (it improves the exact segmentation on warped quadrilaterals). |
+| `consider_quadratic_geometry`, `initial_configuration_correction` | See [Quadratic interfaces](#quadratic-interfaces). |
 | `search_parameters` | Same meaning as for contact; `database_step_update = 999999999` keeps the pairing fixed after the first step, which is what a tied interface needs. |
 | `scale_factor_parameters` | Manual or automatic (`ALMVariablesCalculationProcess`, $$k \approx$$ `stiffness_factor` $$\cdot E_{mean}/h_{mean}$$) scale factor $$k$$ of the coupling blocks. |
 
@@ -238,6 +241,15 @@ The solver must expose the multiplier DoFs, which happens automatically when the
 ```
 
 The complete key-by-key reference is in [Contact process settings](../Usage/Contact_Process_Settings_Reference.html).
+
+### Quadratic interfaces
+
+With `consider_quadratic_geometry` the quadratic faces are tied as they are, instead of being coerced to linear ones. The slave can be `Line2D3`, `Triangle3D6`, `Quadrilateral3D8` or `Quadrilateral3D9`, and the master of the same type or its linear counterpart. See [Conditions](../Implementation/Conditions.html#quadratic-geometries).
+
+- **Order of convergence.** `Line2D3` and `Quadrilateral3D9` slaves keep the order of the elements ($$h^2$$ in the energy norm). With `Triangle3D6` and `Quadrilateral3D8` the basis transformation reduces the multipliers to the reproduction of constant tractions, and the expected order is $$h^{3/2}$$ (Popp 2012, section 3.3).
+- **Curved interfaces.** The two discretisations of a curved interface do not coincide, so the constraint is not satisfied in the initial configuration and a rotation generates stresses. `initial_configuration_correction` moves the slave nodes once to satisfy $$\mathbf{D}\mathbf{X}^1 = \mathbf{M}\mathbf{X}^2$$ (Popp 2012, eq. 3.49). After a restart the correction is only approximated.
+- **Condensation.** `solver_settings.contact_settings.condense_mesh_tying` removes the multipliers from the system and recovers them afterwards ([MixedULMLinearSolver](../General/MixedULMLinearSolver.html)). It is also valid for linear interfaces.
+- **Perimeter.** The nodes in the perimeter of the slave interface are tied too. They should not have Dirichlet conditions, as then the constraints are redundant.
 
 ## The MPC tying variant (tying with tension check)
 

@@ -77,6 +77,7 @@ Multi-interface example (two independent contacts, the second frictional-ready):
     "zero_tolerance_factor"         : 1.0,
     "integration_order"             : 2,
     "consider_tessellation"         : false,
+    "consider_quadratic_geometry"   : false,
     "normal_check_proportion"       : 0.1,
     "clear_inactive_for_post"       : true,
     "slip_step_reset_frequency"     : 1,
@@ -174,6 +175,7 @@ The values used are printed at start-up (`SCALE_FACTOR: …`, `INITIAL_PENALTY: 
 |---|---|---|
 | `integration_order` | `2` | Gauss order per integration cell (`INTEGRATION_ORDER_CONTACT`, 1–5); see [Mortar integration](../Theory/Mortar_Integration_And_Dual_Lagrange_Multipliers.html). |
 | `consider_tessellation` | `false` | Tessellate warped quadrilaterals before the segmentation (`CONSIDER_TESSELLATION`). Mesh tying defaults to `true`. |
+| `consider_quadratic_geometry` | `false` | Keep the quadratic faces (`Line2D3`, `Triangle3D6`, `Quadrilateral3D8`, `Quadrilateral3D9`) instead of coercing them to linear ones. The master can be of the same type, or its linear counterpart. The integration order is always 5. Available in the ALM and penalty processes, without friction and axisymmetry. For vector multipliers set also `mixed_ulm_solver_parameters.allow_triangular_dual_lm`. |
 | `zero_tolerance_factor` | `1.0` | Multiplies the machine epsilon used as geometric tolerance in the segmentation (`ZERO_TOLERANCE_FACTOR`). |
 | `normal_check_proportion` | `0.1` | Offset (fraction of the element size) used by `NormalCheckProcess` to detect inverted condition normals. |
 | `clear_inactive_for_post` | `true` | Zero the augmented pressures of inactive nodes before writing output. |
@@ -250,7 +252,7 @@ The solver must carry `mpc_contact_settings` instead of `contact_settings`. Deta
 
 ## `mesh_tying_process`
 
-Documented with its full default block in [Mesh tying](../Theory/Mesh_Tying.html). Specific keys: `variable_name` (tied variable, default `DISPLACEMENT`; scalar → `ScalarMeshTying`, vector → `ComponentsMeshTying`), `consider_static_condensation` (parent elements assigned for condensation), `scale_factor_parameters` (`manual_scale_factor`, `stiffness_factor`, `scale_factor`), `consider_tessellation = true` and `database_step_update = 999999999` by default (the pairing is frozen after the first step).
+Documented with its full default block in [Mesh tying](../Theory/Mesh_Tying.html). Specific keys: `variable_name` (tied variable, default `DISPLACEMENT`; scalar → `ScalarMeshTying`, vector → `ComponentsMeshTying`), `consider_static_condensation` (parent elements assigned for condensation), `scale_factor_parameters` (`manual_scale_factor`, `stiffness_factor`, `scale_factor`), `consider_tessellation = true` and `database_step_update = 999999999` by default (the pairing is frozen after the first step), `consider_quadratic_geometry` and `initial_configuration_correction` ([Quadratic interfaces](../Theory/Mesh_Tying.html#quadratic-interfaces)).
 
 ## Which formulation should I use?
 

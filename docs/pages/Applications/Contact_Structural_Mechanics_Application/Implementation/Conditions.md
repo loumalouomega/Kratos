@@ -298,6 +298,17 @@ There is no axisymmetric `FrictionlessComponents` condition, no axisymmetric 3D 
 
 > **Note (mesh-tying prototypes).** The prototypes `mMeshTyingMortarCondition3D3N4N` and `mMeshTyingMortarCondition3D4N3N` are constructed with *matching* geometries (`TriangleType`/`TriangleType` and `QuadrilateralType`/`QuadrilateralType`, `contact_structural_mechanics_application.cpp:34-35`) while every contact prototype of the same suffix uses the true mixed pair (for example `mALMFrictionlessMortarContactCondition3D3N4N` at line 49 uses `TriangleType`/`QuadrilateralType`). The prototype geometry is only a placeholder that `Create(NewId, pGeom, pProperties, pMasterGeom)` replaces with the real faces, so the registered condition works; the inconsistency only affects code that inspects the prototype itself.
 
+### Quadratic geometries
+
+The pairs `2D3N`, `2D3N2N`, `3D6N`, `3D6N3N`, `3D8N`, `3D8N4N`, `3D9N` and `3D9N4N` (first the slave) are registered for `MeshTyingMortarCondition`, `ALMFrictionlessMortarContactCondition`, `ALMFrictionlessComponentsMortarContactCondition` and `PenaltyFrictionlessMortarContactCondition`. The search creates them only if the process has `consider_quadratic_geometry`; otherwise the quadratic faces are coerced to linear ones, as before.
+
+The three contact names are `QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulation>` (`quadratic_mortar_contact_condition.h`), which does not derive from `MortarContactCondition`:
+
+- **Local systems.** The functionals are the same, evaluated with the loops of `MortarContactKernels` instead of generated code. `test_quadratic_mortar_contact_condition.cpp` compares both on the linear pairs.
+- **Operators.** `MortarLineIntegrationUtility` and `MortarSurfaceIntegrationUtility` (core) integrate $$\mathbf{D}$$, $$\mathbf{M}$$ and their derivatives on the curved faces, with order 5.
+- **Dual shape functions.** The integral of the shape functions of the corners is not positive with six and eight nodes. `MortarDualBasisUtility` applies the basis transformation of Popp (2012, eqs. 3.70-3.76), with $$\alpha = 1/5$$ for mesh tying and $$\alpha = 3/8$$ for contact (`3D6N`, `3D8N`), and $$\alpha = 1/4$$ for contact with `2D3N`. $$\mathbf{D}$$ is then not diagonal: the multipliers of the mid nodes are coupled with the displacements of the adjacent corners.
+- **Normals.** There are no `NV` names. With `elemental_derivatives` or `nodal_elemental_derivatives` the tangent includes the derivatives of the averaged nodal normals, and the displacements of the neighbour faces are added to the DoFs of the condition.
+
 ## MeshTyingMortarCondition
 
 `MeshTyingMortarCondition<TDim, TNumNodes, TNumNodesMaster>` (`mesh_tying_mortar_condition.{h,cpp}`) glues two non-matching meshes with dual Lagrange multipliers ([Mesh tying](../Theory/Mesh_Tying.html)). Its differences with respect to the contact conditions are:
@@ -382,7 +393,7 @@ The structure above makes the list of touch points for a new mortar family (or a
 6. Teach the Python side: `_get_condition_name` of the corresponding process (`alm_contact_process.py`, `penalty_contact_process.py`), the `mortar_type` branches of `AuxiliaryAddVariables` / `AuxiliaryAddDofs` (`auxiliary_methods_solvers.py:122-170`) and, if a new multiplier variable is introduced, the `MixedULMLinearSolver` block classification and the convergence criteria ([Strategies and convergence criteria](Strategies_And_Convergence_Criteria.html)).
 7. Add a case to `tests/cpp_tests/` or to the Python test factory ([Test suite reference](../Validation/Test_Suite_Reference.html)); the patch tests of `tests/ALM_frictionless_contact_test_2D/` are the quickest regression check.
 
-A new **geometry pair** (for instance quadratic faces) is heavier: it needs a `PointBelongs*` hash in `kratos/includes/mortar_classes.h`, support in `ExactMortarIntegrationUtility`, `MortarUtilities` and `DerivativesUtilities`, one more `dim_combinations` / `nnodes_combinations` entry in every generator, and the corresponding prototypes; the application currently supports linear geometries only.
+A new **geometry pair** (for instance quadratic faces) is heavier: it needs a `PointBelongs*` hash in `kratos/includes/mortar_classes.h`, support in `ExactMortarIntegrationUtility`, `MortarUtilities` and `DerivativesUtilities`, one more `dim_combinations` / `nnodes_combinations` entry in every generator, and the corresponding prototypes. The quadratic faces follow another way, see [Quadratic geometries](#quadratic-geometries).
 
 ## Where to look next
 

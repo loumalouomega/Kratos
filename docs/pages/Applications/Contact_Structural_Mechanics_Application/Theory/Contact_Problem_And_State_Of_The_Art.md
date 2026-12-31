@@ -146,7 +146,7 @@ After all the methods presented, and due to the consideration of standard FEM, t
 | STS / mortar (exact segmentation, dual Lagrange multipliers) | **Yes, main formulation** | `MortarContactCondition` and its five families (ALM frictionless / frictionless-components / frictional, penalty frictionless / frictional), `MeshTyingMortarCondition`, `MPCMortarContactCondition`; segmentation by `ExactMortarIntegrationUtility` (Kratos core). See [Conditions](../Implementation/Conditions.html). |
 | NTN / NTS (simplified) | **Yes, through multipoint constraints** | `MPCMortarContactCondition` computes the mortar operators $$\mathbf{D}$$ and $$\mathbf{M}$$ and turns them into a linear master–slave relation ($$\mathbf{D}^{-1}\mathbf{M}$$) between slave and master displacement DoFs, stored in a `ContactMasterSlaveConstraint`. When the meshes match this degenerates into an NTN constraint; in general it behaves like a mortar-weighted NTS. See [Frictional laws and MPC constraint](../Implementation/Frictional_Laws_And_MPC_Constraint.html) and [§D.5 of the optimisation page](Constrained_Optimisation_Methods.html). |
 | CDM | No | — |
-| Isogeometric / smoothed surfaces | No | The conditions are instantiated for `Line2D2`, `Triangle3D3` and `Quadrilateral3D4` geometries only (linear facets); mixed triangle–quadrilateral pairs are supported. |
+| Isogeometric / smoothed surfaces | No | The conditions are instantiated for `Line2D2`, `Triangle3D3` and `Quadrilateral3D4` geometries (linear facets, mixed triangle–quadrilateral pairs are supported), and for quadratic facets with `consider_quadratic_geometry`. |
 
 ## State of the art: optimization (constraint enforcement) methods
 

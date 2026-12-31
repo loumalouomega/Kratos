@@ -76,7 +76,7 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 
 ## Known limitations
 
-- No MPI / distributed memory support; no higher-order (quadratic) contact geometries; 2D axisymmetry only for the scalar and frictional ALM and the penalty families.
+- No MPI / distributed memory support; quadratic contact geometries only with `consider_quadratic_geometry`, and not for the frictional, MPC, explicit and axisymmetric formulations; 2D axisymmetry only for the scalar and frictional ALM and the penalty families.
 - Frictional laws: only Coulomb is wired into the conditions; the `frictional_law` key and the `TrescaFrictionalLaw` class exist but are not used by the conditions (`FRICTIONAL_LAW` variable registered, never read).
 - Contact with beams/shells relies on their skin conditions and displacement DoFs only; rotations are not coupled.
 - The mesh-tying `3D3N4N` / `3D4N3N` prototypes are registered with matching geometries (the created pairs are correct).

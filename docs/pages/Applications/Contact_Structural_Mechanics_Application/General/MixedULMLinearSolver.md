@@ -67,6 +67,12 @@ The CSMA solver machinery wires this solver automatically in
 2. the chosen `contact_settings.mortar_type` uses a **vector multiplier**:
    any `ALMContactFrictional*` type or `ALMContactFrictionlessComponents`.
 
+For mesh tying (`ScalarMeshTying`, `ComponentsMeshTying`) it is used only if
+`contact_settings.condense_mesh_tying` is `true` (default `false`). This also
+sets `mesh_tying` and `allow_triangular_dual_lm`. For contact between quadratic
+geometries `allow_triangular_dual_lm` must be set by the user; otherwise the
+condensation is rejected and the fallback solves the full system.
+
 When activated, the chain built around the user's `linear_solver_settings` is:
 
 ```
@@ -175,6 +181,8 @@ and `(pInnerSolver, rParams)`.
 | `check_dual_lm_condensation` | `true` | Run the validity checks below on every fill; if they fail the solver refuses to condense and a fallback (if present) re-solves the full system. |
 | `dual_lm_zero_row_tolerance` | `1.0e-12` | A row of the dual mortar matrix $\mathbf{D}$ with norm below this value is treated as a zero row (a degenerate cut), which invalidates $\mathbf{D}^{-1}$. |
 | `dual_lm_off_node_tolerance` | `1.0e-6` | Relative threshold on the largest off-diagonal (other-node) coupling in a row of the active-LM block $\mathbf{K}_{S_A LM_A}$. Dual shape functions require each slave multiplier row to couple (numerically) only to its own node; a worst off-node ratio above this value means the mortar cut is too distorted for dual functions and the condensation would be wrong. A warning reports the number of bad rows and the worst ratio. |
+| `allow_triangular_dual_lm` | `false` | Accept a matrix $\mathbf{D}$ which couples different nodes, if there are no chains of couplings. This is the structure given by the basis transformation of the quadratic slave geometries: $\mathbf{D} = \mathbf{D}_d + \mathbf{N}$ with $\mathbf{N}\mathbf{D}_d^{-1}\mathbf{N} = \mathbf{0}$, so $\mathbf{D}^{-1} = \mathbf{D}_d^{-1} - \mathbf{D}_d^{-1}\mathbf{N}\mathbf{D}_d^{-1}$ exactly. Any other coupling is still rejected. |
+| `mesh_tying` | `false` | The multipliers belong to mesh tying conditions, of vector or scalar type. |
 | `echo_level` | `0` | `0` silent; `2` print condensed RHS and solution; `3` also print the LHS (full and condensed); `>= 4` additionally write them as `.mm` / `.mm.rhs` Matrix-Market files. |
 
 Related settings that live in `contact_settings`, not here:
@@ -379,7 +387,8 @@ The Python layer always wraps the mixed solver (unless
 
 - **Formulation scope**: only vector-multiplier mortar types
   (`ALMContactFrictional*`, `ALMContactFrictionlessComponents`) — with other
-  types the plain user solver is used and nothing is condensed.
+  types the plain user solver is used and nothing is condensed. Mesh tying is
+  condensed only with `condense_mesh_tying`.
 - **Active-set churn**: `reform_dofs_at_each_step` and `clear_storage` are
   forced to `true`; the DoF renumbering of the condensed system is rebuilt on
   every `ProvideAdditionalData`, which is the intended (and safe) behaviour.
