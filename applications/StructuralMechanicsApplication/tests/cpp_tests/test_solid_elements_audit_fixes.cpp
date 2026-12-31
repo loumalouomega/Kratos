@@ -205,7 +205,12 @@ KRATOS_TEST_CASE_IN_SUITE(TotalLagrangianQ1P0Mixed_2DAndAxisym, KratosStructural
         }
         p_elem->FinalizeNonLinearIteration(r_pi);
         KRATOS_EXPECT_TRUE(std::isfinite(p_elem->GetValue(PRESSURE)));
-        KRATOS_EXPECT_GT(std::abs(p_elem->GetValue(PRESSURE)), 0.0);
+
+        // The pressure is minus the bulk modulus times the volume change
+        const double hoop_stretch = cl_name == "LinearElasticAxisym2DLaw" ? 1.001 : 1.0;
+        const double volume_change = 1.001 * 1.0005 * hoop_stretch - 1.0;
+        const double bulk_modulus = 1.0e6 / (3.0 * (1.0 - 2.0 * 0.45));
+        KRATOS_EXPECT_RELATIVE_NEAR(p_elem->GetValue(PRESSURE), -bulk_modulus * volume_change, 1.0e-8);
     }
 }
 
