@@ -23,6 +23,7 @@
 #include "custom_utilities/advanced_constitutive_law_utilities.h"
 #include "constitutive_laws_application_variables.h"
 #include "generic_cl_integrator_plasticity.h"
+#include "custom_constitutive/auxiliary_files/yield_surfaces/plane_stress_von_mises_yield_surface.h"
 
 namespace Kratos
 {
@@ -320,9 +321,32 @@ class GenericConstitutiveLawIntegratorKinematicPlasticity
     }
 
     /**
+     * @brief This method converts a plastic strain vector (or the flow, whose shear components are also twice the ones of the tensor) into the
+     * components of the tensor used by the back stress, so the product of both vectors is the one of the tensors
+     * @details In plane stress the back stress through the thickness is not null, because the plastic strain is isochoric: ezz = -(exx + eyy).
+     * The von Mises yield surface does not depend on the pressure, so that component is subtracted from the ones in the plane.
+     * @param rPlasticStrain The plastic strain, its increment or the plastic flow
+     * @return The components of the back stress for a unit modulus
+     */
+    static BoundedArrayType CalculateBackStressDirection(const BoundedArrayType& rPlasticStrain)
+    {
+        BoundedArrayType direction = rPlasticStrain;
+        for (IndexType i = Dimension; i < VoigtSize; ++i) {
+            direction[i] *= 0.5; // Shear components. In plane strain and plane stress there are 2 normal components, and 3 in 3D
+        }
+        if constexpr (std::is_same_v<YieldSurfaceType, PlaneStressVonMisesYieldSurface<typename YieldSurfaceType::PlasticPotentialType>>) {
+            const double strain_zz = -(rPlasticStrain[0] + rPlasticStrain[1]);
+            direction[0] -= strain_zz;
+            direction[1] -= strain_zz;
+        }
+        return direction;
+    }
+
+    /**
      * @brief This method computes the back stress for the kinematic plasticity
      * This method has 3 different ways of computing this back-stress:
      * Linear hardening, Armstrong-Frederick  and Araujo-Voyiadjis.
+     * In plane stress, the component through the thickness is subtracted from the ones in the plane (see CalculateBackStressDirection).
      * @param rPredictiveStressVector The predictive stress vector S = C:(E-Ep)
      * @param rKinematicParameters The parameters required for the models
      * @param rPreviousStressVector The previous stress vector
@@ -339,39 +363,40 @@ class GenericConstitutiveLawIntegratorKinematicPlasticity
     {
         const Vector& r_kinematic_parameters = rValues.GetMaterialProperties()[KINEMATIC_PLASTICITY_PARAMETERS];
         const unsigned int kinematic_hardening_type = rValues.GetMaterialProperties()[KINEMATIC_HARDENING_TYPE];
+        const BoundedArrayType back_stress_direction = CalculateBackStressDirection(rPlasticStrainIncrement);
 
         switch (static_cast<KinematicHardeningType>(kinematic_hardening_type))
         {
             double pDot, denominator, dot_product_dp;
             case KinematicHardeningType::LinearKinematicHardening:
                 KRATOS_ERROR_IF(r_kinematic_parameters.size() == 0) << "Kinematic Parameters not defined..." << std::endl;
-                rBackStressVector += 2.0 / 3.0 * r_kinematic_parameters[0] * rPlasticStrainIncrement;
+                rBackStressVector += 2.0 / 3.0 * r_kinematic_parameters[0] * back_stress_direction;
                 break;
 
             case KinematicHardeningType::ArmstrongFrederickKinematicHardening:
                 KRATOS_ERROR_IF(r_kinematic_parameters.size() < 2) << "Kinematic Parameters not defined..." << std::endl;
                 dot_product_dp = 0.0;
                 for (IndexType i = 0; i < rPlasticStrainIncrement.size(); ++i) {
-                    dot_product_dp += rPlasticStrainIncrement[i] * rPlasticStrainIncrement[i];
+                    dot_product_dp += rPlasticStrainIncrement[i] * back_stress_direction[i];
                 }
                 pDot = std::sqrt(2.0 / 3.0 * dot_product_dp);
                 denominator = 1.0 + (r_kinematic_parameters[1] * pDot);
-                rBackStressVector = (rBackStressVector + ((2.0 / 3.0 * r_kinematic_parameters[0]) * rPlasticStrainIncrement)) / denominator;
+                rBackStressVector = (rBackStressVector + ((2.0 / 3.0 * r_kinematic_parameters[0]) * back_stress_direction)) / denominator;
                 break;
 
             case KinematicHardeningType::AraujoVoyiadjisKinematicHardening:
                 KRATOS_ERROR_IF(r_kinematic_parameters.size() != 3) << "Kinematic Parameters not defined..." << std::endl;
                 dot_product_dp = 0.0;
                 for (IndexType i = 0; i < rPlasticStrainIncrement.size(); ++i) {
-                    dot_product_dp += rPlasticStrainIncrement[i] * rPlasticStrainIncrement[i];
+                    dot_product_dp += rPlasticStrainIncrement[i] * back_stress_direction[i];
                 }
                 pDot = std::sqrt(2.0 / 3.0 * dot_product_dp);
                 denominator = 1.0 + (r_kinematic_parameters[1] * pDot);
                 if (pDot > tolerance) {
-                    rBackStressVector = (rBackStressVector + ((2.0 / 3.0 * r_kinematic_parameters[0]) * rPlasticStrainIncrement)) / denominator;
+                    rBackStressVector = (rBackStressVector + ((2.0 / 3.0 * r_kinematic_parameters[0]) * back_stress_direction)) / denominator;
                 } else {
                     const Vector& r_delta_stress = rPredictiveStressVector - rPreviousStressVector;
-                    rBackStressVector = (rBackStressVector + ((2.0 / 3.0 * r_kinematic_parameters[0]) * rPlasticStrainIncrement) +
+                    rBackStressVector = (rBackStressVector + ((2.0 / 3.0 * r_kinematic_parameters[0]) * back_stress_direction) +
                                          r_kinematic_parameters[2] * r_delta_stress) / denominator;
                 }
                 break;
@@ -551,9 +576,10 @@ class GenericConstitutiveLawIntegratorKinematicPlasticity
             A1 *= (1.0 - r_kinematic_parameters[2]);
         } // Araujo case with 3 params
 
+        const BoundedArrayType back_stress_direction = CalculateBackStressDirection(rGFlux);
         double dot_fflux_gflux = 0.0, A2;
         for (IndexType i = 0; i < VoigtSize; ++i) {
-            dot_fflux_gflux += rFFlux[i] * rGFlux[i];
+            dot_fflux_gflux += rFFlux[i] * back_stress_direction[i];
         }
         const double two_thirds = 2.0 / 3.0;
         double dot_fflux_backstress = 0.0, dot_gflux_gflux = 0.0;
@@ -569,7 +595,7 @@ class GenericConstitutiveLawIntegratorKinematicPlasticity
                     dot_fflux_backstress += rFFlux[i] * rBackStressVector[i];
                 }
                 for (IndexType i = 0; i < VoigtSize; ++i) {
-                    dot_gflux_gflux += rGFlux[i] * rGFlux[i];
+                    dot_gflux_gflux += rGFlux[i] * back_stress_direction[i];
                 }
                 A2 -= r_kinematic_parameters[1] * dot_fflux_backstress * std::sqrt(two_thirds * dot_gflux_gflux);
                 break;
@@ -580,7 +606,7 @@ class GenericConstitutiveLawIntegratorKinematicPlasticity
                     dot_fflux_backstress += rFFlux[i] * rBackStressVector[i];
                 }
                 for (IndexType i = 0; i < VoigtSize; ++i) {
-                    dot_gflux_gflux += rGFlux[i] * rGFlux[i];
+                    dot_gflux_gflux += rGFlux[i] * back_stress_direction[i];
                 }
                 A2 -= r_kinematic_parameters[1] * dot_fflux_backstress * std::sqrt(two_thirds * dot_gflux_gflux);
                 break;

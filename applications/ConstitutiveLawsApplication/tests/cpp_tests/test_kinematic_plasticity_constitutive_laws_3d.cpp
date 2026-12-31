@@ -40,9 +40,89 @@
 #include "custom_constitutive/finite_strains/plasticity/generic_finite_strain_kinematic_plasticity.h"
 #include "includes/model_part.h"
 #include "geometries/tetrahedra_3d_4.h"
+#include "geometries/quadrilateral_2d_4.h"
 
 namespace Kratos::Testing
 {
+
+namespace
+{
+/// Constitutive law with kinematic hardening (modulus 100.0) and without isotropic hardening, evaluated with strain and stress tensors
+class KinematicPlasticityTester
+{
+public:
+    KinematicPlasticityTester(const std::string& rLawName, const int HardeningType)
+        : mIsFiniteStrain(rLawName.find("Finite") != std::string::npos),
+          mpLaw(KratosComponents<ConstitutiveLaw>::Get(rLawName).Clone())
+    {
+        auto p_node = [](const std::size_t Id, const double X, const double Y, const double Z) { return Kratos::make_intrusive<Node>(Id, X, Y, Z); };
+        if (mpLaw->WorkingSpaceDimension() == 3) {
+            mpGeometry = Kratos::make_shared<Tetrahedra3D4<Node>>(p_node(1, 0.0, 0.0, 0.0), p_node(2, 1.0, 0.0, 0.0), p_node(3, 0.0, 1.0, 0.0), p_node(4, 0.0, 0.0, 1.0));
+        } else {
+            mpGeometry = Kratos::make_shared<Quadrilateral2D4<Node>>(p_node(1, 0.0, 0.0, 0.0), p_node(2, 1.0, 0.0, 0.0), p_node(3, 1.0, 1.0, 0.0), p_node(4, 0.0, 1.0, 0.0));
+        }
+        mProperties.SetValue(YOUNG_MODULUS, 1000.0);
+        mProperties.SetValue(POISSON_RATIO, 0.3);
+        mProperties.SetValue(YIELD_STRESS, 1.0);
+        mProperties.SetValue(FRACTURE_ENERGY, 1.0e6);
+        mProperties.SetValue(HARDENING_CURVE, 3); // Perfect plasticity
+        mProperties.SetValue(KINEMATIC_HARDENING_TYPE, HardeningType);
+        Vector parameters(HardeningType + 1);
+        parameters[0] = 100.0;
+        if (HardeningType > 0) parameters[1] = 50.0;
+        if (HardeningType > 1) parameters[2] = 0.1;
+        mProperties.SetValue(KINEMATIC_PLASTICITY_PARAMETERS, parameters);
+        mpLaw->InitializeMaterial(mProperties, *mpGeometry, Vector(mpGeometry->size()));
+    }
+
+    /// The deformation gradient is the identity plus the given strain, which is considered by the finite strain laws
+    Matrix CalculateStress(const Matrix& rStrain, const bool Finalize = false)
+    {
+        const std::size_t dimension = rStrain.size1();
+        Vector strain = MathUtils<double>::StrainTensorToVector(rStrain), stress(strain.size());
+        Matrix D(strain.size(), strain.size()), F = IdentityMatrix(dimension);
+        if (mIsFiniteStrain) F += rStrain;
+
+        const ProcessInfo process_info;
+        ConstitutiveLaw::Parameters parameters(*mpGeometry, mProperties, process_info);
+        parameters.GetOptions().Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, !mIsFiniteStrain);
+        parameters.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+        parameters.SetStrainVector(strain);
+        parameters.SetStressVector(stress);
+        parameters.SetConstitutiveMatrix(D);
+        parameters.SetDeformationGradientF(F);
+        parameters.SetDeterminantF(MathUtils<double>::Det(F));
+        mpLaw->CalculateMaterialResponseCauchy(parameters);
+        const Matrix stress_tensor = MathUtils<double>::StressVectorToTensor(stress);
+        if (Finalize) {
+            mpLaw->InitializeMaterialResponseCauchy(parameters);
+            mpLaw->FinalizeMaterialResponseCauchy(parameters);
+        }
+        return stress_tensor;
+    }
+
+    /// The strain through the thickness (and the lateral one, if it is free) is obtained with the condition of null stress
+    Matrix CalculateStressWithFreeStrains(Matrix& rStrain, const std::vector<std::size_t>& rFreeComponents)
+    {
+        for (std::size_t iteration = 0; iteration < 200; ++iteration) {
+            const Matrix stress = CalculateStress(rStrain);
+            double residual = 0.0;
+            for (const auto i : rFreeComponents) {
+                residual = std::max(residual, std::abs(stress(i, i)));
+                rStrain(i, i) -= stress(i, i) / 1500.0;
+            }
+            if (residual < 1.0e-10) break;
+        }
+        return CalculateStress(rStrain, true);
+    }
+
+private:
+    bool mIsFiniteStrain;
+    ConstitutiveLaw::Pointer mpLaw;
+    Geometry<Node>::Pointer mpGeometry;
+    Properties mProperties;
+};
+}
 
 /**
 * Check the correct calculation of the integrated stress with the CL's in small strain
@@ -245,6 +325,102 @@ KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawIntegrateStressPlasticityFiniteStrainKi
     // Check the results
     const double tolerance = 0.1e6;
     KRATOS_EXPECT_VECTOR_NEAR(VMres, TestVM, tolerance);
+}
+
+/**
+* Check that the stresses do not depend on the axes
+*/
+KRATOS_TEST_CASE_IN_SUITE(KinematicPlasticityRotatedAxes, KratosConstitutiveLawsFastSuite)
+{
+    const std::vector<std::string> laws{
+        "SmallStrainKinematicPlasticity3DVonMisesVonMises", "SmallStrainKinematicPlasticityPlaneStressVonMisesVonMises",
+        "FiniteStrainKinematicPlasticity3DVonMisesVonMises", "FiniteStrainKinematicPlasticityPlaneStressVonMisesVonMises"};
+    for (const auto& r_law : laws) {
+        const std::size_t dimension = r_law.find("3D") != std::string::npos ? 3 : 2;
+        Matrix strain = ZeroMatrix(dimension, dimension);
+        strain(0, 0) = 5.0e-3;
+        strain(1, 1) = -1.0e-3;
+
+        for (const int hardening_type : {0, 1, 2}) {
+            for (const auto& [angle_z, angle_x] : {std::pair{30.0, 0.0}, std::pair{45.0, 0.0}, std::pair{20.0, 50.0}}) {
+                const double cz = std::cos(angle_z * Globals::Pi / 180.0), sz = std::sin(angle_z * Globals::Pi / 180.0);
+                const double cx = std::cos(angle_x * Globals::Pi / 180.0), sx = std::sin(angle_x * Globals::Pi / 180.0);
+                Matrix rotation = IdentityMatrix(dimension);
+                rotation(0, 0) = cz;
+                rotation(0, 1) = -sz;
+                rotation(1, 0) = sz;
+                rotation(1, 1) = cz;
+                if (dimension == 3) {
+                    Matrix rotation_x = IdentityMatrix(3);
+                    rotation_x(1, 1) = cx;
+                    rotation_x(1, 2) = -sx;
+                    rotation_x(2, 1) = sx;
+                    rotation_x(2, 2) = cx;
+                    rotation = prod(Matrix(rotation), rotation_x);
+                }
+
+                KinematicPlasticityTester reference(r_law, hardening_type), rotated(r_law, hardening_type);
+                for (std::size_t step = 1; step <= 10; ++step) {
+                    const Matrix step_strain = 0.1 * step * strain;
+                    const Matrix rotated_strain = prod(rotation, Matrix(prod(step_strain, trans(rotation))));
+                    const Matrix stress = reference.CalculateStress(step_strain, true);
+                    const Matrix rotated_stress = rotated.CalculateStress(rotated_strain, true);
+                    const Matrix expected_stress = prod(rotation, Matrix(prod(stress, trans(rotation))));
+                    KRATOS_EXPECT_MATRIX_NEAR(rotated_stress, expected_stress, 1.0e-9);
+                }
+            }
+        }
+    }
+}
+
+/**
+* Check that the slope of the uniaxial test is the one of the elastic and kinematic hardening moduli
+*/
+KRATOS_TEST_CASE_IN_SUITE(KinematicPlasticityUniaxialModulus, KratosConstitutiveLawsFastSuite)
+{
+    for (const std::string law : {"SmallStrainKinematicPlasticity3DVonMisesVonMises", "SmallStrainKinematicPlasticityPlaneStressVonMisesVonMises"}) {
+        const bool is_3d = law.find("3D") != std::string::npos;
+        KinematicPlasticityTester tester(law, 0);
+        Matrix strain = is_3d ? ZeroMatrix(3, 3) : ZeroMatrix(2, 2);
+        const std::size_t number_of_steps = 40;
+        double intermediate_stress = 0.0, stress = 0.0;
+        for (std::size_t step = 1; step <= number_of_steps; ++step) {
+            strain(0, 0) = 1.0e-2 * step / number_of_steps; // The yield strain is 1.0e-3
+            stress = tester.CalculateStressWithFreeStrains(strain, is_3d ? std::vector<std::size_t>{1, 2} : std::vector<std::size_t>{1})(0, 0);
+            if (2 * step == number_of_steps) {
+                intermediate_stress = stress;
+            }
+        }
+        const double tangent = (stress - intermediate_stress) / 5.0e-3;
+        KRATOS_EXPECT_NEAR(1.0 / (1.0 / tangent - 1.0 / 1000.0), 100.0, 0.1);
+    }
+}
+
+/**
+* Check that the plane stress law converges to the 3D one without stress through the thickness when the steps are smaller
+*/
+KRATOS_TEST_CASE_IN_SUITE(KinematicPlasticityPlaneStressAs3D, KratosConstitutiveLawsFastSuite)
+{
+    for (const int hardening_type : {0, 1, 2}) {
+        auto calculate_difference = [&](const std::size_t NumberOfSteps) {
+            KinematicPlasticityTester law_3d("SmallStrainKinematicPlasticity3DVonMisesVonMises", hardening_type);
+            KinematicPlasticityTester plane_stress_law("SmallStrainKinematicPlasticityPlaneStressVonMisesVonMises", hardening_type);
+            Matrix strain = ZeroMatrix(2, 2), strain_3d = ZeroMatrix(3, 3), stress, stress_3d;
+            for (std::size_t step = 1; step <= NumberOfSteps; ++step) {
+                const double factor = static_cast<double>(step) / NumberOfSteps;
+                strain(0, 0) = strain_3d(0, 0) = 4.0e-3 * factor;
+                strain(1, 1) = strain_3d(1, 1) = -0.8e-3 * factor;
+                strain(0, 1) = strain(1, 0) = strain_3d(0, 1) = strain_3d(1, 0) = 2.0e-3 * factor;
+                stress = plane_stress_law.CalculateStress(strain, true);
+                stress_3d = law_3d.CalculateStressWithFreeStrains(strain_3d, {2});
+            }
+            return norm_frobenius(stress - project(stress_3d, range(0, 2), range(0, 2))) / norm_frobenius(stress);
+        };
+        const double difference = calculate_difference(40);
+        const double small_steps_difference = calculate_difference(160);
+        KRATOS_EXPECT_LT(small_steps_difference, 0.01);
+        KRATOS_EXPECT_LT(small_steps_difference, 0.3 * difference);
+    }
 }
 
 } // namespace Kratos::Testing
