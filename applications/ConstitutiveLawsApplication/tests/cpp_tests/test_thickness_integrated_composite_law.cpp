@@ -563,4 +563,22 @@ KRATOS_TEST_CASE_IN_SUITE(ThicknessIntegratedConstitutiveLawsAverages, KratosCon
     }
 }
 
+KRATOS_TEST_CASE_IN_SUITE(ThicknessIntegratedIsotropicConstitutiveLawNumberOfPoints, KratosConstitutiveLawsFastSuite)
+{
+    const ThicknessIntegratedIsotropicConstitutiveLaw law;
+    for (const int number_of_points : {-1, 0, 1, 2, 4}) {
+        Parameters settings;
+        settings.AddInt("thickness_integration_points", number_of_points);
+        KRATOS_EXPECT_EXCEPTION_IS_THROWN(
+            law.Create(settings),
+            "\"thickness_integration_points\" is " + std::to_string(number_of_points) + ", but it must be an odd number equal to or greater than 3");
+    }
+    for (const int number_of_points : {3, 5, 7}) {
+        Parameters settings;
+        settings.AddInt("thickness_integration_points", number_of_points);
+        const auto p_law = std::dynamic_pointer_cast<ThicknessIntegratedIsotropicConstitutiveLaw>(law.Create(settings));
+        KRATOS_EXPECT_EQ(p_law->GetNumberOfThicknessIntegrationPoints(), static_cast<std::size_t>(number_of_points));
+    }
+}
+
 } // namespace Kratos::Testing

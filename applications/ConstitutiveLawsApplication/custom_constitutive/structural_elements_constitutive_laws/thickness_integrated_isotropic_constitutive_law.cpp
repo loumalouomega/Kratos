@@ -73,11 +73,12 @@ ConstitutiveLaw::Pointer ThicknessIntegratedIsotropicConstitutiveLaw::Create(
     Kratos::Parameters NewParameters
 ) const
 {
-    IndexType thickness_integration_points = 5; // Default value
+    int thickness_integration_points = 5; // Default value
     // We check if the user has defined a different value
     if (NewParameters.Has("thickness_integration_points")) {
         thickness_integration_points = NewParameters["thickness_integration_points"].GetInt();
-        KRATOS_ERROR_IF(thickness_integration_points <= 0) << "Wrong number of integration points through the thickness... " << std::endl;
+        // The Simpson rule needs an odd number of points
+        KRATOS_ERROR_IF(thickness_integration_points < 3 || thickness_integration_points % 2 == 0) << "ThicknessIntegratedIsotropicConstitutiveLaw: \"thickness_integration_points\" is " << thickness_integration_points << ", but it must be an odd number equal to or greater than 3" << std::endl;
     }
 
     // We create the law

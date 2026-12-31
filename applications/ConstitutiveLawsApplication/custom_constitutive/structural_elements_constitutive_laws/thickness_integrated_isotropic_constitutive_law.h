@@ -55,7 +55,7 @@ namespace Kratos
  * Input: the Generalized strain vector of 8 components (3 membrane + 3 bending + 2 shear)
  * Output: the Generalized stress vector of 8 components (3 membrane + 3 bending + 2 shear) and 8x8 generalized
  * constitutive matrix.
- * The number of integration points can be defined by the user, by default 5 points are used.
+ * The number of integration points can be defined by the user (an odd number, 3 at least), by default 5 points are used.
  * The values of the inner laws (e.g. PLASTIC_DISSIPATION or STRAIN_ENERGY) are averaged through the thickness.
  * An initial strain can be given with 3 (membrane) or 8 (membrane, bending and shear) components. An initial stress is not supported.
  * @author Alejandro Cornejo
@@ -112,7 +112,7 @@ public:
 
     /**
      * @brief Constructor with values
-     * @param rThicknessIntegrationPoints The amount of thickness integration points
+     * @param rThicknessIntegrationPoints The amount of thickness integration points, an odd number (3 at least)
      */
     ThicknessIntegratedIsotropicConstitutiveLaw(const IndexType rThicknessIntegrationPoints);
 
