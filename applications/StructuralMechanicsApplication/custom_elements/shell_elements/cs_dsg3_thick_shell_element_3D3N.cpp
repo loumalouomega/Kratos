@@ -1105,6 +1105,7 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::CalculateLeftHandSide(
     MatrixType B_bs_smoothed(strain_size, system_size);
     CalculateSmoothedBendingShearB(B_bs_smoothed, area, local_coords_1, local_coords_2, local_coords_3); // constant for all points
     const double material_angle = GetMaterialOrientationAngle(rotation_matrix);
+    VectorType internal_forces = ZeroVector(system_size); // The geometric stiffness of the corotational formulation depends on them
 
     for (SizeType i_point = 0; i_point < r_integration_points.size(); ++i_point) {
         zeta1 = r_integration_points[i_point].X();
@@ -1125,18 +1126,20 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::CalculateLeftHandSide(
         mConstitutiveLawVector[i_point]->CalculateMaterialResponseCauchy(cl_values);
         noalias(gen_constitutive_matrix) = cl_values.GetConstitutiveMatrix();
 
-        // We integrate the LHS and RHS
+        // We integrate the LHS and the internal forces
         noalias(temporal) = prod(gen_constitutive_matrix, B);
         noalias(rLHS) += weight * prod(trans(B), temporal);
+        if constexpr (is_corotational) {
+            noalias(internal_forces) -= weight * prod(trans(B), cl_values.GetStressVector());
+        }
     }
     if constexpr (is_corotational) {
-        Vector empty_vector;
         this->mpCoordinateTransformation->FinalizeCalculations(
             mpCoordinateTransformation->CreateLocalCoordinateSystem(),
             Vector(),
             nodal_values,
             rLHS,
-            empty_vector,
+            internal_forces,
             true,
             true);
     } else {

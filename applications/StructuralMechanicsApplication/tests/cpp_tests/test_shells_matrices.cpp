@@ -68,7 +68,7 @@ void CreateShellTestModelPart(std::string const& rElementName, ModelPart& rModel
         r_node.AddDof(ROTATION_Y);
         r_node.AddDof(ROTATION_Z);
     }
-    if (rElementName == "MITCThickShellElement3D4N") {
+    if (rElementName == "MITCThickShellElement3D4N" || rElementName.starts_with("CSDSG3")) {
         (*p_prop)[CONSTITUTIVE_LAW] = ReissnerMindlinShellElasticConstitutiveLaw::Pointer(new ReissnerMindlinShellElasticConstitutiveLaw());
     } else {
         (*p_prop)[CONSTITUTIVE_LAW] = LinearPlaneStrain::Pointer(new LinearPlaneStrain());
@@ -794,6 +794,31 @@ KRATOS_TEST_CASE_IN_SUITE(CSDSG3ThickShellElement_MaterialDirection, KratosStruc
                 ExpectSameShell(K, resultants, ref_K, ref_resultants);
             }
         }
+    }
+}
+
+KRATOS_TEST_CASE_IN_SUITE(CSDSG3ThickShellElement_LeftHandSide, KratosStructuralMechanicsFastSuite)
+{
+    // The dynamic analyses calculate the stiffness matrix without the residual, for the damping matrix
+    for (const std::string name : {"CSDSG3ThickShellLinearElement3D3N", "CSDSG3ThickShellCorotationalElement3D3N"}) {
+        Model current_model;
+        ModelPart& r_model_part = current_model.CreateModelPart("test");
+        CreateShellTestModelPart(name, r_model_part);
+        const auto& r_process_info = r_model_part.GetProcessInfo();
+        for (auto& r_node : r_model_part.Nodes()) {
+            const double x = r_node.X0() + 2.0 * r_node.Y0();
+            r_node.FastGetSolutionStepValue(DISPLACEMENT) = array_1d<double, 3>{0.01 * x, -0.02 * x * x, 0.03 * x * x};
+            r_node.FastGetSolutionStepValue(ROTATION) = array_1d<double, 3>{0.02 * x, 0.01 * x * x, -0.01 * x};
+            noalias(r_node.Coordinates()) += r_node.FastGetSolutionStepValue(DISPLACEMENT);
+        }
+
+        Matrix ref_K, K;
+        Vector rhs;
+        auto& r_element = r_model_part.GetElement(1);
+        r_element.CalculateLocalSystem(ref_K, rhs, r_process_info);
+        KRATOS_EXPECT_GT(norm_2(rhs), 0.0);
+        r_element.CalculateLeftHandSide(K, r_process_info);
+        KRATOS_EXPECT_MATRIX_NEAR(K, ref_K, 1.0e-10 * norm_frobenius(ref_K));
     }
 }
 
