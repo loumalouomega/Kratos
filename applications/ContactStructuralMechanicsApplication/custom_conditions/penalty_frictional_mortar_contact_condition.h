@@ -313,6 +313,7 @@ public:
      * @param pCondition The condition pointer
      * @param rPreviousMortarOperators The previous mortar operators
      * @param ThresholdValue The threshold of the frictional law in each node
+     * @param TangentSlave The direction of the tangential traction in each node
      * @param rLocalRHS The local RHS to compute
      * @param rMortarConditionMatrices The mortar operators to be considered
      * @param rDerivativeData The class containing all the derivatives uses to compute the jacobian
@@ -322,6 +323,7 @@ public:
         PairedCondition* pCondition,
         const MortarBaseConditionMatrices& rPreviousMortarOperators,
         const array_1d<double, TNumNodes>& ThresholdValue,
+        const BoundedMatrix<double, TNumNodes, TDim>& TangentSlave,
         Vector& rLocalRHS,
         const MortarConditionMatrices& rMortarConditionMatrices,
         const DerivativeDataType& rDerivativeData,
@@ -532,17 +534,6 @@ private:
      * @param rCurrentProcessInfo The current process information
      */
     void ComputePreviousMortarOperators(const ProcessInfo& rCurrentProcessInfo);
-
-    /**
-     * @brief It calculates the matrix containing the tangent vector of the r_gt (for frictional contact)
-     * @param rGeometry The geometry to calculate
-     * @return tangent_matrix The matrix containing the tangent vectors of the r_gt
-     */
-    static inline BoundedMatrix<double, TNumNodes, TDim> ComputeTangentMatrixSlip(const GeometryType& rGeometry)
-    {
-        return MortarUtilities::ComputeTangentMatrix<TNumNodes, TDim>(rGeometry);
-//         return ContactUtilities::ComputeTangentMatrixSlip<TDim, TNumNodes>(rGeometry, StepSlip);
-    }
 
     ///@}
     ///@name Private  Access

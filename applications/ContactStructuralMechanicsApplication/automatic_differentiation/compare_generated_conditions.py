@@ -119,7 +119,7 @@ def BuildInputs(dim, nnodes, nnodes_master, seed):
         "LMNormal": [rng.uniform(0.5, 1.5) for _ in range(nnodes)],
         "mu": [rng.uniform(0.1, 0.9) for _ in range(nnodes)],
         "ScaleFactor": rng.uniform(0.5, 1.5), "TangentFactor": rng.uniform(0.5, 1.5),
-        "SlipDirection": _Matrix(nnodes, dim, rng),
+        "SlipDirection": _Matrix(nnodes, dim, rng), "InverseTrialNorm": [0.0] * nnodes,
     }
     return inputs
 

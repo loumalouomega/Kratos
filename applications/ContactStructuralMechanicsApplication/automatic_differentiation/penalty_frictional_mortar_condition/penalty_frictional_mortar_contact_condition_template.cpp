@@ -223,7 +223,8 @@ void PenaltyMethodFrictionalMortarContactCondition<TDim,TNumNodes,TNormalVariati
     const ProcessInfo& rCurrentProcessInfo
     )
 {
-    StaticCalculateLocalRHS(this, mPreviousMortarOperators, CalculateFrictionalThreshold(rMortarConditionMatrices, rDerivativeData, rCurrentProcessInfo).ThresholdValue, rLocalRHS, rMortarConditionMatrices, rDerivativeData, rActiveInactive, rCurrentProcessInfo);
+    const auto threshold_data = CalculateFrictionalThreshold(rMortarConditionMatrices, rDerivativeData, rCurrentProcessInfo);
+    StaticCalculateLocalRHS(this, mPreviousMortarOperators, threshold_data.ThresholdValue, threshold_data.TangentSlave, rLocalRHS, rMortarConditionMatrices, rDerivativeData, rActiveInactive, rCurrentProcessInfo);
 }
 
 /***************************** BEGIN AD REPLACEMENT ********************************/

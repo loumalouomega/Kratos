@@ -143,7 +143,7 @@ double ComputeTangentError(
             base_data.u1(i, k) = 0.3 * Sample(seed);
             base_data.u1old(i, k) = 0.3 * Sample(seed);
             base_data.NormalSlave(i, k) = normal[k];
-            base_lm(i, k) = - 2.0 * normal[k] + 0.5 * tangent[k];
+            base_lm(i, k) = - 2.0 * normal[k] + 2.0 * tangent[k]; // The tangential part is bigger than the threshold
         }
         r_slave[i].FastGetSolutionStepValue(NORMAL) = normal;
         r_slave[i].SetValue(TANGENT_XI, tangent);
@@ -334,8 +334,8 @@ KRATOS_TEST_CASE_IN_SUITE(FrictionalConditionTangentZeroSlip, KratosContactStruc
 
     KRATOS_EXPECT_LT((ComputeTangentError<ALMType, 3, 4, false, 4>(Kratos::make_shared<CoulombFrictionalLaw>(), slip, true, 0.0)), 1.0e-6);
     KRATOS_EXPECT_LT((ComputeTangentError<ALMType, 3, 4, false, 4>(Kratos::make_shared<CoulombFrictionalLaw>(), slip, false, 0.0)), 1.0e-6);
-    KRATOS_EXPECT_LT((ComputeTangentError<PenaltyType, 3, 4, false, 4>(Kratos::make_shared<TrescaFrictionalLaw>(), slip, true, 0.0)), 1.0e-6);
-    // The norm of the slip is not differentiable without slip, so only the lack of NaN is checked
+    // The norm and the direction of the slip are not differentiable without slip, so only the lack of NaN is checked
+    KRATOS_EXPECT_TRUE(std::isfinite(ComputeTangentError<PenaltyType, 3, 4, false, 4>(Kratos::make_shared<TrescaFrictionalLaw>(), slip, true, 0.0)));
     KRATOS_EXPECT_TRUE(std::isfinite(ComputeTangentError<ALMType, 3, 4, false, 4>(Kratos::make_shared<SlipWeakeningTestFrictionalLaw>(), slip, true, 0.0)));
 }
 

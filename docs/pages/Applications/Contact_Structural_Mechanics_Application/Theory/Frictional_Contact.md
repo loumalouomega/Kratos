@@ -302,7 +302,7 @@ In the code the "full" semi-smooth Newton (active/slip sets updated at every non
 | `u1old`, `u2old` | displacement of the previous step used to build $$\mathbf{x}^{i,t}$$ (non-objective slip) | `DerivativeDataFrictional::Initialize/UpdateMasterPair`: `DISPLACEMENT(1) - DISPLACEMENT(2)` |
 | `w1`, `w2`, `wLM` | test functions of slave/master displacements and of the multiplier | — |
 | `LM`, `LMNormal`, `LMTangent` | $$\boldsymbol{\lambda}_j$$, $$\lambda_{n,j} = \boldsymbol{\lambda}_j \cdot \mathbf{n}_j$$, $$\boldsymbol{\lambda}_{\tau,j} = \boldsymbol{\lambda}_j - \lambda_{n,j} \mathbf{n}_j$$ (eq. 4.46b) | `VECTOR_LAGRANGE_MULTIPLIER` |
-| `NormalSlave`, `TangentSlave` | $$\mathbf{n}_j$$ (DoF-dependent when `TNormalVariation`), $$\boldsymbol{\tau}_j$$ (unit tangent, `TANGENT_XI`) | `NORMAL`, `MortarUtilities::ComputeTangentMatrix` |
+| `NormalSlave`, `TangentSlave` | $$\mathbf{n}_j$$ (DoF-dependent when `TNormalVariation`), $$\boldsymbol{\tau}_j$$ (direction of the trial tangential traction, also DoF-dependent) | `NORMAL`, `CalculateFrictionalThreshold()` |
 | `DOperator`, `MOperator` | $$\mathbf{D}^{t+\Delta t}$$, $$\mathbf{M}^{t+\Delta t}$$ (DoF-dependent, so `DeltaDOperator[i]`, `DeltaMOperator[i]` appear in the LHS) | `MortarConditionMatrices` |
 | `DOperatorold`, `MOperatorold` | $$\mathbf{D}^t$$, $$\mathbf{M}^t$$ (constants) | `mPreviousMortarOperators` |
 | `ScaleFactor`, `PenaltyParameter[node]` | $$k$$, $$\varepsilon_j$$ | `SCALE_FACTOR`, nodal `INITIAL_PENALTY` |
@@ -363,7 +363,7 @@ The objective slip (4.69b) is used whenever the Frobenius norms of both $$\mathb
 
 <p align="center">$$ \bar{\lambda}_n = k \, \mathbf{n} \cdot \boldsymbol{\lambda} + \varepsilon \, \tilde{g}_n \;\; (\texttt{AUGMENTED\_NORMAL\_CONTACT\_PRESSURE}), \qquad \bar{\boldsymbol{\lambda}}_\tau = \begin{cases} k \boldsymbol{\lambda}_\tau + \alpha \, \kappa \, \varepsilon \, \tilde{\mathbf{u}}_\tau & \text{node currently SLIP} \\ k \boldsymbol{\lambda}_\tau + \kappa \, \varepsilon \, \tilde{\mathbf{u}}_\tau & \text{node currently STICK} \end{cases} \;\; (\texttt{AUGMENTED\_TANGENT\_CONTACT\_PRESSURE}) $$</p>
 
-with $$\alpha$$ = `SLIP_AUGMENTATION_COEFFICIENT` (JSON `slip_augmentation_coefficient`, default `0.0`: for a slipping node the augmentation with the slip is dropped, which is the thesis choice (4.77) only for stick), $$\kappa$$ = `TANGENT_FACTOR`, $$\varepsilon$$ the nodal `INITIAL_PENALTY` (or the process-info one) and $$\tilde{\mathbf{u}}_\tau$$ = `WEIGHTED_SLIP`. Then:
+with $$\alpha$$ = `SLIP_AUGMENTATION_COEFFICIENT` (JSON `slip_augmentation_coefficient`, default `1.0`: the same trial traction as in the direction of the friction. With `0.0` the slip is dropped for a slipping node, and the stick/slip state may cycle), $$\kappa$$ = `TANGENT_FACTOR`, $$\varepsilon$$ the nodal `INITIAL_PENALTY` (or the process-info one) and $$\tilde{\mathbf{u}}_\tau$$ = `WEIGHTED_SLIP`. Then:
 
 1. **Active set (4.73–4.74)**: if $$\bar{\lambda}_n \lt 0$$ the node is active; an inactive node becoming active gets its multiplier initialised to $$\mathbf{n} \bar{\lambda}_n / k + \bar{\boldsymbol{\lambda}}_\tau / k$$ (tangential part only if $$\mu \gt 0$$). If $$\bar{\lambda}_n \ge 0$$ the node is deactivated, its `SLIP` flag reset and `WEIGHTED_SLIP` zeroed.
 2. **Slip/stick set (4.75–4.77)** for active nodes: the ratio $$\Vert \bar{\boldsymbol{\lambda}}_\tau \Vert / (-\mu \bar{\lambda}_n)$$ is compared with `1.0` for a stick node and with `1.0 - SLIP_THRESHOLD` for a node already slipping (JSON `slip_threshold`, default `2.0e-2`): this **hysteresis** avoids oscillations between the two states near the Coulomb limit. A node classified as slip gets `AUGMENTED_TANGENT_CONTACT_PRESSURE` overwritten with the Coulomb limit $$-\mu \bar{\lambda}_n \, \boldsymbol{\lambda}_\tau / \Vert \boldsymbol{\lambda}_\tau \Vert$$ (i.e. $$\mathscr{F}_{ALM}$$ in the direction of the current tangential multiplier).
@@ -373,7 +373,11 @@ with $$\alpha$$ = `SLIP_AUGMENTATION_COEFFICIENT` (JSON `slip_augmentation_coeff
 
 ### The tangent direction $$\boldsymbol{\tau}_j$$
 
-`TangentSlave` in the generated code is `MortarUtilities::ComputeTangentMatrix(r_geometry)`, i.e. the nodal `TANGENT_XI` vectors. They are refreshed in `BaseMortarConvergenceCriteria::PreCriteria` by `MortarUtilities::ComputeNodesTangentModelPart`: for a stick node (or when no slip variable is given) the tangent is the direction of $$\boldsymbol{\lambda}_\tau = \boldsymbol{\lambda} - (\boldsymbol{\lambda} \cdot \mathbf{n}) \mathbf{n}$$; for a slip node the direction of `WEIGHTED_SLIP` is preferred, falling back to $$\boldsymbol{\lambda}_\tau$$ and finally to an arbitrary tangent built from the normal (`ComputeTangentsFromNormal`). In pure slip, or when there is no vector multiplier (penalty), the slip direction is always used (`ComputeNodesTangentModelPart(r_contact_model_part, &WEIGHTED_SLIP, 1.0, true)`).
+`TangentSlave` is the direction of the trial tangential traction $$\mathbf{t}_j$$, i.e. the one that the condition would have in stick, computed in every evaluation of the condition by `FrictionalThresholdUtilities`:
+
+<p align="center">$$\boldsymbol{\tau}_j = \frac{\mathbf{t}_j}{\Vert\mathbf{t}_j\Vert}, \qquad \mathbf{t}_j = \begin{cases} k\boldsymbol{\lambda}_{\tau,j} + \kappa\varepsilon_j\tilde{\mathbf{u}}_{\tau,j} & \text{ALM} \\ \kappa\varepsilon_j\tilde{\mathbf{u}}^{obj}_{\tau,j} & \text{penalty} \end{cases}, \qquad \Delta\boldsymbol{\tau}_j = \frac{1}{\Vert\mathbf{t}_j\Vert}\left(\mathbf{I} - \boldsymbol{\tau}_j\otimes\boldsymbol{\tau}_j\right)\Delta\mathbf{t}_j$$</p>
+
+The derivative is included in the generated tangent (`InverseTrialNorm` is $$1/\Vert\mathbf{t}_j\Vert$$). Without trial traction the direction is the nodal `TANGENT_XI` and its derivative is zero. The same is done with ALM if the trial traction is lower than the threshold, which only happens in slip when the slip is imposed (pure slip) or before convergence, as then the multiplier may be opposed to the slip. `TANGENT_XI` is refreshed in `BaseMortarConvergenceCriteria::PreCriteria` by `MortarUtilities::ComputeNodesTangentModelPart`.
 
 ### `GetActiveInactiveValue`: the $$3^i$$ encoding
 
@@ -395,7 +399,7 @@ The threshold $$\mathscr{F}$$ is given by the `FrictionalLaw` of the node (`cust
 
 The tangential traction works on the relative virtual displacement, as in the ALM condition. The variation of the objective slip is not valid for this purpose, as it only contains the increments of the mortar operators. The slip is linearised as $$-\left( \mathbf{D}_{old} \, \Delta \mathbf{u}^{1} - \mathbf{M}_{old} \, \Delta \mathbf{u}^{2} \right)_\tau$$, because the 2D derivatives of the operators do not consider the motion of the limits of the integration segments.
 
-It keeps its own `mPreviousMortarOperators`, uses `ComputeTangentMatrixSlip` for $$\boldsymbol{\tau}_j$$ and the same `OPERATOR_THRESHOLD` / `MODIFIED` logic for the explicit `WEIGHTED_SLIP`. The default `tangent_factor` of `penalty_contact_process` is `1.0e-3` (versus `2.5e-2` for the ALM process).
+It keeps its own `mPreviousMortarOperators`, uses the direction of the tangential penalty traction (the one of the slip) as $$\boldsymbol{\tau}_j$$ and the same `OPERATOR_THRESHOLD` / `MODIFIED` logic for the explicit `WEIGHTED_SLIP`. The default `tangent_factor` of `penalty_contact_process` is `1.0e-3` (versus `2.5e-2` for the ALM process).
 
 ### MPC frictional contact (`SLIP` flag)
 
@@ -458,7 +462,7 @@ All keys live in the `Parameters` of `alm_contact_process` (identical in `penalt
 | `not_normal_update_frictional` | `false` | process | disable the automatic `WithNormalUpdate` |
 | `tangent_factor` | `2.5e-2` (`1.0e-3` penalty, `1.0e-1` MPC) | `TANGENT_FACTOR` | $$\kappa = \varepsilon_\tau / \varepsilon_n$$ |
 | `operator_threshold` | `1.0e-3` | `OPERATOR_THRESHOLD` | objective / non-objective slip switch |
-| `slip_augmentation_coefficient` | `0.0` | `SLIP_AUGMENTATION_COEFFICIENT` | $$\alpha$$ in the tangential augmentation of slipping nodes |
+| `slip_augmentation_coefficient` | `1.0` | `SLIP_AUGMENTATION_COEFFICIENT` | $$\alpha$$ in the tangential augmentation of slipping nodes |
 | `slip_threshold` | `2.0e-2` | `SLIP_THRESHOLD` | hysteresis of the slip → stick transition |
 | `slip_step_reset_frequency` | `1` | process | reset policy of the `SLIP` flag |
 
@@ -491,7 +495,7 @@ The corresponding solver-side settings are `mortar_type` (`ALMContactFrictional`
 | `VECTOR_LAGRANGE_MULTIPLIER` (DoF) | solver | conditions (`LM`), active set, criteria |
 | `WEIGHTED_GAP`, `WEIGHTED_SLIP` (historical) | explicit contribution (`AddExplicitContribution`), `Predict`, `PostCriteria` | active set, tangent update, criteria |
 | `AUGMENTED_NORMAL_CONTACT_PRESSURE`, `AUGMENTED_TANGENT_CONTACT_PRESSURE` (non-historical) | `ComputeALMFrictionalActiveSet` / `ComputePenaltyFrictionalActiveSet` | Coulomb law threshold, post-processing |
-| `TANGENT_XI`, `TANGENT_ETA` (non-historical) | `ComputeNodesTangentModelPart` | `TangentSlave` in the conditions |
+| `TANGENT_XI`, `TANGENT_ETA` (non-historical) | `ComputeNodesTangentModelPart` | `TangentSlave` in the conditions, only without a valid trial traction |
 | `TANGENT_SLIP` (non-historical) | debug output only | — |
 | `FRICTION_COEFFICIENT` | `ALMContactProcess` | `GetFrictionCoefficient`, active set |
 | flags `ACTIVE`, `SLIP` on nodes | active set (`SLIP` reset by `_reset_slip_flag`) | branch selection in the generated code, DoF split in the criteria |

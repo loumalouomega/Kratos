@@ -31,7 +31,8 @@ def frictional_functional(s, node, branch):
         if branch in ("slip_objective", "slip_non_objective"):
             # The tangential multiplier is driven to the threshold of the frictional law: s(p_n, ||slip||) * tau
             tangent_slip = s.TangentSlipObjective if branch == "slip_objective" else s.TangentSlipNonObjective
-            augmented_tangent_contact_pressure = s.Threshold(node, augmented_normal_contact_pressure, tangent_slip.row(node)) * s.TangentSlave.row(node)
+            trial_traction = s.ScaleFactor * s.LMTangent.row(node) + s.TangentFactor * s.PenaltyParameter[node] * tangent_slip.row(node)
+            augmented_tangent_contact_pressure = s.Threshold(node, augmented_normal_contact_pressure, tangent_slip.row(node)) * s.TrialDirection(node, trial_traction)
             rv_galerkin -= s.ScaleFactor**2 / s.PenaltyParameter[node] * (s.wLMTangent.row(node).dot(s.LMTangent.row(node) - augmented_tangent_contact_pressure / s.ScaleFactor))
         else:
             # Stick: the tangential slip is constrained to zero and augments the multiplier

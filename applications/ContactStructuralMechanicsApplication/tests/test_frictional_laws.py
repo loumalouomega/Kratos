@@ -146,6 +146,13 @@ class _Analysis(structural_mechanics_analysis.StructuralMechanicsAnalysis):
         normal_force = sum(r * n for r, n in zip(reaction, normal))/norm_normal
         return math.sqrt(sum((r - normal_force * n/norm_normal)**2 for r, n in zip(reaction, normal))), abs(normal_force)
 
+    def Multipliers(self, node):
+        """Normal and tangential Lagrange multipliers of a node"""
+        multiplier = node.GetSolutionStepValue(KM.VECTOR_LAGRANGE_MULTIPLIER)
+        normal = node.GetSolutionStepValue(KM.NORMAL)
+        normal_multiplier = sum(l * n for l, n in zip(multiplier, normal))
+        return normal_multiplier, [l - normal_multiplier * n for l, n in zip(multiplier, normal)]
+
     def Overlap(self):
         """Length (2D) or area (3D) where both blocks are in contact, as the top one slides over the bottom one"""
         contact = [node for node in self.structure.GetSubModelPart("Contact_Part").Nodes]
@@ -183,21 +190,24 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
         self.assertTrue(all(node.Is(KM.SLIP) and node.Is(KM.ACTIVE) for node in analysis.SlaveNodes()))
 
     def _CheckTresca(self, dim, method):
-        # TODO: With ALM in 3D the direction of the traction (TANGENT_XI) may not be the one of the slip, so the forces are not the expected ones
-        check_forces = dim == 2 or method == "Penalty"
-
         coulomb = self._Run(dim, method, law_settings={"frictional_law" : "Coulomb", "friction_coefficients" : {"0" : _MU}})
         normal_force = coulomb.Forces()[1]
         self.assertGreater(normal_force, 1.0e3)
         self._CheckSlip(coulomb)
-        if check_forces:
+        if dim == 3 and method == "ALM": # The normal force includes the penalty of the gap of each pair, which is only zero on average, so the multipliers are checked
+            for node in coulomb.SlaveNodes():
+                normal_multiplier, tangent_multiplier = coulomb.Multipliers(node)
+                slip = node.GetSolutionStepValue(CSMA.WEIGHTED_SLIP)
+                norm_tangent = math.sqrt(sum(value**2 for value in tangent_multiplier))
+                self.assertAlmostEqual(norm_tangent/(_MU * abs(normal_multiplier)), 1.0, 6)
+                self.assertAlmostEqual(sum(t * s for t, s in zip(tangent_multiplier, slip))/(norm_tangent * math.sqrt(sum(value**2 for value in slip))), 1.0, 6)
+        else:
             self.assertAlmostEqual(coulomb.Forces()[0]/(_MU * normal_force), 1.0, 9 if dim == 2 else 6)
 
         threshold = 0.5 * _MU * normal_force
         analysis = self._Run(dim, method, law_settings={"frictional_law" : "TrescaFrictionalLaw", "tresca_thresholds" : {"0" : threshold}})
         self._CheckSlip(analysis)
-        if check_forces:
-            self.assertAlmostEqual(analysis.Forces()[0]/(threshold * analysis.Overlap()), 1.0, 6 if dim == 2 else 4)
+        self.assertAlmostEqual(analysis.Forces()[0]/(threshold * analysis.Overlap()), 1.0, 6 if dim == 2 else 4)
 
         # A big threshold means stick. The drag is smaller, otherwise the shear would open the contact
         stick = self._Run(dim, method, law_settings={"frictional_law" : "Tresca", "tresca_thresholds" : {"0" : 1.0e12}}, drag_factor=1.0e-2)
@@ -211,7 +221,7 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
         if method == "ALM":
             self.assertGreater(abs(coulomb.structure.ProcessInfo[KM.SCALE_FACTOR] - 1.0), 1.0e-3)
         equivalent = self._Run(dim, method, law_settings={"frictional_law" : "Tresca", "tresca_thresholds" : {"0" : 1.0}}, nodal_thresholds=thresholds)
-        self.assertVectorAlmostEqual(equivalent.Displacements(), coulomb.Displacements(), 10 if dim == 2 else 6)
+        self.assertVectorAlmostEqual(equivalent.Displacements(), coulomb.Displacements(), 6 if dim == 3 and method == "Penalty" else 10)
 
     def _CheckFrictionless(self, dim, method):
         reference = self._Run(dim, method, contact_type="Frictionless")

@@ -281,6 +281,7 @@ public:
      * @param pCondition The condition pointer
      * @param rPreviousMortarOperators The previous mortar operators
      * @param ThresholdValue The threshold of the frictional law in each node
+     * @param TangentSlave The direction of the tangential traction in each node
      * @param rLocalRHS The local RHS to compute
      * @param rMortarConditionMatrices The mortar operators to be considered
      * @param rDerivativeData The class containing all the derivatives uses to compute the jacobian
@@ -290,6 +291,7 @@ public:
         PairedCondition* pCondition,
         const MortarBaseConditionMatrices& rPreviousMortarOperators,
         const array_1d<double, TNumNodes>& ThresholdValue,
+        const BoundedMatrix<double, TNumNodes, TDim>& TangentSlave,
         Vector& rLocalRHS,
         const MortarConditionMatrices& rMortarConditionMatrices,
         const DerivativeDataType& rDerivativeData,

@@ -116,6 +116,7 @@ _RHS_PARAMETERS_FRICTIONAL = (
     "    PairedCondition* pCondition,\n"
     "    const MortarBaseConditionMatrices& rPreviousMortarOperators,\n"
     "    const array_1d<double, TNumNodes>& ThresholdValue,\n"
+    "    const BoundedMatrix<double, TNumNodes, TDim>& TangentSlave,\n"
     "    Vector& rLocalRHS,\n"
 )
 
@@ -151,6 +152,7 @@ _RHS_FORWARDER_FRICTIONAL = (
     "      pCondition,\n"
     "      rPreviousMortarOperators,\n"
     "      ThresholdValue,\n"
+    "      TangentSlave,\n"
     "      rLocalRHS,\n"
     "      rMortarConditionMatrices,\n"
     "      rDerivativeData,\n"
@@ -295,7 +297,8 @@ class SymbolSet:
             self.DThresholdDNormalPressure = csu.DefineVector("DThresholdDNormalPressure", nnodes)
             self.DThresholdDSlipNorm = csu.DefineVector("DThresholdDSlipNorm", nnodes)
             self.SlipDirection = csu.DefineMatrix("SlipDirection", nnodes, dim)
-            self.threshold_derivatives = {}  # filled by Threshold()
+            self.InverseTrialNorm = csu.DefineVector("InverseTrialNorm", nnodes)
+            self.frictional_derivatives = {}  # filled by Threshold() and TrialDirection()
             self.slip_values = {}  # filled by TangentSlipObjectiveWithPreviousOperators()
             self.TangentFactor = sympy.Symbol("TangentFactor", positive=True)
             self.delta_time = sympy.Symbol("delta_time", positive=True)
@@ -408,10 +411,30 @@ class SymbolSet:
         threshold = csu.DefineDofDependencyScalar(self.ThresholdValue[node], list(self.dofs))
         self.replacement[threshold] = self.ThresholdValue[node]
         for dof in self.dofs:
-            self.threshold_derivatives[sympy.Derivative(threshold, dof)] = (
+            self.frictional_derivatives[sympy.Derivative(threshold, dof)] = (
                 self.DThresholdDNormalPressure[node] * sympy.diff(normal_pressure, dof)
                 + self.DThresholdDSlipNorm[node] * self.SlipDirection.row(node).dot(sympy.diff(slip, dof)))
         return threshold
+
+    def TrialDirection(self, node, trial):
+        """Direction of the tangential traction in slip, which is the one of the given trial traction: tau = t/||t||.
+
+        It is supplied at run time (``TangentSlave``), as well as ``InverseTrialNorm = 1/||t||``, which is zero
+        without trial traction. The derivative is
+
+            dtau/dq = InverseTrialNorm * (I - tau x tau) . dt/dq
+        """
+        direction = sympy.Matrix(1, self.dim, [csu.DefineDofDependencyScalar(self.TangentSlave[node, idim], list(self.dofs)) for idim in range(self.dim)])
+        tangent = self.TangentSlave.row(node)
+        for idim in range(self.dim):
+            self.replacement[direction[idim]] = tangent[idim]
+        for dof in self.dofs:
+            delta_trial = sympy.diff(trial, dof)
+            tangential_component = tangent.dot(delta_trial)
+            for idim in range(self.dim):
+                self.frictional_derivatives[sympy.Derivative(direction[idim], dof)] = (
+                    self.InverseTrialNorm[node] * (delta_trial[idim] - tangential_component * tangent[idim]))
+        return direction
 
     def TangentSlipObjectiveWithPreviousOperators(self, node):
         """``TangentSlipObjective`` in a slave node, linearised with the operators of the previous step.
@@ -470,7 +493,7 @@ def _ComputeBranch(symbols, functional, node, branch, do_simplifications, mode, 
         rv[0, 0] = sympy.simplify(rv[0, 0])
     rhs, lhs = csu.Compute_RHS_and_LHS(rv, symbols.testfunc, symbols.dofs, False)
     if symbols.frictional:  # before the replacement of the operators, as the chain rule contains their derivatives
-        lhs = lhs.xreplace(symbols.threshold_derivatives).xreplace(symbols.slip_values)
+        lhs = lhs.xreplace(symbols.frictional_derivatives).xreplace(symbols.slip_values)
         rhs = rhs.xreplace(symbols.slip_values)
     lhs = csu.ReplaceDependenciesBySymbols(lhs, symbols.replacement)
     rhs = csu.ReplaceDependenciesBySymbols(rhs, symbols.replacement)
@@ -627,9 +650,8 @@ _ALM_FRICTIONAL_VALUES = (
     "\n"
     "    const BoundedMatrix<double, TNumNodes, TDim> LM = MortarUtilities::GetVariableMatrix<TDim,TNumNodes>(r_geometry, VECTOR_LAGRANGE_MULTIPLIER, 0);\n"
     "\n"
-    "    // The normal and tangent vectors\n"
+    "    // The normal vectors\n"
     "    const BoundedMatrix<double, TNumNodes, TDim>& NormalSlave = rDerivativeData.NormalSlave;\n"
-    "    const BoundedMatrix<double, TNumNodes, TDim> TangentSlave = MortarUtilities::ComputeTangentMatrix<TNumNodes,TDim>(r_geometry);\n"
     "\n"
     "    // The ALM parameters\n"
     "    const array_1d<double, TNumNodes> DynamicFactor = MortarUtilities::GetVariableVector<TNumNodes>(r_geometry, DYNAMIC_FACTOR);\n"
@@ -656,6 +678,10 @@ _ALM_FRICTIONAL_LHS_ONLY = (
     "    const array_1d<double, TNumNodes>& DThresholdDNormalPressure = threshold_data.DThresholdDNormalPressure;\n"
     "    const array_1d<double, TNumNodes>& DThresholdDSlipNorm = threshold_data.DThresholdDSlipNorm;\n"
     "    const BoundedMatrix<double, TNumNodes, TDim>& SlipDirection = threshold_data.SlipDirection;\n"
+    "\n"
+    "    // The direction of the trial tangential traction, and the inverse of its norm\n"
+    "    const BoundedMatrix<double, TNumNodes, TDim>& TangentSlave = threshold_data.TangentSlave;\n"
+    "    const array_1d<double, TNumNodes>& InverseTrialNorm = threshold_data.InverseTrialNorm;\n"
     "\n"
 )
 
@@ -690,9 +716,8 @@ _PENALTY_FRICTIONAL_VALUES = (
     "    const BoundedMatrix<double, TNumNodes, TDim>& X1 = rDerivativeData.X1;\n"
     "    const BoundedMatrix<double, TNumNodesMaster, TDim>& X2 = rDerivativeData.X2;\n"
     "\n"
-    "    // The normal and tangent vectors\n"
+    "    // The normal vectors\n"
     "    const BoundedMatrix<double, TNumNodes, TDim>& NormalSlave = rDerivativeData.NormalSlave;\n"
-    "    const BoundedMatrix<double, TNumNodes, TDim> TangentSlave = ComputeTangentMatrixSlip(r_geometry);\n"
     "\n"
     "    // The penalty parameters\n"
     "    const array_1d<double, TNumNodes> DynamicFactor = MortarUtilities::GetVariableVector<TNumNodes>(r_geometry, DYNAMIC_FACTOR);\n"
