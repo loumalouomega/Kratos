@@ -217,9 +217,15 @@ def AssembleTestSuites():
         smallSuite.addTest(TTestFrictionalLaws('test_alm_2D'))
         if has_CL_application:
             smallSuite.addTest(TTestFrictionalLaws('test_alm_3D'))
+        smallSuite.addTest(TTestFrictionalLaws('test_penalty_2D'))
+        if has_CL_application:
+            smallSuite.addTest(TTestFrictionalLaws('test_penalty_3D'))
         smallSuite.addTest(TTestFrictionalLaws('test_frictionless_alm_2D'))
         if has_CL_application:
             smallSuite.addTest(TTestFrictionalLaws('test_frictionless_alm_3D'))
+        smallSuite.addTest(TTestFrictionalLaws('test_frictionless_penalty_2D'))
+        if has_CL_application:
+            smallSuite.addTest(TTestFrictionalLaws('test_frictionless_penalty_3D'))
         smallSuite.addTest(TTestFrictionalLaws('test_unknown_law'))
 
         # Mesh tying tests

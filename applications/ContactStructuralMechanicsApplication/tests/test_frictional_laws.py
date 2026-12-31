@@ -221,11 +221,23 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
     def test_alm_3D(self):
         self._CheckTresca(3, "ALM")
 
+    def test_penalty_2D(self):
+        self._CheckTresca(2, "Penalty")
+
+    def test_penalty_3D(self):
+        self._CheckTresca(3, "Penalty")
+
     def test_frictionless_alm_2D(self):
         self._CheckFrictionless(2, "ALM")
 
     def test_frictionless_alm_3D(self):
         self._CheckFrictionless(3, "ALM")
+
+    def test_frictionless_penalty_2D(self):
+        self._CheckFrictionless(2, "Penalty")
+
+    def test_frictionless_penalty_3D(self):
+        self._CheckFrictionless(3, "Penalty")
 
     def test_unknown_law(self):
         with self.assertRaisesRegex(NameError, "NotALaw"):

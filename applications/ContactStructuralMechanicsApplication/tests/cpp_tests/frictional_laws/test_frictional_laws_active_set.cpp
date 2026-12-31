@@ -79,6 +79,34 @@ ModelPart& CreateContactModelPart(
 } // namespace
 
 /**
+* With a constant threshold, the penalty active set must consider that the nodal values are the sum of the contributions of the conditions
+*/
+KRATOS_TEST_CASE_IN_SUITE(PenaltyActiveSetTrescaContributions, KratosContactStructuralMechanicsFastSuite)
+{
+    Model current_model;
+    ModelPart& r_model_part = CreateContactModelPart(current_model, Kratos::make_shared<TrescaFrictionalLaw>());
+
+    // The tangential pressures accumulated in the nodes are 1.5, with a threshold of 1 for each condition
+    for (auto& r_node : r_model_part.Nodes()) {
+        r_node.SetValue(TRESCA_FRICTION_THRESHOLD, 1.0);
+        r_node.FastGetSolutionStepValue(WEIGHTED_GAP) = -1.0;
+        r_node.FastGetSolutionStepValue(WEIGHTED_SLIP_X) = 1.5/Penalty;
+    }
+
+    ActiveSetUtilities::ComputePenaltyFrictionalActiveSet(r_model_part);
+
+    KRATOS_EXPECT_TRUE(r_model_part.GetNode(1).Is(SLIP));
+    KRATOS_EXPECT_TRUE(r_model_part.GetNode(2).IsNot(SLIP)); // The threshold is 2
+    KRATOS_EXPECT_TRUE(r_model_part.GetNode(3).Is(SLIP));
+    KRATOS_EXPECT_NEAR(r_model_part.GetNode(1).GetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE)[0], -1.0, 1.0e-12);
+
+    // An isolated condition does not contribute
+    r_model_part.GetCondition(2).Set(ISOLATED, true);
+    ActiveSetUtilities::ComputePenaltyFrictionalActiveSet(r_model_part);
+    KRATOS_EXPECT_TRUE(r_model_part.GetNode(2).Is(SLIP));
+}
+
+/**
 * In the ALM formulation the threshold is compared with the augmented pressure, which is the traction, not with the Lagrange multiplier
 */
 KRATOS_TEST_CASE_IN_SUITE(ALMActiveSetTrescaScaleFactor, KratosContactStructuralMechanicsFastSuite)

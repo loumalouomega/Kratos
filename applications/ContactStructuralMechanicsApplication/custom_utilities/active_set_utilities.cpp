@@ -166,6 +166,9 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
 
         auto& r_nodes_array = rModelPart.GetSubModelPart("Contact").Nodes();
 
+        // The frictional law is evaluated with the averages of the contributions of the paired conditions
+        const auto number_of_contributions = CountContributions(rModelPart);
+
         block_for_each(r_nodes_array, [&](Node& rNode) {
             if (rNode.Is(SLAVE)) {
                 const bool is_slip = rNode.Is(SLIP);
@@ -180,11 +183,12 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
                 rNode.SetValue(AUGMENTED_NORMAL_CONTACT_PRESSURE, augmented_normal_pressure);
 
                 if (augmented_normal_pressure < 0.0) { // NOTE: This could be conflictive (< or <=)
-                    // The friction coefficient
-                    const double mu = rNode.GetValue(FRICTION_COEFFICIENT);
-
                     // The weighted slip
                     const array_1d<double, 3>& r_gt = rNode.FastGetSolutionStepValue(WEIGHTED_SLIP);
+
+                    // The threshold of the frictional law. The node accumulates the pressure and slip of its conditions, so it is the sum of the thresholds of the conditions
+                    const double contributions = GetNumberOfContributions(number_of_contributions, rNode);
+                    const double threshold = contributions * EvaluateFrictionalLaw(rNode, r_process_info, augmented_normal_pressure/contributions, contributions).Threshold;
 
 //                     // BEGIN Adding debugging value of TANGENT_SLIP
 //                     rNode.SetValue(TANGENT_SLIP, r_gt/rNode.GetValue(NODAL_AREA));
@@ -208,10 +212,10 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
 //                     // END Adding debugging value of TANGENTIAL_CONTACT_STRESS
 
                     // Check for the slip/stick state
-                    if (augmented_tangent_pressure <= - mu * augmented_normal_pressure) { // STICK CASE // TODO: Check the <=
+                    if (augmented_tangent_pressure <= threshold) { // STICK CASE // TODO: Check the <=
 //                         KRATOS_WARNING_IF("ComputePenaltyFrictionalActiveSet", norm_2(r_gt) > Tolerance) << "In case of stick should be zero, if not this means that is not properly working. Node ID: " << rNode.Id() << std::endl;
 //                         noalias(rNode.FastGetSolutionStepValue(WEIGHTED_SLIP)) = zero_array; // NOTE: In case of stick should be zero, if not this means that is not properly working
-                        KRATOS_WARNING_IF("ComputePenaltyFrictionalActiveSet", PureSlip && EchoLevel > 0) << "This node is supposed to be on STICK state. Currently working on pure slip. Node ID: " << rNode.Id() << "\tTangent pressure: " << augmented_tangent_pressure << "\tNormal x friction coeff.: " << mu * std::abs(augmented_normal_pressure)  << std::endl;
+                        KRATOS_WARNING_IF("ComputePenaltyFrictionalActiveSet", PureSlip && EchoLevel > 0) << "This node is supposed to be on STICK state. Currently working on pure slip. Node ID: " << rNode.Id() << "\tTangent pressure: " << augmented_tangent_pressure << "\tThreshold: " << threshold << std::endl;
                         if (is_slip && !PureSlip) {
                             rNode.Set(SLIP, false);
                             AtomicAdd(is_converged_1, aux_1_index);
@@ -219,7 +223,7 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
                     } else { // SLIP CASE
                         const double norm_slip = norm_2(r_gt);
                         const array_1d<double,3> tangent_direction = r_gt/norm_slip;
-                        rNode.SetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, mu * augmented_normal_pressure * tangent_direction);
+                        rNode.SetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, - threshold * tangent_direction);
                         if (!is_slip && !PureSlip) {
                             rNode.Set(SLIP, true);
                             AtomicAdd(is_converged_1, aux_1_index);

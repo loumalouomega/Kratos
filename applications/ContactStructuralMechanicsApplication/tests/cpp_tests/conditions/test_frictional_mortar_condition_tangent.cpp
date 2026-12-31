@@ -26,6 +26,7 @@
 #include "custom_frictional_laws/coulomb_frictional_law.h"
 #include "custom_frictional_laws/tresca_frictional_law.h"
 #include "custom_conditions/ALM_frictional_mortar_contact_condition.h"
+#include "custom_conditions/penalty_frictional_mortar_contact_condition.h"
 
 namespace Kratos::Testing
 {
@@ -232,7 +233,8 @@ double ComputeTangentError(
         }
     }
 
-    return error/norm_inf(lhs);
+    const double norm_lhs = norm_inf(lhs); // The penalty conditions do not have any contribution if all the nodes are inactive
+    return norm_lhs > 0.0 ? error/norm_lhs : error;
 }
 
 /// Checks all the combinations of laws, states and slip definitions
@@ -289,15 +291,30 @@ KRATOS_TEST_CASE_IN_SUITE(ALMFrictionalConditionTangentNormalVariation, KratosCo
 }
 
 /**
+* Checks the tangent matrix of the penalty frictional conditions
+*/
+KRATOS_TEST_CASE_IN_SUITE(PenaltyFrictionalConditionTangent, KratosContactStructuralMechanicsFastSuite)
+{
+    CheckTangentAllGeometries<PenaltyMethodFrictionalMortarContactCondition, false>(false);
+}
+
+KRATOS_TEST_CASE_IN_SUITE(PenaltyFrictionalConditionTangentNormalVariation, KratosContactStructuralMechanicsFastSuite)
+{
+    CheckTangentAllGeometries<PenaltyMethodFrictionalMortarContactCondition, true>(false);
+}
+
+/**
 * Checks that without slip there are no NaN, and the tangent is still the right one if the law does not depend on the slip
 */
 KRATOS_TEST_CASE_IN_SUITE(FrictionalConditionTangentZeroSlip, KratosContactStructuralMechanicsFastSuite)
 {
     using ALMType = AugmentedLagrangianMethodFrictionalMortarContactCondition<3, 4, false, 4>;
+    using PenaltyType = PenaltyMethodFrictionalMortarContactCondition<3, 4, false, 4>;
     const std::array<NodalState, 4> slip {NodalState::SLIP, NodalState::SLIP, NodalState::SLIP, NodalState::SLIP};
 
     KRATOS_EXPECT_LT((ComputeTangentError<ALMType, 3, 4, false, 4>(Kratos::make_shared<CoulombFrictionalLaw>(), slip, true, 0.0)), 1.0e-6);
     KRATOS_EXPECT_LT((ComputeTangentError<ALMType, 3, 4, false, 4>(Kratos::make_shared<CoulombFrictionalLaw>(), slip, false, 0.0)), 1.0e-6);
+    KRATOS_EXPECT_LT((ComputeTangentError<PenaltyType, 3, 4, false, 4>(Kratos::make_shared<TrescaFrictionalLaw>(), slip, true, 0.0)), 1.0e-6);
     // The norm of the slip is not differentiable without slip, so only the lack of NaN is checked
     KRATOS_EXPECT_TRUE(std::isfinite(ComputeTangentError<ALMType, 3, 4, false, 4>(Kratos::make_shared<SlipWeakeningTestFrictionalLaw>(), slip, true, 0.0)));
 }
