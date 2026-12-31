@@ -20,6 +20,7 @@
 #include "utilities/indirect_scalar.h"
 
 // Application includes
+#include "custom_elements/solid_elements/axisym_total_lagrangian.h"
 #include "custom_response_functions/adjoint_elements/adjoint_solid_element.h"
 
 namespace Kratos
@@ -331,5 +332,6 @@ void AdjointSolidElement<TPrimalElement>::CalculateSensitivityMatrix(
 }
 
 template class AdjointSolidElement<TotalLagrangian>;
+template class AdjointSolidElement<AxisymTotalLagrangian>;
 
 } // namespace Kratos.

@@ -75,7 +75,9 @@ namespace Kratos
                         dofs_of_element[i]->GetVariable() == *adjoint_solution_variable) {
                         rResponseGradient[i]   = -1 * mResponseDirection[0];
                         rResponseGradient[i+1] = -1 * mResponseDirection[1];
-                        rResponseGradient[i+2] = -1 * mResponseDirection[2];
+                        if (i + 2 < dofs_of_element.size() && dofs_of_element[i+2]->Id() == node_id) { // Not in 2D
+                            rResponseGradient[i+2] = -1 * mResponseDirection[2];
+                        }
                         break;
                     }
                 }

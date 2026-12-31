@@ -259,6 +259,57 @@ KRATOS_TEST_CASE_IN_SUITE(TotalLagrangian2D4_SaintVenantPlaneStress_StaticSensit
     }
 }
 
+KRATOS_TEST_CASE_IN_SUITE(AxisymTotalLagrangian_StaticSensitivity, KratosStructuralMechanicsFastSuite)
+{
+    using test_solid_static_sensitivity_cpp::AdjointTestSolver;
+    using test_solid_static_sensitivity_cpp::PrimalTestSolver;
+    for (const std::string number_of_nodes : {"3", "4", "6", "8", "9"})
+    {
+        Model this_model;
+        ModelPart& primal_model_part = CreateStructuralMechanicsTestModelPart(
+            &this_model, KratosComponents<Element>::Get("AxisymTotalLagrangianElement2D" + number_of_nodes + "N"),
+            KratosComponents<ConstitutiveLaw>::Get("LinearElasticAxisym2DLaw"),
+            [](ModelPart* pModelPart) {
+                // Clamp the inner side and move the element away from the axis
+                double inner_x = 0.0;
+                for (const auto& r_node : pModelPart->Nodes())
+                    inner_x = std::min(inner_x, r_node.X0());
+                for (auto& r_node : pModelPart->Nodes())
+                {
+                    if (r_node.X0() < inner_x + 1e-6)
+                    {
+                        r_node.Fix(DISPLACEMENT_X);
+                        r_node.Fix(DISPLACEMENT_Y);
+                    }
+                    r_node.X0() += 2.0;
+                    r_node.X() += 2.0;
+                }
+                pModelPart->GetProperties(1)[VOLUME_ACCELERATION](1) = 20.;
+            });
+        const unsigned response_node_id = 2;
+        PrimalTestSolver solver{&primal_model_part, response_node_id};
+        const double delta = 1e-7;
+        const double response_value0 = solver.CalculateResponseValue();
+        ModelPart& adjoint_model_part =
+            CreateStructuralMechanicsAdjointTestModelPart(&primal_model_part);
+        AdjointTestSolver adjoint_solver{&adjoint_model_part, response_node_id};
+        for (unsigned i_node = 1; i_node <= primal_model_part.NumberOfNodes(); ++i_node)
+        {
+            for (char dir : {'x', 'y'})
+            {
+                const double response_value1 =
+                    solver.CalculateResponseValue(i_node, dir, delta);
+                const double finite_diff_sensitivity =
+                    -(response_value1 - response_value0) / delta;
+                const double adjoint_sensitivity =
+                    adjoint_solver.CalculateSensitivityValue(i_node, dir);
+                const double tol = std::max(0.001 * std::abs(finite_diff_sensitivity), 1e-7);
+                KRATOS_EXPECT_NEAR(finite_diff_sensitivity, adjoint_sensitivity, tol);
+            }
+        }
+    }
+}
+
 } // namespace Testing
 
 namespace

@@ -36,8 +36,6 @@ class StructuralMechanicsAdjointStaticSolver(MechanicalSolver):
         KratosMultiphysics.Logger.PrintInfo("::[AdjointMechanicalSolver]:: ", "Variables ADDED")
 
     def PrepareModelPart(self):
-        if(self.main_model_part.ProcessInfo[KratosMultiphysics.DOMAIN_SIZE]!= 3):
-            raise Exception("there are currently only 3D adjoint elements available")
         super().PrepareModelPart()
         # TODO Why does replacement need to happen after reading materials?
 
@@ -60,6 +58,11 @@ class StructuralMechanicsAdjointStaticSolver(MechanicalSolver):
                     "TotalLagrangianElement2D6N"     : "TotalLagrangianAdjointElement2D6N",
                     "TotalLagrangianElement3D4N"     : "TotalLagrangianAdjointElement3D4N",
                     "TotalLagrangianElement3D8N"     : "TotalLagrangianAdjointElement3D8N",
+                    "AxisymTotalLagrangianElement2D3N" : "AxisymTotalLagrangianAdjointElement2D3N",
+                    "AxisymTotalLagrangianElement2D4N" : "AxisymTotalLagrangianAdjointElement2D4N",
+                    "AxisymTotalLagrangianElement2D6N" : "AxisymTotalLagrangianAdjointElement2D6N",
+                    "AxisymTotalLagrangianElement2D8N" : "AxisymTotalLagrangianAdjointElement2D8N",
+                    "AxisymTotalLagrangianElement2D9N" : "AxisymTotalLagrangianAdjointElement2D9N",
                     "SmallDisplacementElement3D4N"   : "AdjointFiniteDifferencingSmallDisplacementElement3D4N",
                     "SmallDisplacementElement3D6N"   : "AdjointFiniteDifferencingSmallDisplacementElement3D6N",
                     "SmallDisplacementElement3D8N"   : "AdjointFiniteDifferencingSmallDisplacementElement3D8N",

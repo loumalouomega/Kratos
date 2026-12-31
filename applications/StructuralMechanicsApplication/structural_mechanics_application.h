@@ -485,6 +485,11 @@ private:
     const AdjointSolidElement<TotalLagrangian> mTotalLagrangianAdjoint2D6N;
     const AdjointSolidElement<TotalLagrangian> mTotalLagrangianAdjoint3D4N;
     const AdjointSolidElement<TotalLagrangian> mTotalLagrangianAdjoint3D8N;
+    const AdjointSolidElement<AxisymTotalLagrangian> mAxisymTotalLagrangianAdjoint2D3N;
+    const AdjointSolidElement<AxisymTotalLagrangian> mAxisymTotalLagrangianAdjoint2D4N;
+    const AdjointSolidElement<AxisymTotalLagrangian> mAxisymTotalLagrangianAdjoint2D6N;
+    const AdjointSolidElement<AxisymTotalLagrangian> mAxisymTotalLagrangianAdjoint2D8N;
+    const AdjointSolidElement<AxisymTotalLagrangian> mAxisymTotalLagrangianAdjoint2D9N;
     const AdjointFiniteDifferencingSmallDisplacementElement<SmallDisplacement> mAdjointFiniteDifferencingSmallDisplacementElement3D4N;
     const AdjointFiniteDifferencingSmallDisplacementElement<SmallDisplacement> mAdjointFiniteDifferencingSmallDisplacementElement3D6N;
     const AdjointFiniteDifferencingSmallDisplacementElement<SmallDisplacement> mAdjointFiniteDifferencingSmallDisplacementElement3D8N;

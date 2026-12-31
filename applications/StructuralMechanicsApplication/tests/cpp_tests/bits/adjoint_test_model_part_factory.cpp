@@ -93,7 +93,12 @@ const std::string* AdjointName(const std::string& rPrimalName)
         {"TotalLagrangianElement2D4N", "TotalLagrangianAdjointElement2D4N"},
         {"TotalLagrangianElement2D6N", "TotalLagrangianAdjointElement2D6N"},
         {"TotalLagrangianElement3D8N", "TotalLagrangianAdjointElement3D8N"},
-        {"TotalLagrangianElement3D4N", "TotalLagrangianAdjointElement3D4N"}};
+        {"TotalLagrangianElement3D4N", "TotalLagrangianAdjointElement3D4N"},
+        {"AxisymTotalLagrangianElement2D3N", "AxisymTotalLagrangianAdjointElement2D3N"},
+        {"AxisymTotalLagrangianElement2D4N", "AxisymTotalLagrangianAdjointElement2D4N"},
+        {"AxisymTotalLagrangianElement2D6N", "AxisymTotalLagrangianAdjointElement2D6N"},
+        {"AxisymTotalLagrangianElement2D8N", "AxisymTotalLagrangianAdjointElement2D8N"},
+        {"AxisymTotalLagrangianElement2D9N", "AxisymTotalLagrangianAdjointElement2D9N"}};
 
     auto search = m.find(rPrimalName);
     return (search != m.end()) ? &search->second : nullptr;
