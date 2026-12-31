@@ -348,6 +348,18 @@ void MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNum
         // Update slave element info
         derivative_data.UpdateMasterPair(r_master_geometry, rCurrentProcessInfo);
 
+        // The previous displacements must be relative to X1 and X2, which are the coordinates of the previous step except in the first one
+        // NOTE: DerivativeDataFrictional gives the increment of the previous step, then u1 - u1old would not be the increment of the current step
+        if constexpr (IsFrictional) {
+            if (rCurrentProcessInfo[STEP] == 1) {
+                noalias(derivative_data.u1old) = MortarUtilities::GetVariableMatrix<TDim,TNumNodes>(r_slave_geometry, DISPLACEMENT, 1);
+                noalias(derivative_data.u2old) = MortarUtilities::GetVariableMatrix<TDim,TNumNodesMaster>(r_master_geometry, DISPLACEMENT, 1);
+            } else {
+                noalias(derivative_data.u1old) = ZeroMatrix(TNumNodes, TDim);
+                noalias(derivative_data.u2old) = ZeroMatrix(TNumNodesMaster, TDim);
+            }
+        }
+
         // Initialize the mortar operators
         mortar_operators.Initialize();
 

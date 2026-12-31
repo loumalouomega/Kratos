@@ -95,7 +95,6 @@ public:
     /**
      * @brief This method computes the tangential traction in the slave nodes in slip
      * @param rSlaveGeometry The slave geometry
-     * @param rMasterGeometry The master geometry
      * @param rProperties The properties of the paired condition
      * @param rCurrentProcessInfo The current process info
      * @param rMortarOperators The current mortar operators (DOperator and MOperator)
@@ -108,7 +107,6 @@ public:
     template<bool TLagrangeMultiplier, class TOperators, class TPreviousOperators, class TDerivativeData>
     static TractionData CalculateTraction(
         const Geometry<Node>& rSlaveGeometry,
-        const Geometry<Node>& rMasterGeometry,
         const Properties& rProperties,
         const ProcessInfo& rCurrentProcessInfo,
         const TOperators& rMortarOperators,
@@ -126,20 +124,13 @@ public:
 
         // The relative position and its increment
         const BoundedMatrix<double, TNumNodes, TDim> relative_position = prod(r_D, x1) - prod(r_M, x2);
-        BoundedMatrix<double, TNumNodes, TDim> relative_motion; // The one of the functional, used in the trial traction
-        BoundedMatrix<double, TNumNodes, TDim> law_motion;      // The one of the current step, used by the law
+        BoundedMatrix<double, TNumNodes, TDim> relative_motion;
         if (IsObjectiveSlip) {
             noalias(relative_motion) = relative_position - prod(rPreviousMortarOperators.DOperator, x1) + prod(rPreviousMortarOperators.MOperator, x2);
-            noalias(law_motion) = relative_motion;
         } else {
             const BoundedMatrix<double, TNumNodes, TDim> delta_u1 = rDerivativeData.u1 - rDerivativeData.u1old;
             const BoundedMatrix<double, TNumNodesMaster, TDim> delta_u2 = rDerivativeData.u2 - rDerivativeData.u2old;
             noalias(relative_motion) = prod(r_M, delta_u2) - prod(r_D, delta_u1);
-
-            // NOTE: From the second step u1old and u2old are the increments of the previous step (see DerivativeDataFrictional), so u1 - u1old is not the increment of the current one. The law needs the real slip
-            const BoundedMatrix<double, TNumNodes, TDim> delta_x1 = x1 - MortarUtilities::GetCoordinates<TDim, TNumNodes>(rSlaveGeometry, false, 1);
-            const BoundedMatrix<double, TNumNodesMaster, TDim> delta_x2 = x2 - MortarUtilities::GetCoordinates<TDim, TNumNodesMaster>(rMasterGeometry, false, 1);
-            noalias(law_motion) = prod(r_M, delta_x2) - prod(r_D, delta_x1);
         }
 
         const array_1d<double, TNumNodes> weights = CalculateSlipWeights(rSlaveGeometry, rPreviousMortarOperators);
@@ -165,18 +156,15 @@ public:
 
             // The weighted slip
             const double normal_motion = inner_prod(row(relative_motion, i_node), normal);
-            const double law_normal_motion = inner_prod(row(law_motion, i_node), normal);
-            array_1d<double, 3> functional_slip = ZeroVector(3);
             for (IndexType i_dim = 0; i_dim < TDim; ++i_dim) {
-                functional_slip[i_dim] = relative_motion(i_node, i_dim) - normal_motion * normal[i_dim];
-                values.WeightedSlip[i_dim] = law_motion(i_node, i_dim) - law_normal_motion * normal[i_dim];
+                values.WeightedSlip[i_dim] = relative_motion(i_node, i_dim) - normal_motion * normal[i_dim];
                 values.Normal[i_dim] = normal[i_dim];
             }
             values.SlipNorm = norm_2(values.WeightedSlip);
             values.Weight = weights[i_node];
 
             // The trial tangential traction, the one that the condition would have in stick
-            noalias(values.TrialTraction) = rDerivativeData.TangentFactor * rDerivativeData.PenaltyParameter[i_node] * functional_slip;
+            noalias(values.TrialTraction) = rDerivativeData.TangentFactor * rDerivativeData.PenaltyParameter[i_node] * values.WeightedSlip;
             if constexpr (TLagrangeMultiplier) {
                 const array_1d<double, 3>& r_lagrange_multiplier = r_node.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER);
                 double normal_lagrange_multiplier = 0.0;

@@ -347,10 +347,6 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
         def check(analysis, friction_coefficient, places):
             """The friction coefficient is the one of the law. The laws need the slip, which is estimated with the displacements of both surfaces"""
             tangent_force, normal_force = analysis.Forces()
-            if dim == 3 and method == "ALM": # The norm of the multipliers, which is given by the law. The direction is not checked: from the second step the trial traction considers the increment of the slip with respect to the previous step
-                multipliers = [analysis.Multipliers(node) for node in analysis.SlaveNodes()]
-                tangent_force = sum(math.sqrt(sum(value**2 for value in tangent)) for _, tangent in multipliers)
-                normal_force = sum(abs(normal) for normal, _ in multipliers)
             self.assertAlmostEqual(tangent_force/(friction_coefficient * normal_force), 1.0, places)
 
         coulomb = run("Coulomb", {"FRICTION_COEFFICIENT" : _MU})

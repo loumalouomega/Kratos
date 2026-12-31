@@ -483,7 +483,7 @@ protected:
         ) const
     {
         const bool is_objective_slip = IsObjectiveSlip(rMortarConditionMatrices, mPreviousMortarOperators, rCurrentProcessInfo);
-        return FrictionalThresholdUtilities<TDim, TNumNodes, TNumNodesMaster>::template CalculateTraction<true>(this->GetParentGeometry(), this->GetPairedGeometry(), this->GetProperties(), rCurrentProcessInfo, rMortarConditionMatrices, mPreviousMortarOperators, rDerivativeData, is_objective_slip);
+        return FrictionalThresholdUtilities<TDim, TNumNodes, TNumNodesMaster>::template CalculateTraction<true>(this->GetParentGeometry(), this->GetProperties(), rCurrentProcessInfo, rMortarConditionMatrices, mPreviousMortarOperators, rDerivativeData, is_objective_slip);
     }
 
     /**

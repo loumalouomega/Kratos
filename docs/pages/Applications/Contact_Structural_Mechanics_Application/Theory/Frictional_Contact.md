@@ -299,7 +299,7 @@ In the code the "full" semi-smooth Newton (active/slip sets updated at every non
 | Symbol in generator | Meaning | Where it comes from |
 |---|---|---|
 | `u1`, `u2`, `X1`, `X2` | current displacements and reference coordinates of slave/master nodes ($$\mathbf{x}^i = \mathbf{X}^i + \mathbf{u}^i$$) | `DerivativeData` |
-| `u1old`, `u2old` | displacement of the previous step used to build $$\mathbf{x}^{i,t}$$ (non-objective slip) | `DerivativeDataFrictional::Initialize/UpdateMasterPair`: `DISPLACEMENT(1) - DISPLACEMENT(2)` |
+| `u1old`, `u2old` | displacement of the previous step used to build $$\mathbf{x}^{i,t}$$ (non-objective slip) | `MortarContactCondition`: relative to `X1`, `X2`, so `DISPLACEMENT(1)` in the first step and zero in the others, where `X1`, `X2` are already the coordinates of the previous step. It replaces the value of `DerivativeDataFrictional::Initialize/UpdateMasterPair` (`DISPLACEMENT(1) - DISPLACEMENT(2)`), the increment of the previous step |
 | `w1`, `w2`, `wLM` | test functions of slave/master displacements and of the multiplier | — |
 | `LM`, `LMNormal`, `LMTangent` | $$\boldsymbol{\lambda}_j$$, $$\lambda_{n,j} = \boldsymbol{\lambda}_j \cdot \mathbf{n}_j$$, $$\boldsymbol{\lambda}_{\tau,j} = \boldsymbol{\lambda}_j - \lambda_{n,j} \mathbf{n}_j$$ (eq. 4.46b) | `VECTOR_LAGRANGE_MULTIPLIER` |
 | `NormalSlave`, `TangentSlave` | $$\mathbf{n}_j$$ (DoF-dependent when `TNormalVariation`), $$\boldsymbol{\tau}_j$$ (direction of the trial tangential traction, also DoF-dependent) | `NORMAL`, `CalculateFrictionalThreshold()` |

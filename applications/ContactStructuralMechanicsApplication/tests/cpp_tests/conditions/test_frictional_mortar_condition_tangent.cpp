@@ -236,12 +236,6 @@ double ComputeTangentError(
         noalias(base_data.u2old) = base_data.u2;
     }
 
-    // The law computes the slip with the displacements of the nodes in the previous step
-    for (std::size_t k = 0; k < TDim; ++k) {
-        for (std::size_t i = 0; i < TNumNodes; ++i) r_slave[i].FastGetSolutionStepValue(DISPLACEMENT, 1)[k] = base_data.u1old(i, k);
-        for (std::size_t i = 0; i < TNumNodesMaster; ++i) condition.GetPairedGeometry()[i].FastGetSolutionStepValue(DISPLACEMENT, 1)[k] = base_data.u2old(i, k);
-    }
-
     // The slip has the direction of the tangential traction, otherwise it is not a valid state and the law ignores the slip
     const BoundedMatrix<double, TNumNodes, TDim> slave_position = base_data.X1 + base_data.u1;
     const BoundedMatrix<double, TNumNodesMaster, TDim> master_position = base_data.X2 + base_data.u2;

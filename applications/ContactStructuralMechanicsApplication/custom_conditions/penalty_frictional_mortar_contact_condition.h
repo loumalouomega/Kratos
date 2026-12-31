@@ -516,7 +516,7 @@ protected:
         const ProcessInfo& rCurrentProcessInfo
         ) const
     {
-        return FrictionalThresholdUtilities<TDim, TNumNodes, TNumNodesMaster>::template CalculateTraction<false>(this->GetParentGeometry(), this->GetPairedGeometry(), this->GetProperties(), rCurrentProcessInfo, rMortarConditionMatrices, mPreviousMortarOperators, rDerivativeData, true);
+        return FrictionalThresholdUtilities<TDim, TNumNodes, TNumNodesMaster>::template CalculateTraction<false>(this->GetParentGeometry(), this->GetProperties(), rCurrentProcessInfo, rMortarConditionMatrices, mPreviousMortarOperators, rDerivativeData, true);
     }
 
     ///@}
