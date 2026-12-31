@@ -29,6 +29,23 @@ class TestLinkConstraint(KratosMultiphysics.KratosUnittest.TestCase):
     def test_LinkConstraint3DWithMovedMesh(self) -> None:
         self.__Run3D(True)
 
+    def test_LinkConstraint2DNodeOrder(self) -> None:
+        """The solution must not depend on the order of the constrained nodes."""
+        solutions: "list[list[float]]" = []
+        with WorkFolderScope("constraints", pathlib.Path(__file__).absolute()):
+            for node_pairs in ("[[2, 3]]", "[[3, 2]]"):
+                with open("link_constraint_2d.json") as project_parameters_file:
+                    parameters = KratosMultiphysics.Parameters(project_parameters_file.read())
+                parameters["problem_data"]["end_time"].SetDouble(0.5)
+                parameters["processes"]["constraints_process_list"][1]["Parameters"]["node_pairs"] = KratosMultiphysics.Parameters(node_pairs)
+
+                model = KratosMultiphysics.Model()
+                analysis = StructuralMechanicsAnalysis(model, parameters)
+                root_model_part = self.__ReadMDPA(model, "link_constraint_2d")
+                analysis.Run()
+                solutions.append([value for node in root_model_part.Nodes for value in node.GetSolutionStepValue(KratosMultiphysics.DISPLACEMENT)])
+        self.assertVectorAlmostEqual(solutions[0], solutions[1], 10)
+
     def test_MixedConstraints(self) -> None:
         with WorkFolderScope("constraints", pathlib.Path(__file__).absolute()):
             with open("mixed_constraints.json") as project_parameters_file:

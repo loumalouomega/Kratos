@@ -368,7 +368,7 @@ void AssembleRelationMatrix(const typename ConstraintAssembler<TSparse,TDense>::
             if (r_tls.hessian.size1() && r_tls.hessian.size2()) {
                 for (std::size_t i_row=0ul; i_row<r_tls.hessian.size1(); ++i_row) {
                     const auto i_reordered_row = r_tls.dof_index_array[i_row];
-                    const auto i_row_dof = r_tls.reordered_dof_equation_ids[i_reordered_row];
+                    const auto i_row_dof = r_tls.dof_equation_ids[i_reordered_row];
 
                     // Reorder the current row in the local hessian.
                     std::transform(r_tls.dof_index_array.begin(),
