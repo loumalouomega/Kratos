@@ -483,7 +483,15 @@ public:
         const double Tolerance = std::numeric_limits<double>::epsilon()
         ) const override
     {
-        PointLocalCoordinates( rResult, rPoint );
+        this->PointLocalCoordinates( rResult, rPoint );
+
+        // The local coordinates are the ones of the projection, a point out of the surface is not inside
+        CoordinatesArrayType projected_point;
+        this->GlobalCoordinates( projected_point, rResult );
+        if ( norm_2( rPoint - projected_point ) > 1.0e-8 )
+        {
+            return false;
+        }
 
         if ( (rResult[0] >= (-1.0-Tolerance)) && (rResult[0] <= (1.0+Tolerance)) )
         {
@@ -494,137 +502,6 @@ public:
         }
 
         return false;
-    }
-
-    /**
-     * @brief Returns the local coordinates of a given arbitrary point
-     * @param rResult The vector containing the local coordinates of the point
-     * @param rPoint The point in global coordinates
-     * @return The vector containing the local coordinates of the point
-     */
-    CoordinatesArrayType& PointLocalCoordinates(
-        CoordinatesArrayType& rResult,
-        const CoordinatesArrayType& rPoint
-        ) const override
-    {
-        const double tol = 1.0e-8;
-        const int maxiter = 1000;
-
-        //check orientation of surface
-        std::vector< unsigned int> orientation( 3 );
-
-        double dummy = this->GetPoint( 0 ).X();
-
-        if ( std::abs( this->GetPoint( 1 ).X() - dummy ) <= tol && std::abs( this->GetPoint( 2 ).X() - dummy ) <= tol && std::abs( this->GetPoint( 3 ).X() - dummy ) <= tol )
-            orientation[0] = 0;
-
-        dummy = this->GetPoint( 0 ).Y();
-
-        if ( std::abs( this->GetPoint( 1 ).Y() - dummy ) <= tol && std::abs( this->GetPoint( 2 ).Y() - dummy ) <= tol && std::abs( this->GetPoint( 3 ).Y() - dummy ) <= tol )
-            orientation[0] = 1;
-
-        dummy = this->GetPoint( 0 ).Z();
-
-        if ( std::abs( this->GetPoint( 1 ).Z() - dummy ) <= tol && std::abs( this->GetPoint( 2 ).Z() - dummy ) <= tol && std::abs( this->GetPoint( 3 ).Z() - dummy ) <= tol )
-            orientation[0] = 2;
-
-        switch ( orientation[0] )
-        {
-        case 0:
-            orientation[0] = 1;
-            orientation[1] = 2;
-            orientation[2] = 0;
-            break;
-        case 1:
-            orientation[0] = 0;
-            orientation[1] = 2;
-            orientation[2] = 1;
-            break;
-        case 2:
-            orientation[0] = 0;
-            orientation[1] = 1;
-            orientation[2] = 2;
-            break;
-        default:
-            orientation[0] = 0;
-            orientation[1] = 1;
-            orientation[2] = 2;
-        }
-
-        Matrix J = ZeroMatrix( 2, 2 );
-
-        Matrix invJ = ZeroMatrix( 2, 2 );
-
-        if ( rResult.size() != 2 )
-            rResult.resize( 2, false );
-
-        //starting with xi = 0
-        rResult = ZeroVector( 2 );
-
-        Vector DeltaXi = ZeroVector( 2 );
-
-        CoordinatesArrayType CurrentGlobalCoords( ZeroVector( 3 ) );
-
-        //Newton iteration:
-        for ( int k = 0; k < maxiter; k++ )
-        {
-            CurrentGlobalCoords = ZeroVector( 3 );
-            this->GlobalCoordinates( CurrentGlobalCoords, rResult );
-            noalias( CurrentGlobalCoords ) = rPoint - CurrentGlobalCoords;
-
-            //Calculate Inverse of Jacobian
-            noalias(J) = ZeroMatrix(2, 2);
-
-            //derivatives of shape functions
-            Matrix shape_functions_gradients;
-            shape_functions_gradients = ShapeFunctionsLocalGradients(
-                                            shape_functions_gradients, rResult );
-
-            //Elements of jacobian matrix (e.g. J(1,1) = dX1/dXi1)
-            //loop over all nodes
-            for ( unsigned int i = 0; i < this->PointsNumber(); i++ )
-            {
-                Point dummyPoint = this->GetPoint( i );
-                J( 0, 0 ) += ( dummyPoint[orientation[0]] ) * ( shape_functions_gradients( i, 0 ) );
-                J( 0, 1 ) += ( dummyPoint[orientation[0]] ) * ( shape_functions_gradients( i, 1 ) );
-                J( 1, 0 ) += ( dummyPoint[orientation[1]] ) * ( shape_functions_gradients( i, 0 ) );
-                J( 1, 1 ) += ( dummyPoint[orientation[1]] ) * ( shape_functions_gradients( i, 1 ) );
-            }
-
-            //deteminant of Jacobian
-            double det_j = J( 0, 0 ) * J( 1, 1 ) - J( 0, 1 ) * J( 1, 0 );
-
-            //filling matrix
-            invJ( 0, 0 ) = ( J( 1, 1 ) ) / ( det_j );
-
-            invJ( 1, 0 ) = -( J( 1, 0 ) ) / ( det_j );
-
-            invJ( 0, 1 ) = -( J( 0, 1 ) ) / ( det_j );
-
-            invJ( 1, 1 ) = ( J( 0, 0 ) ) / ( det_j );
-
-
-            DeltaXi( 0 ) = invJ( 0, 0 ) * CurrentGlobalCoords( orientation[0] ) + invJ( 0, 1 ) * CurrentGlobalCoords( orientation[1] );
-
-            DeltaXi( 1 ) = invJ( 1, 0 ) * CurrentGlobalCoords( orientation[0] ) + invJ( 1, 1 ) * CurrentGlobalCoords( orientation[1] );
-
-            noalias( rResult ) += DeltaXi;
-
-            if ( MathUtils<double>::Norm3( DeltaXi ) > 30 )
-            {
-                break;
-            }
-
-            if ( MathUtils<double>::Norm3( DeltaXi ) < tol )
-            {
-                if ( !( std::abs( CurrentGlobalCoords( orientation[2] ) ) <= tol ) )
-                    rResult( 0 ) = 2.0;
-
-                break;
-            }
-        }
-
-        return( rResult );
     }
 
     /**
