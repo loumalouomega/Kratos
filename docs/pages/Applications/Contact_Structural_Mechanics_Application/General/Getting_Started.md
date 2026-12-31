@@ -172,7 +172,7 @@ It also forces `clear_storage = true` and `reform_dofs_at_each_step = true` (the
 
 ## 4. First-run checklist
 
-1. **Units and scale.** The augmented Lagrangian parameters are computed automatically from the mean Young modulus and mesh size ($$\varepsilon = k \approx 10\,E_{mean}/h_{mean}$$); check the values printed as `SCALE_FACTOR` and `INITIAL_PENALTY` at start-up. Set `advance_ALM_parameters.manual_ALM: true` to override them.
+1. **Units and scale.** The augmented Lagrangian parameters are computed automatically from the mean Young modulus and mesh size ($$\varepsilon = k \approx 10\,E_{mean}/h_{mean}$$); check the values printed as `SCALE_FACTOR` and `INITIAL_PENALTY` at start-up. Set `advanced_ALM_parameters.manual_ALM: true` to override them.
 2. **Normals.** Look for `NormalCheckProcess` warnings in the log; inverted normals produce no contact or spurious penetration.
 3. **Master/slave.** Put the finer (or softer) surface on the slave side; the mortar integration is exact on the slave side and the multipliers live there.
 4. **Search.** The default `type_search: "in_radius_with_obb"` with `search_factor: 3.5` (times the nodal size) works for most cases; increase the factor for large sliding per step, or enable `dynamic_search` for dynamic problems.

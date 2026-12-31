@@ -67,7 +67,7 @@ Integrating over the boundary in the normal direction, the contribution to the b
 
 <p align="center">$$ \delta f_p(x) = \delta f(x) + \int_{\Gamma_c^1} \varepsilon_n (-g_n) \, \delta g_n \, d\Gamma_c^1 = \int_{\Gamma_c^1} \varepsilon_n \left( \langle -g_n \rangle \right) \delta g_n \, d\Gamma_c^1 $$</p>
 
-This is the functional discretized by the penalty families of the application (`PenaltyMethodFrictionlessMortarContactCondition`, `PenaltyMethodFrictionalMortarContactCondition`): the generator script computes the "augmented" contact pressure as $$\varepsilon g_n$$ only, without any multiplier term, with $$g_n$$ the *weighted* (mortar) gap $$\tilde{g}_n$$ of each slave node. The penalty parameter is the process-info variable `INITIAL_PENALTY`, which `penalty_contact_process.py` sets to $$10^4$$ times the value computed by `ALMVariablesCalculationProcess` (or to `advance_ALM_parameters.penalty` when `manual_ALM` is true), with a floor of $$10^{16}$$ when it is left at zero. The explicit variant (`explicit_penalty_contact_process.py`) additionally rescales the penalty with the gap-threshold logic of `advance_explicit_parameters` (`max_gap_threshold`, `max_gap_factor`, `logistic_exponent_factor`, `MAX_GAP_THRESHOLD`).
+This is the functional discretized by the penalty families of the application (`PenaltyMethodFrictionlessMortarContactCondition`, `PenaltyMethodFrictionalMortarContactCondition`): the generator script computes the "augmented" contact pressure as $$\varepsilon g_n$$ only, without any multiplier term, with $$g_n$$ the *weighted* (mortar) gap $$\tilde{g}_n$$ of each slave node. The penalty parameter is the process-info variable `INITIAL_PENALTY`, which `penalty_contact_process.py` sets to $$10^4$$ times the value computed by `ALMVariablesCalculationProcess` (or to `advanced_ALM_parameters.penalty` when `manual_ALM` is true), with a floor of $$10^{16}$$ when it is left at zero. The explicit variant (`explicit_penalty_contact_process.py`) additionally rescales the penalty with the gap-threshold logic of `advance_explicit_parameters` (`max_gap_threshold`, `max_gap_factor`, `logistic_exponent_factor`, `MAX_GAP_THRESHOLD`).
 
 ### Adapted penalty method (APM)
 
@@ -268,10 +268,10 @@ Require: eps_n, g_i and g_{i-1}
 | absolute values | the code wraps every update in `std::abs(...)` and compares `std::abs(current_gap)` with `max_gap` (the paper's algorithm is written without absolute values; the note in the code documents that the absolute value is deduced from the paper) |
 | nodes without `NODAL_AREA` | penalty unchanged |
 
-The JSON entry points are in `advance_ALM_parameters` of `alm_contact_process` (defaults shown; see the [contact process settings](../Usage/Contact_Process_Settings_Reference.html)):
+The JSON entry points are in `advanced_ALM_parameters` of `alm_contact_process` (defaults shown; see the [contact process settings](../Usage/Contact_Process_Settings_Reference.html)):
 
 ```json
-"advance_ALM_parameters" : {
+"advanced_ALM_parameters" : {
     "manual_ALM"           : false,   // true: use "penalty" and "scale_factor" below
     "stiffness_factor"     : 1.0,     // multiplies E_mean/h_mean (eq. 4.11)
     "penalty_scale_factor" : 1.0,     // ratio scale factor / penalty
@@ -393,7 +393,7 @@ Two conclusions follow: the penalty $$\varepsilon$$ **always increases** the con
 
 ```json
 {
-    "stiffness_factor"     : 10.0,  // the "10" of eq. 4.11; the contact processes pass advance_ALM_parameters.stiffness_factor (1.0)
+    "stiffness_factor"     : 10.0,  // the "10" of eq. 4.11; the contact processes pass advanced_ALM_parameters.stiffness_factor (1.0)
     "penalty_scale_factor" : 1.0,   // ratio between scale factor and penalty
     "compute_scale_factor" : true,  // write SCALE_FACTOR in the process info
     "compute_penalty"      : true   // write INITIAL_PENALTY in the process info
@@ -544,7 +544,7 @@ a $$6 \times 6$$ matrix of rank 2: the system is not solvable. The same happens 
 | Lagrange multiplier (equality) | `ScalarMeshTying`, `ComponentsMeshTying` | `MeshTyingMortarCondition`; `SCALAR_LAGRANGE_MULTIPLIER`, `VECTOR_LAGRANGE_MULTIPLIER`, `scale_factor_parameters` |
 | Augmented Lagrangian, eq. 4.9 / D.11 | `ALMContactFrictionless`, `ALMContactFrictionlessComponents`, `ALMContactFrictional` | `AugmentedLagrangianMethodFrictionlessMortarContactCondition` and siblings; `INITIAL_PENALTY` (ε), `SCALE_FACTOR` (k), `AUGMENTED_NORMAL_CONTACT_PRESSURE` |
 | Active set of the semi-smooth Newton (Alart–Curnier) | sign of the augmented pressure | `ActiveSetUtilities`, `ALMFrictionlessMortarConvergenceCriteria`, `ALMFrictionalMortarConvergenceCriteria` |
-| ALM parameter estimate, eq. 4.11 | automatic ε and k | `ALMVariablesCalculationProcess` (`stiffness_factor`, `penalty_scale_factor`, `compute_scale_factor`, `compute_penalty`); `advance_ALM_parameters` |
+| ALM parameter estimate, eq. 4.11 | automatic ε and k | `ALMVariablesCalculationProcess` (`stiffness_factor`, `penalty_scale_factor`, `compute_scale_factor`, `compute_penalty`); `advanced_ALM_parameters` |
 | AALM, Algorithm 7 | nodal penalty adaptation | `AALMAdaptPenaltyValueProcess`; `ADAPT_PENALTY`, `MAX_GAP_FACTOR`; `adapt_penalty`, `max_gap_factor` |
 | Master–slave elimination, eq. D.12 | MPC contact | `MPCMortarContactCondition`, `ContactMasterSlaveConstraint`, `MPCContactCriteria`, `ResidualBasedNewtonRaphsonMPCContactStrategy`; `mpc_contact_settings`, `reaction_check_stiffness_factor` |
 | Condition number, eq. 4.18 | run-time monitoring | `condn_convergence_criterion` of the contact solver settings |

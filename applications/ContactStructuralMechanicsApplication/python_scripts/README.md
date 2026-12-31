@@ -46,7 +46,7 @@ The Python layer of the application: the contact solvers (thin extensions of the
 | File | Class | Condition stem | Purpose |
 |---|---|---|---|
 | `search_base_process.py` | `SearchBaseProcess` | – | Base: builds the `Contact` / `ContactSubN` / `MasterSubModelPartN` / `SlaveSubModelPartN` sub-model-parts, runs `InterfacePreprocessCondition`, `NormalCheckProcess`, `MasterSlaveProcess`, creates one `ContactSearchProcess` per pair and re-runs it every `database_step_update` steps. |
-| `alm_contact_process.py` | `ALMContactProcess` | `ALM[NV]Frictionless[Components][Axisym]MortarContact`, `ALM[NV]Frictional[Axisym]MortarContact` | Augmented Lagrangian contact (`contact_type` Frictionless / FrictionlessComponents / Frictional); automatic $\varepsilon$, $k$ (`advance_ALM_parameters`), frictional parameters, normal variation, axisymmetry. |
+| `alm_contact_process.py` | `ALMContactProcess` | `ALM[NV]Frictionless[Components][Axisym]MortarContact`, `ALM[NV]Frictional[Axisym]MortarContact` | Augmented Lagrangian contact (`contact_type` Frictionless / FrictionlessComponents / Frictional); automatic $\varepsilon$, $k$ (`advanced_ALM_parameters`), frictional parameters, normal variation, axisymmetry. |
 | `penalty_contact_process.py` | `PenaltyContactProcess` | `Penalty[NV]Frictionless|Frictional[Axisym]MortarContact` | Penalty contact (same keys, penalty defaults). |
 | `explicit_penalty_contact_process.py` | `ExplicitPenaltyContactProcess` | idem | Penalty contact for the explicit solver (`octree_with_obb` search by default). |
 | `mpc_contact_process.py` | `MPCContactProcess` | `MPCMortarContact` | Multipoint-constraint contact (`reaction_check_stiffness_factor`, `update_condition_relation_step`). |

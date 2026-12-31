@@ -206,7 +206,7 @@ The algorithm (stage 2 of the [search pipeline](../Contact_Search/Search_Pipelin
 
 <p align="center">$$ \varepsilon = \min\left( s \frac{\bar{E}_{slave}}{\bar{h}_{slave}},\; s \frac{\bar{E}_{master}}{\bar{h}_{master}} \right), \qquad k = \min\left( p\, s \frac{\bar{E}_{slave}}{\bar{h}_{slave}},\; p\, s \frac{\bar{E}_{master}}{\bar{h}_{master}} \right) $$</p>
 
-with $$s$$ = `stiffness_factor` and $$p$$ = `penalty_scale_factor` (the *less stiff* side wins; if the slave side has no Young modulus the master value is used for $$\varepsilon$$). `ALMContactProcess._initialize_problem_parameters` calls it with `stiffness_factor` and `penalty_scale_factor` taken from `advance_ALM_parameters` (default `1.0` for both), `PenaltyContactProcess` multiplies the result by $$10^4$$ afterwards and `MeshTyingProcess` calls it with `compute_penalty: false` to obtain only the scale factor. Test: `tests/cpp_tests/processes/test_alm_variables_calculation_process.cpp` (`ALMVariablesProcess`).
+with $$s$$ = `stiffness_factor` and $$p$$ = `penalty_scale_factor` (the *less stiff* side wins; if the slave side has no Young modulus the master value is used for $$\varepsilon$$). `ALMContactProcess._initialize_problem_parameters` calls it with `stiffness_factor` and `penalty_scale_factor` taken from `advanced_ALM_parameters` (default `1.0` for both), `PenaltyContactProcess` multiplies the result by $$10^4$$ afterwards and `MeshTyingProcess` calls it with `compute_penalty: false` to obtain only the scale factor. Test: `tests/cpp_tests/processes/test_alm_variables_calculation_process.cpp` (`ALMVariablesProcess`).
 
 ### `AALMAdaptPenaltyValueProcess`
 
@@ -234,7 +234,7 @@ Require: ε_n, g_i and g_{i-1}
 17:     ε_n = ε_n
 ```
 
-In the implementation $$g_{max}$$ = `MAX_GAP_FACTOR` $$\times$$ `NODAL_H` of the node (`MAX_GAP_FACTOR` is set by `ALMContactProcess` from `advance_ALM_parameters["max_gap_factor"]`, default `1.0e-3`), the starting value is the global `INITIAL_PENALTY` in the first iteration of the first step and the nodal `INITIAL_PENALTY` afterwards, absolute values are used wherever the paper compares gaps with the limit (`std::abs(previous_gap) > max_gap`, `std::abs(current_gap) > max_gap`, the comment in the source notes that the abs is "deduced from the paper"), the line-12 test becomes `std::abs(current_gap) > std::abs(previous_gap) * 1.01`, and nodes without `NODAL_AREA` keep their penalty. The result is written to the nodal `INITIAL_PENALTY`, which the conditions and `ActiveSetUtilities` read in preference to the global value. It is enabled with `advance_ALM_parameters["adapt_penalty"] = true` (`ProcessInfo[ADAPT_PENALTY]`) and executed by `BaseMortarConvergenceCriteria::PreCriteria`. Test: `tests/cpp_tests/processes/test_aalm_processes.cpp` (`AALMProcess1`).
+In the implementation $$g_{max}$$ = `MAX_GAP_FACTOR` $$\times$$ `NODAL_H` of the node (`MAX_GAP_FACTOR` is set by `ALMContactProcess` from `advanced_ALM_parameters["max_gap_factor"]`, default `1.0e-3`), the starting value is the global `INITIAL_PENALTY` in the first iteration of the first step and the nodal `INITIAL_PENALTY` afterwards, absolute values are used wherever the paper compares gaps with the limit (`std::abs(previous_gap) > max_gap`, `std::abs(current_gap) > max_gap`, the comment in the source notes that the abs is "deduced from the paper"), the line-12 test becomes `std::abs(current_gap) > std::abs(previous_gap) * 1.01`, and nodes without `NODAL_AREA` keep their penalty. The result is written to the nodal `INITIAL_PENALTY`, which the conditions and `ActiveSetUtilities` read in preference to the global value. It is enabled with `advanced_ALM_parameters["adapt_penalty"] = true` (`ProcessInfo[ADAPT_PENALTY]`) and executed by `BaseMortarConvergenceCriteria::PreCriteria`. Test: `tests/cpp_tests/processes/test_aalm_processes.cpp` (`AALMProcess1`).
 
 ### `ComputeDynamicFactorProcess`
 
@@ -356,11 +356,11 @@ The `[NV]` infix appears when `normal_variation` is `"elemental_derivatives"` (`
 
 ### `PenaltyContactProcess`
 
-Same settings as `ALMContactProcess` except `tangent_factor: 1.0e-3` and, in `advance_ALM_parameters`, `penalty: 1.0e16` and `max_gap_factor: 5.0e-4`. It overrides `_get_condition_name` (the `Penalty*MortarContact` names) and `_initialize_problem_parameters`: unless `manual_ALM`, it recomputes `NODAL_H`, runs `ALMVariablesCalculationProcess` and multiplies the resulting `INITIAL_PENALTY` by $$10^4$$ ("the process is designed for the ALM formulation"), or by $$10^2$$ if the [Uzawa outer loop](../Usage/Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop) is active; the minimum penalty is `1.0e16` instead of `1.0`. No scale factor is used by the penalty conditions.
+Same settings as `ALMContactProcess` except `tangent_factor: 1.0e-3` and, in `advanced_ALM_parameters`, `penalty: 1.0e16` and `max_gap_factor: 5.0e-4`. It overrides `_get_condition_name` (the `Penalty*MortarContact` names) and `_initialize_problem_parameters`: unless `manual_ALM`, it recomputes `NODAL_H`, runs `ALMVariablesCalculationProcess` and multiplies the resulting `INITIAL_PENALTY` by $$10^4$$ ("the process is designed for the ALM formulation"), or by $$10^2$$ if the [Uzawa outer loop](../Usage/Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop) is active; the minimum penalty is `1.0e16` instead of `1.0`. No scale factor is used by the penalty conditions.
 
 ### `ExplicitPenaltyContactProcess`
 
-Designed for `contact_explicit_dynamic_solver`. Defaults differ from the penalty block in `tangent_factor: 1.0e-4`, `search_parameters.type_search: "octree_with_obb"` and `advance_ALM_parameters.max_gap_factor: 1.0e-3`.
+Designed for `contact_explicit_dynamic_solver`. Defaults differ from the penalty block in `tangent_factor: 1.0e-4`, `search_parameters.type_search: "octree_with_obb"` and `advanced_ALM_parameters.max_gap_factor: 1.0e-3`.
 
 | Stage | Additional work |
 |---|---|
@@ -373,7 +373,7 @@ Since there is no Newton loop in explicit dynamics, this process performs itself
 
 ### `MPCContactProcess`
 
-Constraint-based contact (see [Frictional laws and MPC constraint](Frictional_Laws_And_MPC_Constraint.html)). Its defaults share the ALM structure but with `tangent_factor: 1.0e-1`, `zero_tolerance_factor: 1.0e2`, `reaction_check_stiffness_factor: 1.0e-10`, `update_condition_relation_step: false` and without `advance_ALM_parameters` / `alternative_formulations` / slip keys.
+Constraint-based contact (see [Frictional laws and MPC constraint](Frictional_Laws_And_MPC_Constraint.html)). Its defaults share the ALM structure but with `tangent_factor: 1.0e-1`, `zero_tolerance_factor: 1.0e2`, `reaction_check_stiffness_factor: 1.0e-10`, `update_condition_relation_step: false` and without `advanced_ALM_parameters` / `alternative_formulations` / slip keys.
 
 | Stage | Additional work |
 |---|---|
