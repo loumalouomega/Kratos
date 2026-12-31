@@ -35,17 +35,24 @@ UpdateMeasures UpdateNormalMultiplier(ModelPart& rModelPart)
     const ProcessInfo& r_process_info = rModelPart.GetProcessInfo();
     const auto& r_data_communicator = rModelPart.GetCommunicator().GetDataCommunicator();
 
-    // Compute the area of each node, and the sum of the squares of the contributions of each pair
+    // Compute the area of each node, and the resultant of the gaps that generate pressure in each pair (the ones without the offset of the previous update)
     auto& r_nodes = r_contact_model_part.Nodes();
+    auto& r_pairs = rModelPart.GetSubModelPart("ComputingContact").Conditions();
     VariableUtils().SetNonHistoricalVariableToZero(NODAL_AREA, r_nodes);
     VariableUtils().SetNonHistoricalVariableToZero(NODAL_PAUX, r_nodes);
-    block_for_each(rModelPart.GetSubModelPart("ComputingContact").Conditions(), Vector(), [&](Condition& rCondition, Vector& rPairArea) {
-        rCondition.Calculate(PAIR_NODAL_AREA, rPairArea, r_process_info);
+    block_for_each(r_pairs, [&](Condition& rCondition) {
+        Vector pair_area, pair_gap;
+        rCondition.Calculate(PAIR_NODAL_AREA, pair_area, r_process_info);
+        rCondition.Calculate(PAIR_WEIGHTED_GAP, pair_gap, r_process_info);
+        const bool has_offset = rCondition.Has(UZAWA_PAIR_GAP_OFFSET);
         auto& r_slave_geometry = rCondition.GetGeometry().GetGeometryPart(0);
         for (std::size_t i_node = 0; i_node < r_slave_geometry.size(); ++i_node) {
-            AtomicAdd(r_slave_geometry[i_node].GetValue(NODAL_AREA), rPairArea[i_node]);
-            AtomicAdd(r_slave_geometry[i_node].GetValue(NODAL_PAUX), std::pow(rPairArea[i_node], 2));
+            const double offset = has_offset ? rCondition.GetValue(UZAWA_PAIR_GAP_OFFSET)[i_node] : 0.0;
+            AtomicAdd(r_slave_geometry[i_node].GetValue(NODAL_AREA), pair_area[i_node]);
+            AtomicAdd(r_slave_geometry[i_node].GetValue(NODAL_PAUX), pair_area[i_node] * (pair_gap[i_node] - offset));
         }
+        rCondition.SetValue(PAIR_NODAL_AREA, pair_area);
+        rCondition.SetValue(PAIR_WEIGHTED_GAP, pair_gap);
     });
     r_contact_model_part.GetCommunicator().AssembleNonHistoricalData(NODAL_AREA);
     r_contact_model_part.GetCommunicator().AssembleNonHistoricalData(NODAL_PAUX);
@@ -65,9 +72,7 @@ UpdateMeasures UpdateNormalMultiplier(ModelPart& rModelPart)
         if (rNode.Is(SLAVE) && nodal_area > 0.0) {
             const double epsilon = rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_epsilon;
             const double weighted_gap = rNode.FastGetSolutionStepValue(WEIGHTED_GAP);
-            // The conditions apply the pressure pair by pair, so the penalty seen by the node is smaller than the nominal one
-            const double pair_factor = rNode.GetValue(NODAL_PAUX)/std::pow(nodal_area, 2);
-            r_multiplier = std::min(0.0, old_multiplier + pair_factor * epsilon * weighted_gap);
+            r_multiplier = std::min(0.0, old_multiplier + epsilon * rNode.GetValue(NODAL_PAUX)/nodal_area);
             penetration = std::max(0.0, -weighted_gap)/nodal_area;
         } else { // Not in contact with anything
             r_multiplier = 0.0;
@@ -77,6 +82,22 @@ UpdateMeasures UpdateNormalMultiplier(ModelPart& rModelPart)
         return std::make_tuple(std::pow(r_multiplier - old_multiplier, 2), std::pow(r_multiplier, 2), penetration, penetration, -r_multiplier, is_active);
     });
     r_contact_model_part.GetCommunicator().SynchronizeVariable(UZAWA_NORMAL_MULTIPLIER);
+
+    // Update the offset of each pair. The sum of the offsets of a node is zero, so with a zero weighted gap the pressure of all the pairs is the multiplier
+    block_for_each(r_pairs, [](Condition& rCondition) {
+        const Vector& r_pair_area = rCondition.GetValue(PAIR_NODAL_AREA);
+        Vector offset = rCondition.GetValue(PAIR_WEIGHTED_GAP);
+        auto& r_slave_geometry = rCondition.GetGeometry().GetGeometryPart(0);
+        for (std::size_t i_node = 0; i_node < r_slave_geometry.size(); ++i_node) {
+            const Node& r_node = r_slave_geometry[i_node];
+            if (r_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) < 0.0) {
+                offset[i_node] -= r_pair_area[i_node]/r_node.GetValue(NODAL_AREA) * r_node.FastGetSolutionStepValue(WEIGHTED_GAP);
+            } else {
+                offset[i_node] = 0.0;
+            }
+        }
+        rCondition.SetValue(UZAWA_PAIR_GAP_OFFSET, offset);
+    });
 
     increment_norm = std::sqrt(r_data_communicator.SumAll(increment_norm));
     multiplier_norm = std::sqrt(r_data_communicator.SumAll(multiplier_norm));

@@ -44,8 +44,12 @@ namespace UzawaUtilities
     };
 
     /**
-     * @brief Updates the stored multiplier of the slave nodes, multiplier = min(0, multiplier + pair_factor * penalty * weighted gap)
-     * @details The penalty conditions apply in each pair p the pressure given by the gap of that pair only, penalty * gap_p. The resultant pressure of a node which is shared by several pairs is then the average of them, and not penalty * weighted gap (which is the sum). Considering an uniform penetration the relation is pair_factor = sum(D_p^2)/(sum(D_p))^2, with D_p the area contributed by each pair (1/n for n equal pairs). Without this factor the update is over-relaxed n times, and it does not converge for n >= 2 if the penalty is large
+     * @brief Updates the stored multiplier of the slave nodes, and the gap offset of the pairs
+     * @details The penalty conditions apply in each pair p the pressure given by the gap of that pair only, multiplier + penalty * (gap_p - offset_p). The updated multiplier is the mean of them, weighted with the area D_p contributed by each pair:
+     *     multiplier = min(0, multiplier + penalty * sum(D_p * (gap_p - offset_p))/sum(D_p))
+     * Then the offset is the part of the gap of the pair that is compensated by the other pairs of the node:
+     *     offset_p = gap_p - D_p/sum(D_p) * weighted gap
+     * The solution is a zero weighted gap (the sum of gap_p) with an uniform pressure in all the pairs of the node, whatever the penalty is. Without the offset the gap of each pair is penalized independently, and the solution depends on the penalty for non-matching meshes
      * WEIGHTED_GAP must correspond to the current configuration. NODAL_AREA is recomputed here, as during the solution of the penalty formulation it is accumulated in each evaluation of the gap. The nodes that are not slave, or that are not integrated by any pair, are set to zero
      * @param rModelPart The model part, which must contain the Contact and ComputingContact submodelparts
      * @return The measures needed to check the convergence of the outer loop

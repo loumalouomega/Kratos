@@ -332,7 +332,7 @@ public:
 
     /**
      * @brief Calculates a Vector variable
-     * @details Only PAIR_NODAL_AREA is available, the area that this pair contributes to each slave node
+     * @details Only PAIR_NODAL_AREA and PAIR_WEIGHTED_GAP are available, the area and the weighted gap that this pair contributes to each slave node
      * @param rVariable The variable to compute
      * @param rOutput The values of the variable, one for each slave node
      * @param rCurrentProcessInfo The current process information

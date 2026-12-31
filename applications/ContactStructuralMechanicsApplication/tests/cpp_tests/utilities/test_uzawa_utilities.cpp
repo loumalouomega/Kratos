@@ -46,9 +46,9 @@ KRATOS_TEST_CASE_IN_SUITE(UzawaUpdateNormalMultiplier, KratosContactStructuralMe
 
     auto p_properties = r_model_part.CreateNewProperties(0);
 
-    // The pair. The length is 2, so the nodal area of both slave nodes is 1
-    auto p_slave_1 = r_contact_model_part.CreateNewNode(1, 0.0, 0.0, 0.0);
-    auto p_slave_2 = r_contact_model_part.CreateNewNode(2, 2.0, 0.0, 0.0);
+    // The pair. The length is 2 (neglecting the slope), so the nodal area of both slave nodes is 1
+    auto p_slave_1 = r_contact_model_part.CreateNewNode(1, 0.0, -2.0e-3, 0.0);
+    auto p_slave_2 = r_contact_model_part.CreateNewNode(2, 2.0, 1.0e-3, 0.0);
     auto p_master_1 = r_contact_model_part.CreateNewNode(3, 2.0, 0.0, 0.0);
     auto p_master_2 = r_contact_model_part.CreateNewNode(4, 0.0, 0.0, 0.0);
     // Slave node without any pair
@@ -87,8 +87,8 @@ KRATOS_TEST_CASE_IN_SUITE(UzawaUpdateNormalMultiplier, KratosContactStructuralMe
 
     const auto measures = UzawaUtilities::UpdateNormalMultiplier(r_model_part);
 
-    const double tolerance = 1.0e-12;
-    KRATOS_EXPECT_NEAR(p_slave_1->GetValue(NODAL_AREA), 1.0, 1.0e-6);
+    const double tolerance = 1.0e-4; // The slope of the slave is 1.5e-3
+    KRATOS_EXPECT_NEAR(p_slave_1->GetValue(NODAL_AREA), 0.5 * std::sqrt(4.0 + 9.0e-6), 1.0e-9);
     KRATOS_EXPECT_NEAR(p_slave_1->FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER), -5.0, tolerance);
     KRATOS_EXPECT_NEAR(p_slave_2->FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER), 0.0, tolerance);
     KRATOS_EXPECT_NEAR(p_slave_3->FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER), 0.0, tolerance);
@@ -115,13 +115,94 @@ KRATOS_TEST_CASE_IN_SUITE(UzawaUpdateNormalMultiplier, KratosContactStructuralMe
 
     KRATOS_EXPECT_NEAR(UzawaUtilities::CalculateMeanSlaveSize(r_model_part), 2.0, tolerance);
 
+    // Only one pair in the node, so there is nothing to compensate
+    KRATOS_EXPECT_NEAR(p_condition->GetValue(UZAWA_PAIR_GAP_OFFSET)[0], 0.0, 1.0e-8);
+
     // Without any contact the outer loop must converge at once
-    p_slave_1->FastGetSolutionStepValue(WEIGHTED_GAP) = 1.0;
+    p_slave_1->Y() = 1.0e-2;
+    p_slave_1->FastGetSolutionStepValue(WEIGHTED_GAP) = 1.0e-2;
     UzawaUtilities::UpdateNormalMultiplier(r_model_part);
     const auto measures_open = UzawaUtilities::UpdateNormalMultiplier(r_model_part);
     KRATOS_EXPECT_EQ(measures_open.MultiplierRelativeChange, 0.0);
     KRATOS_EXPECT_EQ(measures_open.MaximumPenetration, 0.0);
     KRATOS_EXPECT_EQ(measures_open.NumberOfActiveNodes, 0);
+}
+
+/**
+* Checks the offsets of a slave node which is shared by two pairs with different gaps
+*/
+KRATOS_TEST_CASE_IN_SUITE(UzawaPairGapOffset, KratosContactStructuralMechanicsFastSuite)
+{
+    Model model;
+    ModelPart& r_model_part = model.CreateModelPart("Main", 2);
+    r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+    r_model_part.AddNodalSolutionStepVariable(NORMAL);
+    r_model_part.AddNodalSolutionStepVariable(WEIGHTED_GAP);
+    r_model_part.AddNodalSolutionStepVariable(UZAWA_NORMAL_MULTIPLIER);
+    ModelPart& r_contact_model_part = r_model_part.CreateSubModelPart("Contact");
+    ModelPart& r_computing_model_part = r_model_part.CreateSubModelPart("ComputingContact");
+
+    ProcessInfo& r_process_info = r_model_part.GetProcessInfo();
+    r_process_info[STEP] = 1;
+    r_process_info[INITIAL_PENALTY] = 1.0e3;
+    r_process_info[DISTANCE_THRESHOLD] = 1.0;
+
+    auto p_properties = r_model_part.CreateNewProperties(0);
+
+    // One slave line on two master lines of different length, one penetrated and the other one open
+    r_contact_model_part.CreateNewNode(1, 0.0, 0.0, 0.0);
+    r_contact_model_part.CreateNewNode(2, 2.0, 0.0, 0.0);
+    r_contact_model_part.CreateNewNode(3, 1.5, 3.0e-3, 0.0);
+    r_contact_model_part.CreateNewNode(4, 0.0, 3.0e-3, 0.0);
+    r_contact_model_part.CreateNewNode(5, 2.0, -1.0e-3, 0.0);
+    r_contact_model_part.CreateNewNode(6, 1.5, -1.0e-3, 0.0);
+    auto p_slave_condition = r_contact_model_part.CreateNewCondition("LineCondition2D2N", 1, {{1, 2}}, p_properties);
+    std::vector<Condition::Pointer> master_conditions;
+    master_conditions.push_back(r_contact_model_part.CreateNewCondition("LineCondition2D2N", 2, {{3, 4}}, p_properties));
+    master_conditions.push_back(r_contact_model_part.CreateNewCondition("LineCondition2D2N", 3, {{5, 6}}, p_properties));
+    auto& r_slave_geometry = p_slave_condition->GetGeometry();
+    for (auto& r_node : r_slave_geometry) {
+        r_node.Set(SLAVE, true);
+        r_node.FastGetSolutionStepValue(NORMAL_Y) = -1.0;
+        r_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) = -10.0;
+    }
+
+    const auto& r_reference_condition = dynamic_cast<const PairedCondition&>(KratosComponents<Condition>::Get("PenaltyFrictionlessMortarContactCondition2D2N"));
+    array_1d<double, 3> local_coordinates = ZeroVector(3);
+    for (std::size_t i = 0; i < 2; ++i) {
+        Condition::Pointer p_condition = r_reference_condition.Create(4 + i, p_slave_condition->pGetGeometry(), p_properties, master_conditions[i]->pGetGeometry());
+        p_condition->SetValue(NORMAL, r_slave_geometry.UnitNormal(local_coordinates));
+        p_condition->Set(ACTIVE, true);
+        p_condition->Initialize(r_process_info);
+        p_condition->InitializeSolutionStep(r_process_info);
+        p_condition->AddExplicitContribution(r_process_info); // The nodal WEIGHTED_GAP
+        r_computing_model_part.AddCondition(p_condition);
+    }
+
+    // The gaps and areas of the pairs
+    std::vector<Vector> area(2), gap(2);
+    for (std::size_t i = 0; i < 2; ++i) {
+        r_computing_model_part.GetCondition(4 + i).Calculate(PAIR_NODAL_AREA, area[i], r_process_info);
+        r_computing_model_part.GetCondition(4 + i).Calculate(PAIR_WEIGHTED_GAP, gap[i], r_process_info);
+    }
+
+    UzawaUtilities::UpdateNormalMultiplier(r_model_part);
+
+    const double tolerance = 1.0e-10;
+    for (std::size_t i_node = 0; i_node < 2; ++i_node) {
+        const double weighted_gap = r_slave_geometry[i_node].FastGetSolutionStepValue(WEIGHTED_GAP);
+        KRATOS_EXPECT_NEAR(gap[0][i_node] + gap[1][i_node], weighted_gap, tolerance);
+
+        const double total_area = area[0][i_node] + area[1][i_node];
+        const double multiplier = -10.0 + 1.0e3 * (area[0][i_node] * gap[0][i_node] + area[1][i_node] * gap[1][i_node])/total_area;
+        KRATOS_EXPECT_NEAR(r_slave_geometry[i_node].FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER), multiplier, tolerance);
+
+        const double offset_1 = r_computing_model_part.GetCondition(4).GetValue(UZAWA_PAIR_GAP_OFFSET)[i_node];
+        const double offset_2 = r_computing_model_part.GetCondition(5).GetValue(UZAWA_PAIR_GAP_OFFSET)[i_node];
+        KRATOS_EXPECT_GT(std::abs(offset_1), 1.0e-5);
+        KRATOS_EXPECT_NEAR(offset_1 + offset_2, 0.0, tolerance);
+        KRATOS_EXPECT_NEAR(gap[0][i_node] - offset_1, area[0][i_node]/total_area * weighted_gap, tolerance);
+    }
 }
 
 } // namespace Kratos::Testing

@@ -181,17 +181,29 @@ void PenaltyMethodFrictionlessMortarContactCondition<TDim,TNumNodes,TNormalVaria
 {
     KRATOS_TRY
 
-    if (rVariable == PAIR_NODAL_AREA) {
+    if (rVariable == PAIR_NODAL_AREA || rVariable == PAIR_WEIGHTED_GAP) {
         const IndexType integration_order = this->GetProperties().Has(INTEGRATION_ORDER_CONTACT) ? this->GetProperties().GetValue(INTEGRATION_ORDER_CONTACT) : 2;
         MortarOperator<TNumNodes, TNumNodesMaster> mortar_operator;
         mortar_operator.Initialize();
         MortarExplicitContributionUtilities<TDim, TNumNodes, FrictionalCase::FRICTIONLESS_PENALTY, TNormalVariation, TNumNodesMaster>::ComputePreviousMortarOperators(this, rCurrentProcessInfo, mortar_operator, integration_order, this->IsAxisymmetric());
 
         if (rOutput.size() != TNumNodes) rOutput.resize(TNumNodes, false);
-        for (IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
-            rOutput[i_node] = 0.0;
-            for (IndexType j_node = 0; j_node < TNumNodes; ++j_node)
-                rOutput[i_node] += mortar_operator.DOperator(i_node, j_node);
+        if (rVariable == PAIR_NODAL_AREA) {
+            for (IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
+                rOutput[i_node] = 0.0;
+                for (IndexType j_node = 0; j_node < TNumNodes; ++j_node)
+                    rOutput[i_node] += mortar_operator.DOperator(i_node, j_node);
+            }
+        } else { // The same definition of the nodal WEIGHTED_GAP
+            const BoundedMatrix<double, TNumNodes, TDim> x1 = MortarUtilities::GetCoordinates<TDim, TNumNodes>(this->GetParentGeometry());
+            const BoundedMatrix<double, TNumNodesMaster, TDim> x2 = MortarUtilities::GetCoordinates<TDim, TNumNodesMaster>(this->GetPairedGeometry());
+            const BoundedMatrix<double, TNumNodes, TDim> D_x1_M_x2 = prod(mortar_operator.DOperator, x1) - prod(mortar_operator.MOperator, x2);
+            for (IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
+                const array_1d<double, 3>& r_normal = this->GetParentGeometry()[i_node].FastGetSolutionStepValue(NORMAL);
+                rOutput[i_node] = 0.0;
+                for (IndexType i_dim = 0; i_dim < TDim; ++i_dim)
+                    rOutput[i_node] -= r_normal[i_dim] * D_x1_M_x2(i_node, i_dim);
+            }
         }
     } else {
         BaseType::Calculate(rVariable, rOutput, rCurrentProcessInfo);
@@ -230,11 +242,15 @@ void PenaltyMethodFrictionlessMortarContactCondition<TDim,TNumNodes,TNormalVaria
     const auto& r_D = rMortarConditionMatrices.DOperator;
     const auto& r_M = rMortarConditionMatrices.MOperator;
 
+    // The part of the gap of this pair that is compensated by the other pairs of the node, it must not generate pressure
+    const bool has_offset = this->Has(UZAWA_PAIR_GAP_OFFSET);
+
     for (IndexType i_lm = 0; i_lm < TNumNodes; ++i_lm) {
         const Node& r_node = r_slave_geometry[i_lm];
         if (r_node.IsNot(ACTIVE)) continue;
 
-        const double multiplier = r_node.GetValue(DYNAMIC_FACTOR) * r_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER);
+        const double offset_pressure = has_offset ? rDerivativeData.PenaltyParameter[i_lm] * this->GetValue(UZAWA_PAIR_GAP_OFFSET)[i_lm] : 0.0;
+        const double multiplier = r_node.GetValue(DYNAMIC_FACTOR) * (r_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) - offset_pressure);
 
         if (ComputeRHS) {
             for (IndexType i_dim = 0; i_dim < TDim; ++i_dim) {

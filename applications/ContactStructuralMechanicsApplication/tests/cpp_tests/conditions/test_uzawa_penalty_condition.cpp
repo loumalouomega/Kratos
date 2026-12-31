@@ -116,6 +116,7 @@ GeometryType::Pointer CreateUzawaTestGeometry(
  * @param rConditionPrefix The prefix of the condition name
  * @param rMultipliers The normal multiplier of each slave node (negative in compression). If empty, UZAWA_NORMAL_MULTIPLIER is not added to the database
  * @param rActive The slave nodes that are active
+ * @param rOffset The gap offset of the pair. If empty, it is not defined
  */
 void CalculateUzawaTestSystem(
     const UzawaTestPair& rPair,
@@ -123,7 +124,8 @@ void CalculateUzawaTestSystem(
     const std::vector<double>& rMultipliers,
     const std::vector<bool>& rActive,
     Matrix& rLHS,
-    Vector& rRHS
+    Vector& rRHS,
+    const Vector& rOffset = Vector()
     )
 {
     Model model;
@@ -166,6 +168,7 @@ void CalculateUzawaTestSystem(
     p_condition->SetValue(NORMAL, p_slave->UnitNormal(local_coordinates));
     p_condition->Set(ACTIVE, true);
     p_condition->Set(SLAVE, true);
+    if (rOffset.size() > 0) p_condition->SetValue(UZAWA_PAIR_GAP_OFFSET, rOffset);
     p_condition->Initialize(r_process_info);
     p_condition->InitializeSolutionStep(r_process_info);
 
@@ -244,6 +247,34 @@ KRATOS_TEST_CASE_IN_SUITE(UzawaPenaltyConditionZeroMultiplier, KratosContactStru
 
             KRATOS_EXPECT_VECTOR_NEAR(rhs_uzawa, rhs_penalty, 0.0);
             KRATOS_EXPECT_MATRIX_NEAR(lhs_uzawa, lhs_penalty, 0.0);
+        }
+    }
+}
+
+/**
+* The gap offset of the pair is equivalent to the pressure - penalty * offset
+*/
+KRATOS_TEST_CASE_IN_SUITE(UzawaPenaltyConditionGapOffset, KratosContactStructuralMechanicsFastSuite)
+{
+    const std::vector<bool> active(4, true);
+    const std::vector<double> multipliers{-150.0, -40.0, -210.0, -75.0};
+
+    for (const auto& r_pair : UzawaTestPairs()) {
+        Vector offset(r_pair.Slave.size());
+        std::vector<double> equivalent_multipliers(4);
+        for (std::size_t i = 0; i < offset.size(); ++i) {
+            offset[i] = 0.01 * (i + 1.0);
+            equivalent_multipliers[i] = multipliers[i] - UzawaTestPenalty * offset[i];
+        }
+
+        for (const std::string prefix : {"PenaltyFrictionless", "PenaltyNVFrictionless"}) {
+            Matrix lhs, lhs_reference;
+            Vector rhs, rhs_reference;
+            CalculateUzawaTestSystem(r_pair, prefix, multipliers, active, lhs, rhs, offset);
+            CalculateUzawaTestSystem(r_pair, prefix, equivalent_multipliers, active, lhs_reference, rhs_reference);
+
+            KRATOS_EXPECT_VECTOR_NEAR(rhs, rhs_reference, 1.0e-10 * MaximumAbsoluteValue(rhs_reference));
+            KRATOS_EXPECT_MATRIX_NEAR(lhs, lhs_reference, 1.0e-10 * MaximumAbsoluteValue(lhs_reference));
         }
     }
 }

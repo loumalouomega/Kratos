@@ -86,6 +86,8 @@ PYBIND11_MODULE(KratosContactStructuralMechanicsApplication, m)
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, UZAWA_NORMAL_MULTIPLIER )                               // The stored (not a DoF) normal multiplier of the Uzawa augmented Lagrangian outer loop
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, UZAWA_OUTER_ITERATION )                                 // The current outer iteration of the Uzawa loop (zero or not defined outside of it)
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, PAIR_NODAL_AREA )                                       // The nodal area (lumped mortar operator D) that a slave/master pair contributes to each slave node
+    KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, PAIR_WEIGHTED_GAP )                                     // The weighted gap that a slave/master pair contributes to each slave node
+    KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, UZAWA_PAIR_GAP_OFFSET )                                 // The weighted gap of the pair that does not generate pressure, as it is compensated by the other pairs of the node
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, AUGMENTED_NORMAL_CONTACT_PRESSURE )                     // The resultant augmented pressure in the normal direction
     KRATOS_REGISTER_IN_PYTHON_3D_VARIABLE_WITH_COMPONENTS(m, AUGMENTED_TANGENT_CONTACT_PRESSURE ) // The resultant augmented pressure in the tangent direction
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, TANGENT_FACTOR )                                        // The proportion between the tangent and normal penalty

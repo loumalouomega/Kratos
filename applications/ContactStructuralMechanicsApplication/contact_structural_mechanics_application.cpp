@@ -164,6 +164,8 @@ void KratosContactStructuralMechanicsApplication::Register()
     KRATOS_REGISTER_VARIABLE( UZAWA_NORMAL_MULTIPLIER )                               // The stored (not a DoF) normal multiplier of the Uzawa augmented Lagrangian outer loop
     KRATOS_REGISTER_VARIABLE( UZAWA_OUTER_ITERATION )                                 // The current outer iteration of the Uzawa loop (zero or not defined outside of it)
     KRATOS_REGISTER_VARIABLE( PAIR_NODAL_AREA )                                       // The nodal area (lumped mortar operator D) that a slave/master pair contributes to each slave node
+    KRATOS_REGISTER_VARIABLE( PAIR_WEIGHTED_GAP )                                     // The weighted gap that a slave/master pair contributes to each slave node
+    KRATOS_REGISTER_VARIABLE( UZAWA_PAIR_GAP_OFFSET )                                 // The weighted gap of the pair that does not generate pressure, as it is compensated by the other pairs of the node
     KRATOS_REGISTER_VARIABLE( AUGMENTED_NORMAL_CONTACT_PRESSURE )                     // The resultant augmented pressure in the normal direction
     KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS( AUGMENTED_TANGENT_CONTACT_PRESSURE ) // The resultant augmented pressure in the tangent direction
     KRATOS_REGISTER_VARIABLE( CONSIDER_NORMAL_VARIATION )                             // A value used to check if consider normal variation or not
