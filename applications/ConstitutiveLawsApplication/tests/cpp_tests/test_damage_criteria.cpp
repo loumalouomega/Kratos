@@ -192,4 +192,33 @@ KRATOS_TEST_CASE_IN_SUITE(SimoJuEquivalentStress, KratosConstitutiveLawsFastSuit
     KRATOS_EXPECT_NEAR(equivalent_stress, 4.0 * std::sqrt(3.0), 1.0e-10);
 }
 
+/**
+* Check that the plane stress damage laws are equal to the 3D ones without stress through the thickness
+*/
+KRATOS_TEST_CASE_IN_SUITE(PlaneStressDamageAs3D, KratosConstitutiveLawsFastSuite)
+{
+    for (const std::string family : {"SmallStrainIsotropicDamage", "SmallStrainThermalIsotropicDamage"}) {
+        for (const std::string criterion : {"VonMises", "Rankine", "Tresca", "DruckerPrager", "MohrCoulomb", "ModifiedMohrCoulomb", "SimoJu"}) {
+            for (const double yield_compression : {1.0, 3.0}) {
+                if (yield_compression != 1.0 && family == "SmallStrainThermalIsotropicDamage") continue; // They need YIELD_STRESS
+                // Tension, compression, shear, biaxial tension and compression, and mixed
+                for (const auto& r_direction : {array_1d<double, 3>{1.0, -0.3, 0.0}, array_1d<double, 3>{-1.0, 0.3, 0.0}, array_1d<double, 3>{0.0, 0.0, 1.4},
+                        array_1d<double, 3>{1.0, 1.0, 0.0}, array_1d<double, 3>{-1.0, -1.0, 0.0}, array_1d<double, 3>{1.0, -0.8, 0.6}, array_1d<double, 3>{1.0, 0.4, 0.4}}) {
+                    DamageLawTester plane_stress_law(family + "PlaneStress" + criterion, 1000.0, 1.0, yield_compression, 1.0, 1, 1.0);
+                    DamageLawTester law_3d(family + "3D" + criterion, 1000.0, 1.0, yield_compression, 1.0, 1, 1.0);
+                    for (std::size_t step = 1; step <= 20; ++step) {
+                        const array_1d<double, 3> strain = 2.0e-4 * step * r_direction;
+                        const double strain_zz = -DamageLawTester::PoissonRatio / (1.0 - DamageLawTester::PoissonRatio) * (strain[0] + strain[1]);
+                        const auto stress = plane_stress_law.Calculate(strain[0], strain[1], strain_zz, strain[2]);
+                        const auto stress_3d = law_3d.Calculate(strain[0], strain[1], strain_zz, strain[2]);
+                        for (std::size_t i = 0; i < 3; ++i) {
+                            KRATOS_EXPECT_NEAR(stress[i], stress_3d[i], 1.0e-6) << family << criterion << " " << yield_compression << " direction " << r_direction;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 } // namespace Kratos::Testing

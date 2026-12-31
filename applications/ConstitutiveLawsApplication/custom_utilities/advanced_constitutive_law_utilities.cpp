@@ -67,7 +67,7 @@ void AdvancedConstitutiveLawUtilities<TVoigtSize>::CalculateJ3Invariant(
     )
 {
     if constexpr (Dimension == 2) {
-        rJ3 = rDeviator[0] * rDeviator[1] - std::pow(rDeviator[2], 2);
+        rJ3 = -(rDeviator[0] + rDeviator[1]) * (rDeviator[0] * rDeviator[1] - std::pow(rDeviator[2], 2)); // The deviator through the thickness is minus the sum of the in-plane ones
     } else {
         rJ3 = rDeviator[0] * (rDeviator[1] * rDeviator[2] - rDeviator[4] * rDeviator[4]) +
               rDeviator[3] * (-rDeviator[3] * rDeviator[2] + rDeviator[5] * rDeviator[4]) +
