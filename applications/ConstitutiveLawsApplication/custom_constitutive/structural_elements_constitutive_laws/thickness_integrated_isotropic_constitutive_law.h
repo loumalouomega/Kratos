@@ -14,6 +14,9 @@
 #pragma once
 
 // System includes
+#include <cmath>
+#include <numeric>
+#include <type_traits>
 
 // External includes
 
@@ -53,6 +56,7 @@ namespace Kratos
  * Output: the Generalized stress vector of 8 components (3 membrane + 3 bending + 2 shear) and 8x8 generalized
  * constitutive matrix.
  * The number of integration points can be defined by the user, by default 5 points are used.
+ * The values of the inner laws (e.g. PLASTIC_DISSIPATION or STRAIN_ENERGY) are averaged through the thickness.
  * An initial strain can be given with 3 (membrane) or 8 (membrane, bending and shear) components. An initial stress is not supported.
  * @author Alejandro Cornejo
  */
@@ -87,6 +91,10 @@ public:
 
     /// The Dimension of the CL
     static constexpr SizeType Dimension = 3;
+
+    /// The average of integer values is calculated with real numbers
+    template<class TDataType>
+    using AverageType = std::conditional_t<std::is_same_v<TDataType, int>, double, TDataType>;
 
     /// Definition of the machine precision tolerance
     static constexpr double machine_tolerance = std::numeric_limits<double>::epsilon();
@@ -190,16 +198,27 @@ public:
     {
         KRATOS_TRY
 
-        IndexType number_of_laws = mConstitutiveLaws.size();
-        TDataType ip_value;
         if (mConstitutiveLaws[0]->Has(rThisVariable)) {
-            mConstitutiveLaws[0]->GetValue(rThisVariable, rValue);
+            // The thickness is not known here, but the average does not depend on it
+            Properties properties;
+            properties.SetValue(THICKNESS, 1.0);
+            std::vector<double> coordinates, weights;
+            CalculateCoordinatesAndWeights(coordinates, weights, mConstitutiveLaws.size(), properties);
 
-            for (IndexType i = 1; i < number_of_laws; ++i) {
+            TDataType ip_value{};
+            mConstitutiveLaws[0]->GetValue(rThisVariable, ip_value);
+            AverageType<TDataType> average = weights[0] * ip_value;
+            for (IndexType i = 1; i < mConstitutiveLaws.size(); ++i) {
                 mConstitutiveLaws[i]->GetValue(rThisVariable, ip_value);
-                rValue += ip_value;
+                average += weights[i] * ip_value;
             }
-            rValue /= static_cast<double>(number_of_laws);
+            average /= std::accumulate(weights.begin(), weights.end(), 0.0);
+
+            if constexpr (std::is_same_v<TDataType, int>) {
+                rValue = static_cast<int>(std::lround(average));
+            } else {
+                rValue = average;
+            }
         }
         return rValue;
 
@@ -241,27 +260,55 @@ public:
             KRATOS_TRY
 
             const Properties& r_material_properties = rParameterValues.GetMaterialProperties();
-            const auto sub_property = r_material_properties.GetSubProperties().begin();
-            IndexType number_of_laws = mConstitutiveLaws.size();
+            const auto subprop_strain_size = mConstitutiveLaws[0]->GetStrainSize(); // 3
+            const auto subprop_dimension = mConstitutiveLaws[0]->WorkingSpaceDimension(); // 2
 
-            TDataType aux_value;
+            std::vector<double> coordinates, weights;
+            CalculateCoordinatesAndWeights(coordinates, weights, mConstitutiveLaws.size(), r_material_properties);
 
-            // The inner laws are evaluated without the initial strain
-            Vector& r_strain_vector = rParameterValues.GetStrainVector();
-            const Vector total_strain_vector = r_strain_vector;
-            r_strain_vector = ConstitutiveLawUtilities<3>::SubtractShellInitialStrain(*this, total_strain_vector);
+            const Vector total_strain_vector = rParameterValues.GetStrainVector(); // size 8
+            const Vector generalized_strain_vector = ConstitutiveLawUtilities<3>::SubtractShellInitialStrain(*this, total_strain_vector);
 
-            rParameterValues.SetMaterialProperties(*(sub_property));
-            mConstitutiveLaws[0]->CalculateValue(rParameterValues, rThisVariable, rValue);
+            Vector& r_strain_vector = rParameterValues.GetStrainVector(); // size 3
+            Vector& r_stress_vector = rParameterValues.GetStressVector(); // size 3
+            Matrix& r_constitutive_matrix = rParameterValues.GetConstitutiveMatrix(); // size 3x3
+            r_strain_vector.resize(subprop_strain_size, false);
+            r_stress_vector.resize(subprop_strain_size, false);
+            r_constitutive_matrix.resize(subprop_strain_size, subprop_strain_size, false);
+            r_stress_vector.clear();
+            r_constitutive_matrix.clear();
+            Matrix F(subprop_dimension, subprop_dimension); // 2x2
 
-            for (IndexType i = 1; i < number_of_laws; ++i) {
-                mConstitutiveLaws[i]->CalculateValue(rParameterValues, rThisVariable, aux_value);
-                rValue += aux_value;
+            rParameterValues.SetMaterialProperties(*(r_material_properties.GetSubProperties().begin()));
+
+            TDataType average = 0.0 * rValue;
+            for (IndexType i = 0; i < mConstitutiveLaws.size(); ++i) {
+                noalias(r_strain_vector) = project(generalized_strain_vector, range(0, 3)) + coordinates[i] * project(generalized_strain_vector, range(3, 6));
+
+                // In case the 2D Cls work in finite strain
+                noalias(F) = AdvancedConstitutiveLawUtilities<3>::ComputeEquivalentSmallDeformationDeformationGradient(r_strain_vector);
+                rParameterValues.SetDeterminantF(MathUtils<double>::Det2(F));
+                rParameterValues.SetDeformationGradientF(F);
+
+                TDataType ip_value = 0.0 * rValue; // Null if the inner law does not calculate the variable
+                mConstitutiveLaws[i]->CalculateValue(rParameterValues, rThisVariable, ip_value);
+                if constexpr (std::is_same_v<TDataType, Matrix>) {
+                    KRATOS_ERROR_IF(ip_value.size1() != rValue.size1() || ip_value.size2() != rValue.size2()) << "ThicknessIntegratedIsotropicConstitutiveLaw: The variable " << rThisVariable.Name() << " is not supported" << std::endl;
+                }
+                if (i == 0) {
+                    average = weights[i] * ip_value;
+                } else {
+                    average += weights[i] * ip_value;
+                }
             }
-            rValue /= static_cast<double>(number_of_laws);
+            rValue = average / std::accumulate(weights.begin(), weights.end(), 0.0);
 
+            // Reset some values
             rParameterValues.SetMaterialProperties(r_material_properties);
-            r_strain_vector = total_strain_vector;
+            r_strain_vector.resize(VoigtSize, false);
+            noalias(r_strain_vector) = total_strain_vector;
+            r_stress_vector.resize(VoigtSize, false);
+            r_constitutive_matrix.resize(VoigtSize, VoigtSize, false);
 
             return rValue;
 
