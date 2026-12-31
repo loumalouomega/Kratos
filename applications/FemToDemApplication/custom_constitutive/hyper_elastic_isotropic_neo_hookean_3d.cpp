@@ -145,7 +145,7 @@ void HyperElasticIsotropicNeoHookean3DFEMDEM::CalculateMaterialResponseKirchhoff
     const double lame_lambda = (young_modulus * poisson_coefficient)/((1.0 + poisson_coefficient)*(1.0 - 2.0 * poisson_coefficient));
     const double lame_mu = young_modulus/(2.0 * (1.0 + poisson_coefficient));
 
-    if(r_flags.Is( ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN )) {
+    if(r_flags.IsNot( ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN )) {
         CalculateAlmansiStrain(rValues, strain_vector);
     }
 
@@ -286,7 +286,8 @@ double& HyperElasticIsotropicNeoHookean3DFEMDEM::CalculateValue(
     if (rThisVariable == STRAIN_ENERGY) {
         const double log_j = std::log(determinant_f);
 
-        double first_invariant = 0.0;
+        // In plane strain the out-of-plane component of C is 1
+        double first_invariant = 3.0 - static_cast<double>(C_tensor.size1());
 
         for (IndexType i = 0; i < C_tensor.size1();++i) {
             first_invariant += C_tensor(i,i);
@@ -420,7 +421,7 @@ Matrix& HyperElasticIsotropicNeoHookean3DFEMDEM::CalculateValue(
         } else if (rThisVariable == CONSTITUTIVE_MATRIX_PK2) {
             HyperElasticIsotropicNeoHookean3DFEMDEM::CalculateMaterialResponsePK2(rParameterValues);
         } else if (rThisVariable == CONSTITUTIVE_MATRIX_KIRCHHOFF) {
-            HyperElasticIsotropicNeoHookean3DFEMDEM::CalculateMaterialResponsePK2(rParameterValues);
+            HyperElasticIsotropicNeoHookean3DFEMDEM::CalculateMaterialResponseKirchhoff(rParameterValues);
         }
 
         rValue = rParameterValues.GetConstitutiveMatrix();
