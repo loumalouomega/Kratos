@@ -12,7 +12,7 @@
         "model_part_name" : "Structure",
         "domain_size"     : 3,
         "time_stepping"                      : {
-            "time_step" : 0.04
+            "time_step" : 0.02
         },
         "analysis_type"                      : "non_linear",
         "time_integration_method"            : "implicit",
@@ -147,7 +147,7 @@
         "Parameters"            : {
             "output_variables" : ["DISPLACEMENT_Z"],
             "output_file_name" : "shell_test/Shell_T3andQ4_nonlinear_dynamic_struct_pendulus_results.json",
-            "model_part_name"  : "GENERIC_ref_node",
+            "model_part_name"  : "Structure.GENERIC_ref_node",
             "time_frequency"   : 0.1
         }
     }]

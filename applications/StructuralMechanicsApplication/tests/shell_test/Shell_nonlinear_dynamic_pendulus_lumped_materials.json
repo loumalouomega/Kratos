@@ -11,7 +11,7 @@
                 "DENSITY"       : 7850.0,
                 "YOUNG_MODULUS" : 1000000000.0,
                 "POISSON_RATIO" : 0.0,
-                "USE_LUMPED_MASS_MATRIX" : true
+                "COMPUTE_LUMPED_MASS_MATRIX" : true
             },
             "Tables"           : {}
         }
@@ -27,7 +27,7 @@
                 "DENSITY"       : 7850.0,
                 "YOUNG_MODULUS" : 1000000000.0,
                 "POISSON_RATIO" : 0.0,
-                "USE_LUMPED_MASS_MATRIX" : true
+                "COMPUTE_LUMPED_MASS_MATRIX" : true
             },
             "Tables"           : {}
         }
@@ -43,7 +43,7 @@
                 "DENSITY"       : 7850.0,
                 "YOUNG_MODULUS" : 1000000000.0,
                 "POISSON_RATIO" : 0.0,
-                "USE_LUMPED_MASS_MATRIX" : true
+                "COMPUTE_LUMPED_MASS_MATRIX" : true
             },
             "Tables"           : {}
         }
@@ -59,7 +59,7 @@
                 "DENSITY"       : 7850.0,
                 "YOUNG_MODULUS" : 1000000000.0,
                 "POISSON_RATIO" : 0.0,
-                "USE_LUMPED_MASS_MATRIX" : true
+                "COMPUTE_LUMPED_MASS_MATRIX" : true
             },
             "Tables"           : {}
         }

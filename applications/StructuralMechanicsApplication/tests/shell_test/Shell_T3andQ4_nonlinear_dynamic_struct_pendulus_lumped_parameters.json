@@ -57,7 +57,7 @@
         "Parameters"    : {
             "model_part_name" : "Structure.SelfWeight3D_Surface_Q4_thick",
             "variable_name"   : "VOLUME_ACCELERATION",
-            "constrained"     : [false, false, false],
+            "constrained"     : false,
             "modulus"         : 9.81,
             "direction"       : [0.0,0.0,-1.0],
             "interval"        : [0.0,"End"]
@@ -71,7 +71,7 @@
         "Parameters"    : {
             "model_part_name" : "Structure.SelfWeight3D_Surface_Q4_thin",
             "variable_name"   : "VOLUME_ACCELERATION",
-            "constrained"     : [false, false, false],
+            "constrained"     : false,
             "modulus"         : 9.81,
             "direction"       : [0.0,0.0,-1.0],
             "interval"        : [0.0,"End"]
@@ -85,7 +85,7 @@
         "Parameters"    : {
             "model_part_name" : "Structure.SelfWeight3D_Surface_T3_thick",
             "variable_name"   : "VOLUME_ACCELERATION",
-            "constrained"     : [false, false, false],
+            "constrained"     : false,
             "modulus"         : 9.81,
             "direction"       : [0.0,0.0,-1.0],
             "interval"        : [0.0,"End"]
@@ -99,7 +99,7 @@
         "Parameters"    : {
             "model_part_name" : "Structure.SelfWeight3D_Surface_T3_thin",
             "variable_name"   : "VOLUME_ACCELERATION",
-            "constrained"     : [false, false, false],
+            "constrained"     : false,
             "modulus"         : 9.81,
             "direction"       : [0.0,0.0,-1.0],
             "interval"        : [0.0,"End"]
