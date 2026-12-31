@@ -203,7 +203,14 @@ public:
 
         // Getting converged bools
         const bool active_set_converged = r_process_info[ACTIVE_SET_CONVERGED];
-        const bool slip_set_converged = r_process_info[SLIP_SET_CONVERGED];
+        bool slip_set_converged = r_process_info[SLIP_SET_CONVERGED];
+
+        // The residual is computed with the direction of the friction of the previous solution, so it does not check it
+        if (BaseType::mOptions.IsNot(BaseType::PURE_SLIP) && r_process_info[DOMAIN_SIZE] == 3) {
+            constexpr double direction_tolerance = 1.0e-3;
+            const double variation = BaseType::UpdateSlidingNodesTangent(rModelPart.GetSubModelPart("Contact"));
+            slip_set_converged = slip_set_converged && variation < direction_tolerance;
+        }
 
         if (rModelPart.GetCommunicator().MyPID() == 0 && this->GetEchoLevel() > 0) {
             if (r_process_info.Has(TABLE_UTILITY)) {

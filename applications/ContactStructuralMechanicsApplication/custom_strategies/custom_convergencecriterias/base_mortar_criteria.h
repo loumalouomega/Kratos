@@ -480,6 +480,43 @@ protected:
         VariableUtils().SetVariable(WEIGHTED_GAP, 0.0, r_nodes_array);
     }
 
+    /**
+     * @brief This method moves the direction of the friction of the sliding nodes towards the direction of the slip
+     * @details The direction is the one of the multiplier plus the slip multiplied by a stiffness, so both are parallel when it
+     * converges. The slip alone would oscillate in the nodes where it is smaller than the deformation caused by the friction. The
+     * stiffness does not change the solution, only the rate of convergence
+     * @param rContactModelPart Reference to the contact ModelPart
+     * @return The maximum variation of the direction, which is a unit vector
+     */
+    double UpdateSlidingNodesTangent(ModelPart& rContactModelPart)
+    {
+        constexpr double stiffness_factor = 0.3; // The default penalty is ten times the stiffness of the bodies
+        const ProcessInfo& r_process_info = rContactModelPart.GetProcessInfo();
+        const double scale_factor = r_process_info[SCALE_FACTOR];
+        const double common_penalty = r_process_info[INITIAL_PENALTY];
+
+        return block_for_each<MaxReduction<double>>(rContactModelPart.Nodes(), [&](Node& rNode) {
+            if (rNode.IsNot(SLAVE) || rNode.IsNot(ACTIVE) || rNode.IsNot(SLIP)) return 0.0;
+
+            const double nodal_area = rNode.GetValue(NODAL_AREA);
+            if (!(nodal_area > 0.0)) return 0.0;
+            const double penalty = rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_penalty;
+
+            const array_1d<double, 3>& r_normal = rNode.FastGetSolutionStepValue(NORMAL);
+            array_1d<double, 3> tangent = scale_factor * rNode.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER)
+                + stiffness_factor * penalty / nodal_area * rNode.FastGetSolutionStepValue(WEIGHTED_SLIP);
+            tangent -= inner_prod(tangent, r_normal) * r_normal;
+            const double norm_tangent = norm_2(tangent);
+            if (!(norm_tangent > std::numeric_limits<double>::epsilon())) return 0.0;
+            tangent /= norm_tangent;
+
+            array_1d<double, 3>& r_tangent = rNode.GetValue(TANGENT_XI);
+            const double variation = norm_2(tangent - r_tangent);
+            noalias(r_tangent) = tangent;
+            return variation;
+        });
+    }
+
     ///@}
 private:
     ///@name Private Operations
@@ -499,10 +536,13 @@ private:
         ModelPart& r_contact_model_part = rModelPart.GetSubModelPart("Contact");
         const bool has_lm = rModelPart.HasNodalSolutionStepVariable(VECTOR_LAGRANGE_MULTIPLIER);
         const bool only_slip = !has_lm || mOptions.Is(BaseMortarConvergenceCriteria::PURE_SLIP);
-        if (only_slip || rModelPart.GetProcessInfo()[DOMAIN_SIZE] == 3) {
-            MortarUtilities::ComputeNodesTangentModelPart(r_contact_model_part, &WEIGHTED_SLIP, 1.0, only_slip);
+        if (only_slip) {
+            MortarUtilities::ComputeNodesTangentModelPart(r_contact_model_part, &WEIGHTED_SLIP, 1.0, true);
         } else {
             MortarUtilities::ComputeNodesTangentModelPart(r_contact_model_part);
+            if (rModelPart.GetProcessInfo()[DOMAIN_SIZE] == 3) {
+                UpdateSlidingNodesTangent(r_contact_model_part);
+            }
         }
     }
 
