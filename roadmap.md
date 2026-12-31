@@ -192,7 +192,7 @@ Smaller observations:
 | [FND-10](#fnd-10) | Logarithmic-strain wrapper for small-strain laws | CLA | High | M | 0 | [FND-07](#fnd-07) | TODO |
 | [FND-11](#fnd-11) | MGIS bridge (MFront behaviours) and general UMAT | CLA | High | L | 1 | [FND-07](#fnd-07) | TODO |
 | [FND-12](#fnd-12) | Reference-based convergence, event-driven steps, inexact Newton | Core, SMA | High | M | 1 | none | TODO |
-| [FND-13](#fnd-13) | `ModalBasis`: participation, effective mass, static modes | SMA | High | M | 0 | none | TODO |
+| [FND-13](#fnd-13) | `ModalBasis`: participation, effective mass, static modes | SMA | High | M | 0 | none | DONE |
 | [FND-14](#fnd-14) | Absorbing boundary with the undrained wave speed | Geo | High | S | 0 | none | TODO |
 
 **Constitutive laws**
@@ -1231,7 +1231,7 @@ of each.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | High | M | 0 | none | none | [DY-01](#dy-01), [DY-02](#dy-02), [DY-05](#dy-05), [DY-06](#dy-06), [DY-08](#dy-08), [DY-10](#dy-10), [DY-13](#dy-13), [DY-14](#dy-14), [DY-20](#dy-20) |
+| DONE | SMA | High | M | 0 | none | none | [DY-01](#dy-01), [DY-02](#dy-02), [DY-05](#dy-05), [DY-06](#dy-06), [DY-08](#dy-08), [DY-10](#dy-10), [DY-13](#dy-13), [DY-14](#dy-14), [DY-20](#dy-20) |
 
 **Why.** Response spectra, modal transient analysis, substructuring and random vibration all start from the same data:
 modes, participation factors, effective masses and static corrections. Kratos computes modes but nothing after them.
@@ -1279,6 +1279,16 @@ participation table. `modal_basis_process.py` exposes it in project files. `r` f
 **Validation.** Uniform Bernoulli cantilever, transverse direction: effective mass fractions 0.6131, 0.1883 and 0.0647
 for the first three bending modes; frequencies `w_i = (beta_i L)^2 sqrt(EI / (rho A L^4))` with `beta L` = 1.8751,
 4.6941, 7.8548. Code_Aster tests for a comparison: `sdld27a`, `sdlx201a`.
+
+**Implementation.** `ModalBasisUtility` (C++), `modal_basis.py` and `modal_basis_process.py`. Differences with the design:
+
+- The participation factors use the whole rigid vector, supports included. With a consistent mass matrix this is the only
+  choice that agrees with the reactions of step 7. The sum of effective masses is then `v^T M_ff^-1 v` with `v = M r` on
+  the free dofs, and the rest of the mass is reported as the mass of the supports.
+- The modes are saved in a compressed numpy file instead of HDF5, so no other application is needed.
+- The Sturm count and the default static solver use the skyline factorisation of the core. It is reliable for the
+  inertia, but slow for large models; a faster solver can be given for the static modes.
+- MPI is not supported.
 
 <a id="fnd-14"></a>
 ### FND-14 · Absorbing boundary with the undrained wave speed

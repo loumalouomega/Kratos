@@ -1,0 +1,495 @@
+// KRATOS  ___|  |                   |                   |
+//       \___ \  __|  __| |   |  __| __| |   |  __| _` | |
+//             | |   |    |   | (    |   |   | |   (   | |
+//       _____/ \__|_|   \__,_|\___|\__|\__,_|_|  \__,_|_| MECHANICS
+//
+//  License:         BSD License
+//                   license: StructuralMechanicsApplication/license.txt
+//
+
+// System includes
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+// Project includes
+#include "includes/variables.h"
+#include "linear_solvers/skyline_lu_factorization_solver.h"
+#include "solving_strategies/builder_and_solvers/residualbased_block_builder_and_solver.h"
+#include "utilities/entities_utilities.h"
+#include "utilities/math_utils.h"
+#include "utilities/parallel_utilities.h"
+
+// Application includes
+#include "custom_strategies/custom_schemes/eigensolver_dynamic_scheme.hpp"
+#include "custom_utilities/modal_basis_utility.h"
+#include "structural_mechanics_application_variables.h"
+
+namespace Kratos
+{
+
+ModalBasisUtility::ModalBasisUtility(
+    ModelPart& rModelPart,
+    LinearSolverType::Pointer pLinearSolver)
+    : mrModelPart(rModelPart),
+      mpLinearSolver(pLinearSolver)
+{
+    KRATOS_TRY
+
+    KRATOS_ERROR_IF(rModelPart.IsDistributed()) << "The ModalBasisUtility does not work with MPI." << std::endl;
+
+    if (!mpLinearSolver) {
+        mpLinearSolver = Kratos::make_shared<SkylineLUFactorizationSolver<SparseSpaceType, LocalSpaceType>>();
+    }
+
+    Assemble();
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void ModalBasisUtility::Assemble()
+{
+    KRATOS_TRY
+
+    using BuilderAndSolverType = ResidualBasedBlockBuilderAndSolver<SparseSpaceType, LocalSpaceType, LinearSolverType>;
+    using SchemeType = EigensolverDynamicScheme<SparseSpaceType, LocalSpaceType>;
+
+    auto p_scheme = Kratos::make_shared<SchemeType>();
+    BuilderAndSolverType builder_and_solver(mpLinearSolver);
+    builder_and_solver.SetEchoLevel(0);
+
+    // The equation ids and the build level are restored at the end, because they may be used by a strategy
+    builder_and_solver.SetUpDofSet(p_scheme, mrModelPart);
+    auto& r_dof_set = builder_and_solver.GetDofSet();
+    const IndexType number_of_dofs = r_dof_set.size();
+    KRATOS_ERROR_IF(number_of_dofs == 0) << "The model part " << mrModelPart.FullName() << " has no dofs." << std::endl;
+    std::vector<IndexType> previous_equation_ids(number_of_dofs);
+    for (IndexType i = 0; i < number_of_dofs; ++i) {
+        previous_equation_ids[i] = (r_dof_set.begin() + i)->EquationId();
+    }
+    auto& r_process_info = mrModelPart.GetProcessInfo();
+    const bool has_build_level = r_process_info.Has(BUILD_LEVEL);
+    const int previous_build_level = has_build_level ? r_process_info[BUILD_LEVEL] : 0;
+
+    builder_and_solver.SetUpSystem(mrModelPart);
+
+    mDofs.resize(number_of_dofs);
+    mIsFixed.resize(number_of_dofs);
+    for (IndexType i = 0; i < number_of_dofs; ++i) {
+        auto it_dof = r_dof_set.begin() + i;
+        mDofs[it_dof->EquationId()] = &(*it_dof);
+        mIsFixed[it_dof->EquationId()] = it_dof->IsFixed();
+    }
+    mIsEliminated = mIsFixed;
+
+    auto p_matrix = SparseSpaceType::CreateEmptyMatrixPointer();
+    auto p_dx = SparseSpaceType::CreateEmptyVectorPointer();
+    auto p_b = SparseSpaceType::CreateEmptyVectorPointer();
+    builder_and_solver.ResizeAndInitializeVectors(p_scheme, p_matrix, p_dx, p_b, mrModelPart);
+
+    const auto build = [&](const int BuildLevel) {
+        r_process_info[BUILD_LEVEL] = BuildLevel;
+        SparseSpaceType::SetToZero(*p_matrix);
+        SparseSpaceType::SetToZero(*p_b);
+        builder_and_solver.Build(p_scheme, mrModelPart, *p_matrix, *p_b);
+        return SparseMatrixType(*p_matrix);
+    };
+    EntitiesUtilities::InitializeNonLinearIterationAllEntities(mrModelPart);
+    mMass = build(1);
+    mStiffness = build(2);
+    EntitiesUtilities::FinalizeNonLinearIterationAllEntities(mrModelPart);
+
+    mReducedMass = mMass;
+    mReducedStiffness = mStiffness;
+    if (mrModelPart.NumberOfMasterSlaveConstraints() != 0) {
+        builder_and_solver.ApplyConstraints(p_scheme, mrModelPart, mReducedMass, *p_b);
+        builder_and_solver.ApplyConstraints(p_scheme, mrModelPart, mReducedStiffness, *p_b);
+        mRelation = builder_and_solver.GetConstraintRelationMatrix();
+        // The slaves do not depend on themselves
+        const auto& r_relation = mRelation;
+        for (IndexType i = 0; i < number_of_dofs; ++i) {
+            if (r_relation(i, i) == 0.0) mIsEliminated[i] = true;
+        }
+    }
+
+    for (IndexType i = 0; i < number_of_dofs; ++i) {
+        (r_dof_set.begin() + i)->SetEquationId(previous_equation_ids[i]);
+    }
+    r_process_info[BUILD_LEVEL] = previous_build_level;
+
+    // A value similar to the other terms of the diagonal keeps the conditioning of the matrix
+    double diagonal_sum = 0.0;
+    IndexType counter = 0;
+    const auto& r_stiffness = mReducedStiffness;
+    for (IndexType i = 0; i < number_of_dofs; ++i) {
+        if (!mIsEliminated[i]) {
+            diagonal_sum += std::abs(r_stiffness(i, i));
+            ++counter;
+        }
+    }
+    KRATOS_ERROR_IF(counter == 0) << "All the dofs of the model part " << mrModelPart.FullName() << " are fixed." << std::endl;
+    if (diagonal_sum > 0.0) mDiagonalValue = diagonal_sum / static_cast<double>(counter);
+    EliminateDofs(mReducedMass, 0.0);
+    EliminateDofs(mReducedStiffness, mDiagonalValue);
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void ModalBasisUtility::EliminateDofs(
+    SparseMatrixType& rMatrix,
+    const double DiagonalValue) const
+{
+    // The diagonal terms must exist before the parallel loop
+    for (IndexType i = 0; i < mDofs.size(); ++i) {
+        if (mIsEliminated[i]) rMatrix(i, i) = 1.0;
+    }
+
+    IndexPartition<IndexType>(mDofs.size()).for_each([&](const IndexType Row) {
+        for (IndexType k = rMatrix.index1_data()[Row]; k < rMatrix.index1_data()[Row + 1]; ++k) {
+            const IndexType col = rMatrix.index2_data()[k];
+            if (mIsEliminated[Row] || mIsEliminated[col]) {
+                rMatrix.value_data()[k] = (Row == col) ? DiagonalValue : 0.0;
+            }
+        }
+    });
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void ModalBasisUtility::CheckSize(const Vector& rVector) const
+{
+    KRATOS_ERROR_IF(rVector.size() != mDofs.size()) << "The vector has " << rVector.size() << " components, but there are " << mDofs.size() << " dofs." << std::endl;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Vector ModalBasisUtility::Expand(const Vector& rVector) const
+{
+    if (mRelation.size1() == 0) return rVector;
+    Vector result(rVector.size());
+    SparseSpaceType::Mult(mRelation, rVector, result);
+    return result;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Vector ModalBasisUtility::Reduce(const Vector& rVector) const
+{
+    Vector result(rVector);
+    if (mRelation.size1() != 0) {
+        SparseSpaceType::TransposeMult(mRelation, rVector, result);
+    }
+    for (IndexType i = 0; i < mDofs.size(); ++i) {
+        if (mIsEliminated[i]) result[i] = 0.0;
+    }
+    return result;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Matrix ModalBasisUtility::GetModes() const
+{
+    KRATOS_TRY
+
+    const auto& r_process_info = mrModelPart.GetProcessInfo();
+    KRATOS_ERROR_IF_NOT(r_process_info.Has(EIGENVALUE_VECTOR)) << "There are no eigenvalues in the model part " << mrModelPart.FullName()
+        << ". An eigenvalue analysis is needed first." << std::endl;
+    const IndexType number_of_modes = r_process_info[EIGENVALUE_VECTOR].size();
+
+    Matrix modes = ZeroMatrix(number_of_modes, mDofs.size());
+    IndexPartition<IndexType>(mDofs.size()).for_each([&](const IndexType Index) {
+        const auto& r_node = mrModelPart.GetNode(mDofs[Index]->Id());
+        KRATOS_ERROR_IF_NOT(r_node.Has(EIGENVECTOR_MATRIX)) << "The node " << r_node.Id() << " has no eigenvectors." << std::endl;
+        const auto& r_nodal_modes = r_node.GetValue(EIGENVECTOR_MATRIX);
+        const auto& r_nodal_dofs = r_node.GetDofs();
+        KRATOS_ERROR_IF(r_nodal_modes.size1() != number_of_modes || r_nodal_modes.size2() != r_nodal_dofs.size())
+            << "The eigenvectors of the node " << r_node.Id() << " do not have the size of the eigenvalues and the dofs." << std::endl;
+        IndexType column = 0;
+        for (const auto& rp_dof : r_nodal_dofs) {
+            if (rp_dof->GetVariable() == mDofs[Index]->GetVariable()) {
+                for (IndexType i = 0; i < number_of_modes; ++i) modes(i, Index) = r_nodal_modes(i, column);
+            }
+            ++column;
+        }
+    });
+    return modes;
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Vector ModalBasisUtility::MultiplyMass(const Vector& rVector) const
+{
+    CheckSize(rVector);
+    Vector result(rVector.size());
+    SparseSpaceType::Mult(mMass, rVector, result);
+    return result;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Vector ModalBasisUtility::MultiplyStiffness(const Vector& rVector) const
+{
+    CheckSize(rVector);
+    Vector result(rVector.size());
+    SparseSpaceType::Mult(mStiffness, rVector, result);
+    return result;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Vector ModalBasisUtility::SolveStatic(const Vector& rForce) const
+{
+    KRATOS_TRY
+
+    CheckSize(rForce);
+    Vector force = Reduce(rForce);
+    Vector displacement = ZeroVector(force.size());
+    if (norm_2(force) > 0.0) {
+        // On a copy, because some solvers scale the matrix
+        SparseMatrixType stiffness(mReducedStiffness);
+        mpLinearSolver->Solve(stiffness, displacement, force);
+    }
+    return Expand(displacement);
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Vector ModalBasisUtility::SolveSupportMotion(const Vector& rSupportDisplacement) const
+{
+    KRATOS_TRY
+
+    CheckSize(rSupportDisplacement);
+    Vector support_displacement(rSupportDisplacement);
+    for (IndexType i = 0; i < mDofs.size(); ++i) {
+        if (!mIsFixed[i]) support_displacement[i] = 0.0;
+    }
+    support_displacement = Expand(support_displacement);
+    return support_displacement + SolveStatic(-MultiplyStiffness(support_displacement));
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Vector ModalBasisUtility::SolveMass(const Vector& rForce) const
+{
+    KRATOS_TRY
+
+    CheckSize(rForce);
+
+    // Conjugate gradient with the diagonal as preconditioner. The mass matrices are well conditioned with it, and the method also
+    // works if the matrix is singular but the force is in its image
+    const IndexType size = mDofs.size();
+    const auto& r_mass = mReducedMass;
+    Vector inverse_diagonal(size);
+    for (IndexType i = 0; i < size; ++i) {
+        const double value = r_mass(i, i);
+        inverse_diagonal[i] = value > 0.0 ? 1.0 / value : 0.0;
+    }
+
+    Vector residual = Reduce(rForce);
+    Vector solution = ZeroVector(size);
+    Vector preconditioned = element_prod(inverse_diagonal, residual);
+    Vector direction = preconditioned;
+    Vector product(size);
+    double rho = inner_prod(residual, preconditioned);
+    const double initial_rho = rho;
+    const double tolerance = 1.0e-30;
+    const IndexType max_iterations = std::max<IndexType>(1000, 10 * size);
+    IndexType iteration = 0;
+    while (rho > tolerance * initial_rho && iteration < max_iterations) {
+        SparseSpaceType::Mult(r_mass, direction, product);
+        const double curvature = inner_prod(direction, product);
+        if (curvature <= 0.0) break;
+        const double alpha = rho / curvature;
+        noalias(solution) += alpha * direction;
+        noalias(residual) -= alpha * product;
+        noalias(preconditioned) = element_prod(inverse_diagonal, residual);
+        const double new_rho = inner_prod(residual, preconditioned);
+        direction = preconditioned + (new_rho / rho) * direction;
+        rho = new_rho;
+        ++iteration;
+    }
+    KRATOS_WARNING_IF("ModalBasisUtility", rho > 1.0e-16 * initial_rho) << "The system with the mass matrix has not been solved accurately." << std::endl;
+    return Expand(solution);
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Vector ModalBasisUtility::CalculateRigidBodyMotion(
+    const IndexType Direction,
+    const array_1d<double, 3>& rCenter) const
+{
+    KRATOS_TRY
+
+    KRATOS_ERROR_IF(Direction > 5) << "The direction must be between 0 and 5, but it is " << Direction << "." << std::endl;
+
+    const std::vector<const Variable<double>*> translations = {&DISPLACEMENT_X, &DISPLACEMENT_Y, &DISPLACEMENT_Z};
+    const std::vector<const Variable<double>*> rotations = {&ROTATION_X, &ROTATION_Y, &ROTATION_Z};
+
+    Vector motion = ZeroVector(mDofs.size());
+    IndexPartition<IndexType>(mDofs.size()).for_each([&](const IndexType Index) {
+        const auto& r_variable = mDofs[Index]->GetVariable();
+        array_1d<double, 3> translation = ZeroVector(3);
+        array_1d<double, 3> rotation = ZeroVector(3);
+        if (Direction < 3) {
+            translation[Direction] = 1.0;
+        } else {
+            rotation[Direction - 3] = 1.0;
+            const array_1d<double, 3> position = mrModelPart.GetNode(mDofs[Index]->Id()).GetInitialPosition().Coordinates() - rCenter;
+            MathUtils<double>::CrossProduct(translation, rotation, position);
+        }
+        for (IndexType i = 0; i < 3; ++i) {
+            if (r_variable == *translations[i]) motion[Index] = translation[i];
+            if (r_variable == *rotations[i]) motion[Index] = rotation[i];
+        }
+    });
+    return motion;
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+ModalBasisUtility::IndexType ModalBasisUtility::CountEigenvaluesBelow(const double Shift) const
+{
+    KRATOS_TRY
+
+    SparseMatrixType matrix(mReducedStiffness);
+    for (IndexType i = 0; i < mDofs.size(); ++i) {
+        for (IndexType k = mReducedMass.index1_data()[i]; k < mReducedMass.index1_data()[i + 1]; ++k) {
+            const double mass = mReducedMass.value_data()[k];
+            if (mass != 0.0) matrix(i, mReducedMass.index2_data()[k]) -= Shift * mass;
+        }
+    }
+    LUSkylineFactorization<SparseSpaceType, LocalSpaceType> factorization;
+    factorization.copyFromCSRMatrix(matrix);
+
+    double largest_diagonal = 0.0;
+    for (IndexType i = 0; i < mDofs.size(); ++i) largest_diagonal = std::max(largest_diagonal, std::abs(factorization.entriesD[i]));
+    factorization.factorize();
+
+    // The matrix is symmetric, so the factorisation is L D L^T, and D has as many negative terms as the matrix has negative eigenvalues.
+    // As there is no pivoting, a very small pivot spoils the ones that come later
+    IndexType counter = 0;
+    double smallest_pivot = std::numeric_limits<double>::max();
+    for (IndexType i = 0; i < mDofs.size(); ++i) {
+        const double pivot = factorization.entriesD[i];
+        KRATOS_ERROR_IF_NOT(std::isfinite(pivot)) << "The factorisation of K - " << Shift << " * M has failed." << std::endl;
+        smallest_pivot = std::min(smallest_pivot, std::abs(pivot));
+        if (pivot < 0.0) ++counter;
+    }
+    factorization.clear();
+    KRATOS_ERROR_IF(smallest_pivot < 1.0e-13 * largest_diagonal) << "The number of eigenvalues below " << Shift
+        << " is not reliable, because the shift is too close to an eigenvalue of the structure or of a part of it. Use a different value." << std::endl;
+    return counter;
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void ModalBasisUtility::AssignToNodes(
+    const Vector& rVector,
+    const Variable<array_1d<double, 3>>& rTranslationVariable,
+    const Variable<array_1d<double, 3>>& rRotationVariable) const
+{
+    KRATOS_TRY
+
+    CheckSize(rVector);
+    const std::vector<const Variable<double>*> translations = {&DISPLACEMENT_X, &DISPLACEMENT_Y, &DISPLACEMENT_Z};
+    const std::vector<const Variable<double>*> rotations = {&ROTATION_X, &ROTATION_Y, &ROTATION_Z};
+    const array_1d<double, 3> zero = ZeroVector(3);
+    block_for_each(mrModelPart.Nodes(), [&](Node& rNode) {
+        rNode.SetValue(rTranslationVariable, zero);
+        rNode.SetValue(rRotationVariable, zero);
+    });
+    for (IndexType i = 0; i < mDofs.size(); ++i) {
+        auto& r_node = mrModelPart.GetNode(mDofs[i]->Id());
+        for (IndexType j = 0; j < 3; ++j) {
+            if (mDofs[i]->GetVariable() == *translations[j]) r_node.GetValue(rTranslationVariable)[j] = rVector[i];
+            if (mDofs[i]->GetVariable() == *rotations[j]) r_node.GetValue(rRotationVariable)[j] = rVector[i];
+        }
+    }
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+ModalBasisUtility::IndexType ModalBasisUtility::GetNumberOfDofs() const
+{
+    return mDofs.size();
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+ModalBasisUtility::IndexType ModalBasisUtility::GetDofIndex(
+    const IndexType NodeId,
+    const Variable<double>& rVariable) const
+{
+    for (IndexType i = 0; i < mDofs.size(); ++i) {
+        if (mDofs[i]->Id() == NodeId && mDofs[i]->GetVariable() == rVariable) return i;
+    }
+    KRATOS_ERROR << "The node " << NodeId << " has no dof " << rVariable.Name() << "." << std::endl;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+std::vector<ModalBasisUtility::IndexType> ModalBasisUtility::GetDofNodeIds() const
+{
+    std::vector<IndexType> ids;
+    ids.reserve(mDofs.size());
+    for (const auto& rp_dof : mDofs) ids.push_back(rp_dof->Id());
+    return ids;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+std::vector<std::string> ModalBasisUtility::GetDofVariableNames() const
+{
+    std::vector<std::string> names;
+    names.reserve(mDofs.size());
+    for (const auto& rp_dof : mDofs) names.push_back(rp_dof->GetVariable().Name());
+    return names;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Vector ModalBasisUtility::GetFixedDofs() const
+{
+    Vector fixed_dofs(mDofs.size());
+    for (IndexType i = 0; i < mDofs.size(); ++i) fixed_dofs[i] = mIsFixed[i] ? 1.0 : 0.0;
+    return fixed_dofs;
+}
+
+} // namespace Kratos

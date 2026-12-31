@@ -18,6 +18,7 @@
 #include "spaces/default_spaces.h"
 
 //Utilities
+#include "custom_utilities/modal_basis_utility.h"
 #include "custom_utilities/rayleigh_damping_coefficients_utilities.h"
 #include "custom_utilities/explicit_integration_utilities.h"
 #include "custom_utilities/project_vector_on_surface_utility.h"
@@ -60,6 +61,25 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def(py::init<ModelPart&, LinearSolverPointerTypeDense, Parameters>())
         .def("CreateRandomFieldVectors", &PerturbGeometrySubgridUtility::CreateRandomFieldVectors)
         .def("ApplyRandomFieldVectorsToGeometry", &PerturbGeometrySubgridUtility::ApplyRandomFieldVectorsToGeometry)
+        ;
+
+    py::class_<ModalBasisUtility, ModalBasisUtility::Pointer>(m,"ModalBasisUtility")
+        .def(py::init<ModelPart&>())
+        .def(py::init<ModelPart&, LinearSolverPointerTypeSparse>())
+        .def("GetModes", &ModalBasisUtility::GetModes)
+        .def("MultiplyMass", &ModalBasisUtility::MultiplyMass)
+        .def("MultiplyStiffness", &ModalBasisUtility::MultiplyStiffness)
+        .def("SolveStatic", &ModalBasisUtility::SolveStatic)
+        .def("SolveSupportMotion", &ModalBasisUtility::SolveSupportMotion)
+        .def("SolveMass", &ModalBasisUtility::SolveMass)
+        .def("CalculateRigidBodyMotion", &ModalBasisUtility::CalculateRigidBodyMotion)
+        .def("CountEigenvaluesBelow", &ModalBasisUtility::CountEigenvaluesBelow)
+        .def("AssignToNodes", &ModalBasisUtility::AssignToNodes)
+        .def("GetNumberOfDofs", &ModalBasisUtility::GetNumberOfDofs)
+        .def("GetDofIndex", &ModalBasisUtility::GetDofIndex)
+        .def("GetDofNodeIds", &ModalBasisUtility::GetDofNodeIds)
+        .def("GetDofVariableNames", &ModalBasisUtility::GetDofVariableNames)
+        .def("GetFixedDofs", &ModalBasisUtility::GetFixedDofs)
         ;
 }
 
