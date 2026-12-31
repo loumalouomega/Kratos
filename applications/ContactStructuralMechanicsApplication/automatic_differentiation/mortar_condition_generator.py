@@ -20,9 +20,9 @@ The RHS does not depend on the derivatives of the normal, so it is generated onl
 geometry (``TNormalVariation = false``); the ``true`` specialisation forwards to it. The LHS
 is generated for both. Everything is assembled in memory and written once.
 
-The frictional law is not known by the generator: the threshold is an input of the generated code,
-as well as its derivatives with respect to the normal pressure and the slip norm (see
-``SymbolSet.Threshold``). The laws are defined in ``frictional_laws/``.
+The frictional law is not known by the generator: the tangential traction is an input of the generated
+code, as well as its derivatives with respect to the normal pressure, the slip, the trial traction and
+the normal (see ``SymbolSet.Traction``). The laws are defined in ``frictional_laws/``.
 
 The functionals themselves (the physics) live in the family scripts / notebooks next to
 this module: ``functional(symbols, node, branch) -> sympy expression``.
@@ -115,8 +115,7 @@ _LHS_SIGNATURE = (
 _RHS_PARAMETERS_FRICTIONAL = (
     "    PairedCondition* pCondition,\n"
     "    const MortarBaseConditionMatrices& rPreviousMortarOperators,\n"
-    "    const array_1d<double, TNumNodes>& ThresholdValue,\n"
-    "    const BoundedMatrix<double, TNumNodes, TDim>& TangentSlave,\n"
+    "    const BoundedMatrix<double, TNumNodes, TDim>& TractionValue,\n"
     "    Vector& rLocalRHS,\n"
 )
 
@@ -151,8 +150,7 @@ _RHS_FORWARDER_FRICTIONAL = (
     "    {class_name}<TDim,TNumNodes, false, TNumNodesMaster>::StaticCalculateLocalRHS(\n"
     "      pCondition,\n"
     "      rPreviousMortarOperators,\n"
-    "      ThresholdValue,\n"
-    "      TangentSlave,\n"
+    "      TractionValue,\n"
     "      rLocalRHS,\n"
     "      rMortarConditionMatrices,\n"
     "      rDerivativeData,\n"
@@ -174,6 +172,8 @@ _RHS_FORWARDER_FRICTIONLESS = (
     "}}\n"
 )
 
+_DTRACTION_DNORMAL_LINE = "    const array_1d<BoundedMatrix<double, TDim, TDim>, TNumNodes>& DTractionDNormal = traction_data.DTractionDNormal;\n"
+
 _DELTA_NORMAL_LINE = "    const array_1d<BoundedMatrix<double, TNumNodes, TDim>, SIZEDERIVATIVES1>& DeltaNormalSlave = rDerivativeData.DeltaNormalSlave;\n\n"
 
 
@@ -188,8 +188,8 @@ class FamilySpec:
     output_file -- Name of the generated ``.cpp`` (written into ``custom_conditions/``).
     lm_kind -- Lagrange multiplier DoFs: ``"scalar"`` (``LAGRANGE_MULTIPLIER_CONTACT_PRESSURE``),
                ``"vector"`` (``VECTOR_LAGRANGE_MULTIPLIER``) or ``"none"`` (penalty).
-    frictional -- Whether the family carries the frictional quantities (tangent, previous
-                  operators, threshold of the frictional law) and the static RHS receives them.
+    frictional -- Whether the family carries the frictional quantities (traction of the
+                  frictional law, previous operators) and the static RHS receives them.
     branch_layout -- Key of ``BRANCH_LAYOUTS``.
     preamble_values -- C++ declarations shared by the LHS and the RHS bodies, written with the
                        placeholders ``TDim``, ``TNumNodes``, ``TNumNodesMaster`` and
@@ -279,7 +279,7 @@ class SymbolSet:
         self.X2 = csu.DefineMatrix("X2", nnodes_master, dim)
         self.NormalSlave = csu.DefineMatrix("NormalSlave", nnodes, dim)
         if frictional:
-            self.TangentSlave = csu.DefineMatrix("TangentSlave", nnodes, dim)
+            self.TractionValue = csu.DefineMatrix("TractionValue", nnodes, dim)
 
         # Mortar operators
         self.DOperator = csu.DefineMatrix("DOperator", nnodes, nnodes)
@@ -293,12 +293,11 @@ class SymbolSet:
         self.PenaltyParameter = csu.DefineVector("PenaltyParameter", nnodes)
         self.ScaleFactor = sympy.Symbol("ScaleFactor", positive=True)
         if frictional:
-            self.ThresholdValue = csu.DefineVector("ThresholdValue", nnodes)
-            self.DThresholdDNormalPressure = csu.DefineVector("DThresholdDNormalPressure", nnodes)
-            self.DThresholdDSlipNorm = csu.DefineVector("DThresholdDSlipNorm", nnodes)
-            self.SlipDirection = csu.DefineMatrix("SlipDirection", nnodes, dim)
-            self.InverseTrialNorm = csu.DefineVector("InverseTrialNorm", nnodes)
-            self.frictional_derivatives = {}  # filled by Threshold() and TrialDirection()
+            self.DTractionDNormalPressure = csu.DefineMatrix("DTractionDNormalPressure", nnodes, dim)
+            self.DTractionDSlip = [sympy.Matrix(dim, dim, lambda i, j: sympy.Symbol("DTractionDSlip[{}]({},{})".format(node, i, j))) for node in range(nnodes)]
+            self.DTractionDTrial = [sympy.Matrix(dim, dim, lambda i, j: sympy.Symbol("DTractionDTrial[{}]({},{})".format(node, i, j))) for node in range(nnodes)]
+            self.DTractionDNormal = [sympy.Matrix(dim, dim, lambda i, j: sympy.Symbol("DTractionDNormal[{}]({},{})".format(node, i, j))) for node in range(nnodes)]
+            self.frictional_derivatives = {}  # filled by Traction()
             self.slip_values = {}  # filled by TangentSlipObjectiveWithPreviousOperators()
             self.TangentFactor = sympy.Symbol("TangentFactor", positive=True)
             self.delta_time = sympy.Symbol("delta_time", positive=True)
@@ -397,44 +396,31 @@ class SymbolSet:
         self.testfunc = sympy.Matrix(testfunc)
         self.number_dof = len(dofs)
 
-    def Threshold(self, node, normal_pressure, slip):
-        """Threshold of the frictional law in a slave node, for the given augmented normal pressure and slip.
+    def Traction(self, node, normal_pressure, slip, trial):
+        """Tangential traction of a slave node in slip, for the given augmented normal pressure, slip and trial traction.
 
-        The law is unknown here, so the threshold is an undefined function of the DoFs. Its derivatives
-        are the ones of the chain rule
+        The law is unknown here, so the components of the traction are undefined functions of the DoFs. The value
+        and the derivatives are supplied at run time by the law, and the chain rule is
 
-            ds/dq = DThresholdDNormalPressure * dp/dq + DThresholdDSlipNorm * SlipDirection . dslip/dq
+            dT/dq = DTractionDNormalPressure * dp/dq + DTractionDSlip . dslip/dq + DTractionDTrial . dtrial/dq + DTractionDNormal . dn/dq
 
-        where ``DThreshold*`` are supplied at run time by the law and ``SlipDirection = slip/||slip||``, which
-        is supplied too in order to be zero (and not a division by zero) without slip.
+        The last term is only different from zero in the laws which use the normal (e.g. to project a material direction).
         """
-        threshold = csu.DefineDofDependencyScalar(self.ThresholdValue[node], list(self.dofs))
-        self.replacement[threshold] = self.ThresholdValue[node]
-        for dof in self.dofs:
-            self.frictional_derivatives[sympy.Derivative(threshold, dof)] = (
-                self.DThresholdDNormalPressure[node] * sympy.diff(normal_pressure, dof)
-                + self.DThresholdDSlipNorm[node] * self.SlipDirection.row(node).dot(sympy.diff(slip, dof)))
-        return threshold
-
-    def TrialDirection(self, node, trial):
-        """Direction of the tangential traction in slip, which is the one of the given trial traction: tau = t/||t||.
-
-        It is supplied at run time (``TangentSlave``), as well as ``InverseTrialNorm = 1/||t||``, which is zero
-        without trial traction. The derivative is
-
-            dtau/dq = InverseTrialNorm * (I - tau x tau) . dt/dq
-        """
-        direction = sympy.Matrix(1, self.dim, [csu.DefineDofDependencyScalar(self.TangentSlave[node, idim], list(self.dofs)) for idim in range(self.dim)])
-        tangent = self.TangentSlave.row(node)
+        traction = sympy.Matrix(1, self.dim, [csu.DefineDofDependencyScalar(self.TractionValue[node, idim], list(self.dofs)) for idim in range(self.dim)])
         for idim in range(self.dim):
-            self.replacement[direction[idim]] = tangent[idim]
+            self.replacement[traction[idim]] = self.TractionValue[node, idim]
         for dof in self.dofs:
+            delta_pressure = sympy.diff(normal_pressure, dof)
+            delta_slip = sympy.diff(slip, dof)
             delta_trial = sympy.diff(trial, dof)
-            tangential_component = tangent.dot(delta_trial)
+            delta_normal = sympy.diff(self.NormalSlave.row(node), dof)
             for idim in range(self.dim):
-                self.frictional_derivatives[sympy.Derivative(direction[idim], dof)] = (
-                    self.InverseTrialNorm[node] * (delta_trial[idim] - tangential_component * tangent[idim]))
-        return direction
+                self.frictional_derivatives[sympy.Derivative(traction[idim], dof)] = (
+                    self.DTractionDNormalPressure[node, idim] * delta_pressure
+                    + self.DTractionDSlip[node].row(idim).dot(delta_slip)
+                    + self.DTractionDTrial[node].row(idim).dot(delta_trial)
+                    + self.DTractionDNormal[node].row(idim).dot(delta_normal))
+        return traction
 
     def TangentSlipObjectiveWithPreviousOperators(self, node):
         """``TangentSlipObjective`` in a slave node, linearised with the operators of the previous step.
@@ -544,7 +530,7 @@ def GenerateSpecialisation(spec, functional, dim, nnodes, nnodes_master, normal_
     lhs_text += spec.preamble_lhs_only
     lhs_text += spec.preamble_common_tail.replace("{condition}", "this").replace("{previous_operators}", previous_operators)
     if normal_variation:
-        lhs_text += _DELTA_NORMAL_LINE
+        lhs_text += (_DTRACTION_DNORMAL_LINE if spec.frictional else "") + _DELTA_NORMAL_LINE
     lhs_text += _AssembleBranches(spec, nnodes, lhs_blocks)
     lhs_text += "}\n"
 
@@ -672,16 +658,12 @@ _ALM_FRICTIONAL_LHS_ONLY = (
     "    const array_1d<BoundedMatrix<double, TNumNodes, TNumNodesMaster>, SIZEDERIVATIVES2>& DeltaMOperator = rMortarConditionMatrices.DeltaMOperator;\n"
     "    const array_1d<BoundedMatrix<double, TNumNodes, TNumNodes>, SIZEDERIVATIVES2>& DeltaDOperator = rMortarConditionMatrices.DeltaDOperator;\n"
     "\n"
-    "    // The threshold of the frictional law, and its derivatives\n"
-    "    const auto threshold_data = this->CalculateFrictionalThreshold(rMortarConditionMatrices, rDerivativeData, rCurrentProcessInfo);\n"
-    "    const array_1d<double, TNumNodes>& ThresholdValue = threshold_data.ThresholdValue;\n"
-    "    const array_1d<double, TNumNodes>& DThresholdDNormalPressure = threshold_data.DThresholdDNormalPressure;\n"
-    "    const array_1d<double, TNumNodes>& DThresholdDSlipNorm = threshold_data.DThresholdDSlipNorm;\n"
-    "    const BoundedMatrix<double, TNumNodes, TDim>& SlipDirection = threshold_data.SlipDirection;\n"
-    "\n"
-    "    // The direction of the trial tangential traction, and the inverse of its norm\n"
-    "    const BoundedMatrix<double, TNumNodes, TDim>& TangentSlave = threshold_data.TangentSlave;\n"
-    "    const array_1d<double, TNumNodes>& InverseTrialNorm = threshold_data.InverseTrialNorm;\n"
+    "    // The tangential traction of the frictional law, and its derivatives\n"
+    "    const auto traction_data = this->CalculateFrictionalTraction(rMortarConditionMatrices, rDerivativeData, rCurrentProcessInfo);\n"
+    "    const BoundedMatrix<double, TNumNodes, TDim>& TractionValue = traction_data.TractionValue;\n"
+    "    const BoundedMatrix<double, TNumNodes, TDim>& DTractionDNormalPressure = traction_data.DTractionDNormalPressure;\n"
+    "    const array_1d<BoundedMatrix<double, TDim, TDim>, TNumNodes>& DTractionDSlip = traction_data.DTractionDSlip;\n"
+    "    const array_1d<BoundedMatrix<double, TDim, TDim>, TNumNodes>& DTractionDTrial = traction_data.DTractionDTrial;\n"
     "\n"
 )
 

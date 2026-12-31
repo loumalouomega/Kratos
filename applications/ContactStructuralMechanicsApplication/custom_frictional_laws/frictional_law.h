@@ -106,12 +106,21 @@ public:
         double NormalPressure = 0.0;                             /// The normal pressure (negative in compression)
         double SlipNorm = 0.0;                                   /// The norm of the weighted slip
         array_1d<double, 3> WeightedSlip = ZeroVector(3);        /// The weighted slip
+        array_1d<double, 3> TrialTraction = ZeroVector(3);       /// The tangential traction that the node would have in stick
+        array_1d<double, 3> Normal = ZeroVector(3);              /// The normal of the node
+        array_1d<double, 3> DefaultDirection = ZeroVector(3);    /// The direction of the traction if the one of TrialTraction is not valid
+        bool HasLagrangeMultiplier = false;                      /// If the formulation has Lagrange multipliers. Then the direction of TrialTraction is only valid if its norm is bigger than the threshold
         double Weight = 1.0;                                     /// The weight of the slip. The slip (length) is WeightedSlip/Weight. It is constant during the step
 
         // Output
         double Threshold = 0.0;                                  /// The maximum admissible tangential traction
         double DThresholdDNormalPressure = 0.0;                  /// The derivative of the threshold with respect to NormalPressure
         double DThresholdDSlipNorm = 0.0;                        /// The derivative of the threshold with respect to SlipNorm
+        array_1d<double, 3> Traction = ZeroVector(3);                       /// The tangential traction in slip
+        array_1d<double, 3> DTractionDNormalPressure = ZeroVector(3);       /// The derivative of the traction with respect to NormalPressure
+        BoundedMatrix<double, 3, 3> DTractionDSlip = ZeroMatrix(3, 3);      /// The derivative of the traction (rows) with respect to WeightedSlip (columns)
+        BoundedMatrix<double, 3, 3> DTractionDTrial = ZeroMatrix(3, 3);     /// The derivative of the traction with respect to TrialTraction
+        BoundedMatrix<double, 3, 3> DTractionDNormal = ZeroMatrix(3, 3);    /// The derivative of the traction with respect to Normal, with the other inputs constant
     };
 
     ///@}
@@ -184,6 +193,19 @@ public:
      * @param rValues The data of the node, both input and output
      */
     virtual void CalculateThreshold(Values& rValues) const;
+
+    /**
+     * @brief This method computes the threshold, the tangential traction in slip and its derivatives
+     * @details By default the traction has the norm of the threshold and the direction of TrialTraction. It must be overridden by the laws which are not isotropic
+     * @param rValues The data of the node, both input and output
+     */
+    virtual void CalculateTraction(Values& rValues) const;
+
+    /**
+     * @brief This method tells if the nodes can be in stick
+     * @return False if the active nodes are always in slip, with the traction given by the law
+     */
+    virtual bool HasStickState() const;
 
     /**
      * @brief This method computes the threshold that the trial traction must exceed in order to slip
@@ -311,6 +333,14 @@ protected:
     ///@}
     ///@name Protected Operations
     ///@{
+
+    /**
+     * @brief This method tells if the direction of the trial traction is the one of the traction in slip
+     * @details With pure slip, a node may be in slip with a trial traction lower than the threshold. Then the multiplier can be opposed to the slip, and its direction is not valid
+     * @param rValues The data of the node, with the threshold already computed
+     * @return True if it is valid
+     */
+    bool IsTrialDirectionValid(const Values& rValues) const;
 
     /**
      * @brief This method looks for a parameter in the node, then in the properties and finally in the process info

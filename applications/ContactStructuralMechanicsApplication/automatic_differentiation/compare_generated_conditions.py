@@ -119,15 +119,17 @@ def BuildInputs(dim, nnodes, nnodes_master, seed):
         "LMNormal": [rng.uniform(0.5, 1.5) for _ in range(nnodes)],
         "mu": [rng.uniform(0.1, 0.9) for _ in range(nnodes)],
         "ScaleFactor": rng.uniform(0.5, 1.5), "TangentFactor": rng.uniform(0.5, 1.5),
-        "SlipDirection": _Matrix(nnodes, dim, rng), "InverseTrialNorm": [0.0] * nnodes,
+        "SlipDirection": _Matrix(nnodes, dim, rng),
     }
     return inputs
 
 
-def AddCoulombThreshold(inputs, class_name, dim, nnodes, nnodes_master):
-    """Add the threshold of the frictional law and its derivatives, being the law Coulomb with the
-    coefficient ``mu`` of the inputs. A file with the threshold as input is then comparable with one that
-    has the Coulomb law embedded (``-mu * p`` with ``p`` the augmented normal pressure)."""
+def AddFrictionalLaw(inputs, class_name, dim, nnodes, nnodes_master, general_law):
+    """Add the values of the frictional law and its derivatives, as threshold and direction and as traction.
+    The files with any of these inputs are then comparable. With ``general_law`` all the derivatives are
+    different from zero. Without it the law is Coulomb with the coefficient ``mu`` of the inputs and a constant
+    direction, comparable with the files that have it embedded (``-mu * p`` with ``p`` the augmented normal
+    pressure)."""
     range_dim = range(dim)
     x1 = [[inputs["X1"][i, k] + inputs["u1"][i, k] for k in range_dim] for i in range(nnodes)]
     x2 = [[inputs["X2"][i, k] + inputs["u2"][i, k] for k in range_dim] for i in range(nnodes_master)]
@@ -141,7 +143,23 @@ def AddCoulombThreshold(inputs, class_name, dim, nnodes, nnodes_master):
         pressure.append(value)
     inputs["ThresholdValue"] = [- inputs["mu"][node] * pressure[node] for node in range(nnodes)]
     inputs["DThresholdDNormalPressure"] = [- inputs["mu"][node] for node in range(nnodes)]
-    inputs["DThresholdDSlipNorm"] = [0.0] * nnodes
+    inputs["DThresholdDSlipNorm"] = [0.7 * general_law] * nnodes
+    inputs["InverseTrialNorm"] = [0.3 * general_law] * nnodes
+
+    # The equivalent traction: threshold * direction
+    direction, slip_direction, threshold = inputs["TangentSlave"], inputs["SlipDirection"], inputs["ThresholdValue"]
+    zero_rng = random.Random(0)
+    inputs["TractionValue"] = _Matrix(nnodes, dim, zero_rng)
+    inputs["DTractionDNormalPressure"] = _Matrix(nnodes, dim, zero_rng)
+    for name in ("DTractionDSlip", "DTractionDTrial", "DTractionDNormal"):
+        inputs[name] = [_Matrix(dim, dim, zero_rng, 0.0) for _ in range(nnodes)]
+    for node in range(nnodes):
+        for i in range_dim:
+            inputs["TractionValue"].data[node][i] = threshold[node] * direction[node, i]
+            inputs["DTractionDNormalPressure"].data[node][i] = inputs["DThresholdDNormalPressure"][node] * direction[node, i]
+            for j in range_dim:
+                inputs["DTractionDSlip"][node].data[i][j] = inputs["DThresholdDSlipNorm"][node] * direction[node, i] * slip_direction[node, j]
+                inputs["DTractionDTrial"][node].data[i][j] = threshold[node] * inputs["InverseTrialNorm"][node] * ((i == j) - direction[node, i] * direction[node, j])
 
 
 def Evaluate(block, inputs):
@@ -170,6 +188,7 @@ def Compare(old_text, new_text, samples=3, tolerance=1.0e-9, verbose=False, requ
             print("  only in old:", key)
         for key in sorted(keys_new - keys_old):
             print("  only in new:", key)
+    general_law = all("InverseTrialNorm" in text or "TractionValue" in text for text in (old_text, new_text))
     checked = 0
     worst = 0.0
     for key in sorted(keys_old & keys_new):
@@ -178,7 +197,7 @@ def Compare(old_text, new_text, samples=3, tolerance=1.0e-9, verbose=False, requ
         class_name, dim, nnodes, _, nnodes_master, _, _, _ = key
         for sample in range(samples):
             inputs = BuildInputs(dim, nnodes, nnodes_master, 1000 * sample + 7)
-            AddCoulombThreshold(inputs, class_name, dim, nnodes, nnodes_master)
+            AddFrictionalLaw(inputs, class_name, dim, nnodes, nnodes_master, general_law)
             lhs_old, rhs_old = Evaluate(old_blocks[key], inputs)
             lhs_new, rhs_new = Evaluate(new_blocks[key], inputs)
             for label, a, b in (("LHS", lhs_old, lhs_new), ("RHS", rhs_old, rhs_new)):

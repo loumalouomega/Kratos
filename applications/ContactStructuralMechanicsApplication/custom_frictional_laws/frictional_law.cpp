@@ -102,6 +102,46 @@ double FrictionalLaw::CalculateStickThreshold(const Values& rValues) const
 /***********************************************************************************/
 /***********************************************************************************/
 
+void FrictionalLaw::CalculateTraction(Values& rValues) const
+{
+    this->CalculateThreshold(rValues);
+
+    const bool has_direction = IsTrialDirectionValid(rValues);
+    const double inverse_trial_norm = has_direction ? 1.0/norm_2(rValues.TrialTraction) : 0.0;
+    const array_1d<double, 3> direction = has_direction ? array_1d<double, 3>(inverse_trial_norm * rValues.TrialTraction) : rValues.DefaultDirection;
+    array_1d<double, 3> slip_direction = ZeroVector(3); // Without slip, the node will start to slip in the direction of the traction
+    if (rValues.SlipNorm > ZeroTolerance) {
+        noalias(slip_direction) = rValues.WeightedSlip/rValues.SlipNorm;
+    } else if (has_direction && rValues.DThresholdDSlipNorm > 0.0) { // A decreasing threshold is not extrapolated, as the Newton method would not be stable
+        noalias(slip_direction) = direction;
+    }
+
+    noalias(rValues.Traction) = rValues.Threshold * direction;
+    noalias(rValues.DTractionDNormalPressure) = rValues.DThresholdDNormalPressure * direction;
+    noalias(rValues.DTractionDSlip) = rValues.DThresholdDSlipNorm * outer_prod(direction, slip_direction);
+    noalias(rValues.DTractionDTrial) = rValues.Threshold * inverse_trial_norm * (IdentityMatrix(3) - outer_prod(direction, direction));
+    noalias(rValues.DTractionDNormal) = ZeroMatrix(3, 3);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+bool FrictionalLaw::HasStickState() const
+{
+    return true;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+bool FrictionalLaw::IsTrialDirectionValid(const Values& rValues) const
+{
+    return norm_2(rValues.TrialTraction) > (rValues.HasLagrangeMultiplier ? std::max(CalculateStickThreshold(rValues), ZeroTolerance) : ZeroTolerance);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 bool FrictionalLaw::IsFrictionless(
     const Node& rNode,
     const Properties* pProperties,

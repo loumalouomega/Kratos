@@ -13,7 +13,6 @@
 #pragma once
 
 // System includes
-#include <algorithm>
 
 // External includes
 
@@ -48,15 +47,24 @@ public:
     /// Index type definition
     using IndexType = std::size_t;
 
-    /// The threshold of each slave node, and its derivatives. Zero in the nodes which are not in slip
-    struct ThresholdData
+    /// The tangential traction of each slave node, and its derivatives. Zero in the nodes which are not in slip
+    struct TractionData
     {
-        array_1d<double, TNumNodes> ThresholdValue = ZeroVector(TNumNodes);                    /// The threshold, in terms of augmented quantities
-        array_1d<double, TNumNodes> DThresholdDNormalPressure = ZeroVector(TNumNodes);         /// The derivative with respect to the augmented normal pressure
-        array_1d<double, TNumNodes> DThresholdDSlipNorm = ZeroVector(TNumNodes);               /// The derivative with respect to the norm of the weighted slip
-        BoundedMatrix<double, TNumNodes, TDim> SlipDirection = ZeroMatrix(TNumNodes, TDim);    /// The derivative of the norm of the weighted slip with respect to the weighted slip. Without slip, the direction of the trial traction if the threshold increases with the slip, zero otherwise
-        BoundedMatrix<double, TNumNodes, TDim> TangentSlave = ZeroMatrix(TNumNodes, TDim);     /// The direction of the tangential traction. The one of the trial traction, or TANGENT_XI if it is not valid
-        array_1d<double, TNumNodes> InverseTrialNorm = ZeroVector(TNumNodes);                  /// The inverse of the norm of the trial tangential traction. Zero if the direction is TANGENT_XI
+        BoundedMatrix<double, TNumNodes, TDim> TractionValue = ZeroMatrix(TNumNodes, TDim);               /// The traction, in terms of augmented quantities
+        BoundedMatrix<double, TNumNodes, TDim> DTractionDNormalPressure = ZeroMatrix(TNumNodes, TDim);    /// The derivative with respect to the augmented normal pressure
+        array_1d<BoundedMatrix<double, TDim, TDim>, TNumNodes> DTractionDSlip;                            /// The derivative with respect to the weighted slip
+        array_1d<BoundedMatrix<double, TDim, TDim>, TNumNodes> DTractionDTrial;                           /// The derivative with respect to the trial traction
+        array_1d<BoundedMatrix<double, TDim, TDim>, TNumNodes> DTractionDNormal;                          /// The derivative with respect to the normal
+
+        /// The constructor
+        TractionData()
+        {
+            for (IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
+                DTractionDSlip[i_node] = ZeroMatrix(TDim, TDim);
+                DTractionDTrial[i_node] = ZeroMatrix(TDim, TDim);
+                DTractionDNormal[i_node] = ZeroMatrix(TDim, TDim);
+            }
+        }
     };
 
     ///@}
@@ -85,7 +93,7 @@ public:
     }
 
     /**
-     * @brief This method computes the threshold in the slave nodes in slip
+     * @brief This method computes the tangential traction in the slave nodes in slip
      * @param rSlaveGeometry The slave geometry
      * @param rMasterGeometry The master geometry
      * @param rProperties The properties of the paired condition
@@ -95,10 +103,10 @@ public:
      * @param rDerivativeData The kinematics of the condition
      * @param IsObjectiveSlip If the slip is computed with the increment of the mortar operators (objective) or with the increment of the displacements
      * @tparam TLagrangeMultiplier If the formulation has a vector Lagrange multiplier (ALM) or not (penalty)
-     * @return The threshold of each node, and its derivatives
+     * @return The traction of each node, and its derivatives
      */
     template<bool TLagrangeMultiplier, class TOperators, class TPreviousOperators, class TDerivativeData>
-    static ThresholdData CalculateThreshold(
+    static TractionData CalculateTraction(
         const Geometry<Node>& rSlaveGeometry,
         const Geometry<Node>& rMasterGeometry,
         const Properties& rProperties,
@@ -109,7 +117,7 @@ public:
         const bool IsObjectiveSlip
         )
     {
-        ThresholdData threshold_data;
+        TractionData traction_data;
 
         const auto& r_D = rMortarOperators.DOperator;
         const auto& r_M = rMortarOperators.MOperator;
@@ -139,7 +147,7 @@ public:
         for (IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
             const Node& r_node = rSlaveGeometry[i_node];
 
-            // The threshold is only considered in slip
+            // The law is only considered in slip
             if (r_node.IsNot(ACTIVE) || r_node.IsNot(SLIP)) continue;
 
             const array_1d<double, TDim> normal = row(rDerivativeData.NormalSlave, i_node);
@@ -162,12 +170,13 @@ public:
             for (IndexType i_dim = 0; i_dim < TDim; ++i_dim) {
                 functional_slip[i_dim] = relative_motion(i_node, i_dim) - normal_motion * normal[i_dim];
                 values.WeightedSlip[i_dim] = law_motion(i_node, i_dim) - law_normal_motion * normal[i_dim];
+                values.Normal[i_dim] = normal[i_dim];
             }
             values.SlipNorm = norm_2(values.WeightedSlip);
             values.Weight = weights[i_node];
 
             // The trial tangential traction, the one that the condition would have in stick
-            array_1d<double, 3> trial_traction = rDerivativeData.TangentFactor * rDerivativeData.PenaltyParameter[i_node] * functional_slip;
+            noalias(values.TrialTraction) = rDerivativeData.TangentFactor * rDerivativeData.PenaltyParameter[i_node] * functional_slip;
             if constexpr (TLagrangeMultiplier) {
                 const array_1d<double, 3>& r_lagrange_multiplier = r_node.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER);
                 double normal_lagrange_multiplier = 0.0;
@@ -175,41 +184,34 @@ public:
                     normal_lagrange_multiplier += r_lagrange_multiplier[i_dim] * normal[i_dim];
                 }
                 for (IndexType i_dim = 0; i_dim < TDim; ++i_dim) {
-                    trial_traction[i_dim] += rDerivativeData.ScaleFactor * (r_lagrange_multiplier[i_dim] - normal_lagrange_multiplier * normal[i_dim]);
+                    values.TrialTraction[i_dim] += rDerivativeData.ScaleFactor * (r_lagrange_multiplier[i_dim] - normal_lagrange_multiplier * normal[i_dim]);
                 }
             }
+            values.HasLagrangeMultiplier = TLagrangeMultiplier;
+            noalias(values.DefaultDirection) = r_node.GetValue(TANGENT_XI);
 
-            // The tangential traction is opposed to the relative motion, so an opposite slip is not a valid one, but the result of an iteration. It is not considered
-            if (inner_prod(trial_traction, values.WeightedSlip) <= 0.0) {
+            // The tangential traction is opposed to the relative motion, so an opposite slip is not a valid one, but the result of an iteration. It is not considered, except in the laws without stick state
+            const auto& r_law = FrictionalLaw::GetLaw(r_node, &rProperties);
+            if (r_law.HasStickState() && inner_prod(values.TrialTraction, values.WeightedSlip) <= 0.0) {
                 values.WeightedSlip = ZeroVector(3);
                 values.SlipNorm = 0.0;
             }
 
             // Calling the law
-            const auto& r_law = FrictionalLaw::GetLaw(r_node, &rProperties);
-            r_law.CalculateThreshold(values);
+            r_law.CalculateTraction(values);
 
-            threshold_data.ThresholdValue[i_node] = values.Threshold;
-            threshold_data.DThresholdDNormalPressure[i_node] = values.DThresholdDNormalPressure;
-            threshold_data.DThresholdDSlipNorm[i_node] = values.DThresholdDSlipNorm;
-            // The direction of the traction
-            const double norm_trial = norm_2(trial_traction);
-            // NOTE: With pure slip, a node may be in slip with a trial traction lower than the threshold. Then the multiplier can be opposed to the slip, and its direction is not valid
-            const bool has_direction = norm_trial > (TLagrangeMultiplier ? std::max(r_law.CalculateStickThreshold(values), FrictionalLaw::ZeroTolerance) : FrictionalLaw::ZeroTolerance);
-            if (has_direction) threshold_data.InverseTrialNorm[i_node] = 1.0/norm_trial;
-            const array_1d<double, 3> tangent = has_direction ? array_1d<double, 3>(trial_traction/norm_trial) : r_node.GetValue(TANGENT_XI);
-            const bool has_slip = values.SlipNorm > FrictionalLaw::ZeroTolerance;
             for (IndexType i_dim = 0; i_dim < TDim; ++i_dim) {
-                threshold_data.TangentSlave(i_node, i_dim) = tangent[i_dim];
-                if (has_slip) {
-                    threshold_data.SlipDirection(i_node, i_dim) = values.WeightedSlip[i_dim]/values.SlipNorm;
-                } else if (has_direction && values.DThresholdDSlipNorm > 0.0) { // The node will start to slip in the direction of the traction. A decreasing threshold is not extrapolated, as the Newton method would not be stable
-                    threshold_data.SlipDirection(i_node, i_dim) = tangent[i_dim];
+                traction_data.TractionValue(i_node, i_dim) = values.Traction[i_dim];
+                traction_data.DTractionDNormalPressure(i_node, i_dim) = values.DTractionDNormalPressure[i_dim];
+                for (IndexType j_dim = 0; j_dim < TDim; ++j_dim) {
+                    traction_data.DTractionDSlip[i_node](i_dim, j_dim) = values.DTractionDSlip(i_dim, j_dim);
+                    traction_data.DTractionDTrial[i_node](i_dim, j_dim) = values.DTractionDTrial(i_dim, j_dim);
+                    traction_data.DTractionDNormal[i_node](i_dim, j_dim) = values.DTractionDNormal(i_dim, j_dim);
                 }
             }
         }
 
-        return threshold_data;
+        return traction_data;
     }
 
     ///@}

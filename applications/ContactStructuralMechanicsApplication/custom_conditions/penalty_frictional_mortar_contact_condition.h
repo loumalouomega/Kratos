@@ -333,8 +333,7 @@ public:
      * @brief Calculates the local contibution of the RHS
      * @param pCondition The condition pointer
      * @param rPreviousMortarOperators The previous mortar operators
-     * @param ThresholdValue The threshold of the frictional law in each node
-     * @param TangentSlave The direction of the tangential traction in each node
+     * @param TractionValue The tangential traction of the frictional law in each node
      * @param rLocalRHS The local RHS to compute
      * @param rMortarConditionMatrices The mortar operators to be considered
      * @param rDerivativeData The class containing all the derivatives uses to compute the jacobian
@@ -343,8 +342,7 @@ public:
     static void StaticCalculateLocalRHS(
         PairedCondition* pCondition,
         const MortarBaseConditionMatrices& rPreviousMortarOperators,
-        const array_1d<double, TNumNodes>& ThresholdValue,
-        const BoundedMatrix<double, TNumNodes, TDim>& TangentSlave,
+        const BoundedMatrix<double, TNumNodes, TDim>& TractionValue,
         Vector& rLocalRHS,
         const MortarConditionMatrices& rMortarConditionMatrices,
         const DerivativeDataType& rDerivativeData,
@@ -510,15 +508,15 @@ protected:
      * @param rMortarConditionMatrices The current mortar operators
      * @param rDerivativeData The class containing the kinematics of the condition
      * @param rCurrentProcessInfo The current process information
-     * @return The threshold corresponding to each node, and its derivatives
+     * @return The tangential traction corresponding to each node, and its derivatives
      */
-    typename FrictionalThresholdUtilities<TDim, TNumNodes, TNumNodesMaster>::ThresholdData CalculateFrictionalThreshold(
+    typename FrictionalThresholdUtilities<TDim, TNumNodes, TNumNodesMaster>::TractionData CalculateFrictionalTraction(
         const MortarConditionMatrices& rMortarConditionMatrices,
         const DerivativeDataType& rDerivativeData,
         const ProcessInfo& rCurrentProcessInfo
         ) const
     {
-        return FrictionalThresholdUtilities<TDim, TNumNodes, TNumNodesMaster>::template CalculateThreshold<false>(this->GetParentGeometry(), this->GetPairedGeometry(), this->GetProperties(), rCurrentProcessInfo, rMortarConditionMatrices, mPreviousMortarOperators, rDerivativeData, true);
+        return FrictionalThresholdUtilities<TDim, TNumNodes, TNumNodesMaster>::template CalculateTraction<false>(this->GetParentGeometry(), this->GetPairedGeometry(), this->GetProperties(), rCurrentProcessInfo, rMortarConditionMatrices, mPreviousMortarOperators, rDerivativeData, true);
     }
 
     ///@}

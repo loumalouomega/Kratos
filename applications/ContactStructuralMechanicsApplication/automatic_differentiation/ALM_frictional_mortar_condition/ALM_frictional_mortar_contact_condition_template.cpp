@@ -159,8 +159,8 @@ void AugmentedLagrangianMethodFrictionalMortarContactCondition<TDim,TNumNodes,TN
     const ProcessInfo& rCurrentProcessInfo
     )
 {
-    const auto threshold_data = CalculateFrictionalThreshold(rMortarConditionMatrices, rDerivativeData, rCurrentProcessInfo);
-    StaticCalculateLocalRHS(this, mPreviousMortarOperators, threshold_data.ThresholdValue, threshold_data.TangentSlave, rLocalRHS, rMortarConditionMatrices, rDerivativeData, rActiveInactive, rCurrentProcessInfo);
+    const auto traction_data = CalculateFrictionalTraction(rMortarConditionMatrices, rDerivativeData, rCurrentProcessInfo);
+    StaticCalculateLocalRHS(this, mPreviousMortarOperators, traction_data.TractionValue, rLocalRHS, rMortarConditionMatrices, rDerivativeData, rActiveInactive, rCurrentProcessInfo);
 }
 
 /***************************** BEGIN AD REPLACEMENT ********************************/

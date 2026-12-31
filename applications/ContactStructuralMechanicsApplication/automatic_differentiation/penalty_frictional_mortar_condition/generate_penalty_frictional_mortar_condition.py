@@ -27,9 +27,9 @@ def penalty_frictional_functional(s, node, branch):
         # The slip, with a tangent which does not need the derivatives of the operators
         tangent_slip = s.TangentSlipObjectiveWithPreviousOperators(node)
         if branch == "slip":
-            # Traction given by the threshold of the frictional law: s(p_n, ||slip||) * tau
+            # Traction of the frictional law: T(p_n, slip, trial)
             trial_traction = s.TangentFactor * s.PenaltyParameter[node] * tangent_slip
-            augmented_tangent_contact_pressure = s.Threshold(node, augmented_normal_contact_pressure, tangent_slip) * s.TrialDirection(node, trial_traction)
+            augmented_tangent_contact_pressure = s.Traction(node, augmented_normal_contact_pressure, tangent_slip, trial_traction)
         else:
             # Tangential penalty traction
             augmented_tangent_contact_pressure = s.TangentFactor * s.PenaltyParameter[node] * tangent_slip

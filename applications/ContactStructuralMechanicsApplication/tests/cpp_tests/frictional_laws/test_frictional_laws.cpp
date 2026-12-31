@@ -280,9 +280,13 @@ KRATOS_TEST_CASE_IN_SUITE(WanheimBayFrictionalLawThreshold, KratosContactStructu
         // The threshold and its derivative are continuous at the limit of proportionality (the derivative only if m < 1)
         const double limit = k * (1.0 - std::sqrt(1.0 - m))/mu;
         KRATOS_EXPECT_NEAR(evaluate(-limit * (1.0 + 1.0e-9)).Threshold, evaluate(-limit * (1.0 - 1.0e-9)).Threshold, 1.0e-6);
-        if (m < 1.0) KRATOS_EXPECT_NEAR(evaluate(-limit * (1.0 + 1.0e-9)).DThresholdDNormalPressure, - mu, 1.0e-6);
+        if (m < 1.0) {
+            KRATOS_EXPECT_NEAR(evaluate(-limit * (1.0 + 1.0e-9)).DThresholdDNormalPressure, - mu, 1.0e-6);
+        }
         // With m = 1 the limit is (1 + pi/2) * k, which is about 1.5 times the yield stress (sqrt(3) * k)
-        if (m == 1.0) KRATOS_EXPECT_NEAR(limit, 2.5707963267948966 * k, 1.0e-6);
+        if (m == 1.0) {
+            KRATOS_EXPECT_NEAR(limit, 2.5707963267948966 * k, 1.0e-6);
+        }
     }
 
     properties.SetValue(FRICTION_FACTOR, 1.1);
