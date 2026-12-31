@@ -20,6 +20,7 @@
 // Application includes
 #include "constitutive_laws_application_variables.h"
 #include "custom_constitutive/structural_elements_constitutive_laws/thickness_integrated_composite_constitutive_law.h"
+#include "custom_constitutive/structural_elements_constitutive_laws/thickness_integrated_isotropic_constitutive_law.h"
 #include "tests/cpp_tests/constitutive_laws_fast_suite.h"
 
 namespace Kratos::Testing
@@ -179,6 +180,164 @@ KRATOS_TEST_CASE_IN_SUITE(ThicknessIntegratedCompositeConstitutiveLawLayerOrder,
     const auto reversed = CalculateSectionResponse({0.3, -0.05, -0.4}, {0.0, 90.0, 0.0}, {0.3, 0.5, 0.2}, {3.0, 7.0, 1.0}, strain, stress);
     KRATOS_EXPECT_MATRIX_NEAR(reversed, reference, 1.0e-10);
     KRATOS_EXPECT_VECTOR_NEAR(stress, reference_stress, 1.0e-16);
+}
+
+KRATOS_TEST_CASE_IN_SUITE(ThicknessIntegratedConstitutiveLawsInitialStrain, KratosConstitutiveLawsWithStructuralElementsSuite)
+{
+    auto p_node = [](const std::size_t Id, const double X, const double Y) { return Kratos::make_intrusive<Node>(Id, X, Y, 0.0); };
+    const Quadrilateral3D4<Node> geometry(p_node(1, 0.0, 0.0), p_node(2, 1.0, 0.0), p_node(3, 1.0, 1.0), p_node(4, 0.0, 1.0));
+    Properties properties(0);
+    properties.SetValue(THICKNESS, 1.0);
+    for (std::size_t i = 0; i < 2; ++i) {
+        auto p_layer = Kratos::make_shared<Properties>(i + 1);
+        p_layer->SetValue(CONSTITUTIVE_LAW, KratosComponents<ConstitutiveLaw>::Get("LinearElasticPlaneStress2DLaw").Clone());
+        p_layer->SetValue(YOUNG_MODULUS, 5.0 + 10.0 * i);
+        p_layer->SetValue(POISSON_RATIO, 0.3);
+        properties.AddSubProperties(p_layer);
+    }
+
+    const std::vector<ConstitutiveLaw::Pointer> laws{
+        Kratos::make_shared<ThicknessIntegratedCompositeConstitutiveLaw>(std::vector<double>{-0.2, 0.3}, std::vector<double>{0.0, 30.0}, std::vector<double>{0.6, 0.4}),
+        Kratos::make_shared<ThicknessIntegratedIsotropicConstitutiveLaw>(5)};
+    for (const auto& rp_law : laws) {
+        rp_law->InitializeMaterial(properties, geometry, Vector(4));
+
+        Vector strain(8), stress(8), initial_strain(8);
+        for (std::size_t i = 0; i < 8; ++i) {
+            strain[i] = 1.0e-4 * std::sin(3.0 * i + 1.0);
+            initial_strain[i] = 1.0e-4 * std::cos(2.0 * i + 1.0);
+        }
+        const Vector total_strain = strain;
+        Matrix D(8, 8);
+        const ProcessInfo process_info;
+        ConstitutiveLaw::Parameters parameters(geometry, properties, process_info);
+        parameters.SetStrainVector(strain);
+        parameters.SetStressVector(stress);
+        parameters.SetConstitutiveMatrix(D);
+        parameters.GetOptions().Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, true);
+        parameters.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+        parameters.GetOptions().Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, true);
+
+        for (const std::size_t size : {8, 3}) {
+            initial_strain.resize(size, true);
+            Vector elastic_strain = total_strain;
+            for (std::size_t i = 0; i < size; ++i) {
+                elastic_strain[i] -= initial_strain[i];
+            }
+
+            // The outputs without initial state, given the elastic strain
+            Matrix reference_moment, reference_top, moment, top;
+            rp_law->SetInitialState(nullptr);
+            noalias(strain) = elastic_strain;
+            rp_law->CalculateMaterialResponseCauchy(parameters);
+            const Vector reference_stress = stress;
+            const Vector expected_stress = prod(D, elastic_strain);
+            KRATOS_EXPECT_VECTOR_NEAR(stress, expected_stress, 1.0e-12);
+            rp_law->CalculateValue(parameters, SHELL_MOMENT, reference_moment);
+            const bool has_surface_stress = rp_law == laws[1]; // The composite law does not calculate it
+            if (has_surface_stress) {
+                rp_law->CalculateValue(parameters, SHELL_STRESS_TOP_SURFACE, reference_top);
+            }
+
+            // The total strain is not modified, so the result is always the same
+            rp_law->SetInitialState(Kratos::make_intrusive<InitialState>(initial_strain));
+            noalias(strain) = total_strain;
+            for (std::size_t i = 0; i < 2; ++i) {
+                rp_law->CalculateMaterialResponseCauchy(parameters);
+                KRATOS_EXPECT_VECTOR_NEAR(stress, reference_stress, 1.0e-12);
+                KRATOS_EXPECT_VECTOR_NEAR(strain, total_strain, 1.0e-16);
+                rp_law->CalculateValue(parameters, SHELL_MOMENT, moment);
+                KRATOS_EXPECT_MATRIX_NEAR(moment, reference_moment, 1.0e-12);
+                if (has_surface_stress) {
+                    rp_law->CalculateValue(parameters, SHELL_STRESS_TOP_SURFACE, top);
+                    KRATOS_EXPECT_MATRIX_NEAR(top, reference_top, 1.0e-12);
+                }
+                KRATOS_EXPECT_VECTOR_NEAR(strain, total_strain, 1.0e-16);
+            }
+
+            // Free expansion
+            strain.clear();
+            for (std::size_t i = 0; i < size; ++i) {
+                strain[i] = initial_strain[i];
+            }
+            rp_law->CalculateMaterialResponseCauchy(parameters);
+            KRATOS_EXPECT_NEAR(norm_2(stress), 0.0, 1.0e-12);
+            noalias(strain) = total_strain;
+        }
+
+        rp_law->SetInitialState(Kratos::make_intrusive<InitialState>(Vector(ZeroVector(6))));
+        KRATOS_EXPECT_EXCEPTION_IS_THROWN(
+            rp_law->CalculateMaterialResponseCauchy(parameters),
+            "The initial strain and stress of a shell must have 3 (membrane) or 8 (membrane, bending and shear) components, not 6");
+        rp_law->SetInitialState(Kratos::make_intrusive<InitialState>(Vector(ScalarVector(8, 1.0)), InitialState::InitialImposingType::STRESS_ONLY));
+        KRATOS_EXPECT_EXCEPTION_IS_THROWN(
+            rp_law->CalculateMaterialResponseCauchy(parameters),
+            "The initial stress is not supported, only the initial strain");
+    }
+}
+
+KRATOS_TEST_CASE_IN_SUITE(ThicknessIntegratedConstitutiveLawsInitialStrainPlasticity, KratosConstitutiveLawsWithStructuralElementsSuite)
+{
+    auto p_node = [](const std::size_t Id, const double X, const double Y) { return Kratos::make_intrusive<Node>(Id, X, Y, 0.0); };
+    const Quadrilateral3D4<Node> geometry(p_node(1, 0.0, 0.0), p_node(2, 1.0, 0.0), p_node(3, 1.0, 1.0), p_node(4, 0.0, 1.0));
+    Properties properties(0);
+    properties.SetValue(THICKNESS, 1.0);
+    auto p_layer = Kratos::make_shared<Properties>(1);
+    p_layer->SetValue(CONSTITUTIVE_LAW, KratosComponents<ConstitutiveLaw>::Get("SmallStrainIsotropicPlasticityPlaneStressVonMisesVonMises").Clone());
+    p_layer->SetValue(YOUNG_MODULUS, 1000.0);
+    p_layer->SetValue(POISSON_RATIO, 0.3);
+    p_layer->SetValue(YIELD_STRESS, 1.0);
+    p_layer->SetValue(FRACTURE_ENERGY, 1.0e6);
+    p_layer->SetValue(HARDENING_CURVE, 3); // Perfect plasticity
+    properties.AddSubProperties(p_layer);
+
+    // The yield strain is 1.0e-3
+    Vector initial_strain = ZeroVector(8);
+    initial_strain[0] = 5.0e-3;
+    initial_strain[4] = 5.0e-3;
+
+    const std::vector<ConstitutiveLaw::Pointer> laws{
+        Kratos::make_shared<ThicknessIntegratedCompositeConstitutiveLaw>(std::vector<double>{0.0}, std::vector<double>{0.0}, std::vector<double>{1.0}),
+        Kratos::make_shared<ThicknessIntegratedIsotropicConstitutiveLaw>(5)};
+    for (const auto& rp_law : laws) {
+        for (const bool free_expansion : {true, false}) {
+            const auto p_law = rp_law->Clone();
+            p_law->InitializeMaterial(properties, geometry, Vector(4));
+            p_law->SetInitialState(Kratos::make_intrusive<InitialState>(initial_strain));
+
+            Vector strain = initial_strain, stress(8);
+            if (!free_expansion) {
+                strain.clear();
+            }
+            Matrix D(8, 8);
+            const ProcessInfo process_info;
+            ConstitutiveLaw::Parameters parameters(geometry, properties, process_info);
+            parameters.SetStrainVector(strain);
+            parameters.SetStressVector(stress);
+            parameters.SetConstitutiveMatrix(D);
+            parameters.GetOptions().Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, true);
+            parameters.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+
+            const Vector total_strain = strain;
+            p_law->InitializeMaterialResponseCauchy(parameters);
+            KRATOS_EXPECT_VECTOR_NEAR(strain, total_strain, 1.0e-16);
+            p_law->CalculateMaterialResponseCauchy(parameters);
+            const Vector calculated_stress = stress; // The vector is modified when finalizing
+            p_law->FinalizeMaterialResponseCauchy(parameters);
+            KRATOS_EXPECT_VECTOR_NEAR(strain, total_strain, 1.0e-16);
+
+            // The material yields only if the initial strain is restrained
+            double dissipation = 0.0;
+            p_law->GetValue(PLASTIC_DISSIPATION, dissipation);
+            if (free_expansion) {
+                KRATOS_EXPECT_NEAR(norm_2(calculated_stress), 0.0, 1.0e-12);
+                KRATOS_EXPECT_NEAR(dissipation, 0.0, 1.0e-16);
+            } else {
+                KRATOS_EXPECT_LT(calculated_stress[0], 0.0);
+                KRATOS_EXPECT_GT(dissipation, 0.0);
+            }
+        }
+    }
 }
 
 } // namespace Kratos::Testing

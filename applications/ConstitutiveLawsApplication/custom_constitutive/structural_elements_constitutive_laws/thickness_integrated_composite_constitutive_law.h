@@ -58,6 +58,8 @@ namespace Kratos
  * Output: the Generalized stress vector of 8 components (3 membrane + 3 bending + 2 shear) and 8x8 generalized
  * constitutive matrix.
  * Each layer has two integration points (Gauss-Legendre) through its thickness, which are exact for elastic layers.
+ * An initial strain can be given with 3 (membrane) or 8 (membrane, bending and shear) components, in the axes of the shell. An initial
+ * stress is not supported.
  * @author Alejandro Cornejo
  */
 class KRATOS_API(CONSTITUTIVE_LAWS_APPLICATION) ThicknessIntegratedCompositeConstitutiveLaw
@@ -261,7 +263,8 @@ public:
             const auto subprop_dimension = mConstitutiveLaws[0]->WorkingSpaceDimension(); // 2
             const auto& r_material_properties = rValues.GetMaterialProperties();
 
-            const Vector generalized_strain_vector = rValues.GetStrainVector(); // size 8
+            const Vector total_strain_vector = rValues.GetStrainVector(); // size 8
+            const Vector generalized_strain_vector = ConstitutiveLawUtilities<3>::SubtractShellInitialStrain(*this, total_strain_vector);
 
             Vector& r_stress_vector = rValues.GetStressVector(); // size 3
             Vector& r_strain_vector = rValues.GetStrainVector(); // size 3
@@ -319,7 +322,7 @@ public:
             }
 
             r_strain_vector.resize(VoigtSize, false);
-            noalias(r_strain_vector) = generalized_strain_vector;
+            noalias(r_strain_vector) = total_strain_vector;
 
             return rValue;
 

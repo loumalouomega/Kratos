@@ -592,6 +592,8 @@ void ThicknessIntegratedCompositeConstitutiveLaw::CalculateMaterialResponseCauch
 {
     KRATOS_TRY
 
+    KRATOS_ERROR_IF(HasInitialState() && norm_inf(GetInitialState().GetInitialStressVector()) > 0.0) << "ThicknessIntegratedCompositeConstitutiveLaw: The initial stress is not supported, only the initial strain" << std::endl;
+
     // Get Values to compute the constitutive law:
     Flags& r_flags = rValues.GetOptions();
     const auto& r_material_properties = rValues.GetMaterialProperties();
@@ -604,7 +606,8 @@ void ThicknessIntegratedCompositeConstitutiveLaw::CalculateMaterialResponseCauch
     const bool flag_compute_stress = r_flags.Is(ConstitutiveLaw::COMPUTE_STRESS);
 
     // The generalized strain vector, constant
-    const Vector generalized_strain_vector = rValues.GetStrainVector(); // size 8
+    const Vector total_strain_vector = rValues.GetStrainVector(); // size 8
+    const Vector generalized_strain_vector = ConstitutiveLawUtilities<3>::SubtractShellInitialStrain(*this, total_strain_vector);
     Vector generalized_stress_vector(VoigtSize); // size 8
     Matrix generalized_constitutive_matrix(VoigtSize, VoigtSize); // 8x8
     generalized_constitutive_matrix.clear();
@@ -730,7 +733,7 @@ void ThicknessIntegratedCompositeConstitutiveLaw::CalculateMaterialResponseCauch
         // Reset some values
         rValues.SetMaterialProperties(r_material_properties);
         r_strain_vector.resize(VoigtSize, false);
-        noalias(r_strain_vector) = generalized_strain_vector;
+        noalias(r_strain_vector) = total_strain_vector;
 
         if (flag_compute_stress) {
             r_stress_vector.resize(VoigtSize, false);
@@ -793,7 +796,8 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeMaterialResponseCauc
         const auto subprop_dimension = mConstitutiveLaws[0]->WorkingSpaceDimension(); // 2
 
         // The generalized strain vector, constant
-        const Vector generalized_strain_vector = rValues.GetStrainVector(); // size 8
+        const Vector total_strain_vector = rValues.GetStrainVector(); // size 8
+        const Vector generalized_strain_vector = ConstitutiveLawUtilities<3>::SubtractShellInitialStrain(*this, total_strain_vector);
         Vector generalized_stress_vector(VoigtSize); // size 8
         Matrix generalized_constitutive_matrix(VoigtSize, VoigtSize); // 8x8
         generalized_constitutive_matrix.clear();
@@ -853,7 +857,7 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeMaterialResponseCauc
         // Reset some values
         rValues.SetMaterialProperties(r_material_properties);
         r_strain_vector.resize(VoigtSize, false);
-        noalias(r_strain_vector) = generalized_strain_vector;
+        noalias(r_strain_vector) = total_strain_vector;
 
     } // if requires
 
@@ -908,7 +912,8 @@ void ThicknessIntegratedCompositeConstitutiveLaw::FinalizeMaterialResponseCauchy
         const auto subprop_dimension = mConstitutiveLaws[0]->WorkingSpaceDimension(); // 2
 
         // The generalized strain vector, constant
-        const Vector generalized_strain_vector = rValues.GetStrainVector(); // size 8
+        const Vector total_strain_vector = rValues.GetStrainVector(); // size 8
+        const Vector generalized_strain_vector = ConstitutiveLawUtilities<3>::SubtractShellInitialStrain(*this, total_strain_vector);
         Vector generalized_stress_vector(VoigtSize); // size 8
         Matrix generalized_constitutive_matrix(VoigtSize, VoigtSize); // 8x8
         generalized_constitutive_matrix.clear();
@@ -968,7 +973,7 @@ void ThicknessIntegratedCompositeConstitutiveLaw::FinalizeMaterialResponseCauchy
         // Reset some values
         rValues.SetMaterialProperties(r_material_properties);
         r_strain_vector.resize(VoigtSize, false);
-        noalias(r_strain_vector) = generalized_strain_vector;
+        noalias(r_strain_vector) = total_strain_vector;
     }
 
     KRATOS_CATCH("FinalizeMaterialResponseCauchy")

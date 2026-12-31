@@ -45,6 +45,7 @@ from test_patch_test_cr_beam import DynamicPatchTestBeam2D2N as TDynamicPatchTes
 from test_patch_test_cr_beam import StaticPatchTestBeam2D2N as TStaticPatchTestBeam2D2N
 from test_patch_test_shells_stress import TestPatchTestShellsStressRec as TTestPatchTestShellsStressRec
 from test_patch_test_shells_orthotropic import TestPatchTestShellsOrthotropic as TTestPatchTestShellsOrthotropic
+from test_shell_initial_strain import TestShellInitialStrain as TTestShellInitialStrain
 from test_patch_test_formfinding_trusses import TestPatchTestFormfinding as TTestPatchTestFormfinding
 
 # Test loading conditions
@@ -315,6 +316,7 @@ def AssembleTestSuites():
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestPatchTestShells]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestPatchTestShellsStressRec])) # TODO should be in smallSuite but is too slow
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestPatchTestShellsOrthotropic])) # TODO should be in smallSuite but is too slow
+    smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestShellInitialStrain]))
     # Membranes
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TStaticPatchTestMembrane]))
     # Formfinding

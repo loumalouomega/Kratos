@@ -21,6 +21,7 @@
 #include "includes/constitutive_law.h"
 
 #include "custom_utilities/advanced_constitutive_law_utilities.h"
+#include "custom_utilities/constitutive_law_utilities.h"
 
 namespace Kratos
 {
@@ -52,6 +53,7 @@ namespace Kratos
  * Output: the Generalized stress vector of 8 components (3 membrane + 3 bending + 2 shear) and 8x8 generalized
  * constitutive matrix.
  * The number of integration points can be defined by the user, by default 5 points are used.
+ * An initial strain can be given with 3 (membrane) or 8 (membrane, bending and shear) components. An initial stress is not supported.
  * @author Alejandro Cornejo
  */
 class KRATOS_API(CONSTITUTIVE_LAWS_APPLICATION) ThicknessIntegratedIsotropicConstitutiveLaw
@@ -244,6 +246,11 @@ public:
 
             TDataType aux_value;
 
+            // The inner laws are evaluated without the initial strain
+            Vector& r_strain_vector = rParameterValues.GetStrainVector();
+            const Vector total_strain_vector = r_strain_vector;
+            r_strain_vector = ConstitutiveLawUtilities<3>::SubtractShellInitialStrain(*this, total_strain_vector);
+
             rParameterValues.SetMaterialProperties(*(sub_property));
             mConstitutiveLaws[0]->CalculateValue(rParameterValues, rThisVariable, rValue);
 
@@ -254,6 +261,7 @@ public:
             rValue /= static_cast<double>(number_of_laws);
 
             rParameterValues.SetMaterialProperties(r_material_properties);
+            r_strain_vector = total_strain_vector;
 
             return rValue;
 
