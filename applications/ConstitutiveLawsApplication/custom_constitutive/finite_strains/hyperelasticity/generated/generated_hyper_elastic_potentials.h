@@ -21,5 +21,6 @@
 #include "custom_constitutive/finite_strains/hyperelasticity/generated/mooney_rivlin_potential.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/generated/neo_hookean_potential.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/generated/neo_hookean_decoupled_potential.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/generated/ogden_potential.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/generated/saint_venant_kirchhoff_potential.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/generated/yeoh_potential.h"

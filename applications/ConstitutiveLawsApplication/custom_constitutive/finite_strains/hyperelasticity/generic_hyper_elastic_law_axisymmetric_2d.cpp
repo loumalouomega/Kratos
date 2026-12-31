@@ -20,21 +20,22 @@
 // Application includes
 #include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_law_axisymmetric_2d.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_potentials.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_spectral_law_3d.h"
 
 namespace Kratos
 {
 
-template<class TPotential>
-ConstitutiveLaw::Pointer GenericHyperElasticLawAxisymmetric2D<TPotential>::Clone() const
+template<class TPotential, class TBaseLaw>
+ConstitutiveLaw::Pointer GenericHyperElasticLawAxisymmetric2D<TPotential, TBaseLaw>::Clone() const
 {
-    return Kratos::make_shared<GenericHyperElasticLawAxisymmetric2D<TPotential>>(*this);
+    return Kratos::make_shared<GenericHyperElasticLawAxisymmetric2D<TPotential, TBaseLaw>>(*this);
 }
 
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<class TPotential>
-void GenericHyperElasticLawAxisymmetric2D<TPotential>::GetLawFeatures(ConstitutiveLaw::Features& rFeatures)
+template<class TPotential, class TBaseLaw>
+void GenericHyperElasticLawAxisymmetric2D<TPotential, TBaseLaw>::GetLawFeatures(ConstitutiveLaw::Features& rFeatures)
 {
     BaseType::GetLawFeatures(rFeatures);
     rFeatures.mOptions.Set(ConstitutiveLaw::THREE_DIMENSIONAL_LAW, false);
@@ -44,8 +45,8 @@ void GenericHyperElasticLawAxisymmetric2D<TPotential>::GetLawFeatures(Constituti
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<class TPotential>
-void GenericHyperElasticLawAxisymmetric2D<TPotential>::CalculateKinematics(
+template<class TPotential, class TBaseLaw>
+void GenericHyperElasticLawAxisymmetric2D<TPotential, TBaseLaw>::CalculateKinematics(
     ConstitutiveLaw::Parameters& rValues,
     const bool UseProvidedStrain,
     const bool RequiresDeformationGradient,
@@ -61,7 +62,7 @@ void GenericHyperElasticLawAxisymmetric2D<TPotential>::CalculateKinematics(
 /***********************************************************************************/
 /***********************************************************************************/
 
-#define KRATOS_INSTANTIATE_LAW(TPotentialName) template class GenericHyperElasticLawAxisymmetric2D<TPotentialName##Potential>;
+#define KRATOS_INSTANTIATE_LAW(TPotentialName, TBaseLaw) template class GenericHyperElasticLawAxisymmetric2D<TPotentialName##Potential, TBaseLaw<TPotentialName##Potential>>;
 KRATOS_FOR_EACH_GENERIC_HYPERELASTIC_POTENTIAL(KRATOS_INSTANTIATE_LAW)
 #undef KRATOS_INSTANTIATE_LAW
 

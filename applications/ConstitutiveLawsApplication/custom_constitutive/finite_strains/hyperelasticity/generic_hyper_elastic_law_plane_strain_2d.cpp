@@ -20,21 +20,22 @@
 // Application includes
 #include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_law_plane_strain_2d.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_potentials.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_spectral_law_3d.h"
 
 namespace Kratos
 {
 
-template<class TPotential>
-ConstitutiveLaw::Pointer GenericHyperElasticLawPlaneStrain2D<TPotential>::Clone() const
+template<class TPotential, class TBaseLaw>
+ConstitutiveLaw::Pointer GenericHyperElasticLawPlaneStrain2D<TPotential, TBaseLaw>::Clone() const
 {
-    return Kratos::make_shared<GenericHyperElasticLawPlaneStrain2D<TPotential>>(*this);
+    return Kratos::make_shared<GenericHyperElasticLawPlaneStrain2D<TPotential, TBaseLaw>>(*this);
 }
 
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<class TPotential>
-void GenericHyperElasticLawPlaneStrain2D<TPotential>::GetLawFeatures(ConstitutiveLaw::Features& rFeatures)
+template<class TPotential, class TBaseLaw>
+void GenericHyperElasticLawPlaneStrain2D<TPotential, TBaseLaw>::GetLawFeatures(ConstitutiveLaw::Features& rFeatures)
 {
     BaseType::GetLawFeatures(rFeatures);
     rFeatures.mOptions.Set(ConstitutiveLaw::THREE_DIMENSIONAL_LAW, false);
@@ -44,7 +45,7 @@ void GenericHyperElasticLawPlaneStrain2D<TPotential>::GetLawFeatures(Constitutiv
 /***********************************************************************************/
 /***********************************************************************************/
 
-#define KRATOS_INSTANTIATE_LAW(TPotentialName) template class GenericHyperElasticLawPlaneStrain2D<TPotentialName##Potential>;
+#define KRATOS_INSTANTIATE_LAW(TPotentialName, TBaseLaw) template class GenericHyperElasticLawPlaneStrain2D<TPotentialName##Potential, TBaseLaw<TPotentialName##Potential>>;
 KRATOS_FOR_EACH_GENERIC_HYPERELASTIC_POTENTIAL(KRATOS_INSTANTIATE_LAW)
 #undef KRATOS_INSTANTIATE_LAW
 

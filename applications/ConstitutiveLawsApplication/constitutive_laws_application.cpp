@@ -45,7 +45,7 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticPlaneStrain2DLaw", mHyperElasticIsotropicNeoHookeanPlaneStrain2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticSimoTaylorNeoHookean3DLaw", mHyperElasticSimoTaylorNeoHookean3D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticSimoTaylorNeoHookeanPlaneStrain2DLaw", mHyperElasticSimoTaylorNeoHookeanPlaneStrain2D);
-#define KRATOS_REGISTER_GENERIC_HYPERELASTIC_LAWS(TPotentialName) \
+#define KRATOS_REGISTER_GENERIC_HYPERELASTIC_LAWS(TPotentialName, TBaseLaw) \
     KRATOS_REGISTER_CONSTITUTIVE_LAW("GenericHyperElastic" #TPotentialName "3DLaw", mGenericHyperElastic##TPotentialName##3D); \
     KRATOS_REGISTER_CONSTITUTIVE_LAW("GenericHyperElastic" #TPotentialName "PlaneStrain2DLaw", mGenericHyperElastic##TPotentialName##PlaneStrain2D); \
     KRATOS_REGISTER_CONSTITUTIVE_LAW("GenericHyperElastic" #TPotentialName "PlaneStress2DLaw", mGenericHyperElastic##TPotentialName##PlaneStress2D); \
@@ -573,6 +573,8 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_VARIABLE(ARRUDA_BOYCE_LOCKING_STRETCH)
     KRATOS_REGISTER_VARIABLE(HGO_K1)
     KRATOS_REGISTER_VARIABLE(HGO_K2)
+    KRATOS_REGISTER_VARIABLE(OGDEN_MU)
+    KRATOS_REGISTER_VARIABLE(OGDEN_ALPHA)
     KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS(FIBER_DIRECTION_1)
     KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS(FIBER_DIRECTION_2)
 

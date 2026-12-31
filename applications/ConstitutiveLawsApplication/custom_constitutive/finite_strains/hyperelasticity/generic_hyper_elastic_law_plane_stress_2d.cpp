@@ -20,21 +20,22 @@
 // Application includes
 #include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_law_plane_stress_2d.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_potentials.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_spectral_law_3d.h"
 
 namespace Kratos
 {
 
-template<class TPotential>
-ConstitutiveLaw::Pointer GenericHyperElasticLawPlaneStress2D<TPotential>::Clone() const
+template<class TPotential, class TBaseLaw>
+ConstitutiveLaw::Pointer GenericHyperElasticLawPlaneStress2D<TPotential, TBaseLaw>::Clone() const
 {
-    return Kratos::make_shared<GenericHyperElasticLawPlaneStress2D<TPotential>>(*this);
+    return Kratos::make_shared<GenericHyperElasticLawPlaneStress2D<TPotential, TBaseLaw>>(*this);
 }
 
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<class TPotential>
-void GenericHyperElasticLawPlaneStress2D<TPotential>::GetLawFeatures(ConstitutiveLaw::Features& rFeatures)
+template<class TPotential, class TBaseLaw>
+void GenericHyperElasticLawPlaneStress2D<TPotential, TBaseLaw>::GetLawFeatures(ConstitutiveLaw::Features& rFeatures)
 {
     BaseType::GetLawFeatures(rFeatures);
     rFeatures.mOptions.Set(ConstitutiveLaw::THREE_DIMENSIONAL_LAW, false);
@@ -44,8 +45,8 @@ void GenericHyperElasticLawPlaneStress2D<TPotential>::GetLawFeatures(Constitutiv
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<class TPotential>
-int GenericHyperElasticLawPlaneStress2D<TPotential>::Check(
+template<class TPotential, class TBaseLaw>
+int GenericHyperElasticLawPlaneStress2D<TPotential, TBaseLaw>::Check(
     const Properties& rMaterialProperties,
     const ConstitutiveLaw::GeometryType& rElementGeometry,
     const ProcessInfo& rCurrentProcessInfo
@@ -68,8 +69,8 @@ int GenericHyperElasticLawPlaneStress2D<TPotential>::Check(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<class TPotential>
-void GenericHyperElasticLawPlaneStress2D<TPotential>::CalculateKinematics(
+template<class TPotential, class TBaseLaw>
+void GenericHyperElasticLawPlaneStress2D<TPotential, TBaseLaw>::CalculateKinematics(
     ConstitutiveLaw::Parameters& rValues,
     const bool UseProvidedStrain,
     const bool RequiresDeformationGradient,
@@ -105,8 +106,8 @@ void GenericHyperElasticLawPlaneStress2D<TPotential>::CalculateKinematics(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<class TPotential>
-void GenericHyperElasticLawPlaneStress2D<TPotential>::CalculatePK2Response(
+template<class TPotential, class TBaseLaw>
+void GenericHyperElasticLawPlaneStress2D<TPotential, TBaseLaw>::CalculatePK2Response(
     const KinematicVariables& rKinematics,
     const Properties& rMaterialProperties,
     const bool ComputeStress,
@@ -134,7 +135,7 @@ void GenericHyperElasticLawPlaneStress2D<TPotential>::CalculatePK2Response(
 /***********************************************************************************/
 /***********************************************************************************/
 
-#define KRATOS_INSTANTIATE_LAW(TPotentialName) template class GenericHyperElasticLawPlaneStress2D<TPotentialName##Potential>;
+#define KRATOS_INSTANTIATE_LAW(TPotentialName, TBaseLaw) template class GenericHyperElasticLawPlaneStress2D<TPotentialName##Potential, TBaseLaw<TPotentialName##Potential>>;
 KRATOS_FOR_EACH_GENERIC_HYPERELASTIC_POTENTIAL(KRATOS_INSTANTIATE_LAW)
 #undef KRATOS_INSTANTIATE_LAW
 

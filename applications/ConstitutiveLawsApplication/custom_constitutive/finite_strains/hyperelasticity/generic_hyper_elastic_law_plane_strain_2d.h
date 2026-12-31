@@ -32,18 +32,19 @@ namespace Kratos
  * @ingroup ConstitutiveLawsApplication
  * @brief Plane strain version of GenericHyperElasticLaw3D, with F33 = 1 and the components 11, 22 and 12
  * @tparam TPotential The strain energy potential
+ * @tparam TBaseLaw The 3D law, GenericHyperElasticLaw3D or GenericHyperElasticSpectralLaw3D
  * @author Vicente Mataix Ferrandiz
  */
-template<class TPotential>
+template<class TPotential, class TBaseLaw = GenericHyperElasticLaw3D<TPotential>>
 class KRATOS_API(CONSTITUTIVE_LAWS_APPLICATION) GenericHyperElasticLawPlaneStrain2D
-    : public GenericHyperElasticLaw3D<TPotential>
+    : public TBaseLaw
 {
 public:
     ///@name Type Definitions
     ///@{
 
     /// The definition of the CL base class
-    using BaseType = GenericHyperElasticLaw3D<TPotential>;
+    using BaseType = TBaseLaw;
 
     using typename BaseType::SizeType;
     using typename BaseType::IndexType;

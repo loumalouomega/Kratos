@@ -78,7 +78,9 @@ class TestHyperelasticPotentialsGenerator(KratosUnittest.TestCase):
         for sample, invariants in enumerate(([0.2, 0.3, 0.05], [0.4, 0.5, -0.1])):
             for function, body in re.findall(r"static \w+ (StrainEnergy|Derivatives)\(.*?\)\n    \{\n(.*?)\n    \}", code, re.DOTALL):
                 variables = {"math": math, "rInvariants": invariants + [0.1, -0.1], "i": 3}
-                variables.update({f"p_{member}": 1.5 + 0.1 * i for i, member in enumerate(members)})
+                # The spectral potentials are evaluated with one term, their parameters are vectors
+                variables.update({"rStretches": [1.1, 1.2, 0.9], "JMinusOne": invariants[2], "p": 0})
+                variables.update({f"p_{member}": [1.5 + 0.1 * i] if member.startswith("r") else 1.5 + 0.1 * i for i, member in enumerate(members)})
                 for statement in body.splitlines():
                     statement = statement.strip().rstrip(";")
                     # The loops over the fibres are evaluated for the first one, which is stretched

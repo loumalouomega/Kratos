@@ -31,6 +31,11 @@ namespace Kratos
 namespace
 {
 
+/// If the strain energy is a function of the invariants. The potentials that are a function of the stretches only use
+/// the parts of this class that do not depend on it, through GenericHyperElasticSpectralLaw3D
+template<class TPotential>
+constexpr bool IsInvariantBased = requires { TPotential::NumberOfInvariants; };
+
 /// The structural tensors a0 x a0 of the fibre families, empty for the isotropic potentials
 template<class TPotential>
 auto CalculateStructuralTensors(const Properties& rMaterialProperties)
@@ -281,12 +286,16 @@ double GenericHyperElasticLaw3D<TPotential>::CalculateStrainEnergy(
     const Properties& rMaterialProperties
     ) const
 {
-    constexpr SizeType N = TPotential::NumberOfInvariants;
-    const auto structural_tensors = CalculateStructuralTensors<TPotential>(rMaterialProperties);
-    Utilities::InvariantsType<N> invariants;
-    Utilities::CalculateInvariants<N>(rKinematics, structural_tensors, invariants);
+    if constexpr (IsInvariantBased<TPotential>) {
+        constexpr SizeType N = TPotential::NumberOfInvariants;
+        const auto structural_tensors = CalculateStructuralTensors<TPotential>(rMaterialProperties);
+        Utilities::InvariantsType<N> invariants;
+        Utilities::CalculateInvariants<N>(rKinematics, structural_tensors, invariants);
 
-    return TPotential::StrainEnergy(invariants, TPotential::GetParameters(rMaterialProperties));
+        return TPotential::StrainEnergy(invariants, TPotential::GetParameters(rMaterialProperties));
+    } else {
+        KRATOS_ERROR << "The " << TPotential::Name << " potential requires GenericHyperElasticSpectralLaw3D" << std::endl;
+    }
 }
 
 /***********************************************************************************/
@@ -302,18 +311,22 @@ void GenericHyperElasticLaw3D<TPotential>::CalculatePK2Response(
     VoigtMatrixType& rConstitutiveMatrix
     ) const
 {
-    constexpr SizeType N = TPotential::NumberOfInvariants;
-    const auto structural_tensors = CalculateStructuralTensors<TPotential>(rMaterialProperties);
-    Utilities::InvariantsType<N> invariants, gradient;
-    Utilities::HessianType<N> hessian;
-    Utilities::CalculateInvariants<N>(rKinematics, structural_tensors, invariants);
-    TPotential::Derivatives(invariants, TPotential::GetParameters(rMaterialProperties), gradient, hessian);
+    if constexpr (IsInvariantBased<TPotential>) {
+        constexpr SizeType N = TPotential::NumberOfInvariants;
+        const auto structural_tensors = CalculateStructuralTensors<TPotential>(rMaterialProperties);
+        Utilities::InvariantsType<N> invariants, gradient;
+        Utilities::HessianType<N> hessian;
+        Utilities::CalculateInvariants<N>(rKinematics, structural_tensors, invariants);
+        TPotential::Derivatives(invariants, TPotential::GetParameters(rMaterialProperties), gradient, hessian);
 
-    if (ComputeStress) {
-        Utilities::CalculatePK2Stress<N>(rKinematics, structural_tensors, gradient, rStress);
-    }
-    if (ComputeConstitutiveMatrix) {
-        Utilities::CalculatePK2ConstitutiveMatrix<N>(rKinematics, structural_tensors, gradient, hessian, rConstitutiveMatrix);
+        if (ComputeStress) {
+            Utilities::CalculatePK2Stress<N>(rKinematics, structural_tensors, gradient, rStress);
+        }
+        if (ComputeConstitutiveMatrix) {
+            Utilities::CalculatePK2ConstitutiveMatrix<N>(rKinematics, structural_tensors, gradient, hessian, rConstitutiveMatrix);
+        }
+    } else {
+        KRATOS_ERROR << "The " << TPotential::Name << " potential requires GenericHyperElasticSpectralLaw3D" << std::endl;
     }
 }
 
@@ -442,7 +455,7 @@ void GenericHyperElasticLaw3D<TPotential>::WriteMatrix(
 /***********************************************************************************/
 /***********************************************************************************/
 
-#define KRATOS_INSTANTIATE_LAW(TPotentialName) template class GenericHyperElasticLaw3D<TPotentialName##Potential>;
+#define KRATOS_INSTANTIATE_LAW(TPotentialName, TBaseLaw) template class GenericHyperElasticLaw3D<TPotentialName##Potential>;
 KRATOS_FOR_EACH_GENERIC_HYPERELASTIC_POTENTIAL(KRATOS_INSTANTIATE_LAW)
 #undef KRATOS_INSTANTIATE_LAW
 

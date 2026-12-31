@@ -141,6 +141,27 @@ POTENTIALS = {
     },
 }
 
+# Potentials that are a sum of terms written in terms of the principal stretches. The number of terms is the size of the
+# variables, so one term is generated and the sum is done in C++
+#   term        Strain energy of one term as a function of the isochoric principal stretches STRETCHES_BAR
+#   variables   Parameter symbol of the term -> Kratos variable (type Vector)
+#   non_zero    Parameters that cannot be zero
+#   shear       Contribution of one term to the initial shear modulus
+
+STRETCHES_BAR = sympy.symbols("stretch_1_bar stretch_2_bar stretch_3_bar", positive=True)
+mu_p, alpha_p = sympy.symbols("mu alpha", real=True)
+
+SPECTRAL_POTENTIALS = {
+    "Ogden": {
+        "brief": "Ogden potential with any number of terms and isochoric-volumetric split",
+        "term": 2 * mu_p / alpha_p**2 * (sum(stretch**alpha_p for stretch in STRETCHES_BAR) - 3),
+        "volumetric": "simo_taylor",
+        "variables": {mu_p: "OGDEN_MU", alpha_p: "OGDEN_ALPHA"},
+        "non_zero": [alpha_p],
+        "shear": mu_p,
+    },
+}
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Symbolic checks
 # ---------------------------------------------------------------------------------------------------------------------
@@ -385,14 +406,134 @@ def generate_potential(name, data, template):
     return re.sub(r"@([A-Z0-9_]+)@", lambda match: replacements[match.group(1)], template)
 
 
+LOG_STRETCHES = sympy.symbols("x1 x2 x3", real=True)
+POWERS = sympy.symbols("power_1 power_2 power_3", positive=True)
+INV_STRETCHES = sympy.symbols("inv_stretch_1 inv_stretch_2 inv_stretch_3", positive=True)
+
+
+def stretch_derivatives(energy):
+    """First and second derivatives with respect to the stretches of an energy that depends on their logarithms"""
+    first = [sympy.diff(energy, x) for x in LOG_STRETCHES]
+    gradient = [first[a] * INV_STRETCHES[a] for a in range(3)]
+    hessian = {(a, b): (sympy.diff(first[a], LOG_STRETCHES[b]) - (first[a] if a == b else 0)) * INV_STRETCHES[a] * INV_STRETCHES[b]
+               for a in range(3) for b in range(a, 3)}
+    return gradient, hessian
+
+
+def generate_spectral_potential(name, data, template):
+    """Checks one potential written in terms of the principal stretches and returns the content of its header"""
+    log_j = sum(LOG_STRETCHES)
+    variables = data["variables"]
+    exponentials = {bar: sympy.exp(x - log_j / 3) for bar, x in zip(STRETCHES_BAR, LOG_STRETCHES)}
+    term = sympy.powsimp(data["term"].subs(exponentials), force=True)
+    volumetric = VOLUMETRIC_ENERGIES[data["volumetric"]].subs(J, sympy.exp(log_j))
+
+    # The Hessian with respect to the logarithmic strain must be lambda + 2 mu delta_ab in the undeformed configuration
+    undeformed = {x: 0 for x in LOG_STRETCHES}
+    for a, x in enumerate(LOG_STRETCHES):
+        if not is_zero(sympy.diff(term, x).subs(undeformed)) or not is_zero(sympy.diff(volumetric, x).subs(undeformed)):
+            raise RuntimeError(f"{name}: the undeformed configuration is not stress free")
+        for b, y in enumerate(LOG_STRETCHES):
+            expected = K - 2 * data["shear"] / 3 + (2 * data["shear"] if a == b else 0)
+            if not is_zero(sympy.diff(term + volumetric, x, y).subs(undeformed) - expected):
+                raise RuntimeError(f"{name}: the linearised tangent does not match the initial moduli")
+    if not is_zero((term + volumetric).subs(undeformed)):
+        raise RuntimeError(f"{name}: the strain energy is not zero in the undeformed configuration")
+
+    # The exponentials are written in terms of precomputed quantities
+    def write(expression):
+        for a, x in enumerate(LOG_STRETCHES):
+            power = sympy.powsimp((STRETCHES_BAR[a]**alpha_p).subs(exponentials), force=True)
+            expression = expression.subs(power, POWERS[a])
+        expression = expression.replace(sympy.exp, lambda argument: J**sympy.simplify(argument / log_j))
+        expression = sympy.expand(expression.subs(LOG_STRETCHES[0], LOG_J - LOG_STRETCHES[1] - LOG_STRETCHES[2]))
+        if expression.free_symbols & set(LOG_STRETCHES):
+            raise RuntimeError(f"{name}: the energy must be a function of the powers of the isochoric stretches")
+        return expression.replace(lambda e: e.is_Pow and e.base == J, lambda e: J_VALUE**e.exp if e.exp > 0 else INV_J**-e.exp).subs(J, J_VALUE)
+
+    def assignments(expressions, operator, prefix, indentation):
+        subexpressions, reduced = sympy.cse([sympy.factor_terms(write(e)) for e in expressions.values()],
+                                            symbols=sympy.numbered_symbols(prefix), order="canonical")
+        printer = Printer()
+        lines = [f"const double {symbol} = {printer.doprint(e)};" for symbol, e in subexpressions]
+        lines += [f"{lhs} {operator} {printer.doprint(e)};" for lhs, e in zip(expressions, reduced)]
+        return "\n".join(" " * indentation + line for line in lines)
+
+    def named_derivatives(energy):
+        gradient, hessian = stretch_derivatives(energy)
+        return {**{f"rdW[{a}]": e for a, e in enumerate(gradient)}, **{f"rd2W({a}, {b})": e for (a, b), e in hessian.items()}}
+
+    def indent(lines, spaces=8):
+        return "\n".join(" " * spaces + line for line in lines)
+
+    def remove_unused(code):
+        """Removes the constants that are not used"""
+        lines = code.split("\n")
+        for line in reversed(code.split("\n")):
+            constant = re.match(r" *const double (\w+) = ", line)
+            if constant and len(re.findall(rf"\b{constant.group(1)}\b", "\n".join(lines))) == 1:
+                lines.remove(line)
+        return "\n".join(lines)
+
+    first_variable = next(iter(variables))
+    n_terms = f"rParameters.r{member_name(first_variable)}.size()"
+    loop = [f"for (std::size_t p = 0; p < {n_terms}; ++p) {{"]
+    loop += [f"    const double {p} = rParameters.r{member_name(p)}[p];" for p in variables]
+    powers = [f"    const double {POWERS[a]} = std::pow(rStretches[{a}] * j_pow_minus_1_3, {alpha_p});" for a in range(3)]
+    j_value = ["const double j = 1.0 + JMinusOne;", "const double j_pow_minus_1_3 = 1.0 / std::cbrt(j);"]
+    bulk = f"const double {K} = rParameters.BulkModulus;"
+
+    strain_energy = j_value + ["const double log_j = std::log1p(JMinusOne);", bulk]
+    derivatives = j_value + ["const double inv_j = 1.0 / j;"]
+    derivatives += [f"const double {INV_STRETCHES[a]} = 1.0 / rStretches[{a}];" for a in range(3)] + [bulk]
+    mirror = "".join(f"\n        rd2W({b}, {a}) = rd2W({a}, {b});" for a in range(3) for b in range(a + 1, 3))
+
+    get_parameters = [*(f"rMaterialProperties[{v}]" for v in variables.values()), "rMaterialProperties[BULK_MODULUS]"]
+    names = [*variables.values(), "BULK_MODULUS"]
+    check = [f'KRATOS_ERROR_IF_NOT(rMaterialProperties.Has({v})) << "{v} is not defined for the {name} potential" << std::endl;' for v in names]
+    check += ["const auto parameters = GetParameters(rMaterialProperties);"]
+    first_size = n_terms.replace("rParameters", "parameters")
+    check += [f'KRATOS_ERROR_IF({first_size} == 0) << "{variables[first_variable]} is empty" << std::endl;']
+    for p, v in variables.items():
+        if p != first_variable:
+            check += [f'KRATOS_ERROR_IF_NOT(parameters.r{member_name(p)}.size() == {first_size}) << "{v} must have the same size as {variables[first_variable]}" << std::endl;']
+    for p in data["non_zero"]:
+        check += [f"for (const double value : parameters.r{member_name(p)}) {{",
+                  f'    KRATOS_ERROR_IF(std::abs(value) < std::numeric_limits<double>::epsilon()) << "The components of {variables[p]} cannot be zero" << std::endl;', "}"]
+    check += [f'KRATOS_ERROR_IF_NOT(Initial{m}Modulus(parameters) > 0.0) << "The initial {m.lower()} modulus of the {name} potential must be positive" << std::endl;'
+              for m in ("Shear", "Bulk")]
+
+    replacements = {
+        "SYMPY_VERSION": sympy.__version__,
+        "NAME": name,
+        "BRIEF": data["brief"],
+        "FORMULA": f"W = sum_p {data['term']} + {VOLUMETRIC_ENERGIES[data['volumetric']]}",
+        "PARAMETERS_STRUCT": indent([f"const Vector& r{member_name(p)};" for p in variables] + ["double BulkModulus;"]),
+        "GET_PARAMETERS": indent([f"return {{{', '.join(get_parameters)}}};"]),
+        "CHECK": indent(check),
+        "INITIAL_SHEAR_MODULUS": remove_unused(indent(["double shear_modulus = 0.0;", *loop, f"    shear_modulus += {Printer().doprint(data['shear'])};", "}", "return shear_modulus;"])),
+        "INITIAL_BULK_MODULUS": indent(["return rParameters.BulkModulus;"]),
+        "STRAIN_ENERGY": remove_unused("\n".join([indent(strain_energy), assignments({"double strain_energy": volumetric}, "=", "c", 8), indent(loop + powers),
+                                    assignments({"strain_energy": term}, "+=", "t", 12), indent(["}", "return strain_energy;"])])),
+        "DERIVATIVES": remove_unused("\n".join([indent(derivatives), assignments(named_derivatives(volumetric), "=", "c", 8), indent(loop + powers),
+                                  assignments(named_derivatives(term), "+=", "t", 12), indent(["}"])])) + mirror,
+    }
+    return re.sub(r"@([A-Z0-9_]+)@", lambda match: replacements[match.group(1)], template)
+
+
 def generate(output_directory):
     """Writes all the headers and returns their names"""
     template = (SCRIPT_DIRECTORY / "hyperelastic_potential_template.h").read_text(encoding="utf-8")
+    spectral_template = (SCRIPT_DIRECTORY / "hyperelastic_spectral_potential_template.h").read_text(encoding="utf-8")
     output_directory.mkdir(parents=True, exist_ok=True)
     names = []
-    for name in sorted(POTENTIALS):
+    for name in sorted([*POTENTIALS, *SPECTRAL_POTENTIALS]):
         names.append(snake_case(name) + "_potential.h")
-        (output_directory / names[-1]).write_text(generate_potential(name, POTENTIALS[name], template), encoding="utf-8")
+        if name in POTENTIALS:
+            code = generate_potential(name, POTENTIALS[name], template)
+        else:
+            code = generate_spectral_potential(name, SPECTRAL_POTENTIALS[name], spectral_template)
+        (output_directory / names[-1]).write_text(code, encoding="utf-8")
 
     # A header that includes all of them
     banner = template[:template.index("#pragma once")].replace("@SYMPY_VERSION@", sympy.__version__)

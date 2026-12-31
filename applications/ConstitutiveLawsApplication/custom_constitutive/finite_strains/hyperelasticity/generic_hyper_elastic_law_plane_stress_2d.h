@@ -39,18 +39,19 @@ namespace Kratos
  * element, which integrates over the current area with the undeformed thickness. The true Cauchy stress is obtained
  * dividing it by the stretch of the thickness.
  * @tparam TPotential The strain energy potential
+ * @tparam TBaseLaw The 3D law, GenericHyperElasticLaw3D or GenericHyperElasticSpectralLaw3D
  * @author Vicente Mataix Ferrandiz
  */
-template<class TPotential>
+template<class TPotential, class TBaseLaw = GenericHyperElasticLaw3D<TPotential>>
 class KRATOS_API(CONSTITUTIVE_LAWS_APPLICATION) GenericHyperElasticLawPlaneStress2D
-    : public GenericHyperElasticLaw3D<TPotential>
+    : public TBaseLaw
 {
 public:
     ///@name Type Definitions
     ///@{
 
     /// The definition of the CL base class
-    using BaseType = GenericHyperElasticLaw3D<TPotential>;
+    using BaseType = TBaseLaw;
 
     using typename BaseType::SizeType;
     using typename BaseType::IndexType;
