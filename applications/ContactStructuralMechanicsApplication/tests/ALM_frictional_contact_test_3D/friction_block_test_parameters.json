@@ -31,6 +31,9 @@
         "buffer_size"                     : 3,
         "contact_settings"                : {
             "mortar_type" : "ALMContactFrictional"
+        },
+        "linear_solver_settings"          : {
+            "solver_type" : "LinearSolversApplication.sparse_lu"
         }
     },
     "processes"        : {
