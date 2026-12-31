@@ -37,9 +37,9 @@ Requirements: the compiled `StructuralMechanicsApplication` and `ContactStructur
 
 | Level | Added tests | Content | Typical duration |
 |---|---|---|---|
-| `small` | 39 | patch tests of every formulation, normals check, process factory | seconds |
-| `nightly` | +46 (85 total) | complex geometries, non-matching and mixed meshes, Taylor and Hertz sphere, beams, integration, mapping, remeshing | minutes |
-| `validation` | +37 (122 total) | large problems: Hertz complete, large displacements, mesh moving, self-contact, multi-layer, frictional block, explicit dynamics, dynamic search | tens of minutes |
+| `small` | 45 | patch tests of every formulation, normals check, process factory | seconds |
+| `nightly` | +39 (84 total) | complex geometries, non-matching and mixed meshes, Taylor and Hertz sphere, beams, integration, mapping, remeshing | minutes |
+| `validation` | +39 (123 total) | large problems: Hertz complete (ALM and Uzawa), large displacements, mesh moving, self-contact, multi-layer, frictional block, explicit dynamics, dynamic search | tens of minutes |
 | `all` | = nightly | alias used by the runner (`validation` also adds `all`) | |
 
 Five validation tests are registered but commented out: `TALMHertzSphereTestContact` and `TComponentsALMHertzSphereTestContact` (`# FIXME: requires axisymmetric to work (memory error)`), `TALMIroningTestContact`, `TALMIroningDieTestContact` and `TMultiLayerContactTest`. `TComponentsALMHyperSimplePatchTestWithEliminationContact` is skipped on Windows (random failure noted in the source).
@@ -85,6 +85,7 @@ Each case has `<name>.mdpa`, `<name>_parameters.json`, `<name>_materials.json` a
 | Beams / structures | – | `ALMBeamsTestContact` (+ twin) | – | contact between beam-modelled bodies |
 | ALM frictional | `ALMHyperSimplePatchFrictionalTestContact`, `ALMNoFriction…`, `ALMPerfectStick…`, `ALMThresholdSlip…`, `ALM…FrictionalSlipTest…`, `ALM…FrictionalStickTest…` | `ALMPureFrictionalTestContact`, `ALMBasicFrictionTestContact`, `ALMStaticEvolutionLoadFrictionTestContact` | `ALMEvolutionLoadFrictionTestContact`, `ALMBlockTestFrictionalContact`, `ALMMeshMovingMatching/NotMatchingTestFrictionalPureSlipContact` | Coulomb stick, slip, threshold, zero friction, evolving loads (thesis §4.5.3, §4.5.4.1.2.2) |
 | Penalty | `PenaltyFrictionlessHyperSimplePatchTestContact`, `PenaltyThreeDSimplestPatchMatchingTestContact`, `PenaltyNoFriction…`, `PenaltyPerfectStick…`, `PenaltyThresholdSlip…`, `Penalty…FrictionalSlip/StickTestContact` | – | `ExplicitPenaltyThreeDSimplestPatchMatchingTestContact` | penalty frictionless / frictional, implicit and explicit |
+| Uzawa outer loop | `TestUzawaContactPatch` (10) | – | `TestUzawaContactHertz` (2) | patch tests and Hertz compared with the exact solution and with the ALM, see [below](#uzawa-outer-loop) |
 | MPC contact | `TwoDSimplestPatchMatchingTestContact`, `TwoDSimplestWithFriction…`, `ThreeDSimplestPatchMatching…`, `ThreeDSimplestWithFriction…`, `ThreeDSimplestPatchMatchingSlope…`, `ThreeDPatchMatching/NotMatchingTestContact` | `BeamAxilSimpleContactTest`, `BeamContactTest`, `BeamContactWithTyingTest`, `BeamContactWithFrictionTest` | `BeamAxilContactTest`, `BeamAxilTetraContactTest`, `PlateTest` | constraint-based contact incl. friction and tying (thesis App. D.5) |
 | Adaptive remeshing | – | `ALMThreeDSimplestPatchMatchingAdaptativeTestContact` (+ twin; needs `MeshingApplication`) | – | error-driven remeshing path (thesis Ch. 6) |
 | Integration | – | `TestDoubleCurvatureIntegration.test_moving_mesh_integration_quad` | `test_double_curvature_integration_triangle/_quad`, `test_moving_mesh_integration_quad` (+ `test_integration_quad_non_matching` in the file) | exact mortar integration on doubly curved and moving meshes (thesis App. A.2) |
@@ -93,6 +94,53 @@ Each case has `<name>.mdpa`, `<name>_parameters.json`, `<name>_materials.json` a
 | Self-contact | – | – | `ALMSelfContactContactTest` (+ twin) | thesis §4.4.5 |
 
 The mapping between the thesis benchmarks and these classes is given in [Benchmarks](Benchmarks.html).
+
+## Uzawa outer loop
+
+`test_uzawa_contact.py` tests the [`uzawa_settings`](../Usage/Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop) without reference files. `TestUzawaContactPatch` creates its own meshes, two blocks with guided sides under an uniform pressure:
+
+- `test_patch_2D_matching`, `test_patch_2D_not_matching`, `test_patch_3D_linear` (tetrahedra) and `test_patch_3D_quadratic` (`Tetrahedra3D10`, with the mid-side nodes constrained by `PrepareLinearConstraintsForQuadraticContactProcess`): the pressure of each node must be the applied one and the one of the ALM with a relative tolerance of $$10^{-6}$$, with and without `nesterov`. The outer tolerances are tightened by the test, because the default ones do not reach this accuracy (see the table).
+- `test_patch_3D_hexahedra`: only compared with the ALM. The contact splits the quadrilaterals into triangles, so the nodal pressure is not uniform in any of the formulations (25% below and 50% above the applied one).
+- `test_default_settings`, `test_disabled_by_default`, `test_not_converged`, `test_not_compatible_settings` and `test_not_implemented_settings`: behaviour of the settings.
+
+`TestUzawaContactHertz` runs `hertz_simple_test` and `hertz_complete_test` with the default Uzawa settings. The nodal pressures must be within 1% of the maximum pressure of the ALM. The half-width, computed from the second moment of the nodal forces, must be within 2% of the analytical one. The maximum pressure is compared with the analytical one (2%) only in `hertz_simple_test`:
+
+| Case | $$p_0$$ analytical | $$p_{max}$$ Uzawa | $$p_{max}$$ ALM | $$a$$ analytical | $$a$$ Uzawa |
+|---|---|---|---|---|---|
+| `hertz_simple_test` | 5.293 | 5.366 (+1.4%) | 5.366 | 0.3853 | 0.3808 (−1.2%) |
+| `hertz_complete_test` | 7.975 | 8.146 (**+2.15%**) | 8.146 | 0.5806 | 0.5698 (−1.9%) |
+
+The error of the pressure of `hertz_complete_test` is above 2% with both formulations, so it is not produced by the outer loop.
+
+### Comparison with the ALM
+
+Default Uzawa settings. The patch tests use the meshes and the inner tolerance ($$10^{-12}$$) of `test_uzawa_contact.py`, the Hertz cases the settings of their files. The iterations are the sum of the steps, and each Newton iteration needs one linear solve. The residual is the last ratio of the criterion (squared norms). The penetration is $$-\tilde{g}/D$$ in the active nodes. The time is the one of the solution, in seconds, with one thread, the best of five runs.
+
+| Case | Formulation | Outer | Newton = linear solves | Residual | Max. / mean penetration | Max. pressure | Active nodes | Time |
+|---|---|---|---|---|---|---|---|---|
+| Patch 2D matching | ALM | – | 1 | – | < $$10^{-15}$$ / < $$10^{-15}$$ | 1.0000 | 4 | 0.0005 |
+|  | Uzawa | 6 | 12 | $$1.9\cdot 10^{-9}$$ | $$1.9\cdot 10^{-10}$$ / $$4.8\cdot 10^{-11}$$ | 1.0001 | 4 | 0.0035 |
+|  | Uzawa, `nesterov` | 6 | 12 | $$2.1\cdot 10^{-9}$$ | $$9.0\cdot 10^{-11}$$ / $$3.8\cdot 10^{-11}$$ | 1.0001 | 4 | 0.006 |
+| Patch 2D not matching | ALM | – | 1 | – | < $$10^{-15}$$ / < $$10^{-15}$$ | 1.0000 | 4 | 0.0008 |
+|  | Uzawa | 9 | 18 | $$2.4\cdot 10^{-9}$$ | $$2.5\cdot 10^{-9}$$ / $$6.3\cdot 10^{-10}$$ | 1.0002 | 4 | 0.0059 |
+|  | Uzawa, `nesterov` | 8 | 16 | $$3.0\cdot 10^{-9}$$ | $$2.7\cdot 10^{-9}$$ / $$6.7\cdot 10^{-10}$$ | 1.0003 | 4 | 0.0053 |
+| Patch 3D tetrahedra | ALM | – | 1 | – | < $$10^{-15}$$ / < $$10^{-15}$$ | 1.0000 | 16 | 0.0063 |
+|  | Uzawa | 19 | 35 | $$4.6\cdot 10^{-8}$$ | $$7.9\cdot 10^{-9}$$ / $$1.4\cdot 10^{-9}$$ | 1.0005 | 16 | 0.18 |
+|  | Uzawa, `nesterov` | 15 | 29 | $$7.8\cdot 10^{-8}$$ | $$7.5\cdot 10^{-9}$$ / $$1.3\cdot 10^{-9}$$ | 1.0005 | 16 | 0.16 |
+| Patch 3D hexahedra | ALM | – | 1 | – | < $$10^{-15}$$ / < $$10^{-15}$$ | 1.5000 | 16 | 0.0079 |
+|  | Uzawa | 17 | 33 | $$6.0\cdot 10^{-8}$$ | $$1.4\cdot 10^{-8}$$ / $$1.5\cdot 10^{-9}$$ | 1.4997 | 16 | 0.22 |
+|  | Uzawa, `nesterov` | 10 | 20 | $$1.8\cdot 10^{-14}$$ | $$3.5\cdot 10^{-9}$$ / $$6.5\cdot 10^{-10}$$ | 1.5004 | 16 | 0.13 |
+| Patch 3D quadratic | ALM | – | 1 | – | < $$10^{-15}$$ / < $$10^{-15}$$ | 1.0000 | 16 | 0.014 |
+|  | Uzawa | 8 | 13 | $$3.7\cdot 10^{-7}$$ | $$3.8\cdot 10^{-9}$$ / $$4.0\cdot 10^{-10}$$ | 1.0001 | 16 | 0.17 |
+|  | Uzawa, `nesterov` | 9 | 15 | $$3.7\cdot 10^{-7}$$ | $$5.1\cdot 10^{-9}$$ / $$5.1\cdot 10^{-10}$$ | 1.0001 | 16 | 0.19 |
+| `hertz_simple_test` | ALM | – | 8 | $$1.4\cdot 10^{-5}$$ | $$8.9\cdot 10^{-8}$$ / $$1.1\cdot 10^{-8}$$ | 5.3662 | 23 | 0.54 |
+|  | Uzawa | 14 | 21 | $$2.7\cdot 10^{-9}$$ | $$1.1\cdot 10^{-7}$$ / $$1.4\cdot 10^{-8}$$ | 5.3660 | 23 | 1.5 |
+|  | Uzawa, `nesterov` | 18 | 25 | $$5.9\cdot 10^{-10}$$ | $$4.8\cdot 10^{-8}$$ / $$5.4\cdot 10^{-9}$$ | 5.3660 | 23 | 2 |
+| `hertz_complete_test` | ALM | – | 7 | $$7.0\cdot 10^{-6}$$ | $$3.3\cdot 10^{-7}$$ / $$2.6\cdot 10^{-8}$$ | 8.1459 | 23 | 0.69 |
+|  | Uzawa | 13 | 21 | $$5.6\cdot 10^{-10}$$ | $$7.0\cdot 10^{-8}$$ / $$1.1\cdot 10^{-8}$$ | 8.1461 | 23 | 1.9 |
+|  | Uzawa, `nesterov` | 12 | 20 | $$9.8\cdot 10^{-9}$$ | $$3.9\cdot 10^{-8}$$ / $$1.1\cdot 10^{-8}$$ | 8.1461 | 23 | 1.8 |
+
+In all of these cases the ALM needs fewer linear solves and less time. The systems of the Uzawa loop do not have multiplier DoFs, but this does not compensate the additional iterations with these sizes. No case has been found where the Uzawa loop converges and the ALM does not.
 
 ## C++ tests (gtest)
 
@@ -125,4 +173,5 @@ The mapping between the thesis benchmarks and these classes is given in [Benchma
 2. Generate the reference: rename `_json_output_process` to `json_output_process`, run once, rename back.
 3. Add a class to `SmallTests.py` / `NightlyTests.py` / `ValidationTests.py` with the `file_name` (and `frictionless_by_components = True` for a components twin).
 4. Register it in `test_ContactStructuralMechanicsApplication.py` in the right suite (`smallSuite.addTest(T<Class>('test_execution'))`), gated with `if has_CL_application:` if the materials need the `ConstitutiveLawsApplication`.
-5. For C++ tests add a `KRATOS_TEST_CASE_IN_SUITE(<Name>, KratosContactStructuralMechanicsFastSuite)` in the matching `cpp_tests/` file; the CMake glob picks it up.
+5. Tests that do not need reference files can be written directly as `KratosUnittest.TestCase`, as `test_uzawa_contact.py`.
+6. For C++ tests add a `KRATOS_TEST_CASE_IN_SUITE(<Name>, KratosContactStructuralMechanicsFastSuite)` in the matching `cpp_tests/` file; the CMake glob picks it up.

@@ -1,0 +1,380 @@
+import KratosMultiphysics as KM
+import KratosMultiphysics.StructuralMechanicsApplication as SMA
+import KratosMultiphysics.ContactStructuralMechanicsApplication as CSMA
+import KratosMultiphysics.KratosUnittest as KratosUnittest
+from KratosMultiphysics.StructuralMechanicsApplication.structural_mechanics_analysis import StructuralMechanicsAnalysis
+
+# Other imports
+import itertools
+import math
+
+class ContactAnalysis(StructuralMechanicsAnalysis):
+    """Structural analysis that saves if each step has converged, as the contact solvers do not raise any error otherwise"""
+    def __init__(self, model, parameters, create_mesh = None):
+        super().__init__(model, parameters)
+        self.converged = []
+        self.create_mesh = create_mesh
+        solver = self._GetSolver()
+        solve_solution_step = solver.SolveSolutionStep
+        def SolveSolutionStep():
+            self.converged.append(solve_solution_step())
+            return self.converged[-1]
+        solver.SolveSolutionStep = SolveSolutionStep
+
+    def Initialize(self):
+        if self.create_mesh is not None:
+            self.create_mesh(self.model["Structure"])
+        super().Initialize()
+
+def GetSlavePressures(main_model_part):
+    """Returns the contact pressure (positive in compression) of the slave nodes that belong to any contact condition"""
+    is_uzawa = main_model_part.HasNodalSolutionStepVariable(CSMA.UZAWA_NORMAL_MULTIPLIER)
+    variable = CSMA.UZAWA_NORMAL_MULTIPLIER if is_uzawa else CSMA.LAGRANGE_MULTIPLIER_CONTACT_PRESSURE
+    factor = 1.0 if is_uzawa else main_model_part.ProcessInfo[KM.SCALE_FACTOR]
+    pressures = {}
+    for condition in main_model_part.GetSubModelPart("ComputingContact").Conditions:
+        for node in condition.GetGeometry().GetGeometryPart(0):
+            pressures[node.Id] = - factor * node.GetSolutionStepValue(variable)
+    return pressures
+
+class TestUzawaContactPatch(KratosUnittest.TestCase):
+    """Two blocks with guided sides, loaded with an uniform pressure on the top. The contact pressure must be the applied one.
+
+    In 3D the lower block is fixed and wider than the upper one, so the edges of the faces of both sides never coincide. The
+    intersection of 3D geometries (ExactMortarIntegrationUtility) may lose part of the area with coincident edges and
+    perturbations of the order of the round-off error.
+    """
+    young_modulus = 1.0e4
+    pressure = 1.0
+    height = 0.5
+
+    def setUp(self):
+        KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)
+
+    def _CreateBlock(self, main_model_part, name, element, divisions, origin, width, distortion):
+        """Structured mesh of the block. The nodes of the horizontal faces are saved in the submodelparts <name>_bottom and <name>_top"""
+        dim = len(divisions)
+        size = [width] * (dim - 1) + [self.height]
+        quadratic = element.endswith("10N")
+        step = 2 if quadratic else 1 # The mid-side nodes are nodes of a grid with half of the size
+        grid = [step * n for n in divisions]
+        properties = main_model_part.GetProperties()[1]
+        coordinates = []
+        for i in range(dim):
+            vertices = [n/divisions[i] for n in range(divisions[i] + 1)]
+            if i < dim - 1: # The horizontal distortion, the sides do not move
+                vertices = [x + distortion[i] * x * (1.0 - x) for x in vertices]
+            coordinates.append([origin[i] + size[i] * 0.5 * (vertices[n//step] + vertices[(n + step - 1)//step]) for n in range(grid[i] + 1)])
+        nodes = {}
+        def GetNode(index):
+            if index not in nodes:
+                x = [coordinates[i][index[i]] for i in range(dim)] + [0.0] * (3 - dim)
+                nodes[index] = main_model_part.CreateNewNode(main_model_part.NumberOfNodes() + 1, *x).Id
+            return nodes[index]
+        def Middle(a, b):
+            return tuple((i + j)//2 for i, j in zip(a, b))
+
+        top_faces = []
+        bottom_faces = []
+        for cell in itertools.product(*[range(n) for n in divisions]):
+            def Corner(*offset):
+                return tuple(step * (c + o) for c, o in zip(cell, offset))
+            if element == "SmallDisplacementElement2D4N":
+                cell_elements = [[Corner(0,0), Corner(1,0), Corner(1,1), Corner(0,1)]]
+                cell_faces = [[Corner(1,1), Corner(0,1)]]
+                cell_bottom_faces = []
+            elif element == "SmallDisplacementElement3D8N":
+                cell_elements = [[Corner(0,0,0), Corner(1,0,0), Corner(1,1,0), Corner(0,1,0), Corner(0,0,1), Corner(1,0,1), Corner(1,1,1), Corner(0,1,1)]]
+                cell_faces = [[Corner(0,0,1), Corner(1,0,1), Corner(1,1,1), Corner(0,1,1)]]
+                cell_bottom_faces = []
+            else: # Each hexahedron is divided in six tetrahedra
+                cell_elements = []
+                for path in itertools.permutations(range(3)):
+                    corners = [[0,0,0]]
+                    for i in path:
+                        corners.append(list(corners[-1]))
+                        corners[-1][i] = 1
+                    even = path in ((0,1,2), (1,2,0), (2,0,1))
+                    if not even:
+                        corners[1], corners[2] = corners[2], corners[1]
+                    tetrahedra = [Corner(*c) for c in corners]
+                    if quadratic:
+                        tetrahedra += [Middle(tetrahedra[i], tetrahedra[j]) for i, j in ((0,1), (1,2), (2,0), (0,3), (1,3), (2,3))]
+                    cell_elements.append(tetrahedra)
+                cell_faces = [[Corner(0,0,1), Corner(1,0,1), Corner(1,1,1)], [Corner(0,0,1), Corner(1,1,1), Corner(0,1,1)]]
+                cell_bottom_faces = [[Corner(0,0,0), Corner(1,1,0), Corner(1,0,0)], [Corner(0,0,0), Corner(0,1,0), Corner(1,1,0)]]
+                if quadratic:
+                    cell_faces, cell_bottom_faces = [[f + [Middle(f[0], f[1]), Middle(f[1], f[2]), Middle(f[2], f[0])] for f in faces] for faces in (cell_faces, cell_bottom_faces)]
+            for connectivity in cell_elements:
+                main_model_part.CreateNewElement(element, main_model_part.NumberOfElements() + 1, [GetNode(i) for i in connectivity], properties)
+            if cell[-1] == divisions[-1] - 1:
+                top_faces += [[GetNode(i) for i in face] for face in cell_faces]
+            if cell[-1] == 0:
+                bottom_faces += [[GetNode(i) for i in face] for face in cell_bottom_faces]
+
+        main_model_part.CreateSubModelPart(name).AddNodes(list(nodes.values()))
+        main_model_part.CreateSubModelPart(name + "_bottom").AddNodes([Id for index, Id in nodes.items() if index[-1] == 0])
+        main_model_part.CreateSubModelPart(name + "_top").AddNodes([Id for index, Id in nodes.items() if index[-1] == grid[-1]])
+        return bottom_faces, top_faces
+
+    def _CreateMesh(self, main_model_part, element, lower_divisions, upper_divisions):
+        dim = len(lower_divisions)
+        properties = main_model_part.CreateNewProperties(1)
+        properties.SetValue(KM.YOUNG_MODULUS, self.young_modulus)
+        properties.SetValue(KM.POISSON_RATIO, 0.3)
+        properties.SetValue(KM.THICKNESS, 1.0)
+        law = "LinearElasticPlaneStrain2DLaw" if dim == 2 else "LinearElastic3DLaw"
+        properties.SetValue(KM.CONSTITUTIVE_LAW, KM.KratosGlobals.GetConstitutiveLaw(law).Clone())
+
+        lower_width = 1.0 if dim == 2 else 1.3
+        _, interface_faces = self._CreateBlock(main_model_part, "lower", element, lower_divisions, [0.5 * (1.0 - lower_width)] * (dim - 1) + [0.0], lower_width, [0.3, 0.2])
+        upper_faces, faces = self._CreateBlock(main_model_part, "upper", element, upper_divisions, [0.0] * (dim - 1) + [self.height], 1.0, [0.0, 0.0])
+        interface_faces += upper_faces
+
+        # The contact
+        contact_model_part = main_model_part.CreateSubModelPart("Contact_Part")
+        for name in ("lower_top", "upper_bottom"):
+            contact_model_part.AddNodes([node.Id for node in main_model_part.GetSubModelPart(name).Nodes])
+
+        # The mid-side nodes of the quadratic interfaces follow the vertices, the contact conditions are linear
+        if element.endswith("10N"):
+            quadratic_model_part = main_model_part.CreateSubModelPart("Quadratic_Part")
+            quadratic_model_part.AddNodes([node.Id for node in contact_model_part.Nodes])
+            for i, face in enumerate(interface_faces):
+                quadratic_model_part.CreateNewGeometry("Triangle3D6", i + 1, face)
+
+        # The load
+        condition = "LineLoadCondition2D2N" if dim == 2 else f"SurfaceLoadCondition3D{len(faces[0])}N"
+        load = KM.Array3()
+        load[dim - 1] = - self.pressure
+        for i, face in enumerate(faces):
+            main_model_part.CreateNewCondition(condition, i + 1, face, properties).SetValue(SMA.LINE_LOAD if dim == 2 else SMA.SURFACE_LOAD, load)
+
+    def _GetParameters(self, dim, contact_settings, solver_settings = "{}", process_settings = "{}"):
+        contact_settings = KM.Parameters(contact_settings)
+        parameters = KM.Parameters("""{
+            "problem_data" : {"problem_name" : "uzawa_patch", "parallel_type" : "OpenMP", "start_time" : 0.0, "end_time" : 1.0, "echo_level" : 0},
+            "solver_settings" : {
+                "model_part_name"              : "Structure",
+                "solver_type"                  : "Static",
+                "analysis_type"                : "non_linear",
+                "model_import_settings"        : {"input_type" : "use_input_model_part"},
+                "time_stepping"                : {"time_step" : 1.1},
+                "convergence_criterion"        : "contact_residual_criterion",
+                "residual_relative_tolerance"  : 1.0e-12,
+                "residual_absolute_tolerance"  : 1.0e-20,
+                "max_iteration"                : 10
+            },
+            "processes" : {
+                "contact_process_list" : [{
+                    "kratos_module" : "KratosMultiphysics.ContactStructuralMechanicsApplication",
+                    "Parameters"    : {
+                        "model_part_name"     : "Structure",
+                        "contact_model_part"  : {"0" : ["Contact_Part"]},
+                        "assume_master_slave" : {"0" : ["upper"]},
+                        "contact_type"        : "Frictionless"
+                    }
+                }]
+            }
+        }""")
+        parameters["solver_settings"].AddInt("domain_size", dim)
+        parameters["solver_settings"].AddValue("contact_settings", contact_settings)
+        solver_settings = KM.Parameters(solver_settings)
+        for name, value in solver_settings.items():
+            parameters["solver_settings"].AddValue(name, value)
+        contact_process = parameters["processes"]["contact_process_list"][0]
+        is_alm = contact_settings["mortar_type"].GetString() == "ALMContactFrictionless"
+        contact_process.AddString("python_module", "alm_contact_process" if is_alm else "penalty_contact_process")
+        contact_process["Parameters"].AddMissingParameters(KM.Parameters(process_settings))
+        return parameters
+
+    def _Run(self, element, lower_divisions, upper_divisions, *settings):
+        dim = len(lower_divisions)
+        parameters = self._GetParameters(dim, *settings)
+        model = KM.Model()
+        analysis = ContactAnalysis(model, parameters, lambda model_part: self._CreateMesh(model_part, element, lower_divisions, upper_divisions))
+        main_model_part = model["Structure"]
+        apply_boundary_conditions = analysis.ApplyBoundaryConditions
+        def ApplyBoundaryConditions():
+            apply_boundary_conditions()
+            directions = (KM.DISPLACEMENT_X, KM.DISPLACEMENT_Y, KM.DISPLACEMENT_Z)
+            for node in main_model_part.GetSubModelPart("lower" if dim == 3 else "lower_bottom").Nodes:
+                for direction in directions[:dim] if dim == 3 else directions[1:2]:
+                    node.Fix(direction)
+            for node in main_model_part.Nodes:
+                x = (node.X0, node.Y0, node.Z0)
+                for i in range(dim - 1): # The sides are guided
+                    if min(abs(x[i]), abs(1.0 - x[i])) < 1.0e-6:
+                        node.Fix(directions[i])
+        analysis.ApplyBoundaryConditions = ApplyBoundaryConditions
+        if element.endswith("10N"): # Needs the INTERFACE flag, assigned by the contact process
+            analysis.ModifyBeforeSolutionLoop = lambda: CSMA.PrepareLinearConstraintsForQuadraticContactProcess(main_model_part.GetSubModelPart("Quadratic_Part")).ExecuteInitialize()
+        analysis.Run()
+        return analysis, main_model_part
+
+    def _CheckPatch(self, element, lower_divisions, upper_divisions, uniform_pressure = True):
+        _, alm_model_part = self._Run(element, lower_divisions, upper_divisions, '{"mortar_type" : "ALMContactFrictionless"}')
+        alm_pressures = GetSlavePressures(alm_model_part)
+        for acceleration in ("none", "nesterov"):
+            with self.subTest(element = element, acceleration = acceleration):
+                analysis, main_model_part = self._Run(element, lower_divisions, upper_divisions, """{
+                    "mortar_type"    : "PenaltyContactFrictionless",
+                    "uzawa_settings" : {
+                        "active"                         : true,
+                        "max_outer_iterations"           : 150,
+                        "multiplier_relative_tolerance"  : 1.0e-10,
+                        "penetration_relative_tolerance" : 1.0e-8,
+                        "acceleration"                   : "%s"
+                    }
+                }""" % acceleration)
+                self.assertEqual(analysis.converged, [True])
+                pressures = GetSlavePressures(main_model_part)
+                self.assertEqual(pressures.keys(), alm_pressures.keys())
+                for Id, pressure in pressures.items():
+                    if uniform_pressure:
+                        self.assertAlmostEqual(pressure, self.pressure, delta = 1.0e-6 * self.pressure)
+                    self.assertAlmostEqual(pressure, alm_pressures[Id], delta = 1.0e-6 * self.pressure)
+                for node in main_model_part.Nodes:
+                    for a, b in zip(node.GetSolutionStepValue(KM.DISPLACEMENT), alm_model_part.GetNode(node.Id).GetSolutionStepValue(KM.DISPLACEMENT)):
+                        self.assertAlmostEqual(a, b, delta = 1.0e-6 * self.pressure * self.height/self.young_modulus)
+
+    def test_patch_2D_matching(self):
+        self._CheckPatch("SmallDisplacementElement2D4N", (3, 2), (3, 2))
+
+    def test_patch_2D_not_matching(self):
+        self._CheckPatch("SmallDisplacementElement2D4N", (4, 2), (3, 2))
+
+    def test_patch_3D_linear(self):
+        self._CheckPatch("SmallDisplacementElement3D4N", (2, 2, 1), (3, 3, 1))
+
+    def test_patch_3D_hexahedra(self):
+        # NOTE: The contact splits the quadrilaterals into triangles, whose nodal areas are not the ones of the quadrilateral. Then the nodal
+        # pressure is not uniform (25% below and 50% above the applied one), also with the ALM, so it is only compared with the ALM
+        self._CheckPatch("SmallDisplacementElement3D8N", (2, 2, 1), (3, 3, 1), uniform_pressure = False)
+
+    def test_patch_3D_quadratic(self):
+        self._CheckPatch("SmallDisplacementElement3D10N", (2, 2, 1), (3, 3, 1))
+
+    def test_default_settings(self):
+        """The default tolerances are less demanding, but the penetration must be much smaller than without the loop"""
+        mesh = ("SmallDisplacementElement3D4N", (2, 2, 1), (3, 3, 1))
+        penalty_analysis, penalty_model_part = self._Run(*mesh, '{"mortar_type" : "PenaltyContactFrictionless"}')
+        self.assertEqual(penalty_analysis.converged, [True])
+        analysis, main_model_part = self._Run(*mesh, '{"mortar_type" : "PenaltyContactFrictionless", "uzawa_settings" : {"active" : true}}')
+        self.assertEqual(analysis.converged, [True])
+        strategy = analysis._GetSolver()._GetSolutionStrategy()
+        self.assertGreater(strategy.GetNumberOfOuterIterations(), 1)
+        self.assertGreaterEqual(strategy.GetNumberOfInnerIterations(), strategy.GetNumberOfOuterIterations())
+        for pressure in GetSlavePressures(main_model_part).values():
+            self.assertAlmostEqual(pressure, self.pressure, delta = 1.0e-3 * self.pressure)
+        penetration, penalty_penetration = [- min(node.GetSolutionStepValue(CSMA.WEIGHTED_GAP) for node in model_part.GetSubModelPart("upper_bottom").Nodes) for model_part in (main_model_part, penalty_model_part)]
+        self.assertGreater(penalty_penetration, 0.0)
+        self.assertLess(penetration, 0.1 * penalty_penetration)
+
+    def test_disabled_by_default(self):
+        analysis, main_model_part = self._Run("SmallDisplacementElement2D4N", (3, 2), (3, 2), '{"mortar_type" : "PenaltyContactFrictionless"}')
+        self.assertFalse(main_model_part.HasNodalSolutionStepVariable(CSMA.UZAWA_NORMAL_MULTIPLIER))
+        self.assertNotIsInstance(analysis._GetSolver()._GetSolutionStrategy(), CSMA.ResidualBasedNewtonRaphsonUzawaContactStrategy)
+
+    def test_not_converged(self):
+        """The strategy must return false if either the outer loop or the inner problem do not converge"""
+        mesh = ("SmallDisplacementElement2D4N", (4, 2), (3, 2))
+        contact_settings = '{"mortar_type" : "PenaltyContactFrictionless", "uzawa_settings" : {"active" : true, "max_outer_iterations" : %d}}'
+        analysis, _ = self._Run(*mesh, contact_settings % 2)
+        self.assertEqual(analysis.converged, [False])
+        self.assertEqual(analysis._GetSolver()._GetSolutionStrategy().GetNumberOfOuterIterations(), 2)
+
+        analysis, _ = self._Run(*mesh, contact_settings % 25, '{"max_iteration" : 1}')
+        self.assertEqual(analysis.converged, [False])
+        self.assertEqual(analysis._GetSolver()._GetSolutionStrategy().GetNumberOfOuterIterations(), 1)
+
+    def test_not_compatible_settings(self):
+        uzawa = '"uzawa_settings" : {"active" : true}'
+        penalty = '"mortar_type" : "PenaltyContactFrictionless"'
+        for contact_settings, solver_settings, message in (
+            ('{"mortar_type" : "ALMContactFrictionless", %s}' % uzawa, '{}', 'is only available for "mortar_type"'),
+            ('{"mortar_type" : "PenaltyContactFrictional", %s}' % uzawa, '{}', 'is only available for "mortar_type"'),
+            ('{%s, %s}' % (penalty, uzawa), '{"analysis_type" : "linear"}', '"analysis_type": "non_linear"'),
+            ('{%s, %s}' % (penalty, uzawa), '{"solving_strategy_settings" : {"type" : "line_search"}}', '"newton_raphson" solving strategy'),
+            ('{%s, %s}' % (penalty, uzawa), '{"convergence_criterion" : "residual_criterion"}', '"contact_*" convergence criteria'),
+            ('{%s, %s, "simplified_semi_smooth_newton" : true}' % (penalty, uzawa), '{}', 'simplified_semi_smooth_newton')
+            ):
+            with self.subTest(message = message):
+                with self.assertRaises(ValueError) as context:
+                    StructuralMechanicsAnalysis(KM.Model(), self._GetParameters(2, contact_settings, solver_settings))
+                self.assertIn(message, str(context.exception))
+
+    def test_not_implemented_settings(self):
+        for name, value in (("inexact_inner_solve", "true"), ("adaptive_penalty", "true"), ("acceleration", '"anderson"')):
+            with self.subTest(name = name):
+                with self.assertRaisesRegex(Exception, name):
+                    self._Run("SmallDisplacementElement2D4N", (3, 2), (3, 2), '{"mortar_type" : "PenaltyContactFrictionless", "uzawa_settings" : {"active" : true, "%s" : %s}}' % (name, value))
+
+class TestUzawaContactHertz(KratosUnittest.TestCase):
+    """Hertz problems of the ALM tests, compared with the ALM and with the analytical solution"""
+
+    def setUp(self):
+        KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)
+
+    def _Run(self, file_name, is_uzawa):
+        with KratosUnittest.WorkFolderScope(".", __file__):
+            with open(file_name + "_parameters.json", "r") as parameter_file:
+                parameters = KM.Parameters(parameter_file.read())
+            parameters["processes"].RemoveValue("json_check_process") # Results of the ALM
+            if is_uzawa:
+                contact_settings = parameters["solver_settings"]["contact_settings"]
+                contact_settings["mortar_type"].SetString("PenaltyContactFrictionless")
+                contact_settings.AddValue("uzawa_settings", KM.Parameters('{"active" : true}'))
+                parameters["processes"]["contact_process_list"][0]["python_module"].SetString("penalty_contact_process")
+            model = KM.Model()
+            analysis = ContactAnalysis(model, parameters)
+            analysis.Run()
+            self.assertTrue(all(analysis.converged))
+            return model["Structure"], model
+
+    def _CheckHertz(self, file_name, load, radius, flexibility, check_maximum_pressure):
+        alm_model_part, _alm_model = self._Run(file_name, False)
+        alm_pressures = GetSlavePressures(alm_model_part)
+        main_model_part, _model = self._Run(file_name, True)
+        pressures = GetSlavePressures(main_model_part)
+
+        # The resultant of the contact pressure in each node
+        areas = dict.fromkeys(pressures, 0.0)
+        for condition in main_model_part.GetSubModelPart("ComputingContact").Conditions:
+            pair_area = condition.Calculate(CSMA.PAIR_NODAL_AREA, main_model_part.ProcessInfo)
+            for node, area in zip(condition.GetGeometry().GetGeometryPart(0), pair_area):
+                areas[node.Id] += area
+        forces = {Id : areas[Id] * pressure for Id, pressure in pressures.items()}
+        force = sum(forces.values())
+        self.assertAlmostEqual(force, load, delta = 1.0e-3 * load)
+
+        # The half-width of an elliptical distribution, from the second moment of the forces
+        half_width = 2.0 * math.sqrt(sum(f * main_model_part.GetNode(Id).X**2 for Id, f in forces.items())/force)
+
+        # Analytical solution
+        analytical_half_width = math.sqrt(4.0 * load * radius * flexibility/math.pi)
+        analytical_pressure = 2.0 * load/(math.pi * analytical_half_width)
+
+        maximum_pressure = max(pressures.values())
+        self.assertAlmostEqual(half_width, analytical_half_width, delta = 0.02 * analytical_half_width)
+        if check_maximum_pressure:
+            self.assertAlmostEqual(maximum_pressure, analytical_pressure, delta = 0.02 * analytical_pressure)
+
+        # The ALM
+        alm_maximum_pressure = max(alm_pressures.values())
+        self.assertAlmostEqual(maximum_pressure, alm_maximum_pressure, delta = 0.01 * alm_maximum_pressure)
+        self.assertEqual(pressures.keys(), alm_pressures.keys())
+        for Id, pressure in pressures.items():
+            self.assertAlmostEqual(pressure, alm_pressures[Id], delta = 0.01 * alm_maximum_pressure)
+
+    def test_hertz_simple(self):
+        """Cylinder (radius 8) against a rigid plane"""
+        self._CheckHertz("ALM_frictionless_contact_test_2D/hertz_simple_test", 0.2 * 1.001 * 16.0, 8.0, 0.91/200.0, True)
+
+    def test_hertz_complete(self):
+        """Two equal cylinders (radius 8), one of them supported only by the contact, with multipoint constraints"""
+        # NOTE: The maximum pressure is 2.15% above the analytical one with this mesh, also with the ALM, so it is only compared with the ALM
+        self._CheckHertz("ALM_frictionless_contact_test_2D/hertz_complete_test", 0.5/1.1 * 16.0, 4.0, 2.0 * 0.91/200.0, False)
+
+if __name__ == "__main__":
+    KratosUnittest.main()

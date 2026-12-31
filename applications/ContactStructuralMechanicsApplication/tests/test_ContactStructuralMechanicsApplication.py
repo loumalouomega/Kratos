@@ -22,6 +22,8 @@ from test_check_normals_process import TestCheckNormals                      as 
 from test_symbolic_generation import TestSymbolicGeneration                   as TTestSymbolicGeneration
 from test_double_curvature_integration import TestDoubleCurvatureIntegration as TTestDoubleCurvatureIntegration
 from test_dynamic_search import TestDynamicSearch                            as TTestDynamicSearch
+from test_uzawa_contact import TestUzawaContactPatch                         as TTestUzawaContactPatch
+from test_uzawa_contact import TestUzawaContactHertz                         as TTestUzawaContactHertz
 from test_mortar_mapper import TestMortarMapperCore                          as TTestMortarMapperCore
 
 # Mesh tying tests
@@ -230,6 +232,9 @@ def AssembleTestSuites():
         if has_CL_application:
             smallSuite.addTest(TPenaltyThreeDSimplestPatchMatchingTestContact('test_execution'))
 
+        # Uzawa outer loop tests
+        smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCase(TTestUzawaContactPatch))
+
         # Components ALM frictionless tests
         smallSuite.addTest(TComponentsALMHyperSimpleTrianglePatchTestContact('test_execution'))
         # smallSuite.addTest(TComponentsALMHyperSimplePatchTestContact('test_execution'))
@@ -358,6 +363,9 @@ def AssembleTestSuites():
         if has_CL_application:
             validationSuite.addTest(TExplicitPenaltyThreeDSimplestPatchMatchingTestContact('test_execution'))
 
+        # Uzawa outer loop tests
+        validationSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCase(TTestUzawaContactHertz))
+
         # Exact integration tests
         validationSuite.addTest(TTestDoubleCurvatureIntegration('test_double_curvature_integration_triangle'))
         validationSuite.addTest(TTestDoubleCurvatureIntegration('test_double_curvature_integration_quad'))
@@ -427,6 +435,8 @@ def AssembleTestSuites():
               TTestSymbolicGeneration,
               TTestDoubleCurvatureIntegration,
               TTestDynamicSearch,
+              TTestUzawaContactPatch,
+              TTestUzawaContactHertz,
               TTestMortarMapperCore,
               ### SMALL
               TSimplePatchTestTwoDMeshTying,
