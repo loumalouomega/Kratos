@@ -42,6 +42,30 @@ KratosContactStructuralMechanicsApplication::KratosContactStructuralMechanicsApp
     mMeshTyingMortarCondition3D8N4N( 0, GeometryPointerType(new SerendipityQuadrilateralType(PointsArrayType(8))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
     mMeshTyingMortarCondition3D9N( 0, GeometryPointerType(new BiquadraticQuadrilateralType(PointsArrayType(9))), nullptr, GeometryPointerType(new BiquadraticQuadrilateralType(PointsArrayType(9)))),
     mMeshTyingMortarCondition3D9N4N( 0, GeometryPointerType(new BiquadraticQuadrilateralType(PointsArrayType(9))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
+    mALMFrictionlessMortarContactCondition2D3N( 0, GeometryPointerType(new QuadraticLineType(PointsArrayType(3))), nullptr, GeometryPointerType(new QuadraticLineType(PointsArrayType(3)))),
+    mALMFrictionlessMortarContactCondition2D3N2N( 0, GeometryPointerType(new QuadraticLineType(PointsArrayType(3))), nullptr, GeometryPointerType(new LineType(PointsArrayType(2)))),
+    mALMFrictionlessMortarContactCondition3D6N( 0, GeometryPointerType(new QuadraticTriangleType(PointsArrayType(6))), nullptr, GeometryPointerType(new QuadraticTriangleType(PointsArrayType(6)))),
+    mALMFrictionlessMortarContactCondition3D6N3N( 0, GeometryPointerType(new QuadraticTriangleType(PointsArrayType(6))), nullptr, GeometryPointerType(new TriangleType(PointsArrayType(3)))),
+    mALMFrictionlessMortarContactCondition3D8N( 0, GeometryPointerType(new SerendipityQuadrilateralType(PointsArrayType(8))), nullptr, GeometryPointerType(new SerendipityQuadrilateralType(PointsArrayType(8)))),
+    mALMFrictionlessMortarContactCondition3D8N4N( 0, GeometryPointerType(new SerendipityQuadrilateralType(PointsArrayType(8))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
+    mALMFrictionlessMortarContactCondition3D9N( 0, GeometryPointerType(new BiquadraticQuadrilateralType(PointsArrayType(9))), nullptr, GeometryPointerType(new BiquadraticQuadrilateralType(PointsArrayType(9)))),
+    mALMFrictionlessMortarContactCondition3D9N4N( 0, GeometryPointerType(new BiquadraticQuadrilateralType(PointsArrayType(9))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
+    mALMFrictionlessComponentsMortarContactCondition2D3N( 0, GeometryPointerType(new QuadraticLineType(PointsArrayType(3))), nullptr, GeometryPointerType(new QuadraticLineType(PointsArrayType(3)))),
+    mALMFrictionlessComponentsMortarContactCondition2D3N2N( 0, GeometryPointerType(new QuadraticLineType(PointsArrayType(3))), nullptr, GeometryPointerType(new LineType(PointsArrayType(2)))),
+    mALMFrictionlessComponentsMortarContactCondition3D6N( 0, GeometryPointerType(new QuadraticTriangleType(PointsArrayType(6))), nullptr, GeometryPointerType(new QuadraticTriangleType(PointsArrayType(6)))),
+    mALMFrictionlessComponentsMortarContactCondition3D6N3N( 0, GeometryPointerType(new QuadraticTriangleType(PointsArrayType(6))), nullptr, GeometryPointerType(new TriangleType(PointsArrayType(3)))),
+    mALMFrictionlessComponentsMortarContactCondition3D8N( 0, GeometryPointerType(new SerendipityQuadrilateralType(PointsArrayType(8))), nullptr, GeometryPointerType(new SerendipityQuadrilateralType(PointsArrayType(8)))),
+    mALMFrictionlessComponentsMortarContactCondition3D8N4N( 0, GeometryPointerType(new SerendipityQuadrilateralType(PointsArrayType(8))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
+    mALMFrictionlessComponentsMortarContactCondition3D9N( 0, GeometryPointerType(new BiquadraticQuadrilateralType(PointsArrayType(9))), nullptr, GeometryPointerType(new BiquadraticQuadrilateralType(PointsArrayType(9)))),
+    mALMFrictionlessComponentsMortarContactCondition3D9N4N( 0, GeometryPointerType(new BiquadraticQuadrilateralType(PointsArrayType(9))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
+    mPenaltyFrictionlessMortarContactCondition2D3N( 0, GeometryPointerType(new QuadraticLineType(PointsArrayType(3))), nullptr, GeometryPointerType(new QuadraticLineType(PointsArrayType(3)))),
+    mPenaltyFrictionlessMortarContactCondition2D3N2N( 0, GeometryPointerType(new QuadraticLineType(PointsArrayType(3))), nullptr, GeometryPointerType(new LineType(PointsArrayType(2)))),
+    mPenaltyFrictionlessMortarContactCondition3D6N( 0, GeometryPointerType(new QuadraticTriangleType(PointsArrayType(6))), nullptr, GeometryPointerType(new QuadraticTriangleType(PointsArrayType(6)))),
+    mPenaltyFrictionlessMortarContactCondition3D6N3N( 0, GeometryPointerType(new QuadraticTriangleType(PointsArrayType(6))), nullptr, GeometryPointerType(new TriangleType(PointsArrayType(3)))),
+    mPenaltyFrictionlessMortarContactCondition3D8N( 0, GeometryPointerType(new SerendipityQuadrilateralType(PointsArrayType(8))), nullptr, GeometryPointerType(new SerendipityQuadrilateralType(PointsArrayType(8)))),
+    mPenaltyFrictionlessMortarContactCondition3D8N4N( 0, GeometryPointerType(new SerendipityQuadrilateralType(PointsArrayType(8))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
+    mPenaltyFrictionlessMortarContactCondition3D9N( 0, GeometryPointerType(new BiquadraticQuadrilateralType(PointsArrayType(9))), nullptr, GeometryPointerType(new BiquadraticQuadrilateralType(PointsArrayType(9)))),
+    mPenaltyFrictionlessMortarContactCondition3D9N4N( 0, GeometryPointerType(new BiquadraticQuadrilateralType(PointsArrayType(9))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
 
     // ALM Contact mortar conditions
     // Frictionless
@@ -207,6 +231,32 @@ void KratosContactStructuralMechanicsApplication::Register()
     KRATOS_REGISTER_CONDITION( "MeshTyingMortarCondition3D8N4N", mMeshTyingMortarCondition3D8N4N );
     KRATOS_REGISTER_CONDITION( "MeshTyingMortarCondition3D9N", mMeshTyingMortarCondition3D9N );
     KRATOS_REGISTER_CONDITION( "MeshTyingMortarCondition3D9N4N", mMeshTyingMortarCondition3D9N4N );
+
+    // Frictionless contact with quadratic slave geometries
+    KRATOS_REGISTER_CONDITION( "ALMFrictionlessMortarContactCondition2D3N", mALMFrictionlessMortarContactCondition2D3N );
+    KRATOS_REGISTER_CONDITION( "ALMFrictionlessMortarContactCondition2D3N2N", mALMFrictionlessMortarContactCondition2D3N2N );
+    KRATOS_REGISTER_CONDITION( "ALMFrictionlessMortarContactCondition3D6N", mALMFrictionlessMortarContactCondition3D6N );
+    KRATOS_REGISTER_CONDITION( "ALMFrictionlessMortarContactCondition3D6N3N", mALMFrictionlessMortarContactCondition3D6N3N );
+    KRATOS_REGISTER_CONDITION( "ALMFrictionlessMortarContactCondition3D8N", mALMFrictionlessMortarContactCondition3D8N );
+    KRATOS_REGISTER_CONDITION( "ALMFrictionlessMortarContactCondition3D8N4N", mALMFrictionlessMortarContactCondition3D8N4N );
+    KRATOS_REGISTER_CONDITION( "ALMFrictionlessMortarContactCondition3D9N", mALMFrictionlessMortarContactCondition3D9N );
+    KRATOS_REGISTER_CONDITION( "ALMFrictionlessMortarContactCondition3D9N4N", mALMFrictionlessMortarContactCondition3D9N4N );
+    KRATOS_REGISTER_CONDITION( "ALMFrictionlessComponentsMortarContactCondition2D3N", mALMFrictionlessComponentsMortarContactCondition2D3N );
+    KRATOS_REGISTER_CONDITION( "ALMFrictionlessComponentsMortarContactCondition2D3N2N", mALMFrictionlessComponentsMortarContactCondition2D3N2N );
+    KRATOS_REGISTER_CONDITION( "ALMFrictionlessComponentsMortarContactCondition3D6N", mALMFrictionlessComponentsMortarContactCondition3D6N );
+    KRATOS_REGISTER_CONDITION( "ALMFrictionlessComponentsMortarContactCondition3D6N3N", mALMFrictionlessComponentsMortarContactCondition3D6N3N );
+    KRATOS_REGISTER_CONDITION( "ALMFrictionlessComponentsMortarContactCondition3D8N", mALMFrictionlessComponentsMortarContactCondition3D8N );
+    KRATOS_REGISTER_CONDITION( "ALMFrictionlessComponentsMortarContactCondition3D8N4N", mALMFrictionlessComponentsMortarContactCondition3D8N4N );
+    KRATOS_REGISTER_CONDITION( "ALMFrictionlessComponentsMortarContactCondition3D9N", mALMFrictionlessComponentsMortarContactCondition3D9N );
+    KRATOS_REGISTER_CONDITION( "ALMFrictionlessComponentsMortarContactCondition3D9N4N", mALMFrictionlessComponentsMortarContactCondition3D9N4N );
+    KRATOS_REGISTER_CONDITION( "PenaltyFrictionlessMortarContactCondition2D3N", mPenaltyFrictionlessMortarContactCondition2D3N );
+    KRATOS_REGISTER_CONDITION( "PenaltyFrictionlessMortarContactCondition2D3N2N", mPenaltyFrictionlessMortarContactCondition2D3N2N );
+    KRATOS_REGISTER_CONDITION( "PenaltyFrictionlessMortarContactCondition3D6N", mPenaltyFrictionlessMortarContactCondition3D6N );
+    KRATOS_REGISTER_CONDITION( "PenaltyFrictionlessMortarContactCondition3D6N3N", mPenaltyFrictionlessMortarContactCondition3D6N3N );
+    KRATOS_REGISTER_CONDITION( "PenaltyFrictionlessMortarContactCondition3D8N", mPenaltyFrictionlessMortarContactCondition3D8N );
+    KRATOS_REGISTER_CONDITION( "PenaltyFrictionlessMortarContactCondition3D8N4N", mPenaltyFrictionlessMortarContactCondition3D8N4N );
+    KRATOS_REGISTER_CONDITION( "PenaltyFrictionlessMortarContactCondition3D9N", mPenaltyFrictionlessMortarContactCondition3D9N );
+    KRATOS_REGISTER_CONDITION( "PenaltyFrictionlessMortarContactCondition3D9N4N", mPenaltyFrictionlessMortarContactCondition3D9N4N );
 
     // Mortar contact condition
     // Frictionless cases

@@ -1,0 +1,242 @@
+import KratosMultiphysics as KM
+import KratosMultiphysics.ContactStructuralMechanicsApplication as CSMA
+import KratosMultiphysics.KratosUnittest as KratosUnittest
+
+import math
+import quadratic_mortar_test_utilities as test_utilities
+
+class TestQuadraticContact(KratosUnittest.TestCase):
+    """ Two blocks with non matching meshes, with contact between quadratic geometries. The slave block is the top one """
+
+    def setUp(self):
+        KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)
+
+    def _create_analysis(self, dimension, formulation, normal_variation = "nodal_elemental_derivatives", solver_parameters = "{}"):
+        self.model = KM.Model()
+        process_parameters = KM.Parameters("""{
+            "model_part_name"             : "Structure",
+            "contact_model_part"          : {"0" : ["Interface"]},
+            "assume_master_slave"         : {"0" : ["Slave"]},
+            "consider_quadratic_geometry" : true
+        }""")
+        process_parameters.AddEmptyValue("normal_variation").SetString(normal_variation)
+        process_parameters.AddEmptyValue("contact_type").SetString("FrictionlessComponents" if formulation == "Components" else "Frictionless")
+        process = "penalty_contact_process" if formulation == "Penalty" else "alm_contact_process"
+        mortar_type = {"ALM" : "ALMContactFrictionless", "Components" : "ALMContactFrictionlessComponents", "Penalty" : "PenaltyContactFrictionless"}[formulation]
+        if formulation == "Penalty":
+            process_parameters.AddValue("advanced_ALM_parameters", KM.Parameters("""{"manual_ALM" : true, "penalty" : 1.0e10}"""))
+        analysis = test_utilities.create_analysis(self.model, dimension, mortar_type, process, process_parameters, solver_parameters)
+        self.main_model_part = self.model["Structure"]
+        self.main_model_part.ProcessInfo[KM.DOMAIN_SIZE] = dimension
+        return analysis
+
+    def _create_blocks(self, slave_element, master_element, slave_divisions, master_divisions, slave_mapping, master_mapping, **block_options):
+        properties = test_utilities.create_elastic_properties(self.main_model_part, 1.0e3, 0.3)
+        self.master_nodes, last = test_utilities.create_block(self.main_model_part, master_element, master_divisions, (0, 0), master_mapping, properties, **block_options)
+        self.slave_nodes, last = test_utilities.create_block(self.main_model_part, slave_element, slave_divisions, last, slave_mapping, properties, **block_options)
+        self.slave_interface = [node for key, node in self.slave_nodes.items() if key[-1] == 0]
+        self.master_interface = [node for key, node in self.master_nodes.items() if key[-1] == 2*master_divisions[-1]]
+        self.slave_exterior = [node for key, node in self.slave_nodes.items() if key[-1] == 2*slave_divisions[-1]]
+        self.master_exterior = [node for key, node in self.master_nodes.items() if key[-1] == 0]
+        self.main_model_part.CreateSubModelPart("Interface").AddNodes([node.Id for node in self.slave_interface + self.master_interface])
+        self.main_model_part.CreateSubModelPart("Slave").AddNodes([node.Id for node in self.slave_interface])
+
+    def _impose_displacement(self, displacement):
+        """ Imposes the displacement on the faces parallel to the interface """
+        for node in self.slave_exterior + self.master_exterior:
+            node.SetSolutionStepValue(KM.DISPLACEMENT, displacement(node))
+            for variable in (KM.DISPLACEMENT_X, KM.DISPLACEMENT_Y, KM.DISPLACEMENT_Z):
+                node.Fix(variable)
+
+    def _patch_test(self, slave_element, master_element, slave_divisions, master_divisions, formulation = "ALM"):
+        """ Uniaxial compression on the direction normal to the interface, which is not aligned with the axes """
+        dimension = len(slave_divisions)
+        c, s = math.cos(0.4), math.sin(0.4)
+        def rotate(x):
+            if dimension == 2:
+                return [c*x[0] - s*x[1], s*x[0] + c*x[1], 0.0]
+            y = [x[0], c*x[1] - s*x[2], s*x[1] + c*x[2]]
+            return [c*y[0] + s*y[2], y[1], -s*y[0] + c*y[2]]
+        def rotate_back(x):
+            if dimension == 2:
+                return [c*x[0] + s*x[1], -s*x[0] + c*x[1], 0.0]
+            y = [c*x[0] - s*x[2], x[1], s*x[0] + c*x[2]]
+            return [y[0], c*y[1] + s*y[2], -s*y[1] + c*y[2]]
+
+        # The interior nodes are moved, so the facets are not rectangles
+        def mapping(xi, amplitude, height):
+            x = xi[:]
+            for i in range(dimension - 1):
+                bubble = 1.0
+                for v in xi[:dimension - 1]:
+                    bubble *= 4.0*v*(1.0 - v)
+                x[i] += amplitude*(1.0 - 0.4*i)*bubble
+            x[-1] += height
+            return rotate(x)
+        analysis = self._create_analysis(dimension, formulation)
+        self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: mapping(xi, 0.05, 1.0), lambda xi: mapping(xi, -0.07, 0.0))
+
+        strain = -1.0e-3
+        def displacement(node):
+            x = rotate_back([node.X0, node.Y0, node.Z0])
+            return rotate([strain*(x[i] if i == dimension - 1 else -0.3*x[i]) if i < dimension else 0.0 for i in range(3)])
+        self._impose_displacement(displacement)
+        analysis.Run()
+
+        error = 0.0
+        for node in self.main_model_part.Nodes:
+            solution = node.GetSolutionStepValue(KM.DISPLACEMENT)
+            error = max(error, max(abs(a - b) for a, b in zip(solution, displacement(node))))
+        self.assertLess(error, 1.0e-8*abs(strain))
+
+        # The Lagrange multiplier is the constant pressure. The contact is integrated on the deformed area
+        if formulation == "Penalty":
+            return
+        scale_factor = self.main_model_part.ProcessInfo[KM.SCALE_FACTOR]
+        pressure = 1.0e3*strain/(1.0 - 0.3*strain)**(dimension - 1)
+        for node in self.slave_interface:
+            self.assertTrue(node.Is(KM.ACTIVE))
+            if formulation == "ALM":
+                self.assertAlmostEqual(scale_factor*node.GetSolutionStepValue(CSMA.LAGRANGE_MULTIPLIER_CONTACT_PRESSURE), pressure, delta = 1.0e-8)
+            else:
+                traction = rotate_back(scale_factor*node.GetSolutionStepValue(KM.VECTOR_LAGRANGE_MULTIPLIER))
+                for i in range(dimension):
+                    self.assertAlmostEqual(abs(traction[i]), abs(pressure) if i == dimension - 1 else 0.0, delta = 1.0e-8)
+
+    def _newton_test(self, slave_element, master_element, slave_divisions, master_divisions, formulation):
+        """ Two curved surfaces in contact with large displacements. The iterations must converge quadratically once the active set is fixed """
+        dimension = len(slave_divisions)
+        def mapping(xi, is_slave):
+            x = [2.0*v - 1.0 for v in xi[:-1]]
+            slave_height = 0.25*x[0]**2 + (0.15*x[1]**2 + 0.1*x[0]*x[1] if dimension == 3 else 0.0)
+            master_height = -0.1*x[0]**2 + 0.05*x[0] - (0.05*x[1]**2 if dimension == 3 else 0.0)
+            return x + [slave_height + xi[-1]*(1.0 - slave_height) if is_slave else -1.0 + xi[-1]*(1.0 + master_height)]
+        analysis = self._create_analysis(dimension, formulation, solver_parameters = """{"max_iteration" : 1}""")
+        self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: mapping(xi, True), lambda xi: mapping(xi, False),
+            element_name = "TotalLagrangianElement", straight_sides = False)
+        def displacement(node):
+            if node.Y < 0.0 and dimension == 2 or node.Z < 0.0 and dimension == 3:
+                return [0.0, 0.0, 0.0]
+            return [0.02, -0.08, 0.0] if dimension == 2 else [0.02, 0.01, -0.08]
+        self._impose_displacement(displacement)
+
+        # The iterations are done one by one
+        analysis.Initialize()
+        solver = analysis._GetSolver()
+        analysis.time = solver.AdvanceInTime(0.0)
+        analysis.InitializeSolutionStep()
+        solver.Predict()
+        solutions, active_sets = [], []
+        for _ in range(12):
+            solver.SolveSolutionStep()
+            solutions.append([v for node in self.main_model_part.Nodes for v in node.GetSolutionStepValue(KM.DISPLACEMENT)])
+            active_sets.append([node.Is(KM.ACTIVE) for node in self.slave_interface])
+        self.assertTrue(any(active_sets[-1]))
+        self.assertFalse(all(active_sets[-1]))
+
+        # The last iterations before the round off, with the final active set
+        errors = [math.sqrt(sum((a - b)**2 for a, b in zip(solution, solutions[-1]))) for solution in solutions]
+        self.assertLess(errors[-2], 1.0e-12)
+        orders = []
+        for i in range(1, len(errors) - 1):
+            if active_sets[i - 1] == active_sets[-1] and errors[i - 1] < 1.0e-2 and errors[i + 1] > 1.0e-13:
+                orders.append(math.log(errors[i + 1]/errors[i])/math.log(errors[i]/errors[i - 1]))
+        self.assertGreater(len(orders), 0, msg = str(errors))
+        self.assertGreater(orders[-1], 1.8, msg = str(errors))
+
+    def test_newton_alm_line3(self):
+        self._newton_test("2D8N", "2D8N", (5,2), (4,2), "ALM")
+
+    def test_newton_components_line3(self):
+        self._newton_test("2D6N", "2D6N", (5,2), (4,2), "Components")
+
+    def test_newton_alm_tri6(self):
+        self._newton_test("3D10N", "3D10N", (3,3,1), (2,2,1), "ALM")
+
+    def test_newton_alm_quad8(self):
+        self._newton_test("3D20N", "3D20N", (3,3,1), (2,2,1), "ALM")
+
+    def test_newton_alm_quad9(self):
+        self._newton_test("3D27N", "3D27N", (3,3,1), (2,2,1), "ALM")
+
+    def test_hertz_line3(self):
+        """ Cylinder over a block in plane stress, compared with the solution of Hertz """
+        radius, young_modulus = 1.0, 1.0e3
+        def slave_mapping(xi):
+            t = 2.0*xi[0] - 1.0
+            x = 0.5*(0.3*t + 0.7*t**3) # Finer in the center
+            bottom = radius - math.sqrt(radius**2 - x**2)
+            return [x, bottom + xi[1]**1.5*(0.8 - bottom)]
+        def master_mapping(xi):
+            t = 2.0*xi[0] - 1.0
+            return [0.7*(0.3*t + 0.7*t**3), -0.8*(1.0 - xi[1])**1.5]
+        analysis = self._create_analysis(2, "ALM")
+        self._create_blocks("2D8N", "2D8N", (16,6), (18,6), slave_mapping, master_mapping, straight_sides = False)
+        self._impose_displacement(lambda node: [0.0, -0.01 if node.Y > 0.0 else 0.0, 0.0])
+        analysis.Run()
+
+        force = sum(node.GetSolutionStepValue(KM.REACTION_Y) for node in self.master_exterior)
+        half_width = math.sqrt(8.0*force*radius/(math.pi*young_modulus))
+        max_pressure = 2.0*force/(math.pi*half_width)
+        scale_factor = self.main_model_part.ProcessInfo[KM.SCALE_FACTOR]
+        error, reference = 0.0, 0.0
+        for node in self.slave_interface:
+            pressure = -scale_factor*node.GetSolutionStepValue(CSMA.LAGRANGE_MULTIPLIER_CONTACT_PRESSURE)
+            analytical = max_pressure*math.sqrt(max(0.0, 1.0 - (node.X/half_width)**2))
+            error += (pressure - analytical)**2
+            reference += analytical**2
+            if abs(node.X) > 1.2*half_width:
+                self.assertFalse(node.Is(KM.ACTIVE))
+        self.assertLess(math.sqrt(error/reference), 0.05)
+
+    def test_patch_alm_line3_line3(self):
+        self._patch_test("2D8N", "2D9N", (3,1), (2,1), "ALM")
+
+    def test_patch_alm_line3_line2(self):
+        self._patch_test("2D6N", "2D4N", (3,1), (2,1), "ALM")
+
+    def test_patch_alm_tri6_tri6(self):
+        self._patch_test("3D10N", "3D10N", (2,2,1), (3,2,1), "ALM")
+
+    def test_patch_alm_tri6_tri3(self):
+        self._patch_test("3D10N", "3D4N", (2,2,1), (3,2,1), "ALM")
+
+    def test_patch_alm_quad8_quad8(self):
+        self._patch_test("3D20N", "3D20N", (2,2,1), (3,2,1), "ALM")
+
+    def test_patch_alm_quad8_quad4(self):
+        self._patch_test("3D20N", "3D8N", (2,2,1), (3,2,1), "ALM")
+
+    def test_patch_alm_quad9_quad9(self):
+        self._patch_test("3D27N", "3D27N", (2,2,1), (3,2,1), "ALM")
+
+    def test_patch_alm_quad9_quad4(self):
+        self._patch_test("3D27N", "3D8N", (2,2,1), (3,2,1), "ALM")
+
+    def test_patch_components_line3_line3(self):
+        self._patch_test("2D8N", "2D9N", (3,1), (2,1), "Components")
+
+    def test_patch_components_tri6_tri6(self):
+        self._patch_test("3D10N", "3D10N", (2,2,1), (3,2,1), "Components")
+
+    def test_patch_components_quad8_quad8(self):
+        self._patch_test("3D20N", "3D20N", (2,2,1), (3,2,1), "Components")
+
+    def test_patch_components_quad9_quad9(self):
+        self._patch_test("3D27N", "3D27N", (2,2,1), (3,2,1), "Components")
+
+    def test_patch_penalty_line3_line3(self):
+        self._patch_test("2D8N", "2D9N", (3,1), (2,1), "Penalty")
+
+    def test_patch_penalty_tri6_tri6(self):
+        self._patch_test("3D10N", "3D10N", (2,2,1), (3,2,1), "Penalty")
+
+    def test_patch_penalty_quad8_quad8(self):
+        self._patch_test("3D20N", "3D20N", (2,2,1), (3,2,1), "Penalty")
+
+    def test_patch_penalty_quad9_quad9(self):
+        self._patch_test("3D27N", "3D27N", (2,2,1), (3,2,1), "Penalty")
+
+if __name__ == "__main__":
+    KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)
+    KratosUnittest.main()

@@ -26,6 +26,7 @@ from test_mortar_mapper import TestMortarMapperCore                          as 
 
 # Mesh tying tests
 from test_quadratic_mesh_tying import TestQuadraticMeshTying                  as TTestQuadraticMeshTying
+from test_quadratic_contact import TestQuadraticContact as TTestQuadraticContact
 from SmallTests import SimplePatchTestTwoDMeshTying            as TSimplePatchTestTwoDMeshTying
 from SmallTests import SimpleSlopePatchTestTwoDMeshTying       as TSimpleSlopePatchTestTwoDMeshTying
 from SmallTests import SimplestPatchTestThreeDMeshTying        as TSimplestPatchTestThreeDMeshTying
@@ -218,6 +219,8 @@ def AssembleTestSuites():
         smallSuite.addTest(TSimplestPatchTestThreeDMeshTying('test_execution'))
         for test_name in KratosUnittest.TestLoader().getTestCaseNames(TTestQuadraticMeshTying): # One by one, some suites are run several times
             smallSuite.addTest(TTestQuadraticMeshTying(test_name))
+        for test_name in KratosUnittest.TestLoader().getTestCaseNames(TTestQuadraticContact):
+            smallSuite.addTest(TTestQuadraticContact(test_name))
 
         # ALM frictionless tests
         # smallSuite.addTest(TALMHyperSimplePatchTestContact('test_execution'))
@@ -433,6 +436,7 @@ def AssembleTestSuites():
               TTestMortarMapperCore,
               ### SMALL
               TTestQuadraticMeshTying,
+              TTestQuadraticContact,
               TSimplePatchTestTwoDMeshTying,
               TSimpleSlopePatchTestTwoDMeshTying,
               TSimplestPatchTestThreeDMeshTying,

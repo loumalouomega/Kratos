@@ -1,0 +1,358 @@
+// KRATOS    ______            __             __  _____ __                  __                   __
+//          / ____/___  ____  / /_____ ______/ /_/ ___// /________  _______/ /___  ___________ _/ /
+//         / /   / __ \/ __ \/ __/ __ `/ ___/ __/\__ \/ __/ ___/ / / / ___/ __/ / / / ___/ __ `/ / 
+//        / /___/ /_/ / / / / /_/ /_/ / /__/ /_ ___/ / /_/ /  / /_/ / /__/ /_/ /_/ / /  / /_/ / /  
+//        \____/\____/_/ /_/\__/\__,_/\___/\__//____/\__/_/   \__,_/\___/\__/\__,_/_/   \__,_/_/  MECHANICS
+//
+//  License:         BSD License
+//                   license: ContactStructuralMechanicsApplication/license.txt
+//
+//  Main authors:    Vicente Mataix Ferrandiz
+//
+
+#pragma once
+
+// System includes
+#include <array>
+#include <vector>
+
+// External includes
+
+// Project includes
+#include "contact_structural_mechanics_application_variables.h"
+
+namespace Kratos
+{
+
+///@name Kratos Classes
+///@{
+
+/**
+ * @class MortarContactKernels
+ * @ingroup ContactStructuralMechanicsApplication
+ * @brief Local systems of the frictionless mortar contact conditions, written with loops for any number of nodes
+ * @details The functionals are the ones of the generated conditions (see automatic_differentiation): with r = D x1 - M x2 on
+ * each slave node, n its normal and g = - n . r the weighted gap, the residual of an active node is the derivative respect to the
+ * test functions of
+ *   DynamicFactor (ScaleFactor lambda + PenaltyParameter g) n . (D w1 - M w2) + ScaleFactor g w_lambda
+ * The LHS is minus the derivative of the residual. The generated code grows with the number of nodes, this one does not.
+ * D is not supposed to be diagonal, so it can be used with the basis transformation of the quadratic dual shape functions.
+ * The order of the DoF of the system is master displacements, slave displacements and Lagrange multipliers.
+ * @tparam TDim The dimension of work
+ * @tparam TNumNodes The number of nodes of the slave
+ * @tparam TNumNodesMaster The number of nodes of the master
+ * @tparam TFormulation The formulation: FRICTIONLESS, FRICTIONLESS_COMPONENTS or FRICTIONLESS_PENALTY
+ */
+template<std::size_t TDim, std::size_t TNumNodes, std::size_t TNumNodesMaster, FrictionalCase TFormulation>
+class MortarContactKernels
+{
+public:
+    ///@name Type Definitions
+    ///@{
+
+    using IndexType = std::size_t;
+
+    static_assert(TFormulation == FrictionalCase::FRICTIONLESS || TFormulation == FrictionalCase::FRICTIONLESS_COMPONENTS || TFormulation == FrictionalCase::FRICTIONLESS_PENALTY);
+
+    /// The number of components of the multiplier on each node
+    static constexpr std::size_t MultiplierSize = TFormulation == FrictionalCase::FRICTIONLESS ? 1 : (TFormulation == FrictionalCase::FRICTIONLESS_COMPONENTS ? TDim : 0);
+
+    static constexpr std::size_t NumSlaveDofs = TDim * TNumNodes;
+    static constexpr std::size_t NumMasterDofs = TDim * TNumNodesMaster;
+    static constexpr std::size_t NumDofs = NumSlaveDofs + NumMasterDofs;
+    static constexpr std::size_t MatrixSize = NumDofs + MultiplierSize * TNumNodes;
+
+    using NodalVectorType = array_1d<double, TDim>;
+    using SlaveNodalType = BoundedMatrix<double, TNumNodes, TDim>;
+    using MasterNodalType = BoundedMatrix<double, TNumNodesMaster, TDim>;
+    using SlaveMatrixType = BoundedMatrix<double, TNumNodes, TNumNodes>;
+    using MasterMatrixType = BoundedMatrix<double, TNumNodes, TNumNodesMaster>;
+
+    /// The state of the slave nodes
+    struct NodalData
+    {
+        SlaveNodalType SlaveCoordinates;
+        MasterNodalType MasterCoordinates;
+        SlaveNodalType Normals;
+        BoundedMatrix<double, TNumNodes, (MultiplierSize > 0 ? MultiplierSize : 1)> Multipliers;
+        array_1d<double, TNumNodes> PenaltyParameter;
+        array_1d<double, TNumNodes> DynamicFactor;
+        std::array<bool, TNumNodes> IsActive;
+        double ScaleFactor;
+    };
+
+    ///@}
+    ///@name Life Cycle
+    ///@{
+
+    MortarContactKernels() = delete;
+
+    ///@}
+    ///@name Operations
+    ///@{
+
+    /**
+     * @brief Computes the residual
+     * @param rData The state of the slave nodes
+     * @param rD The mortar operator D
+     * @param rM The mortar operator M
+     * @param rRHS The resulting vector
+     */
+    static void CalculateRHS(
+        const NodalData& rData,
+        const SlaveMatrixType& rD,
+        const MasterMatrixType& rM,
+        Vector& rRHS
+        )
+    {
+        if (rRHS.size() != MatrixSize) rRHS.resize(MatrixSize, false);
+        noalias(rRHS) = ZeroVector(MatrixSize);
+
+        for (IndexType i = 0; i < TNumNodes; ++i) {
+            const NodeState state(rData, rD, rM, i);
+            NodalVectorType traction;
+            ConstraintType constraint;
+            CalculateNode(rData, state, i, traction, constraint);
+
+            for (IndexType d = 0; d < TDim; ++d) {
+                for (IndexType j = 0; j < TNumNodes; ++j) rRHS[SlaveIndex(j, d)] += traction[d] * rD(i, j);
+                for (IndexType j = 0; j < TNumNodesMaster; ++j) rRHS[MasterIndex(j, d)] -= traction[d] * rM(i, j);
+            }
+            for (IndexType d = 0; d < MultiplierSize; ++d) rRHS[MultiplierIndex(i, d)] = constraint[d];
+        }
+    }
+
+    /**
+     * @brief Computes the tangent matrix
+     * @param rData The state of the slave nodes
+     * @param rD The mortar operator D
+     * @param rM The mortar operator M
+     * @param rDeltaD The derivatives of D, first respect to the slave displacements and then to the master ones
+     * @param rDeltaM The derivatives of M, in the same order
+     * @param rDeltaNormals The derivatives of the nodal normals. The first ones are respect to the slave displacements. The rest,
+     * if any, are respect to other DoF, which are added as columns after the ones of the condition. It can be empty
+     * @param rExteriorDeltaD The derivatives of D respect to these other DoF. Empty if it does not depend on them
+     * @param rExteriorDeltaM The derivatives of M respect to these other DoF. Empty if it does not depend on them
+     * @param rLHS The resulting matrix. It has as many rows as columns
+     */
+    template<class TDeltaDType, class TDeltaMType>
+    static void CalculateLHS(
+        const NodalData& rData,
+        const SlaveMatrixType& rD,
+        const MasterMatrixType& rM,
+        const TDeltaDType& rDeltaD,
+        const TDeltaMType& rDeltaM,
+        const std::vector<SlaveNodalType>& rDeltaNormals,
+        const std::vector<SlaveMatrixType>& rExteriorDeltaD,
+        const std::vector<MasterMatrixType>& rExteriorDeltaM,
+        Matrix& rLHS
+        )
+    {
+        const IndexType number_exterior_dofs = rDeltaNormals.size() > NumSlaveDofs ? rDeltaNormals.size() - NumSlaveDofs : 0;
+        const IndexType size = MatrixSize + number_exterior_dofs;
+        if (rLHS.size1() != size || rLHS.size2() != size) rLHS.resize(size, size, false);
+        noalias(rLHS) = ZeroMatrix(size, size);
+
+        const NodalVectorType zero_vector = ZeroVector(TDim);
+        for (IndexType i = 0; i < TNumNodes; ++i) {
+            const NodeState state(rData, rD, rM, i);
+            NodalVectorType traction, delta_traction;
+            ConstraintType constraint, delta_constraint;
+            CalculateNode(rData, state, i, traction, constraint);
+
+            // Adds the column of a DoF, except the derivatives of the operators in the forces
+            const auto add_column = [&](const IndexType Column, const NodeVariation& rVariation) {
+                CalculateNodeVariation(rData, state, rVariation, i, delta_traction, delta_constraint);
+                AddForces(i, Column, delta_traction, rD, rM, rLHS);
+                for (IndexType d = 0; d < MultiplierSize; ++d) rLHS(MultiplierIndex(i, d), Column) -= delta_constraint[d];
+            };
+            const auto delta_operators = [&](const auto& rDeltaDi, const auto& rDeltaMi) -> NodalVectorType {
+                return prod(row(rDeltaDi, i), rData.SlaveCoordinates) - prod(row(rDeltaMi, i), rData.MasterCoordinates);
+            };
+
+            // The displacements of the pair
+            NodeVariation variation;
+            for (IndexType i_dof = 0; i_dof < NumDofs; ++i_dof) {
+                const bool is_slave = i_dof < NumSlaveDofs;
+                const IndexType node = (is_slave ? i_dof : i_dof - NumSlaveDofs) / TDim;
+                const IndexType direction = i_dof % TDim;
+                const IndexType column = is_slave ? SlaveIndex(node, direction) : MasterIndex(node, direction);
+
+                noalias(variation.RelativePosition) = delta_operators(rDeltaD[i_dof], rDeltaM[i_dof]);
+                variation.RelativePosition[direction] += is_slave ? rD(i, node) : - rM(i, node);
+                if (is_slave && !rDeltaNormals.empty()) {
+                    noalias(variation.Normal) = row(rDeltaNormals[i_dof], i);
+                } else {
+                    noalias(variation.Normal) = zero_vector;
+                }
+                add_column(column, variation);
+                AddForces(i, column, traction, rDeltaD[i_dof], rDeltaM[i_dof], rLHS);
+            }
+
+            // The other displacements which modify the normal
+            for (IndexType i_dof = 0; i_dof < number_exterior_dofs; ++i_dof) {
+                const IndexType column = MatrixSize + i_dof;
+                noalias(variation.Normal) = row(rDeltaNormals[NumSlaveDofs + i_dof], i);
+                noalias(variation.RelativePosition) = zero_vector;
+                if (!rExteriorDeltaD.empty()) {
+                    noalias(variation.RelativePosition) = delta_operators(rExteriorDeltaD[i_dof], rExteriorDeltaM[i_dof]);
+                    AddForces(i, column, traction, rExteriorDeltaD[i_dof], rExteriorDeltaM[i_dof], rLHS);
+                }
+                add_column(column, variation);
+            }
+
+            // The multipliers
+            for (IndexType d = 0; d < MultiplierSize; ++d) {
+                variation = NodeVariation();
+                variation.Multiplier[d] = 1.0;
+                add_column(MultiplierIndex(i, d), variation);
+            }
+        }
+    }
+
+    ///@}
+private:
+    ///@name Private Operations
+    ///@{
+
+    static constexpr IndexType MasterIndex(const IndexType Node, const IndexType Direction)
+    {
+        return Node * TDim + Direction;
+    }
+
+    static constexpr IndexType SlaveIndex(const IndexType Node, const IndexType Direction)
+    {
+        return NumMasterDofs + Node * TDim + Direction;
+    }
+
+    static constexpr IndexType MultiplierIndex(const IndexType Node, const IndexType Component)
+    {
+        return NumDofs + Node * MultiplierSize + Component;
+    }
+
+    /// The multiplier of a node. With the penalty method it has one component which is not used
+    using ConstraintType = array_1d<double, (MultiplierSize > 0 ? MultiplierSize : 1)>;
+
+    /// The kinematics of a slave node
+    struct NodeState
+    {
+        NodalVectorType Normal;
+        NodalVectorType RelativePosition; /// D x1 - M x2
+        double Gap;                       /// The weighted gap
+        ConstraintType Multiplier;
+
+        NodeState(
+            const NodalData& rData,
+            const SlaveMatrixType& rD,
+            const MasterMatrixType& rM,
+            const IndexType Node
+            )
+        {
+            noalias(Normal) = row(rData.Normals, Node);
+            noalias(RelativePosition) = prod(row(rD, Node), rData.SlaveCoordinates) - prod(row(rM, Node), rData.MasterCoordinates);
+            noalias(Multiplier) = row(rData.Multipliers, Node);
+            Gap = - inner_prod(Normal, RelativePosition);
+        }
+    };
+
+    /// The variation of the kinematics of a slave node
+    struct NodeVariation
+    {
+        NodalVectorType Normal = ZeroVector(TDim);
+        NodalVectorType RelativePosition = ZeroVector(TDim);
+        ConstraintType Multiplier = ZeroVector(MultiplierSize > 0 ? MultiplierSize : 1);
+    };
+
+    /**
+     * @brief Computes the terms of the functional of a node: rTraction . (D w1 - M w2) + rConstraint . w_lambda
+     */
+    static void CalculateNode(
+        const NodalData& rData,
+        const NodeState& rState,
+        const IndexType Node,
+        NodalVectorType& rTraction,
+        ConstraintType& rConstraint
+        )
+    {
+        const double k = rData.ScaleFactor;
+        const double epsilon = rData.PenaltyParameter[Node];
+        const NodalVectorType& r_normal = rState.Normal;
+
+        if (!rData.IsActive[Node]) {
+            noalias(rTraction) = ZeroVector(TDim);
+            noalias(rConstraint) = - k * k / epsilon * rState.Multiplier;
+            return;
+        }
+
+        noalias(rTraction) = epsilon * rState.Gap * r_normal;
+        if constexpr (TFormulation == FrictionalCase::FRICTIONLESS) {
+            noalias(rTraction) += k * rState.Multiplier[0] * r_normal;
+            rConstraint[0] = k * rState.Gap;
+        } else if constexpr (TFormulation == FrictionalCase::FRICTIONLESS_COMPONENTS) {
+            noalias(rTraction) += k * rState.Multiplier;
+            noalias(rConstraint) = k * rState.Gap * r_normal - k * k / epsilon * (rState.Multiplier - inner_prod(rState.Multiplier, r_normal) * r_normal);
+        }
+        rTraction *= rData.DynamicFactor[Node];
+    }
+
+    /**
+     * @brief Computes the variation of the terms of CalculateNode
+     */
+    static void CalculateNodeVariation(
+        const NodalData& rData,
+        const NodeState& rState,
+        const NodeVariation& rVariation,
+        const IndexType Node,
+        NodalVectorType& rDeltaTraction,
+        ConstraintType& rDeltaConstraint
+        )
+    {
+        const double k = rData.ScaleFactor;
+        const double epsilon = rData.PenaltyParameter[Node];
+        const NodalVectorType& r_normal = rState.Normal;
+        const NodalVectorType& r_delta_normal = rVariation.Normal;
+
+        if (!rData.IsActive[Node]) {
+            noalias(rDeltaTraction) = ZeroVector(TDim);
+            noalias(rDeltaConstraint) = - k * k / epsilon * rVariation.Multiplier;
+            return;
+        }
+
+        const double delta_gap = - inner_prod(r_delta_normal, rState.RelativePosition) - inner_prod(r_normal, rVariation.RelativePosition);
+        noalias(rDeltaTraction) = epsilon * (delta_gap * r_normal + rState.Gap * r_delta_normal);
+        if constexpr (TFormulation == FrictionalCase::FRICTIONLESS) {
+            noalias(rDeltaTraction) += k * (rVariation.Multiplier[0] * r_normal + rState.Multiplier[0] * r_delta_normal);
+            rDeltaConstraint[0] = k * delta_gap;
+        } else if constexpr (TFormulation == FrictionalCase::FRICTIONLESS_COMPONENTS) {
+            noalias(rDeltaTraction) += k * rVariation.Multiplier;
+            const double normal_multiplier = inner_prod(rState.Multiplier, r_normal);
+            const double delta_normal_multiplier = inner_prod(rVariation.Multiplier, r_normal) + inner_prod(rState.Multiplier, r_delta_normal);
+            noalias(rDeltaConstraint) = k * (delta_gap * r_normal + rState.Gap * r_delta_normal)
+                - k * k / epsilon * (rVariation.Multiplier - delta_normal_multiplier * r_normal - normal_multiplier * r_delta_normal);
+        }
+        rDeltaTraction *= rData.DynamicFactor[Node];
+    }
+
+    /// Adds to a column the forces given by a traction on a slave node, with the sign of the LHS
+    template<class TMatrixDType, class TMatrixMType>
+    static void AddForces(
+        const IndexType Node,
+        const IndexType Column,
+        const NodalVectorType& rTraction,
+        const TMatrixDType& rD,
+        const TMatrixMType& rM,
+        Matrix& rLHS
+        )
+    {
+        for (IndexType d = 0; d < TDim; ++d) {
+            for (IndexType j = 0; j < TNumNodes; ++j) rLHS(SlaveIndex(j, d), Column) -= rTraction[d] * rD(Node, j);
+            for (IndexType j = 0; j < TNumNodesMaster; ++j) rLHS(MasterIndex(j, d), Column) += rTraction[d] * rM(Node, j);
+        }
+    }
+
+    ///@}
+}; // Class MortarContactKernels
+
+///@}
+
+} // namespace Kratos

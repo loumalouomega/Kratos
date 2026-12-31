@@ -75,6 +75,7 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
             "zero_tolerance_factor"         : 1.0,
             "integration_order"             : 2,
             "consider_tessellation"         : false,
+            "consider_quadratic_geometry"   : false,
             "normal_check_proportion"       : 0.1,
             "clear_inactive_for_post"       : true,
             "slip_step_reset_frequency"     : 1,
@@ -135,7 +136,7 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
         base_process_settings = KM.Parameters("""{}""")
         base_process_settings.AddValue("search_model_part", self.contact_settings["contact_model_part"])
         base_process_settings.AddValue("search_property_ids", self.contact_settings["contact_property_ids"])
-        parameter_list = ["model_part_name", "assume_master_slave", "interval", "zero_tolerance_factor", "integration_order", "consider_tessellation", "normal_check_proportion", "search_parameters"]
+        parameter_list = ["model_part_name", "assume_master_slave", "interval", "zero_tolerance_factor", "integration_order", "consider_tessellation", "consider_quadratic_geometry", "normal_check_proportion", "search_parameters"]
         base_process_settings.CopyValuesFromExistingParameters(self.contact_settings, parameter_list)
 
         # Construct the base process.
@@ -144,6 +145,11 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
         # A check necessary for axisymmetric cases (the domain can not be 3D)
         if self.contact_settings["alternative_formulations"]["axisymmetric"].GetBool() and self.dimension == 3:
             raise NameError("3D and axisymmetric makes no sense")
+
+        # The formulations available for quadratic geometries
+        if self.contact_settings["consider_quadratic_geometry"].GetBool():
+            if self.contact_settings["contact_type"].GetString() not in ("Frictionless", "FrictionlessComponents") or self.contact_settings["alternative_formulations"]["axisymmetric"].GetBool():
+                raise Exception("\"consider_quadratic_geometry\" is only available for the \"Frictionless\" and \"FrictionlessComponents\" contact types, without axisymmetry")
 
         # Getting the normal variation flag
         self.normal_variation = super()._get_enum_flag(self.contact_settings, "normal_variation", self.__normal_computation)
@@ -319,6 +325,10 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
         self -- It signifies an instance of a class.
         """
 
+        # The conditions for quadratic geometries always have the same name, with or without the derivatives of the normal
+        if self.settings["consider_quadratic_geometry"].GetBool():
+            return "ALM" + self.contact_settings["contact_type"].GetString() + "MortarContact"
+
         # We define the condition name to be used
         if self.contact_settings["contact_type"].GetString() == "Frictionless":
             if self.normal_variation == CSMA.NormalDerivativesComputation.NODAL_ELEMENTAL_DERIVATIVES:
@@ -466,6 +476,10 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
 
         # We call to the base process
         super()._initialize_search_conditions()
+
+        # The derivatives of the averaged normals depend on the neighbour facets
+        if self.settings["consider_quadratic_geometry"].GetBool() and self.normal_variation in (CSMA.NormalDerivativesComputation.ELEMENTAL_DERIVATIVES, CSMA.NormalDerivativesComputation.NODAL_ELEMENTAL_DERIVATIVES):
+            KM.FindGlobalNodalConditionNeighboursProcess(self._get_process_model_part()).Execute()
 
         # Assign the friction friction_coefficients
         if self.is_frictional:

@@ -15,6 +15,7 @@ This folder contains every `Condition` of the application. All of them couple a 
 | `PenaltyMethodFrictionlessMortarContactCondition` | `penalty_frictionless_mortar_contact_condition.h/.cpp` | `…FRICTIONLESS_PENALTY…` | none | $d(n_s + n_m)$ | yes |
 | `PenaltyMethodFrictionalMortarContactCondition` | `penalty_frictional_mortar_contact_condition.h/.cpp` | `…FRICTIONAL_PENALTY…` | none | $d(n_s + n_m)$ | yes |
 | `…Axisym…` variants of the four ALM/penalty families (2D only) | `*_axisym_condition.h/.cpp` | the corresponding family with `TDim = 2` | as the family | as the family | inherit the generated code, add the coefficient $2\pi r / t$ |
+| `QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulation>` | `quadratic_mortar_contact_condition.h/.cpp` | `PairedCondition` | as the family of `TFormulation` | as the family, plus the displacements of the neighbour facets | no (loops of `../custom_utilities/mortar_contact_kernels.h`, tested against the generated code) |
 | `MeshTyingMortarCondition<TDim, TNumNodes, TNumNodesMaster>` | `mesh_tying_mortar_condition.h/.cpp` | `PairedCondition` | `SCALAR_LAGRANGE_MULTIPLIER` or `VECTOR_LAGRANGE_MULTIPLIER` (per `TYING_VARIABLE`) | $c(n_s + n_m) + c\,n_s$ ($c$ tied components) | no (hand-written, operators cached) |
 | `MPCMortarContactCondition<TDim, TNumNodes, TNumNodesMaster>` | `mpc_mortar_contact_condition.h/.cpp` | `PairedCondition` | none (writes a `ContactMasterSlaveConstraint`) | $d(n_s + n_m)$ (zero LHS/RHS) | no |
 
@@ -34,6 +35,8 @@ with `<geometry>` one of `2D2N` (line–line), `3D3N` (triangle–triangle), `3D
 
 `MeshTyingMortarCondition` is also registered for the quadratic pairs `2D3N`, `2D3N2N`, `3D6N`, `3D6N3N`, `3D8N`, `3D8N4N`, `3D9N` and `3D9N4N` (first the slave). They are used only with `consider_quadratic_geometry`.
 
+The same pairs are registered for the contact conditions `ALMFrictionlessMortarContactCondition`, `ALMFrictionlessComponentsMortarContactCondition` and `PenaltyFrictionlessMortarContactCondition`, all of them `QuadraticMortarContactCondition`. There are no `NV` names: the derivatives of the normals are considered or not depending on `CONSIDER_NORMAL_VARIATION`.
+
 ## Quadratic mesh tying
 
 - The integration is done on the initial configuration, always with order 5 (`INTEGRATION_ORDER_CONTACT` is ignored), with `MortarLineIntegrationUtility` and `MortarSurfaceIntegrationUtility` of the core.
@@ -42,6 +45,14 @@ with `<geometry>` one of `2D2N` (line–line), `3D3N` (triangle–triangle), `3D
 - The slave facets with an overlap too small to compute the dual shape functions are deactivated, with a warning.
 - With the basis transformation the multipliers only reproduce constant tractions exactly. So with `3D6N` and `3D8N` slaves the expected order of convergence is $h^{3/2}$ in the energy norm (Popp's thesis, section 3.3), instead of the $h^2$ of the elements, and that is what the tests on regular meshes show. `2D3N` and `3D9N` slaves reproduce linear tractions and keep the order $h^2$ ($h^3$ in the displacements).
 - The perimeter of the slave interface is tied too. If a Dirichlet condition is imposed there the multipliers are redundant, and the loads applied on these nodes are transferred by the multipliers.
+
+## Quadratic contact
+
+- The functionals are the ones of the linear geometries, but the local systems are computed with loops instead of generated code. `test_quadratic_mortar_contact_condition.cpp` compares both on the linear geometries, and the tangent with central differences on the quadratic ones.
+- The integration is done on the current configuration, always with order 5 (`INTEGRATION_ORDER_CONTACT` is ignored), with consistent linearization.
+- The dual shape functions are defined on the overlap of each pair, as in the linear geometries. The basis transformation has $\alpha = 3/8$ for `3D6N` and `3D8N` slaves and $\alpha = 1/4$ for `2D3N` ones, so the weighted gaps have the right sign also on partially covered facets. `3D9N` slaves are not transformed, and their weights can be negative there.
+- The pairs whose overlap is too small to compute the dual shape functions do not contribute (`ISOLATED`). The threshold is a condition number of the mass matrix of the overlap of $10^{10}$, `MortarDualBasisUtility::DefaultConditionNumberLimit`. It is reached by strips with a width between 1 and 2 % of the facet, and by corners with a side of 2 % (`3D6N`), 8 % (`3D8N`) and 17 % (`3D9N`).
+- With `elemental_derivatives` or `nodal_elemental_derivatives` the tangent is exact. The nodal normals are averaged between the facets of each node, so the condition includes the displacements of the nodes of the neighbour facets (`NEIGHBOUR_CONDITIONS`), after its own DoFs.
 
 ## What a contact condition does
 
