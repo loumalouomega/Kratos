@@ -27,6 +27,7 @@
 #include "integration/line_gauss_legendre_integration_points.h"
 #include "testing/testing.h"
 #include "utilities/exact_mortar_segmentation_utility.h"
+#include "utilities/mortar_dual_basis_utility.h"
 #include "utilities/mortar_line_integration_utility.h"
 
 namespace Kratos::Testing
@@ -61,12 +62,13 @@ bool ComputePair(
     const typename TUtility::SlaveNodalType& rSlave,
     const typename TUtility::MasterNodalType& rMaster,
     typename TUtility::DualData& rDual,
-    typename TUtility::OperatorData& rOperators
+    typename TUtility::OperatorData& rOperators,
+    const double Alpha = 0.0
     )
 {
     typename TUtility::NormalData normals;
     TUtility::CalculateElementNormals(rSlave, normals);
-    return TUtility::CalculatePairOperators(rSlave, normals, rMaster, rDual, rOperators);
+    return TUtility::CalculatePairOperators(rSlave, normals, rMaster, rDual, rOperators, TUtility::DefaultConditionNumberLimit, Alpha);
 }
 
 template<class TMatrix1, class TMatrix2>
@@ -92,12 +94,13 @@ template<class TUtility>
 void CheckDerivatives(
     const typename TUtility::SlaveNodalType& rSlave,
     const typename TUtility::MasterNodalType& rMaster,
-    const double Size
+    const double Size,
+    const double Alpha = 0.0
     )
 {
     typename TUtility::DualData dual;
     typename TUtility::OperatorData operators;
-    KRATOS_EXPECT_TRUE(ComputePair<TUtility>(rSlave, rMaster, dual, operators));
+    KRATOS_EXPECT_TRUE(ComputePair<TUtility>(rSlave, rMaster, dual, operators, Alpha));
 
     const double step = 1.0e-7 * Size;
     const std::size_t num_slave_dofs = TUtility::NumSlaveDofs;
@@ -116,7 +119,7 @@ void CheckDerivatives(
             } else {
                 master((i_dof - num_slave_dofs) / 2, i_dof % 2) += delta;
             }
-            KRATOS_EXPECT_TRUE(ComputePair<TUtility>(slave, master, perturbed_dual[side], perturbed_operators[side]));
+            KRATOS_EXPECT_TRUE(ComputePair<TUtility>(slave, master, perturbed_dual[side], perturbed_operators[side], Alpha));
         }
         const Matrix delta_a = (perturbed_dual[0].Ae - perturbed_dual[1].Ae) / (2.0 * step);
         const Matrix delta_d = (perturbed_operators[0].D - perturbed_operators[1].D) / (2.0 * step);
@@ -140,19 +143,20 @@ void CheckDerivatives(
 template<class TUtility>
 void CheckOperatorProperties(
     const typename TUtility::SlaveNodalType& rSlave,
-    const typename TUtility::MasterNodalType& rMaster
+    const typename TUtility::MasterNodalType& rMaster,
+    const double Alpha = 0.0
     )
 {
     typename TUtility::DualData dual;
     typename TUtility::OperatorData operators;
-    KRATOS_EXPECT_TRUE(ComputePair<TUtility>(rSlave, rMaster, dual, operators));
+    KRATOS_EXPECT_TRUE(ComputePair<TUtility>(rSlave, rMaster, dual, operators, Alpha));
 
     double length = 0.0;
     for (std::size_t i = 0; i < dual.De.size1(); ++i) {
-        length += dual.De(i, i);
+        for (std::size_t j = 0; j < dual.De.size2(); ++j) length += dual.De(i, j);
     }
 
-    // Biorthogonality: D is diagonal, and equal to De
+    // Biorthogonality: D is equal to De, which is diagonal without basis transformation
     KRATOS_EXPECT_LT(MaxDifference(operators.D, dual.De), 1.0e-12 * length);
 
     // Partition of unity: the columns of Ae add up to one
@@ -194,6 +198,34 @@ KRATOS_TEST_CASE_IN_SUITE(MortarLineIntegrationReferenceLine3, KratosCoreFastSui
     reference(1, 0) =  0.5; reference(1, 1) =  1.5; reference(1, 2) = -0.25;
     reference(2, 0) = -1.0; reference(2, 1) = -1.0; reference(2, 2) =  1.5;
     KRATOS_EXPECT_MATRIX_NEAR(dual.Ae, reference, 1.0e-12);
+}
+
+/// Basis transformation of the line3 for contact, on curved and partially covered elements
+KRATOS_TEST_CASE_IN_SUITE(MortarLineIntegrationContactBasisTransformation, KratosCoreFastSuite)
+{
+    constexpr double alpha = MortarDualBasisUtility<3>::ContactAlpha;
+    const auto slave = CreateLine<3>(0.0, 0.0, 1.0, 0.1, 0.03, 0.08);
+    for (const double start : {-0.2, 0.55}) {
+        const auto master_3 = CreateLine<3>(1.4, 0.15, start, 0.05, 0.02, 0.05);
+        CheckOperatorProperties<Utility33>(slave, master_3, alpha);
+        CheckDerivatives<Utility33>(slave, master_3, 1.0, alpha);
+
+        const auto master_2 = CreateLine<2>(1.4, 0.15, start, 0.05);
+        CheckOperatorProperties<Utility32>(slave, master_2, alpha);
+        CheckDerivatives<Utility32>(slave, master_2, 1.0, alpha);
+    }
+
+    // The integrals of the transformed shape functions are the sums of the rows of De. Only half of the element is covered
+    const auto minimum_integral = [](const double Alpha) {
+        Utility33::DualData dual;
+        Utility33::OperatorData operators;
+        KRATOS_EXPECT_TRUE(ComputePair<Utility33>(CreateLine<3>(-1.0, 0.0, 1.0, 0.0), CreateLine<3>(2.0, 0.0, 0.0, 0.0), dual, operators, Alpha));
+        double minimum = 1.0;
+        for (std::size_t i = 0; i < 3; ++i) minimum = std::min(minimum, dual.De(i, 0) + dual.De(i, 1) + dual.De(i, 2));
+        return minimum;
+    };
+    KRATOS_EXPECT_NEAR(minimum_integral(0.0), -1.0 / 12.0, 1.0e-14);
+    KRATOS_EXPECT_NEAR(minimum_integral(alpha), 1.0 / 12.0, 1.0e-14);
 }
 
 KRATOS_TEST_CASE_IN_SUITE(MortarLineIntegrationNormals, KratosCoreFastSuite)

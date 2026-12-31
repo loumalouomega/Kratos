@@ -187,13 +187,15 @@ public:
 
     /**
      * @brief Computes Ae = De Me^-1, eq. (4.60), and its derivative, eq. (4.58)
-     * @param rDualData The dual data, with De and Me already integrated
+     * @param rDualData The dual data, with De and Me already integrated. De and its derivative include the transformation afterwards
      * @param ConditionNumberLimit The limit for the condition number of Me
+     * @param Alpha The parameter of the basis transformation of the line3, see MortarDualBasisUtility
      * @return False if Me is too badly conditioned. Ae is then not modified, and the caller must discard the contribution
      */
     static bool CalculateAe(
         DualData& rDualData,
-        const double ConditionNumberLimit = DefaultConditionNumberLimit
+        const double ConditionNumberLimit = DefaultConditionNumberLimit,
+        const double Alpha = 0.0
         );
 
     /**
@@ -209,6 +211,8 @@ public:
      * @brief Computes D, M and derivatives of a pair, with Ae defined on the pair and five integration points
      * @param rOperatorData The resulting operators
      * @param rDualData The resulting dual data
+     * @param ConditionNumberLimit The limit for the condition number of Me
+     * @param Alpha The parameter of the basis transformation of the line3, see MortarDualBasisUtility
      * @return True if the pair contributes
      */
     static bool CalculatePairOperators(
@@ -217,7 +221,8 @@ public:
         const MasterNodalType& rMasterCoordinates,
         DualData& rDualData,
         OperatorData& rOperatorData,
-        const double ConditionNumberLimit = DefaultConditionNumberLimit
+        const double ConditionNumberLimit = DefaultConditionNumberLimit,
+        const double Alpha = 0.0
         );
 
     ///@}

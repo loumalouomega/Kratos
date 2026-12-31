@@ -1,0 +1,130 @@
+//    |  /           |
+//    ' /   __| _` | __|  _ \   __|
+//    . \  |   (   | |   (   |\__ `
+//   _|\_\_|  \__,_|\__|\___/ ____/
+//                   Multi-Physics
+//
+//  License:         BSD License
+//                   Kratos default license: kratos/license.txt
+//
+//  Main authors:    Vicente Mataix Ferrandiz
+//
+
+#pragma once
+
+// System includes
+#include <cstddef>
+
+// External includes
+
+// Project includes
+#include "containers/array_1d.h"
+#include "includes/define.h"
+#include "includes/ublas_interface.h"
+
+namespace Kratos
+{
+///@name Kratos Classes
+///@{
+
+/**
+ * @class MortarDualBasisUtility
+ * @ingroup KratosCore
+ * @brief Dual Lagrange multiplier basis of quadratic slave geometries, with the basis transformation of the shape functions
+ * @details The integrals of some shape functions of the tri6 and quad8 are zero or negative, so dual shape functions cannot be
+ * derived from them. Following A. Popp, "Mortar Methods for Computational Contact Mechanics and General Interface Problems",
+ * PhD thesis, TU Muenchen, 2012, eqs. (3.70)-(3.76), they are derived from the transformed shape functions instead:
+ *   N~_c = N_c + Alpha * sum(N_e), with e the adjacent edge nodes, on the corner nodes
+ *   N~_e = (1 - 2 Alpha) N_e on the edge nodes
+ * The dual shape functions, written with the original shape functions, are Phi = Ae * N, with Ae = De * Me^-1.
+ * De is the integral of the products of Phi and N, eq. (3.76). It is only diagonal without transformation (Alpha = 0).
+ * @tparam TNumNodes The number of nodes of the slave geometry: 2 (line2), 3 (line3), 6 (tri6), 8 (quad8) or 9 (quad9)
+ */
+template<std::size_t TNumNodes>
+class KRATOS_API(KRATOS_CORE) MortarDualBasisUtility
+{
+public:
+    ///@name Type Definitions
+    ///@{
+
+    /// The index type
+    using IndexType = std::size_t;
+
+    /// Nodal scalars
+    using VectorType = array_1d<double, TNumNodes>;
+
+    /// Nodal matrices
+    using MatrixType = BoundedMatrix<double, TNumNodes, TNumNodes>;
+
+    /// Parameter for mesh tying, Popp (2012), p. 75. All the integrals are positive on fully integrated elements, except on strongly
+    /// distorted quad8: random displacements of the nodes by 15% of the side are enough to find a negative one.
+    /// The line3 and the quad9 do not need the transformation, eq. (3.69) and p. 74
+    static constexpr double MeshTyingAlpha = (TNumNodes == 6 || TNumNodes == 8) ? 1.0 / 5.0 : 0.0;
+
+    /// Parameter for contact, where the elements can be partially integrated: N~ >= 0 in any point. These are the smallest values
+    /// for the line3 and the quad8. The tri6 only needs 1/4, but meshes with both tri6 and quad8 require a common value
+    /// The quad9 is not transformed, so its integrals can be negative on partially integrated elements
+    static constexpr double ContactAlpha = TNumNodes == 3 ? 1.0 / 4.0 : ((TNumNodes == 6 || TNumNodes == 8) ? 3.0 / 8.0 : 0.0);
+
+    /// Default limit for the (Frobenius) condition number of Me. On straight elements it is reached when the integrated part is
+    /// a square on a corner with side 1.8% (tri6), 8% (quad8) or 17% (quad9) of the element side, or a strip along an edge with
+    /// width 1% (tri6), 1.6% (quad8) or 1.9% (quad9)
+    static constexpr double DefaultConditionNumberLimit = 1.0e10;
+
+    ///@}
+    ///@name Life Cycle
+    ///@{
+
+    MortarDualBasisUtility() = delete;
+
+    ///@}
+    ///@name Operations
+    ///@{
+
+    /**
+     * @brief Computes De, the integral of the products of dual and original shape functions, eq. (3.76)
+     * @details De is linear in the integrals, so the same method gives the derivative of De from the derivatives of the integrals
+     * @param rShapeFunctionIntegrals The integrals of the original shape functions
+     * @param Alpha The parameter of the transformation, smaller than 1/2. It must be zero for the line2 and the quad9
+     * @param rDe The resulting matrix
+     */
+    static void CalculateDe(
+        const VectorType& rShapeFunctionIntegrals,
+        const double Alpha,
+        MatrixType& rDe
+        );
+
+    /**
+     * @brief Computes Ae = De Me^-1
+     * @param rDe The matrix De
+     * @param rMe The integral of the products of the original shape functions
+     * @param rAe The coefficients of the dual shape functions
+     * @param rInverseMe The inverse of Me, needed for the derivatives
+     * @param ConditionNumberLimit The limit for the condition number of Me
+     * @return False if Me is too badly conditioned. The caller must then discard the contribution
+     */
+    static bool CalculateAe(
+        const MatrixType& rDe,
+        const MatrixType& rMe,
+        MatrixType& rAe,
+        MatrixType& rInverseMe,
+        const double ConditionNumberLimit = DefaultConditionNumberLimit
+        );
+
+    /**
+     * @brief Computes the derivative of Ae, eq. (4.58)
+     */
+    static void CalculateDeltaAe(
+        const MatrixType& rDeltaDe,
+        const MatrixType& rDeltaMe,
+        const MatrixType& rAe,
+        const MatrixType& rInverseMe,
+        MatrixType& rDeltaAe
+        );
+
+    ///@}
+}; // Class MortarDualBasisUtility
+
+///@}
+
+} // namespace Kratos

@@ -17,7 +17,7 @@
 
 // Project includes
 #include "integration/line_gauss_legendre_integration_points.h"
-#include "utilities/math_utils.h"
+#include "utilities/mortar_dual_basis_utility.h"
 #include "utilities/mortar_line_integration_utility.h"
 
 namespace Kratos
@@ -381,33 +381,29 @@ void MortarLineIntegrationUtility<TNumNodes, TNumNodesMaster>::AddDualContributi
 template<std::size_t TNumNodes, std::size_t TNumNodesMaster>
 bool MortarLineIntegrationUtility<TNumNodes, TNumNodesMaster>::CalculateAe(
     DualData& rDualData,
-    const double ConditionNumberLimit
+    const double ConditionNumberLimit,
+    const double Alpha
     )
 {
-    const double norm = norm_frobenius(rDualData.Me);
-    if (!(norm > 0.0)) {
+    using DualBasisUtility = MortarDualBasisUtility<TNumNodes>;
+
+    // The integrals of the shape functions are on the diagonal of De
+    const auto transform = [Alpha](SlaveMatrixType& rMatrix) {
+        array_1d<double, TNumNodes> integrals;
+        for (IndexType i = 0; i < TNumNodes; ++i) {
+            integrals[i] = rMatrix(i, i);
+        }
+        DualBasisUtility::CalculateDe(integrals, Alpha, rMatrix);
+    };
+
+    transform(rDualData.De);
+    SlaveMatrixType inverse_mass;
+    if (!DualBasisUtility::CalculateAe(rDualData.De, rDualData.Me, rDualData.Ae, inverse_mass, ConditionNumberLimit)) {
         return false;
     }
-
-    // The determinant is not used to detect bad conditioning, as it depends on the size of the matrix
-    const SlaveMatrixType normalized_mass = rDualData.Me / norm;
-    SlaveMatrixType inverse;
-    double determinant;
-    if constexpr (TNumNodes == 2) {
-        MathUtils<double>::InvertMatrix2(normalized_mass, inverse, determinant);
-    } else {
-        MathUtils<double>::InvertMatrix3(normalized_mass, inverse, determinant);
-    }
-    const double condition_number = norm_frobenius(inverse); // The norm of the normalized matrix is one
-    if (!(condition_number < ConditionNumberLimit)) {
-        return false;
-    }
-    inverse /= norm;
-
-    noalias(rDualData.Ae) = prod(rDualData.De, inverse);
     for (IndexType i_dof = 0; i_dof < NumDofs; ++i_dof) {
-        const SlaveMatrixType aux = rDualData.DeltaDe[i_dof] - prod(rDualData.Ae, rDualData.DeltaMe[i_dof]);
-        noalias(rDualData.DeltaAe[i_dof]) = prod(aux, inverse);
+        transform(rDualData.DeltaDe[i_dof]);
+        DualBasisUtility::CalculateDeltaAe(rDualData.DeltaDe[i_dof], rDualData.DeltaMe[i_dof], rDualData.Ae, inverse_mass, rDualData.DeltaAe[i_dof]);
     }
     return true;
 }
@@ -456,7 +452,8 @@ bool MortarLineIntegrationUtility<TNumNodes, TNumNodesMaster>::CalculatePairOper
     const MasterNodalType& rMasterCoordinates,
     DualData& rDualData,
     OperatorData& rOperatorData,
-    const double ConditionNumberLimit
+    const double ConditionNumberLimit,
+    const double Alpha
     )
 {
     rDualData = DualData();
@@ -475,7 +472,7 @@ bool MortarLineIntegrationUtility<TNumNodes, TNumNodesMaster>::CalculatePairOper
         }
         AddDualContribution(points[i], rDualData);
     }
-    if (!CalculateAe(rDualData, ConditionNumberLimit)) {
+    if (!CalculateAe(rDualData, ConditionNumberLimit, Alpha)) {
         return false;
     }
     for (const auto& r_point : points) {
