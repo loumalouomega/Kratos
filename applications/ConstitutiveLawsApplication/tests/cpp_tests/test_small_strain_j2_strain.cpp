@@ -136,6 +136,42 @@ Response CalculateResponse(
     return response;
 }
 
+double CalculateStrainEnergy(const std::string& rLawName, const double YieldStress)
+{
+    auto p_law = KratosComponents<ConstitutiveLaw>::Get(rLawName).Clone();
+
+    Properties properties(1);
+    properties.SetValue(YOUNG_MODULUS, YoungModulus);
+    properties.SetValue(POISSON_RATIO, PoissonRatio);
+    properties.SetValue(YIELD_STRESS, YieldStress);
+    properties.SetValue(ISOTROPIC_HARDENING_MODULUS, 1000.0);
+    properties.SetValue(EXPONENTIAL_SATURATION_YIELD_STRESS, YieldStress);
+    properties.SetValue(HARDENING_EXPONENT, 0.0);
+
+    const ProcessInfo process_info;
+    const auto p_geometry = CreateGeometry(3);
+    const Vector shape_functions = ScalarVector(4, 0.25);
+    p_law->InitializeMaterial(properties, *p_geometry, shape_functions);
+
+    const Matrix F = CreateDeformationGradient(3);
+    Vector strain = CalculateStrain(F, 6);
+    Vector stress = ZeroVector(6);
+    Matrix tangent = ZeroMatrix(6, 6);
+
+    ConstitutiveLaw::Parameters parameters(*p_geometry, properties, process_info);
+    parameters.GetOptions().Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, true);
+    parameters.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+    parameters.SetShapeFunctionsValues(shape_functions);
+    parameters.SetDeformationGradientF(F);
+    parameters.SetStrainVector(strain);
+    parameters.SetStressVector(stress);
+    parameters.SetConstitutiveMatrix(tangent);
+    p_law->FinalizeMaterialResponsePK2(parameters);
+
+    double strain_energy = 0.0;
+    return p_law->CalculateValue(parameters, STRAIN_ENERGY, strain_energy);
+}
+
 void CheckStrainFromDeformationGradient(const std::string& rLawName)
 {
     const double shear_modulus = YoungModulus / (2.0 * (1.0 + PoissonRatio));
@@ -198,6 +234,19 @@ KRATOS_TEST_CASE_IN_SUITE(SmallStrainJ2PlasticityPlaneStrain2DRejectsAxisymmetri
 KRATOS_TEST_CASE_IN_SUITE(PlasticityIsotropicKinematicJ2StrainFromDeformationGradient, KratosConstitutiveLawsFastSuite)
 {
     J2StrainTestUtilities::CheckStrainFromDeformationGradient("PlasticityIsotropicKinematicJ2Law");
+}
+
+// With linear isotropic hardening both laws are the same
+KRATOS_TEST_CASE_IN_SUITE(PlasticityIsotropicKinematicJ2StrainEnergy, KratosConstitutiveLawsFastSuite)
+{
+    for (const double yield_stress : {1.0e9, 250.0}) { // Elastic and plastic
+        std::vector<double> energies;
+        for (const std::string law_name : {"SmallStrainJ2Plasticity3DLaw", "PlasticityIsotropicKinematicJ2Law"}) {
+            energies.push_back(J2StrainTestUtilities::CalculateStrainEnergy(law_name, yield_stress));
+        }
+        KRATOS_EXPECT_GT(energies[0], 0.1);
+        KRATOS_EXPECT_RELATIVE_NEAR(energies[1], energies[0], 1.0e-10);
+    }
 }
 
 KRATOS_TEST_CASE_IN_SUITE(SmallStrainJ2Plasticity3DInitialStrain, KratosConstitutiveLawsFastSuite)

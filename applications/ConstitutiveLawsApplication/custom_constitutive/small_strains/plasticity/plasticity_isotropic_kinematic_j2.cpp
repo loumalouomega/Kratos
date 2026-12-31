@@ -324,6 +324,14 @@ double& PlasticityIsotropicKinematicJ2::CalculateValue(
 {
     if(rThisVariable == EQUIVALENT_PLASTIC_STRAIN){
         rValue = mEquivalentPlasticStrain;
+    } else if (rThisVariable == STRAIN_ENERGY) {
+        // Elastic energy plus the energy of the linear isotropic hardening
+        const Properties& r_material_properties = rParameterValues.GetMaterialProperties();
+        MatrixType elastic_tensor(VoigtSize, VoigtSize);
+        CalculateElasticMatrix6(r_material_properties, elastic_tensor);
+        const BoundedArrayType elastic_strain = rParameterValues.GetStrainVector() - mPlasticStrain;
+        rValue = 0.5 * inner_prod(elastic_strain, prod(elastic_tensor, elastic_strain))
+               + 0.5 * r_material_properties[ISOTROPIC_HARDENING_MODULUS] * std::pow(mEquivalentPlasticStrain, 2);
     }
     return(rValue);
 }
