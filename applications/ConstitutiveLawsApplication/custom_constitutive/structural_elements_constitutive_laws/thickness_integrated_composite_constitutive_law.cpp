@@ -363,6 +363,10 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeShearReductionFactor
 
     double Gyz = 0.0;
     double Gxz = 0.0;
+    double G_coupling = 0.0;
+
+    // Shear moduli of each layer in the axes of the shell
+    Vector layer_Gyz(number_of_laws), layer_Gxz(number_of_laws);
 
     // Rotation and strain-rotation matrices
     BoundedMatrix<double, 2, 2> T;
@@ -378,9 +382,6 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeShearReductionFactor
 
     // We perform the integration through the thickness
     for (IndexType i_layer = 0; i_layer < number_of_laws; ++i_layer) {
-
-        double Q_bottom_1 = 0.0;
-        double Q_bottom_2 = 0.0;
 
         const double half_thickness = 0.5 * mThicknesses[i_layer];
 
@@ -436,19 +437,37 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeShearReductionFactor
         generalized_constitutive_matrix(4, 2) = generalized_constitutive_matrix(2, 4);
         generalized_constitutive_matrix(5, 2) = generalized_constitutive_matrix(2, 5);
 
+        RotateShearModuliToShellAxes(T, Gyz, Gxz, G_coupling);
+        layer_Gyz[i_layer] = Gyz;
+        layer_Gxz[i_layer] = Gxz;
         generalized_constitutive_matrix(6, 6) += weight * Gyz;
         generalized_constitutive_matrix(7, 7) += weight * Gxz;
 
-        // Let's compute the shear reduction factor required integrals
         Dp1[i_layer] = constitutive_matrix(0, 0);
         Dp2[i_layer] = constitutive_matrix(1, 1);
+    } // for each layer
+
+    // The neutral axes for the bending in x and y, and the bending stiffnesses with respect to them
+    const double z_neutral_1 = generalized_constitutive_matrix(0, 3) / generalized_constitutive_matrix(0, 0);
+    const double z_neutral_2 = generalized_constitutive_matrix(1, 4) / generalized_constitutive_matrix(1, 1);
+    const double bending_stiffness_1 = generalized_constitutive_matrix(3, 3) - z_neutral_1 * generalized_constitutive_matrix(0, 3);
+    const double bending_stiffness_2 = generalized_constitutive_matrix(4, 4) - z_neutral_2 * generalized_constitutive_matrix(1, 4);
+
+    // Let's compute the shear reduction factor required integrals
+    for (IndexType i_layer = 0; i_layer < number_of_laws; ++i_layer) {
+
+        double Q_bottom_1 = 0.0;
+        double Q_bottom_2 = 0.0;
+
+        const double half_thickness = 0.5 * mThicknesses[i_layer];
+        const double z_inf_layer = mZCoordinates[i_layer] - half_thickness;
 
         for (IndexType i = 0; i < i_layer; ++i) { // We integrate the contribution of the layers below the current one
             const double z_inf_i = mZCoordinates[i] - 0.5 * mThicknesses[i];
             const double z_sup_i = mZCoordinates[i] + 0.5 * mThicknesses[i];
             const double factor = 0.5 * (std::pow(z_sup_i, 2) - std::pow(z_inf_i, 2));
-            Q_bottom_1 += factor * Dp1[i]; // x
-            Q_bottom_2 += factor * Dp2[i]; // y
+            Q_bottom_1 += (factor - z_neutral_1 * mThicknesses[i]) * Dp1[i]; // x
+            Q_bottom_2 += (factor - z_neutral_2 * mThicknesses[i]) * Dp2[i]; // y
         }
 
         double layer_int_11 = 0.0;
@@ -457,11 +476,11 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeShearReductionFactor
         for (IndexType gauss_ip = 0; gauss_ip < gauss_w.size(); ++gauss_ip) {
             const double z_gauss = mZCoordinates[i_layer] + half_thickness * gauss_xi[gauss_ip];
             const double aux_inner_factor = 0.5 * (z_gauss * z_gauss - z_inf_layer * z_inf_layer);
-            const double Qz1 = Q_bottom_1 + constitutive_matrix(0, 0) * aux_inner_factor;
-            const double Qz2 = Q_bottom_2 + constitutive_matrix(1, 1) * aux_inner_factor;
+            const double Qz1 = Q_bottom_1 + Dp1[i_layer] * (aux_inner_factor - z_neutral_1 * (z_gauss - z_inf_layer));
+            const double Qz2 = Q_bottom_2 + Dp2[i_layer] * (aux_inner_factor - z_neutral_2 * (z_gauss - z_inf_layer));
 
-            layer_int_11 += (Qz1 * Qz1 / Gxz) * gauss_w[gauss_ip];
-            layer_int_22 += (Qz2 * Qz2 / Gyz) * gauss_w[gauss_ip];
+            layer_int_11 += (Qz1 * Qz1 / layer_Gxz[i_layer]) * gauss_w[gauss_ip];
+            layer_int_22 += (Qz2 * Qz2 / layer_Gyz[i_layer]) * gauss_w[gauss_ip];
         }
 
         thickness_integral_11 += layer_int_11 * half_thickness;
@@ -470,8 +489,8 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeShearReductionFactor
     } // for each layer
 
      // We calculate the shear reduction factors
-    mShearReductionFactors[0] = std::pow(generalized_constitutive_matrix(4, 4), 2) / (thickness_integral_22 * generalized_constitutive_matrix(6, 6)); // YZ shear
-    mShearReductionFactors[1] = std::pow(generalized_constitutive_matrix(3, 3), 2) / (thickness_integral_11 * generalized_constitutive_matrix(7, 7)); // XZ shear
+    mShearReductionFactors[0] = std::pow(bending_stiffness_2, 2) / (thickness_integral_22 * generalized_constitutive_matrix(6, 6)); // YZ shear
+    mShearReductionFactors[1] = std::pow(bending_stiffness_1, 2) / (thickness_integral_11 * generalized_constitutive_matrix(7, 7)); // XZ shear
 }
 /***********************************************************************************/
 /***********************************************************************************/
@@ -510,6 +529,24 @@ void ThicknessIntegratedCompositeConstitutiveLaw::CalculateShearModulus(
         Gxz = Gyz;
     }
     KRATOS_CATCH("CalculateShearModulus")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void ThicknessIntegratedCompositeConstitutiveLaw::RotateShearModuliToShellAxes(
+    const BoundedMatrix<double, 2, 2>& rT,
+    double& rGyz,
+    double& rGxz,
+    double& rGCoupling)
+{
+    const double c = rT(0, 0);
+    const double s = rT(0, 1);
+    const double Gyz = rGyz;
+    const double Gxz = rGxz;
+    rGyz = c * c * Gyz + s * s * Gxz;
+    rGxz = c * c * Gxz + s * s * Gyz;
+    rGCoupling = c * s * (Gxz - Gyz);
 }
 
 /***********************************************************************************/
@@ -592,6 +629,8 @@ void ThicknessIntegratedCompositeConstitutiveLaw::CalculateMaterialResponseCauch
 
         double Gyz = 0.0;
         double Gxz = 0.0;
+        double G_coupling = 0.0;
+        const double coupling_reduction_factor = std::sqrt(mShearReductionFactors[0] * mShearReductionFactors[1]);
 
         const auto it_prop_begin = r_material_properties.GetSubProperties().begin();
 
@@ -626,6 +665,7 @@ void ThicknessIntegratedCompositeConstitutiveLaw::CalculateMaterialResponseCauch
             AdvancedConstitutiveLawUtilities<3>::CalculateRotationOperatorEuler1(Euler_angle, T);
             ConstitutiveLawUtilities<3>::CalculateRotationOperatorVoigt(T, Tvoigt);
             r_strain_vector = prod(Tvoigt, r_strain_vector);
+            RotateShearModuliToShellAxes(T, Gyz, Gxz, G_coupling);
 
             // In case the 2D Cls work in finite strain
             noalias(F) = AdvancedConstitutiveLawUtilities<3>::ComputeEquivalentSmallDeformationDeformationGradient(r_strain_vector);
@@ -649,8 +689,8 @@ void ThicknessIntegratedCompositeConstitutiveLaw::CalculateMaterialResponseCauch
                 generalized_stress_vector[5] += r_stress_vector[2] * aux_weight; // bending xy
                 
                 // Elastic behaviour in shear
-                generalized_stress_vector[6] += Gyz * (generalized_strain_vector[6]) * weight * stenberg_stabilization * mShearReductionFactors[0]; // shear YZ
-                generalized_stress_vector[7] += Gxz * (generalized_strain_vector[7]) * weight * stenberg_stabilization * mShearReductionFactors[1]; // shear XZ
+                generalized_stress_vector[6] += (Gyz * generalized_strain_vector[6] * mShearReductionFactors[0] + G_coupling * generalized_strain_vector[7] * coupling_reduction_factor) * weight * stenberg_stabilization; // shear YZ
+                generalized_stress_vector[7] += (Gxz * generalized_strain_vector[7] * mShearReductionFactors[1] + G_coupling * generalized_strain_vector[6] * coupling_reduction_factor) * weight * stenberg_stabilization; // shear XZ
             }
 
             if (flag_compute_constitutive_tensor) {
@@ -679,6 +719,8 @@ void ThicknessIntegratedCompositeConstitutiveLaw::CalculateMaterialResponseCauch
     
                 generalized_constitutive_matrix(6, 6) += weight * Gyz * stenberg_stabilization * mShearReductionFactors[0];
                 generalized_constitutive_matrix(7, 7) += weight * Gxz * stenberg_stabilization * mShearReductionFactors[1];
+                generalized_constitutive_matrix(6, 7) += weight * G_coupling * stenberg_stabilization * coupling_reduction_factor;
+                generalized_constitutive_matrix(7, 6) += weight * G_coupling * stenberg_stabilization * coupling_reduction_factor;
             }
         } // layer loop
 

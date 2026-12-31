@@ -492,6 +492,19 @@ public:
     void CalculateShearModulus(double &Gyz, double &Gxz, Parameters &rValues);
 
     /**
+     * @brief This rotates the transverse shear moduli from the axes of a layer to the ones of the shell
+     * @param rT The rotation matrix from the axes of the shell to the ones of the layer
+     * @param rGyz The YZ shear modulus
+     * @param rGxz The XZ shear modulus
+     * @param rGCoupling The resulting coupling between both shear components
+     */
+    static void RotateShearModuliToShellAxes(
+        const BoundedMatrix<double, 2, 2>& rT,
+        double& rGyz,
+        double& rGxz,
+        double& rGCoupling);
+
+    /**
      * @brief Computes the material response in terms of 1st Piola-Kirchhoff stresses and constitutive tensor
      * @see Parameters
      */

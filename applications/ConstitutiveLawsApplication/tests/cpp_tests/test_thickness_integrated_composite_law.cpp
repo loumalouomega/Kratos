@@ -14,6 +14,7 @@
 // External includes
 
 // Project includes
+#include "geometries/quadrilateral_3d_4.h"
 #include "includes/stream_serializer.h"
 
 // Application includes
@@ -23,6 +24,56 @@
 
 namespace Kratos::Testing
 {
+
+namespace
+{
+/// Generalized constitutive matrix and stresses of a section with isotropic layers in the plane (without Poisson effect), given their
+/// Young moduli. The transverse shear moduli YZ and XZ of the layers are 2.0 and 6.0
+Matrix CalculateSectionResponse(
+    const std::vector<double>& rZCoordinates,
+    const std::vector<double>& rAngles,
+    const std::vector<double>& rThicknesses,
+    const std::vector<double>& rYoungModuli,
+    Vector& rStrain,
+    Vector& rStress)
+{
+    auto p_node = [](const std::size_t Id, const double X, const double Y) { return Kratos::make_intrusive<Node>(Id, X, Y, 0.0); };
+    Quadrilateral3D4<Node> geometry(p_node(1, 0.0, 0.0), p_node(2, 1.0, 0.0), p_node(3, 1.0, 1.0), p_node(4, 0.0, 1.0));
+
+    Properties properties(0);
+    properties.SetValue(THICKNESS, 1.0);
+    Vector elastic_constants = ZeroVector(6);
+    for (std::size_t i = 0; i < rYoungModuli.size(); ++i) {
+        auto p_layer = Kratos::make_shared<Properties>(i + 1);
+        p_layer->SetValue(CONSTITUTIVE_LAW, KratosComponents<ConstitutiveLaw>::Get("LinearElasticPlaneStress2DLaw").Clone());
+        p_layer->SetValue(YOUNG_MODULUS, rYoungModuli[i]);
+        p_layer->SetValue(POISSON_RATIO, 0.0);
+        elastic_constants[0] = elastic_constants[1] = elastic_constants[2] = rYoungModuli[i];
+        p_layer->SetValue(ORTHOTROPIC_ELASTIC_CONSTANTS, elastic_constants);
+        p_layer->SetValue(SHEAR_MODULUS_YZ, 2.0);
+        p_layer->SetValue(SHEAR_MODULUS_XZ, 6.0);
+        properties.AddSubProperties(p_layer);
+    }
+
+    ThicknessIntegratedCompositeConstitutiveLaw law(rZCoordinates, rAngles, rThicknesses);
+    law.InitializeMaterial(properties, geometry, Vector(4));
+
+    ProcessInfo process_info;
+    ConstitutiveLaw::Parameters parameters(geometry, properties, process_info);
+    Matrix constitutive_matrix(8, 8);
+    parameters.SetStrainVector(rStrain);
+    parameters.SetStressVector(rStress);
+    parameters.SetConstitutiveMatrix(constitutive_matrix);
+    parameters.GetOptions().Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, true);
+    parameters.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+    parameters.GetOptions().Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, true);
+    law.CalculateMaterialResponseCauchy(parameters);
+    return constitutive_matrix;
+}
+
+// Stabilization of the transverse shear, t^2 / (t^2 + 0.1 * h^2), for the unit thickness and geometry used here
+constexpr double shear_stabilization = 1.0 / 1.1;
+}
 
 KRATOS_TEST_CASE_IN_SUITE(ThicknessIntegratedCompositeConstitutiveLawMissingLayers, KratosConstitutiveLawsFastSuite)
 {
@@ -50,6 +101,51 @@ KRATOS_TEST_CASE_IN_SUITE(ThicknessIntegratedCompositeConstitutiveLawSerializati
     KRATOS_EXPECT_EXCEPTION_IS_THROWN(
         loaded_law.InitializeMaterial(properties, geometry, Vector(0)),
         "The number of subproperties (0) is lower than the number of layers (2)");
+}
+
+KRATOS_TEST_CASE_IN_SUITE(ThicknessIntegratedCompositeConstitutiveLawShearFactors, KratosConstitutiveLawsWithStructuralElementsSuite)
+{
+    Vector strain = ZeroVector(8), stress(8);
+
+    // The factor of a uniform section is 5/6, also with an eccentric reference surface
+    for (const double eccentricity : {0.0, 0.5, -2.0}) {
+        const auto D = CalculateSectionResponse({eccentricity - 0.3, eccentricity + 0.2}, {0.0, 0.0}, {0.4, 0.6}, {5.0, 5.0}, strain, stress);
+        KRATOS_EXPECT_NEAR(D(6, 6), 5.0 / 6.0 * 2.0 * shear_stabilization, 1.0e-10);
+        KRATOS_EXPECT_NEAR(D(7, 7), 5.0 / 6.0 * 6.0 * shear_stabilization, 1.0e-10);
+    }
+
+    // Two layers with different stiffness, the analytical factor does not depend on the order of the layers
+    const double factor = 5842805.0 / 7099212.0;
+    for (const auto& r_young_moduli : {std::vector<double>{3.75, 1.0}, std::vector<double>{1.0, 3.75}}) {
+        const auto D = CalculateSectionResponse({-0.25, 0.25}, {0.0, 0.0}, {0.5, 0.5}, r_young_moduli, strain, stress);
+        KRATOS_EXPECT_NEAR(D(6, 6), factor * 2.0 * shear_stabilization, 1.0e-10);
+        KRATOS_EXPECT_NEAR(D(7, 7), factor * 6.0 * shear_stabilization, 1.0e-10);
+    }
+}
+
+KRATOS_TEST_CASE_IN_SUITE(ThicknessIntegratedCompositeConstitutiveLawShearModuliRotation, KratosConstitutiveLawsWithStructuralElementsSuite)
+{
+    Vector strain = ZeroVector(8), stress(8);
+    strain[6] = 0.01;
+    strain[7] = -0.03;
+    const double factor = 5.0 / 6.0 * shear_stabilization;
+
+    // The moduli are swapped in a layer at 90 degrees
+    auto D = CalculateSectionResponse({0.0}, {90.0}, {1.0}, {5.0}, strain, stress);
+    KRATOS_EXPECT_NEAR(D(6, 6), factor * 6.0, 1.0e-10);
+    KRATOS_EXPECT_NEAR(D(7, 7), factor * 2.0, 1.0e-10);
+    KRATOS_EXPECT_NEAR(D(6, 7), 0.0, 1.0e-10);
+
+    // At 45 degrees both shear components are coupled, but the factor of a single layer is always 5/6
+    for (const double angle : {45.0, -45.0}) {
+        D = CalculateSectionResponse({0.0}, {angle}, {1.0}, {5.0}, strain, stress);
+        KRATOS_EXPECT_NEAR(D(6, 6), factor * 4.0, 1.0e-10);
+        KRATOS_EXPECT_NEAR(D(7, 7), factor * 4.0, 1.0e-10);
+        KRATOS_EXPECT_NEAR(D(6, 7), factor * std::copysign(2.0, angle), 1.0e-10);
+        KRATOS_EXPECT_NEAR(D(7, 6), D(6, 7), 1.0e-10);
+        const Vector expected_stress = prod(D, strain);
+        KRATOS_EXPECT_VECTOR_NEAR(stress, expected_stress, 1.0e-10);
+    }
 }
 
 } // namespace Kratos::Testing
