@@ -94,6 +94,11 @@ PYBIND11_MODULE(KratosContactStructuralMechanicsApplication, m)
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, FRICTIONAL_LAW )                                        // The frictional law considered
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, TRESCA_FRICTION_THRESHOLD )                             // The threshold value for Tresca frictional contact
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, FRICTION_COHESION )                                     // The threshold without normal pressure
+    KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, FRICTION_POWER_COEFFICIENT )                            // The coefficient of the power law of friction
+    KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, FRICTION_POWER_EXPONENT )                               // The exponent of the power law of friction
+    KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, FRICTION_REFERENCE_PRESSURE )                           // The pressure below which the power law of friction is linear
+    KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, FRICTION_FACTOR )                                       // The friction factor, between zero and one
+    KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, FRICTION_SHEAR_YIELD_STRESS )                           // The shear yield stress of the softest solid in contact
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, INTEGRATION_OVER_TOTAL_AREA_TOLERANCE )                 // The factor multiplying the problem length in mortar contact conditions to consider the integration over total area
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, PROBLEM_REFERENCE_LENGTH )                              // The reference size of the computational geometry
 }

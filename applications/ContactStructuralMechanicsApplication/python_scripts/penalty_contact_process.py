@@ -2,6 +2,7 @@
 import KratosMultiphysics as KM
 
 import KratosMultiphysics.ContactStructuralMechanicsApplication as CSMA
+from KratosMultiphysics.ContactStructuralMechanicsApplication import auxiliary_methods_solvers
 
 def Factory(settings, Model):
     if not isinstance(settings, KM.Parameters):
@@ -52,6 +53,7 @@ class PenaltyContactProcess(alm_contact_process.ALMContactProcess):
             "interval"                      : [0.0,"End"],
             "normal_variation"              : "no_derivatives_computation",
             "frictional_law"                : "Coulomb",
+            "frictional_law_parameters"     : {},
             "tangent_factor"                : 1.0e-3,
             "operator_threshold"            : 1.0e-3,
             "slip_augmentation_coefficient" : 0.0,
@@ -112,7 +114,7 @@ class PenaltyContactProcess(alm_contact_process.ALMContactProcess):
 
         # Overwrite the default settings with user-provided parameters
         self.contact_settings = settings
-        self.contact_settings.RecursivelyValidateAndAssignDefaults(default_parameters)
+        auxiliary_methods_solvers.AuxiliaryValidateContactSettings(self.contact_settings, default_parameters)
 
         # Construct the base process.
         super().__init__(Model, self.contact_settings)

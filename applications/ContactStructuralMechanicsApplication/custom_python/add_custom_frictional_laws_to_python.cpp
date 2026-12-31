@@ -23,6 +23,9 @@
 #include "custom_frictional_laws/tresca_frictional_law.h"
 #include "custom_frictional_laws/coulomb_frictional_law.h"
 #include "custom_frictional_laws/capped_coulomb_frictional_law.h"
+#include "custom_frictional_laws/smooth_capped_coulomb_frictional_law.h"
+#include "custom_frictional_laws/power_law_frictional_law.h"
+#include "custom_frictional_laws/wanheim_bay_frictional_law.h"
 
 namespace Kratos::Python
 {
@@ -41,6 +44,7 @@ void  AddCustomFrictionalLawsToPython(pybind11::module& m)
         const Node auxiliary_node(1, 0.0, 0.0, 0.0); // Without data, so only the properties and the process info are considered
         return rLaw.IsFrictionless(auxiliary_node, &rProperties, rCurrentProcessInfo);
     }, py::arg("properties"), py::arg("process_info"), "Tells if the threshold is always zero with the given parameters.")
+    .def("GetParameterVariables", &FrictionalLaw::GetParameterVariables, py::return_value_policy::reference, "Returns the variables of the parameters of the law.")
     .def("GetFrictionCoefficient",&FrictionalLaw::GetFrictionCoefficient)
     .def("GetThresholdValue",&FrictionalLaw::GetThresholdValue)
     .def("Info", &FrictionalLaw::Info, "Returns the name of the law.")
@@ -55,6 +59,15 @@ void  AddCustomFrictionalLawsToPython(pybind11::module& m)
     .def(py::init<>())
     ;
     py::class_<CappedCoulombFrictionalLaw, typename CappedCoulombFrictionalLaw::Pointer, FrictionalLaw>(m, "CappedCoulombFrictionalLaw")
+    .def(py::init<>())
+    ;
+    py::class_<SmoothCappedCoulombFrictionalLaw, typename SmoothCappedCoulombFrictionalLaw::Pointer, FrictionalLaw>(m, "SmoothCappedCoulombFrictionalLaw")
+    .def(py::init<>())
+    ;
+    py::class_<PowerLawFrictionalLaw, typename PowerLawFrictionalLaw::Pointer, FrictionalLaw>(m, "PowerLawFrictionalLaw")
+    .def(py::init<>())
+    ;
+    py::class_<WanheimBayFrictionalLaw, typename WanheimBayFrictionalLaw::Pointer, FrictionalLaw>(m, "WanheimBayFrictionalLaw")
     .def(py::init<>())
     ;
 

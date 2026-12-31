@@ -53,14 +53,20 @@ bool TrescaFrictionalLaw::IsFrictionless(
 /***********************************************************************************/
 /***********************************************************************************/
 
+std::vector<const Variable<double>*> TrescaFrictionalLaw::GetParameterVariables() const
+{
+    return {&TRESCA_FRICTION_THRESHOLD};
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 int TrescaFrictionalLaw::Check(
     const Properties& rMaterialProperties,
     const ProcessInfo& rCurrentProcessInfo
     ) const
 {
-    KRATOS_ERROR_IF_NOT(rMaterialProperties.Has(TRESCA_FRICTION_THRESHOLD) || rCurrentProcessInfo.Has(TRESCA_FRICTION_THRESHOLD)) << "TrescaFrictionalLaw: TRESCA_FRICTION_THRESHOLD is not defined in the properties " << rMaterialProperties.Id() << " nor in the process info" << std::endl;
-    KRATOS_ERROR_IF(rMaterialProperties.Has(TRESCA_FRICTION_THRESHOLD) && rMaterialProperties.GetValue(TRESCA_FRICTION_THRESHOLD) < 0.0) << "TrescaFrictionalLaw: TRESCA_FRICTION_THRESHOLD is negative in the properties " << rMaterialProperties.Id() << ": " << rMaterialProperties.GetValue(TRESCA_FRICTION_THRESHOLD) << std::endl;
-    KRATOS_ERROR_IF(rCurrentProcessInfo.Has(TRESCA_FRICTION_THRESHOLD) && rCurrentProcessInfo.GetValue(TRESCA_FRICTION_THRESHOLD) < 0.0) << "TrescaFrictionalLaw: TRESCA_FRICTION_THRESHOLD is negative in the process info: " << rCurrentProcessInfo.GetValue(TRESCA_FRICTION_THRESHOLD) << std::endl;
+    CheckParameter(TRESCA_FRICTION_THRESHOLD, rMaterialProperties, rCurrentProcessInfo, true, ParameterRange::NOT_NEGATIVE);
 
     return BaseType::Check(rMaterialProperties, rCurrentProcessInfo);
 }

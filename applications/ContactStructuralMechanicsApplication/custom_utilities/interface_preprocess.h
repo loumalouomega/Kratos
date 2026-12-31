@@ -204,6 +204,16 @@ private:
     }
 
     /**
+     * @brief Copies the frictional law, and the parameters of the registered laws
+     * @param pOriginalProperty The original property
+     * @param pNewProperty The property where the values are copied
+     */
+    void CopyFrictionalLawProperties(
+        Properties::Pointer pOriginalProperty,
+        Properties::Pointer pNewProperty
+        );
+
+    /**
      * @brief Creates a new condition with a giving name
      * @param prThisProperties The pointer to the element
      * @param rGeometry The  geometry considered

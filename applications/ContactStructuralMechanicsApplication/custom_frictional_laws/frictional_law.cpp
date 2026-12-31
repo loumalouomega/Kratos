@@ -111,6 +111,14 @@ void FrictionalLaw::FinalizeNodeState(
 /***********************************************************************************/
 /***********************************************************************************/
 
+std::vector<const Variable<double>*> FrictionalLaw::GetParameterVariables() const
+{
+    return {};
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 int FrictionalLaw::Check(
     const Properties& rMaterialProperties,
     const ProcessInfo& rCurrentProcessInfo
@@ -165,6 +173,27 @@ double FrictionalLaw::GetParameter(
     }
 
     return 0.0;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void FrictionalLaw::CheckParameter(
+    const Variable<double>& rVariable,
+    const Properties& rMaterialProperties,
+    const ProcessInfo& rCurrentProcessInfo,
+    const bool IsMandatory,
+    const ParameterRange Range
+    ) const
+{
+    const bool has_property = rMaterialProperties.Has(rVariable);
+    if (!has_property && !rCurrentProcessInfo.Has(rVariable)) {
+        KRATOS_ERROR_IF(IsMandatory) << Info() << ": " << rVariable.Name() << " is not defined in the properties " << rMaterialProperties.Id() << " nor in the process info" << std::endl;
+        return;
+    }
+    const double value = has_property ? rMaterialProperties.GetValue(rVariable) : rCurrentProcessInfo.GetValue(rVariable);
+    KRATOS_ERROR_IF(Range != ParameterRange::ANY && value < 0.0) << Info() << ": " << rVariable.Name() << " is negative in the properties " << rMaterialProperties.Id() << ": " << value << std::endl;
+    KRATOS_ERROR_IF(Range == ParameterRange::POSITIVE && value < ZeroTolerance) << Info() << ": " << rVariable.Name() << " must be positive in the properties " << rMaterialProperties.Id() << ": " << value << std::endl;
 }
 
 /***********************************************************************************/

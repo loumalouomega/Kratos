@@ -163,9 +163,7 @@ void InterfacePreprocessCondition::CheckAndCreateProperties(ModelPart& rInterfac
                     CopyProperties(p_prop, p_new_prop, FRICTION_COEFFICIENT);
                 }
                 if (mrMainModelPart.Is(SLIP)) { // Only in frictional contact cases
-                    CopyProperties(p_prop, p_new_prop, TRESCA_FRICTION_THRESHOLD, false);
-                    CopyProperties(p_prop, p_new_prop, FRICTION_COHESION, false);
-                    CopyProperties(p_prop, p_new_prop, FRICTIONAL_LAW, false);
+                    CopyFrictionalLawProperties(p_prop, p_new_prop);
                 }
                 CopyProperties(p_prop, p_new_prop, THICKNESS, false);
                 CopyProperties(p_prop, p_new_prop, YOUNG_MODULUS);
@@ -281,9 +279,7 @@ std::unordered_map<IndexType, Properties::Pointer> InterfacePreprocessCondition:
             KRATOS_WARNING("InterfacePreprocessCondition") << "WARNING:: Friction coefficient as property is deprecated, please define by condition pairs. Properties ID: " << p_original_prop->Id() << std::endl;
             CopyProperties(p_original_prop, p_new_prop, FRICTION_COEFFICIENT);
         }
-        CopyProperties(p_original_prop, p_new_prop, TRESCA_FRICTION_THRESHOLD, false);
-        CopyProperties(p_original_prop, p_new_prop, FRICTION_COHESION, false);
-        CopyProperties(p_original_prop, p_new_prop, FRICTIONAL_LAW, false);
+        CopyFrictionalLawProperties(p_original_prop, p_new_prop);
         CopyProperties(p_original_prop, p_new_prop, THICKNESS, false);
         CopyProperties(p_original_prop, p_new_prop, YOUNG_MODULUS);
     }
@@ -291,6 +287,24 @@ std::unordered_map<IndexType, Properties::Pointer> InterfacePreprocessCondition:
     return new_properties;
 
     KRATOS_CATCH("");
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void InterfacePreprocessCondition::CopyFrictionalLawProperties(
+    Properties::Pointer pOriginalProperty,
+    Properties::Pointer pNewProperty
+    )
+{
+    CopyProperties(pOriginalProperty, pNewProperty, FRICTIONAL_LAW, false);
+
+    // The law may be assigned later by the contact process, so the parameters of all the laws are considered
+    for (const auto& r_component : KratosComponents<FrictionalLaw>::GetComponents()) {
+        for (const auto* p_variable : r_component.second->GetParameterVariables()) {
+            CopyProperties(pOriginalProperty, pNewProperty, *p_variable, false);
+        }
+    }
 }
 
 /***********************************************************************************/

@@ -47,6 +47,9 @@
 #include "custom_frictional_laws/coulomb_frictional_law.h"
 #include "custom_frictional_laws/tresca_frictional_law.h"
 #include "custom_frictional_laws/capped_coulomb_frictional_law.h"
+#include "custom_frictional_laws/smooth_capped_coulomb_frictional_law.h"
+#include "custom_frictional_laws/power_law_frictional_law.h"
+#include "custom_frictional_laws/wanheim_bay_frictional_law.h"
 
 namespace Kratos
 {
@@ -301,6 +304,9 @@ private:
     const CoulombFrictionalLaw mCoulombFrictionalLaw;
     const TrescaFrictionalLaw mTrescaFrictionalLaw;
     const CappedCoulombFrictionalLaw mCappedCoulombFrictionalLaw;
+    const SmoothCappedCoulombFrictionalLaw mSmoothCappedCoulombFrictionalLaw;
+    const PowerLawFrictionalLaw mPowerLawFrictionalLaw;
+    const WanheimBayFrictionalLaw mWanheimBayFrictionalLaw;
 
     ///@}
     ///@name Private Operators

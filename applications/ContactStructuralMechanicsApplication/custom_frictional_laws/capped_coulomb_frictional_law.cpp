@@ -58,21 +58,22 @@ bool CappedCoulombFrictionalLaw::IsFrictionless(
 /***********************************************************************************/
 /***********************************************************************************/
 
+std::vector<const Variable<double>*> CappedCoulombFrictionalLaw::GetParameterVariables() const
+{
+    return {&FRICTION_COEFFICIENT, &FRICTION_COHESION, &TRESCA_FRICTION_THRESHOLD};
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 int CappedCoulombFrictionalLaw::Check(
     const Properties& rMaterialProperties,
     const ProcessInfo& rCurrentProcessInfo
     ) const
 {
-    // The friction coefficient and the cohesion are zero by default
-    for (const auto* p_variable : {&FRICTION_COEFFICIENT, &FRICTION_COHESION}) {
-        KRATOS_ERROR_IF(rMaterialProperties.Has(*p_variable) && rMaterialProperties.GetValue(*p_variable) < 0.0) << "CappedCoulombFrictionalLaw: " << p_variable->Name() << " is negative in the properties " << rMaterialProperties.Id() << ": " << rMaterialProperties.GetValue(*p_variable) << std::endl;
-        KRATOS_ERROR_IF(rCurrentProcessInfo.Has(*p_variable) && rCurrentProcessInfo.GetValue(*p_variable) < 0.0) << "CappedCoulombFrictionalLaw: " << p_variable->Name() << " is negative in the process info: " << rCurrentProcessInfo.GetValue(*p_variable) << std::endl;
-    }
-
-    // Without maximum threshold there would not be friction at all, so it is mandatory
-    KRATOS_ERROR_IF_NOT(rMaterialProperties.Has(TRESCA_FRICTION_THRESHOLD) || rCurrentProcessInfo.Has(TRESCA_FRICTION_THRESHOLD)) << "CappedCoulombFrictionalLaw: TRESCA_FRICTION_THRESHOLD (the maximum threshold) is not defined in the properties " << rMaterialProperties.Id() << " nor in the process info" << std::endl;
-    const double maximum_threshold = rMaterialProperties.Has(TRESCA_FRICTION_THRESHOLD) ? rMaterialProperties.GetValue(TRESCA_FRICTION_THRESHOLD) : rCurrentProcessInfo.GetValue(TRESCA_FRICTION_THRESHOLD);
-    KRATOS_ERROR_IF(maximum_threshold < ZeroTolerance) << "CappedCoulombFrictionalLaw: TRESCA_FRICTION_THRESHOLD (the maximum threshold) must be positive. Properties " << rMaterialProperties.Id() << ": " << maximum_threshold << std::endl;
+    CheckParameter(FRICTION_COEFFICIENT, rMaterialProperties, rCurrentProcessInfo, false, ParameterRange::NOT_NEGATIVE);
+    CheckParameter(FRICTION_COHESION, rMaterialProperties, rCurrentProcessInfo, false, ParameterRange::NOT_NEGATIVE);
+    CheckParameter(TRESCA_FRICTION_THRESHOLD, rMaterialProperties, rCurrentProcessInfo, true, ParameterRange::POSITIVE); // Without maximum threshold there would not be friction at all
 
     return BaseType::Check(rMaterialProperties, rCurrentProcessInfo);
 }

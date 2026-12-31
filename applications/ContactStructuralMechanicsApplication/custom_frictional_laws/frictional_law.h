@@ -75,6 +75,9 @@ public:
     /// Zero tolerance
     static constexpr double ZeroTolerance = std::numeric_limits<double>::epsilon();
 
+    /// The admissible values of a parameter, see CheckParameter
+    enum class ParameterRange { ANY, NOT_NEGATIVE, POSITIVE };
+
     /// Counted pointer of FrictionalLaw
     KRATOS_CLASS_POINTER_DEFINITION( FrictionalLaw );
 
@@ -206,6 +209,13 @@ public:
         ) const;
 
     /**
+     * @brief This method returns the parameters of the law
+     * @details The contact processes accept them in the settings, copy them to the properties of the interface and store the average in the nodes
+     * @return The variables. None by default
+     */
+    virtual std::vector<const Variable<double>*> GetParameterVariables() const;
+
+    /**
      * @brief This method checks the parameters of the law
      * @param rMaterialProperties The properties to check
      * @param rCurrentProcessInfo The current instance of the process info
@@ -307,6 +317,22 @@ protected:
         const Properties* pProperties,
         const ProcessInfo& rCurrentProcessInfo
         );
+
+    /**
+     * @brief This method throws an error if a parameter is not valid, looking for it in the properties and then in the process info
+     * @param rVariable The variable of the parameter
+     * @param rMaterialProperties The properties to check
+     * @param rCurrentProcessInfo The current instance of the process info
+     * @param IsMandatory If the parameter must be defined
+     * @param Range The admissible values
+     */
+    void CheckParameter(
+        const Variable<double>& rVariable,
+        const Properties& rMaterialProperties,
+        const ProcessInfo& rCurrentProcessInfo,
+        const bool IsMandatory,
+        const ParameterRange Range
+        ) const;
 
     ///@}
     ///@name Protected  Access

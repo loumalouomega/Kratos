@@ -263,13 +263,61 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
             capped = [threshold + 0.5 * _MU * abs(analysis.Multipliers(node)[0]) * analysis.structure.ProcessInfo[KM.SCALE_FACTOR] > maximum_threshold for node in analysis.SlaveNodes()]
             self.assertTrue(any(capped) and not all(capped))
 
-    def _CheckMultipliers(self, analysis, threshold):
+    def _CheckMultipliers(self, analysis, threshold, places=6):
         """Checks that the tangential traction of the nodes is the threshold of the law"""
         scale_factor = analysis.structure.ProcessInfo[KM.SCALE_FACTOR]
         for node in analysis.SlaveNodes():
             normal_multiplier, tangent_multiplier = analysis.Multipliers(node)
             traction = scale_factor * math.sqrt(sum(value**2 for value in tangent_multiplier))
-            self.assertAlmostEqual(traction/threshold(scale_factor * abs(normal_multiplier)), 1.0, 6)
+            self.assertAlmostEqual(traction/threshold(scale_factor * abs(normal_multiplier)), 1.0, places)
+
+    def _CheckThreshold(self, dim, method, name, parameters, threshold):
+        """Checks a law which only depends on the pressure: traction in the nodes (ALM) and force transferred (2D, where the pressure is constant)"""
+        settings = {"frictional_law" : name, "frictional_law_parameters" : {"0" : parameters}}
+        if dim == 3 and method == "ALM": # The conditions paired to a node have different gaps, which are only zero on average. A law which is not proportional to the pressure is only exact if their effect in the augmented pressure is small
+            settings["advanced_ALM_parameters"] = {"manual_ALM" : True, "penalty" : 1.0e8, "scale_factor" : 1.0e9}
+        analysis = self._Run(dim, method, law_settings=settings)
+        self._CheckSlip(analysis)
+        if method == "ALM":
+            self._CheckMultipliers(analysis, threshold, 6 if dim == 2 else 3)
+        tangent_force, normal_force = analysis.Forces()
+        ratio = tangent_force/(threshold(normal_force/analysis.Overlap()) * analysis.Overlap())
+        if dim == 2:
+            self.assertAlmostEqual(ratio, 1.0, 5 if method == "ALM" else 4)
+        elif method == "Penalty": # The conditions paired to a node have different pressures. The laws are concave, so the force is lower than the one of the mean pressure
+            self.assertLess(ratio, 1.0 + 1.0e-4)
+            self.assertGreater(ratio, 0.8)
+        return analysis
+
+    def _CheckPressureLaws(self, dim, method):
+        coulomb = self._Run(dim, method, law_settings={"frictional_law" : "Coulomb", "frictional_law_parameters" : {"0" : {"FRICTION_COEFFICIENT" : _MU}}})
+        reference = self._Run(dim, method, law_settings={"frictional_law" : "Coulomb", "friction_coefficients" : {"0" : _MU}})
+        self.assertEqual(coulomb.Displacements(), reference.Displacements()) # Both ways of defining the parameters are the same
+        pressure = coulomb.Forces()[1]/coulomb.Overlap()
+
+        # Smooth transition between Coulomb with cohesion and Tresca
+        maximum, cohesion = 0.5 * _MU * pressure, 0.1 * _MU * pressure
+        self._CheckThreshold(dim, method, "SmoothCappedCoulomb", {"FRICTION_COEFFICIENT" : _MU, "FRICTION_COHESION" : cohesion, "TRESCA_FRICTION_THRESHOLD" : maximum}, lambda p: maximum * math.tanh((cohesion + _MU * p)/maximum))
+        analysis = self._Run(dim, method, law_settings={"frictional_law" : "SmoothCappedCoulomb", "frictional_law_parameters" : {"0" : {"FRICTION_COEFFICIENT" : _MU, "TRESCA_FRICTION_THRESHOLD" : 1.0e14}}})
+        self.assertVectorAlmostEqual(analysis.Displacements(), coulomb.Displacements(), 9)
+
+        # Power law
+        coefficient = _MU * pressure**0.2
+        self._CheckThreshold(dim, method, "PowerLaw", {"FRICTION_POWER_COEFFICIENT" : coefficient, "FRICTION_POWER_EXPONENT" : 0.8, "FRICTION_REFERENCE_PRESSURE" : 1.0e-3 * pressure}, lambda p: coefficient * p**0.8)
+        analysis = self._Run(dim, method, law_settings={"frictional_law" : "PowerLaw", "frictional_law_parameters" : {"0" : {"FRICTION_POWER_COEFFICIENT" : _MU, "FRICTION_POWER_EXPONENT" : 1.0, "FRICTION_REFERENCE_PRESSURE" : 1.0}}})
+        self.assertVectorAlmostEqual(analysis.Displacements(), coulomb.Displacements(), 10)
+
+        # Wanheim-Bay: in the transition and in the proportional region
+        m = 0.3
+        root = math.sqrt(1.0 - m)
+        limit = (1.0 + 0.5 * math.pi + math.acos(m) + math.sqrt(1.0 - m**2))/(1.0 + root) # Relative to the shear yield stress
+        def wanheim_bay(p, k):
+            if p < limit * k:
+                return p * (1.0 - root)/limit
+            return k * (1.0 - root) + k * (m - 1.0 + root) * (1.0 - math.exp((limit - p/k) * (1.0 - root)/(limit * (m - 1.0 + root))))
+        for factor in (0.5, 2.0):
+            k = factor * pressure/limit
+            self._CheckThreshold(dim, method, "WanheimBay", {"FRICTION_FACTOR" : m, "FRICTION_SHEAR_YIELD_STRESS" : k}, lambda p: wanheim_bay(p, k))
 
     def _CheckFrictionless(self, dim, method):
         reference = self._Run(dim, method, contact_type="Frictionless")
@@ -306,6 +354,24 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
     def test_capped_coulomb_without_maximum_threshold(self):
         with self.assertRaisesRegex(RuntimeError, "must be positive"):
             self._Run(2, "ALM", law_settings={"frictional_law" : "CappedCoulomb", "friction_coefficients" : {"0" : _MU}})
+
+    def test_pressure_laws_alm_2D(self):
+        self._CheckPressureLaws(2, "ALM")
+
+    def test_pressure_laws_alm_3D(self):
+        self._CheckPressureLaws(3, "ALM")
+
+    def test_pressure_laws_penalty_2D(self):
+        self._CheckPressureLaws(2, "Penalty")
+
+    def test_pressure_laws_penalty_3D(self):
+        self._CheckPressureLaws(3, "Penalty")
+
+    def test_wrong_parameters(self):
+        with self.assertRaisesRegex(NameError, "FRICTION_FACTOR.*is not a parameter of CoulombFrictionalLaw"):
+            self._Run(2, "ALM", law_settings={"frictional_law" : "Coulomb", "frictional_law_parameters" : {"0" : {"FRICTION_FACTOR" : 0.5}}})
+        with self.assertRaisesRegex(RuntimeError, "FRICTION_SHEAR_YIELD_STRESS is not defined"):
+            self._Run(2, "Penalty", law_settings={"frictional_law" : "WanheimBay", "frictional_law_parameters" : {"0" : {"FRICTION_FACTOR" : 0.5}}})
 
     def test_frictionless_alm_2D(self):
         self._CheckFrictionless(2, "ALM")

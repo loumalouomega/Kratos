@@ -76,6 +76,12 @@ public:
         ) const override;
 
     /**
+     * @brief This method returns the parameters of the law
+     * @return The variables, which the contact processes transfer to the properties and the nodes
+     */
+    std::vector<const Variable<double>*> GetParameterVariables() const override;
+
+    /**
      * @brief This method checks the parameters of the law
      * @param rMaterialProperties The properties to check
      * @param rCurrentProcessInfo The current instance of the process info

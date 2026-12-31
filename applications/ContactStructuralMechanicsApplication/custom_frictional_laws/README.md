@@ -8,8 +8,13 @@ A frictional law gives the maximum tangential traction (threshold) of a slave no
 | `CoulombFrictionalLaw` (default) | `CoulombFrictionalLaw` | $s = -\mu\,p_n$ | `FRICTION_COEFFICIENT` |
 | `TrescaFrictionalLaw` | `TrescaFrictionalLaw` | $s = \tau_{max}$ | `TRESCA_FRICTION_THRESHOLD` |
 | `CappedCoulombFrictionalLaw` | `CappedCoulombFrictionalLaw` | $s = \min(c - \mu\,p_n,\ \tau_{max})$ | `FRICTION_COEFFICIENT`, `FRICTION_COHESION`, `TRESCA_FRICTION_THRESHOLD` (mandatory) |
+| `SmoothCappedCoulombFrictionalLaw` | `SmoothCappedCoulombFrictionalLaw` | $s = \tau_{max}\tanh\left((c - \mu\,p_n)/\tau_{max}\right)$ | the ones of `CappedCoulomb` |
+| `PowerLawFrictionalLaw` | `PowerLawFrictionalLaw` | $s = k\,(-p_n)^n$, linear below $p_0$ | $k$ = `FRICTION_POWER_COEFFICIENT`, $n$ = `FRICTION_POWER_EXPONENT`, $p_0$ = `FRICTION_REFERENCE_PRESSURE` |
+| `WanheimBayFrictionalLaw` | `WanheimBayFrictionalLaw` | proportional to $p_n$ up to a limit, then exponential up to $m\,k$ | $m$ = `FRICTION_FACTOR`, $k$ = `FRICTION_SHEAR_YIELD_STRESS` |
 
 $p_n$ is negative in compression, like in the rest of the application.
+
+The expressions of `WanheimBayFrictionalLaw` are the usual fit of the slip line solution of T. Wanheim and N. Bay, *A model for friction in metal forming processes*, CIRP Annals 27(1), 189–194, 1978. The original paper was not available when they were implemented: they have only been checked against the limits of the solution (threshold $m\,k$ for high pressures, limit of proportionality about 1.5 times the yield stress for $m = 1$).
 
 ## Interface
 
@@ -20,6 +25,7 @@ $p_n$ is negative in compression, like in the rest of the application.
 | `IsFrictionless(node, properties, process info)` | `true` if the threshold is always zero. These nodes are always in slip. |
 | `FinalizeNodeState(node, Values)` | Called once per active slave node at the end of each step. Does nothing by default. |
 | `Check(properties, process info)` | Checks the parameters. |
+| `GetParameterVariables()` | The variables of the parameters. The contact processes transfer them from the properties to the nodes, and accept their names in `frictional_law_parameters`. |
 
 - The law objects are **shared between nodes and threads**, so they have no state. The history of a law must be stored in the nodes (`FinalizeNodeState`).
 - `NormalPressure` and `Threshold` are tractions. In the ALM `NormalPressure` is the augmented pressure $\bar\lambda_n = k\,\lambda_n + \varepsilon\,\tilde{g}_n$ ($k$ = `SCALE_FACTOR`), not the Lagrange multiplier $\lambda_n$, which is scaled by $k$.
@@ -47,13 +53,29 @@ By name in the settings of the contact process, with or without the suffix `Fric
 "tresca_thresholds"     : {"0" : 1.0e6}
 ```
 
+The parameters of any law can also be given by the name of their variables, which is the only way in the laws without specific settings. A name which is not a parameter of the law is an error:
+
+```json
+"frictional_law"            : "PowerLaw",
+"frictional_law_parameters" : {"0" : {"FRICTION_POWER_COEFFICIENT" : 2.0, "FRICTION_POWER_EXPONENT" : 0.8, "FRICTION_REFERENCE_PRESSURE" : 1.0e3}}
+```
+
 In `CappedCoulomb` the cohesion $c$ is optional (zero by default) and the maximum threshold $\tau_{max}$ is mandatory. The cohesion only acts while there is contact, it does not resist the opening.
 
 Or in the properties of the pair, which have priority: `properties[CSMA.FRICTIONAL_LAW] = CSMA.CreateFrictionalLaw("TrescaFrictionalLaw")`. Two laws cannot meet in one node. The MPC contact only supports Coulomb.
 
+## Accuracy of the laws which are not proportional to the pressure
+
+The law is evaluated in each condition, with the pressure of the condition. If a slave node is paired with several master faces, their pressures are different and only the sum is meaningful, so the result of a law which is not proportional to the pressure is approximate:
+
+- ALM: the difference comes from the penalty term of the augmented pressure, and vanishes with the penalty. In the 3D patch of `tests/test_frictional_laws.py` it is 0.3% with the automatic penalty and below 0.01% with a penalty 10 times lower.
+- Penalty: it cannot be avoided. In the same patch the force is up to 13% lower than the one of the mean pressure.
+
+There is no difference if each slave node is paired with only one master face, nor in Coulomb and Tresca.
+
 ## Adding a law
 
-1. Derive from `FrictionalLaw` and override `Clone`, `CalculateThreshold`, `IsFrictionless`, `Check`, `Info`, and `FinalizeNodeState` if it has history.
+1. Derive from `FrictionalLaw` and override `Clone`, `CalculateThreshold`, `IsFrictionless`, `GetParameterVariables`, `Check`, `Info`, and `FinalizeNodeState` if it has history.
 2. Register it in `KratosContactStructuralMechanicsApplication::Register()` with `KRATOS_REGISTER_FRICTIONAL_LAW`, and expose it in `custom_python/add_custom_frictional_laws_to_python.cpp`.
 3. Add its symbolic definition to [`automatic_differentiation/frictional_laws`](../automatic_differentiation/frictional_laws/generate_frictional_laws.py), which prints the C++ statements and verifies the implementation.
 

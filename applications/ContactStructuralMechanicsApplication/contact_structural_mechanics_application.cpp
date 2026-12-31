@@ -178,6 +178,11 @@ void KratosContactStructuralMechanicsApplication::Register()
     KRATOS_REGISTER_VARIABLE( FRICTIONAL_LAW )                                        // The frictional law considered
     KRATOS_REGISTER_VARIABLE( TRESCA_FRICTION_THRESHOLD )                             // The threshold value for Tresca frictional contact
     KRATOS_REGISTER_VARIABLE( FRICTION_COHESION )                                     // The threshold without normal pressure
+    KRATOS_REGISTER_VARIABLE( FRICTION_POWER_COEFFICIENT )                            // The coefficient of the power law of friction
+    KRATOS_REGISTER_VARIABLE( FRICTION_POWER_EXPONENT )                               // The exponent of the power law of friction
+    KRATOS_REGISTER_VARIABLE( FRICTION_REFERENCE_PRESSURE )                           // The pressure below which the power law of friction is linear
+    KRATOS_REGISTER_VARIABLE( FRICTION_FACTOR )                                       // The friction factor, between zero and one
+    KRATOS_REGISTER_VARIABLE( FRICTION_SHEAR_YIELD_STRESS )                           // The shear yield stress of the softest solid in contact
 
     /* Geometric tolerances */
     KRATOS_REGISTER_VARIABLE( INTEGRATION_OVER_TOTAL_AREA_TOLERANCE )                 // The factor multiplying the problem length in mortar contact conditions to consider the integration over total area
@@ -269,6 +274,9 @@ void KratosContactStructuralMechanicsApplication::Register()
     KRATOS_REGISTER_FRICTIONAL_LAW("CoulombFrictionalLaw", mCoulombFrictionalLaw);
     KRATOS_REGISTER_FRICTIONAL_LAW("TrescaFrictionalLaw", mTrescaFrictionalLaw);
     KRATOS_REGISTER_FRICTIONAL_LAW("CappedCoulombFrictionalLaw", mCappedCoulombFrictionalLaw);
+    KRATOS_REGISTER_FRICTIONAL_LAW("SmoothCappedCoulombFrictionalLaw", mSmoothCappedCoulombFrictionalLaw);
+    KRATOS_REGISTER_FRICTIONAL_LAW("PowerLawFrictionalLaw", mPowerLawFrictionalLaw);
+    KRATOS_REGISTER_FRICTIONAL_LAW("WanheimBayFrictionalLaw", mWanheimBayFrictionalLaw);
 }
 
 /***********************************************************************************/

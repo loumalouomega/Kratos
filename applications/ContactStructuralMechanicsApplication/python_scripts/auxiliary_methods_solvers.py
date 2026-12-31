@@ -303,11 +303,31 @@ def  AuxiliaryCreateLinearSolver(main_model_part, settings, contact_settings, li
         return linear_solver
 
 def  AuxiliaryFrictionalLawName(name):
-    # The laws can be given with the registered name or without the suffix (Coulomb, Tresca, CappedCoulomb)
+    # The laws can be given with the registered name or without the suffix (Coulomb, Tresca, CappedCoulomb...)
     for law_name in (name, name + "FrictionalLaw"):
         if CSMA.HasFrictionalLaw(law_name):
             return law_name
     raise NameError("The frictional law \"" + name + "\" is not registered")
+
+def  AuxiliaryValidateContactSettings(settings, default_parameters):
+    # The names of the parameters depend on the frictional law, so they cannot be validated with the default settings
+    law_parameters = settings["frictional_law_parameters"].Clone() if settings.Has("frictional_law_parameters") else KM.Parameters("""{}""")
+    settings.RemoveValue("frictional_law_parameters")
+    settings.RecursivelyValidateAndAssignDefaults(default_parameters)
+    settings.AddValue("frictional_law_parameters", law_parameters)
+
+def  AuxiliaryAssignFrictionalLawParameters(prop, law, settings, key):
+    # Assigns the parameters of the law to the properties of the pair, the ones already defined in the properties have priority
+    variables = {variable.Name() : variable for variable in law.GetParameterVariables()}
+    if settings["frictional_law_parameters"].Has(key):
+        for name, value in settings["frictional_law_parameters"][key].items():
+            if name not in variables:
+                raise NameError("\"" + name + "\" is not a parameter of " + law.Info() + ". Its parameters are: " + ", ".join(variables))
+            if not prop.Has(variables[name]):
+                prop[variables[name]] = value.GetDouble()
+    for variable, setting in ((KM.FRICTION_COEFFICIENT, "friction_coefficients"), (CSMA.TRESCA_FRICTION_THRESHOLD, "tresca_thresholds"), (CSMA.FRICTION_COHESION, "friction_cohesions")):
+        if (variable.Name() in variables or variable.Name() == "FRICTION_COEFFICIENT") and not prop.Has(variable):
+            prop[variable] = settings[setting][key].GetDouble()
 
 def  AuxiliaryPureSlipCheck(model_part, default_law_name = "CoulombFrictionalLaw"):
     # It is pure slip if there is no friction in any of the properties, being the law the default one if there is not any assigned
@@ -316,7 +336,7 @@ def  AuxiliaryPureSlipCheck(model_part, default_law_name = "CoulombFrictionalLaw
         if prop.Has(CSMA.FRICTIONAL_LAW):
             if not prop[CSMA.FRICTIONAL_LAW].IsFrictionless(prop, model_part.ProcessInfo):
                 return False
-        elif prop.Has(KM.FRICTION_COEFFICIENT) or prop.Has(CSMA.TRESCA_FRICTION_THRESHOLD) or prop.Has(CSMA.FRICTION_COHESION):
+        elif any(prop.Has(variable) for variable in default_law.GetParameterVariables()):
             if not default_law.IsFrictionless(prop, model_part.ProcessInfo):
                 return False
     return True

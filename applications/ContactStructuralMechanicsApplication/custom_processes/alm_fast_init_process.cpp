@@ -11,6 +11,7 @@
 //
 
 // System includes
+#include <algorithm>
 #include <typeinfo>
 
 // External includes
@@ -75,11 +76,21 @@ void ALMFastInit::Execute()
     });
 
     if (is_frictional) {
+        // The parameters of the laws considered. The friction coefficient is always stored
+        std::vector<const Variable<double>*> parameters({&FRICTION_COEFFICIENT});
+        for (const auto& r_sub_model_part : mrThisModelPart.SubModelParts()) {
+            for (const auto& r_cond : r_sub_model_part.Conditions()) {
+                for (const auto* p_variable : FrictionalLaw::pGetLaw(r_cond.GetProperties())->GetParameterVariables()) {
+                    if (std::find(parameters.begin(), parameters.end(), p_variable) == parameters.end()) parameters.push_back(p_variable);
+                }
+            }
+        }
+
         // We initialize the frictional coefficient. The evolution of the frictional coefficient it is supposed to be controled by a law
         block_for_each(r_nodes_array, [&](Node& rNode) {
-            rNode.SetValue(FRICTION_COEFFICIENT, 0.0);
-            rNode.SetValue(TRESCA_FRICTION_THRESHOLD, 0.0);
-            rNode.SetValue(FRICTION_COHESION, 0.0);
+            for (const auto* p_variable : parameters) {
+                rNode.SetValue(*p_variable, 0.0);
+            }
             rNode.SetValue(FRICTIONAL_LAW, nullptr);
             rNode.SetValue(NODAL_AREA, 0.0);
         });
@@ -97,29 +108,15 @@ void ALMFastInit::Execute()
                     AtomicAdd(r_nodal_area, 1.0);
                 }
 
-                if (p_prop->Has(FRICTION_COEFFICIENT)) {
-                    const double friction_coefficient = p_prop->GetValue(FRICTION_COEFFICIENT);
-                    for (auto& r_node : r_geom) {
-                        double& r_friction_coefficient = r_node.GetValue(FRICTION_COEFFICIENT);
-                        AtomicAdd(r_friction_coefficient, friction_coefficient);
-                    }
-                } else {
-                    KRATOS_WARNING("ALMFastInit") << "WARNING:: Friction coefficient not defined, zero will be considered" << std::endl;
-                }
+                KRATOS_WARNING_IF("ALMFastInit", !p_prop->Has(FRICTION_COEFFICIENT)) << "WARNING:: Friction coefficient not defined, zero will be considered" << std::endl;
 
-                if (p_prop->Has(TRESCA_FRICTION_THRESHOLD)) {
-                    const double tresca_threshold = p_prop->GetValue(TRESCA_FRICTION_THRESHOLD);
-                    for (auto& r_node : r_geom) {
-                        double& r_tresca_threshold = r_node.GetValue(TRESCA_FRICTION_THRESHOLD);
-                        AtomicAdd(r_tresca_threshold, tresca_threshold);
-                    }
-                }
-
-                if (p_prop->Has(FRICTION_COHESION)) {
-                    const double cohesion = p_prop->GetValue(FRICTION_COHESION);
-                    for (auto& r_node : r_geom) {
-                        double& r_cohesion = r_node.GetValue(FRICTION_COHESION);
-                        AtomicAdd(r_cohesion, cohesion);
+                for (const auto* p_variable : parameters) {
+                    if (p_prop->Has(*p_variable)) {
+                        const double value = p_prop->GetValue(*p_variable);
+                        for (auto& r_node : r_geom) {
+                            double& r_value = r_node.GetValue(*p_variable);
+                            AtomicAdd(r_value, value);
+                        }
                     }
                 }
             });
@@ -139,10 +136,9 @@ void ALMFastInit::Execute()
         }
 
         block_for_each(r_nodes_array, [&](Node& rNode) {
-            double& friction_coefficient = rNode.GetValue(FRICTION_COEFFICIENT);
-            friction_coefficient /= rNode.GetValue(NODAL_AREA);
-            rNode.GetValue(TRESCA_FRICTION_THRESHOLD) /= rNode.GetValue(NODAL_AREA);
-            rNode.GetValue(FRICTION_COHESION) /= rNode.GetValue(NODAL_AREA);
+            for (const auto* p_variable : parameters) {
+                rNode.GetValue(*p_variable) /= rNode.GetValue(NODAL_AREA);
+            }
         });
     }
 

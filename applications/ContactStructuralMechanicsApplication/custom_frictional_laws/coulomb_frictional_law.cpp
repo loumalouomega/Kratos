@@ -53,13 +53,20 @@ bool CoulombFrictionalLaw::IsFrictionless(
 /***********************************************************************************/
 /***********************************************************************************/
 
+std::vector<const Variable<double>*> CoulombFrictionalLaw::GetParameterVariables() const
+{
+    return {&FRICTION_COEFFICIENT};
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 int CoulombFrictionalLaw::Check(
     const Properties& rMaterialProperties,
     const ProcessInfo& rCurrentProcessInfo
     ) const
 {
-    KRATOS_ERROR_IF(rMaterialProperties.Has(FRICTION_COEFFICIENT) && rMaterialProperties.GetValue(FRICTION_COEFFICIENT) < 0.0) << "CoulombFrictionalLaw: FRICTION_COEFFICIENT is negative in the properties " << rMaterialProperties.Id() << ": " << rMaterialProperties.GetValue(FRICTION_COEFFICIENT) << std::endl;
-    KRATOS_ERROR_IF(rCurrentProcessInfo.Has(FRICTION_COEFFICIENT) && rCurrentProcessInfo.GetValue(FRICTION_COEFFICIENT) < 0.0) << "CoulombFrictionalLaw: FRICTION_COEFFICIENT is negative in the process info: " << rCurrentProcessInfo.GetValue(FRICTION_COEFFICIENT) << std::endl;
+    CheckParameter(FRICTION_COEFFICIENT, rMaterialProperties, rCurrentProcessInfo, false, ParameterRange::NOT_NEGATIVE);
 
     return BaseType::Check(rMaterialProperties, rCurrentProcessInfo);
 }

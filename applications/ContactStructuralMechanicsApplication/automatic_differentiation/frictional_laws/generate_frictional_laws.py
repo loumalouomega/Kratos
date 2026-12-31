@@ -18,11 +18,12 @@ exit code is not zero if any law does not match. The documented version is the n
 To add a law, add its class to ``custom_frictional_laws/`` and a ``LawDefinition`` to ``LAWS``.
 """
 import argparse
+import math
 import os
 import random
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 import sympy
@@ -44,10 +45,12 @@ class LawDefinition:
     source_file -- C++ file, inside ``custom_frictional_laws/``.
     parameters -- Kratos variables read by the law (all of them not negative).
     threshold -- ``threshold(p, slip, parameters)``, being ``parameters`` a dictionary of symbols.
+    maximums -- Maximum value of the parameters which are bounded.
     """
     source_file: str
     parameters: tuple
     threshold: Callable
+    maximums: dict = field(default_factory=dict)
 
     def Symbols(self):
         return {name: sympy.Symbol(name, nonnegative=True) for name in self.parameters}
@@ -56,6 +59,20 @@ class LawDefinition:
 def _Minimum(a, b):
     """Minimum of two expressions. The derivative of ``sympy.Min`` contains Heaviside functions, the one of this does not"""
     return sympy.Piecewise((a, a < b), (b, True))
+
+
+def _PowerThreshold(p, parameters):
+    """Power of the pressure, linear below the reference pressure"""
+    coefficient, exponent, reference = (parameters[name] for name in ("FRICTION_POWER_COEFFICIENT", "FRICTION_POWER_EXPONENT", "FRICTION_REFERENCE_PRESSURE"))
+    return sympy.Piecewise((coefficient * (-p)**exponent, -p > reference), (- coefficient * reference**(exponent - 1) * p, True))
+
+
+def _WanheimBayThreshold(p, parameters):
+    """Proportional to the pressure up to the limit (p1, s1), and then exponential up to m * k"""
+    m, k = parameters["FRICTION_FACTOR"], parameters["FRICTION_SHEAR_YIELD_STRESS"]
+    p1 = k * (1 + sympy.pi / 2 + sympy.acos(m) + sympy.sqrt(1 - m**2)) / (1 + sympy.sqrt(1 - m))
+    s1 = k * (1 - sympy.sqrt(1 - m))
+    return sympy.Piecewise((- s1 / p1 * p, -p < p1), (s1 + (m * k - s1) * (1 - sympy.exp((p1 + p) * s1 / (p1 * (m * k - s1)))), True))
 
 
 LAWS = {
@@ -74,6 +91,22 @@ LAWS = {
         source_file="capped_coulomb_frictional_law.cpp",
         parameters=("FRICTION_COEFFICIENT", "FRICTION_COHESION", "TRESCA_FRICTION_THRESHOLD"),
         threshold=lambda p, slip, parameters: _Minimum(parameters["FRICTION_COHESION"] - parameters["FRICTION_COEFFICIENT"] * p, parameters["TRESCA_FRICTION_THRESHOLD"])),
+    # s = maximum threshold * tanh((c - mu * p)/maximum threshold)
+    "SmoothCappedCoulombFrictionalLaw": LawDefinition(
+        source_file="smooth_capped_coulomb_frictional_law.cpp",
+        parameters=("FRICTION_COEFFICIENT", "FRICTION_COHESION", "TRESCA_FRICTION_THRESHOLD"),
+        threshold=lambda p, slip, parameters: parameters["TRESCA_FRICTION_THRESHOLD"] * sympy.tanh((parameters["FRICTION_COHESION"] - parameters["FRICTION_COEFFICIENT"] * p) / parameters["TRESCA_FRICTION_THRESHOLD"])),
+    # s = k * (-p)^n
+    "PowerLawFrictionalLaw": LawDefinition(
+        source_file="power_law_frictional_law.cpp",
+        parameters=("FRICTION_POWER_COEFFICIENT", "FRICTION_POWER_EXPONENT", "FRICTION_REFERENCE_PRESSURE"),
+        threshold=lambda p, slip, parameters: _PowerThreshold(p, parameters)),
+    # General friction model of Wanheim and Bay
+    "WanheimBayFrictionalLaw": LawDefinition(
+        source_file="wanheim_bay_frictional_law.cpp",
+        parameters=("FRICTION_FACTOR", "FRICTION_SHEAR_YIELD_STRESS"),
+        threshold=lambda p, slip, parameters: _WanheimBayThreshold(p, parameters),
+        maximums={"FRICTION_FACTOR": 0.99}),
 }
 
 
@@ -109,12 +142,12 @@ def ReadImplementation(source, class_name):
         if assignment is None or (assignment.group(2) and assignment.group(2) not in OUTPUTS):
             raise RuntimeError("{}: unsupported statement '{}'".format(class_name, statement))
         expression = re.sub(r"GetParameter\((\w+), rValues\.mrNode, rValues\.mpProperties, rValues\.mrCurrentProcessInfo\)", r"\1", assignment.group(3))
-        expression = expression.replace("rValues.", "").replace("std::", "")
+        expression = expression.replace("rValues.", "").replace("std::", "").replace("Globals::", "")
         expression = re.sub(r"^([^?:]+)\?([^?:]+):([^?:]+)$", r"(\2) if (\1) else (\3)", expression)
         statements.append((assignment.group(1) or assignment.group(2), compile(expression, class_name, "eval")))
 
-    functions = {name: getattr(sympy, name) for name in ("exp", "log", "sqrt", "tanh", "tan", "atan")}
-    functions.update({"__builtins__": {}, "pow": lambda a, b: a**b, "abs": abs, "min": min, "max": max})
+    functions = {name: getattr(math, name) for name in ("exp", "log", "sqrt", "tanh", "acos", "pow")}
+    functions.update({"__builtins__": {}, "abs": abs, "min": min, "max": max, "ZeroTolerance": sys.float_info.epsilon, "Pi": math.pi})
 
     def Evaluate(parameters, pressure, slip):
         values = dict(parameters, NormalPressure=pressure, SlipNorm=slip)
@@ -140,9 +173,11 @@ def Verify(name, source=None, samples=20, seed=0):
     for _ in range(samples):
         pressure = rng.choice((-1.0, 1.0)) * 10.0**rng.uniform(-3.0, 9.0)
         slip = 10.0**rng.uniform(-6.0, 1.0)
-        parameters = {parameter: 10.0**rng.uniform(-2.0, 1.0) for parameter in symbols}
-        for value, reference in zip(evaluate(parameters, pressure, slip), expected(pressure, slip, *parameters.values())):
-            worst = max(worst, abs(value - reference) / (abs(reference) or 1.0))
+        parameters = {parameter: min(10.0**rng.uniform(-2.0, 1.0), law.maximums.get(parameter, math.inf)) for parameter in symbols}
+        references = expected(pressure, slip, *parameters.values())
+        for value, reference, variable in zip(evaluate(parameters, pressure, slip), references, (1.0, pressure, slip)):
+            scale = max(abs(reference), abs(references[0] / variable)) # A derivative may be negligible, so it is compared with the secant too
+            worst = max(worst, abs(value - reference) / (scale or 1.0))
     return worst
 
 

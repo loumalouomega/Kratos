@@ -70,6 +70,11 @@ KRATOS_CREATE_VARIABLE( double, MAX_GAP_THRESHOLD )                             
 KRATOS_CREATE_VARIABLE( FrictionalLaw::Pointer, FRICTIONAL_LAW )                  // The frictional law considered
 KRATOS_CREATE_VARIABLE( double, TRESCA_FRICTION_THRESHOLD )                       // The threshold value for Tresca frictional contact
 KRATOS_CREATE_VARIABLE( double, FRICTION_COHESION )                               // The threshold without normal pressure
+KRATOS_CREATE_VARIABLE( double, FRICTION_POWER_COEFFICIENT )                      // The coefficient of the power law of friction
+KRATOS_CREATE_VARIABLE( double, FRICTION_POWER_EXPONENT )                         // The exponent of the power law of friction
+KRATOS_CREATE_VARIABLE( double, FRICTION_REFERENCE_PRESSURE )                     // The pressure below which the power law of friction is linear
+KRATOS_CREATE_VARIABLE( double, FRICTION_FACTOR )                                 // The friction factor, between zero and one
+KRATOS_CREATE_VARIABLE( double, FRICTION_SHEAR_YIELD_STRESS )                     // The shear yield stress of the softest solid in contact
 
 // Geometric tolerances
 KRATOS_CREATE_VARIABLE( double, INTEGRATION_OVER_TOTAL_AREA_TOLERANCE )           // The factor multiplying the problem length in mortar contact conditions to consider the integration over total area
