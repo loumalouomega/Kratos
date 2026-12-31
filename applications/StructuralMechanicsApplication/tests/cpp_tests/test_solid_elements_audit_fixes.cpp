@@ -274,6 +274,53 @@ KRATOS_TEST_CASE_IN_SUITE(TotalLagrangianQ1P0Mixed_2DAndAxisym, KratosStructural
     }
 }
 
+KRATOS_TEST_CASE_IN_SUITE(TotalLagrangianQ1P0MixedAxisymWeightAndPressure, KratosStructuralMechanicsFastSuite)
+{
+    Model current_model;
+    auto& r_model_part = current_model.CreateModelPart("ModelPart", 2);
+    r_model_part.GetProcessInfo().SetValue(DOMAIN_SIZE, 2);
+    r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+    r_model_part.AddNodalSolutionStepVariable(VOLUME_ACCELERATION);
+
+    auto p_prop = r_model_part.CreateNewProperties(0);
+    p_prop->SetValue(YOUNG_MODULUS, 1.0e6);
+    p_prop->SetValue(POISSON_RATIO, 0.45);
+    p_prop->SetValue(DENSITY, 10.0);
+    const auto& r_cl = KratosComponents<ConstitutiveLaw>::Get("LinearElasticAxisym2DLaw");
+    p_prop->SetValue(CONSTITUTIVE_LAW, r_cl.Clone());
+
+    // Ring with inner radius 1, outer radius 2 and height 1
+    r_model_part.CreateNewNode(1, 1.0, 0.0, 0.0);
+    r_model_part.CreateNewNode(2, 2.0, 0.0, 0.0);
+    r_model_part.CreateNewNode(3, 2.0, 1.0, 0.0);
+    r_model_part.CreateNewNode(4, 1.0, 1.0, 0.0);
+    for (auto& r_node : r_model_part.Nodes()) {
+        r_node.AddDof(DISPLACEMENT_X);
+        r_node.AddDof(DISPLACEMENT_Y);
+        r_node.FastGetSolutionStepValue(VOLUME_ACCELERATION_Y) = -2.0;
+    }
+
+    auto p_elem = r_model_part.CreateNewElement("TotalLagrangianQ1P0MixedElement2D4N", 1, {1, 2, 3, 4}, p_prop);
+    const auto& r_process_info = r_model_part.GetProcessInfo();
+    p_elem->Initialize(r_process_info);
+
+    // Without displacements the residual is the weight of the ring
+    Vector rhs;
+    p_elem->CalculateRightHandSide(rhs, r_process_info);
+    const double volume = 3.0 * Globals::Pi;
+    KRATOS_EXPECT_NEAR(rhs[1] + rhs[3] + rhs[5] + rhs[7], -2.0 * 10.0 * volume, 1.0e-10 * volume);
+
+    // Homogeneous deformation: J = 1.1 * 1.1 * 1.05
+    for (auto& r_node : r_model_part.Nodes()) {
+        r_node.FastGetSolutionStepValue(DISPLACEMENT_X) = 0.10 * r_node.X0();
+        r_node.FastGetSolutionStepValue(DISPLACEMENT_Y) = 0.05 * r_node.Y0();
+    }
+    p_elem->FinalizeNonLinearIteration(r_process_info);
+    const double bulk_modulus = 1.0e6 / (3.0 * (1.0 - 2.0 * 0.45));
+    const double reference_pressure = - bulk_modulus * (1.1 * 1.1 * 1.05 - 1.0);
+    KRATOS_EXPECT_RELATIVE_NEAR(p_elem->GetValue(PRESSURE), reference_pressure, 1.0e-10);
+}
+
 KRATOS_TEST_CASE_IN_SUITE(MVSE_And_OSS_SubscaleOutputsAndCopy, KratosStructuralMechanicsFastSuite)
 {
     for (const char* const elem_name : {

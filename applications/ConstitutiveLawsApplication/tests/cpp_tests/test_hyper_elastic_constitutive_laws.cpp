@@ -297,4 +297,72 @@ KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawHyperElasticIsotropicQuasiIncompressibl
     CheckAlmansiStrain(def_grad, Kratos::make_shared<HyperElasticIsotropicQuasiIncompressibleIshochoricNeoHookean3D>());
 }
 
+KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawHyperElasticIsotropicQuasiIncompressibleIshochoricNeoHookean3DStrainEnergy, KratosConstitutiveLawsFastSuite)
+{
+    const double young_modulus = 200.0;
+    const double poisson_ratio = 0.45;
+    const double bulk_modulus = young_modulus / (3.0 * (1.0 - 2.0 * poisson_ratio));
+
+    Properties material_properties;
+    material_properties.SetValue(YOUNG_MODULUS, young_modulus);
+    material_properties.SetValue(POISSON_RATIO, poisson_ratio);
+    Geometry<Node> geometry;
+    ProcessInfo process_info;
+    HyperElasticIsotropicQuasiIncompressibleIshochoricNeoHookean3D law;
+
+    Vector strain(6), stress(6);
+    Matrix constitutive_matrix(6, 6);
+    ConstitutiveLaw::Parameters parameters(geometry, material_properties, process_info);
+    parameters.SetStrainVector(strain);
+    parameters.SetStressVector(stress);
+    parameters.SetConstitutiveMatrix(constitutive_matrix);
+
+    Matrix F = IdentityMatrix(3);
+    F(0,0) = 1.2;
+    F(1,1) = 0.9;
+    F(2,2) = 1.05;
+    F(0,1) = 0.15;
+    F(1,2) = -0.1;
+    F(2,0) = 0.05;
+
+    const auto calculate_energy = [&](const Matrix& rF) {
+        const double det_F = MathUtils<double>::Det(rF);
+        parameters.SetDeformationGradientF(rF);
+        parameters.SetDeterminantF(det_F);
+        double energy;
+        return law.CalculateValue(parameters, STRAIN_ENERGY, energy);
+    };
+
+    // The undeformed state has no energy
+    geometry.SetValue(PRESSURE, 0.0);
+    KRATOS_EXPECT_NEAR(calculate_energy(IdentityMatrix(3)), 0.0, 1.0e-12);
+
+    // The derivative of the energy with respect to F with a constant pressure is the PK1 stress, P = F * S
+    const double delta = 1.0e-5;
+    for (const double pressure : {-35.0, 0.0, 20.0}) {
+        geometry.SetValue(PRESSURE, pressure);
+        const double det_F = MathUtils<double>::Det(F);
+        parameters.SetDeformationGradientF(F);
+        parameters.SetDeterminantF(det_F);
+        parameters.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+        law.CalculateMaterialResponsePK2(parameters);
+        const Matrix pk1 = prod(F, MathUtils<double>::StressVectorToTensor(stress));
+        for (std::size_t i = 0; i < 3; ++i) {
+            for (std::size_t j = 0; j < 3; ++j) {
+                Matrix F_plus = F, F_minus = F;
+                F_plus(i,j) += delta;
+                F_minus(i,j) -= delta;
+                KRATOS_EXPECT_NEAR((calculate_energy(F_plus) - calculate_energy(F_minus)) / (2.0 * delta), pk1(i,j), 1.0e-6);
+            }
+        }
+    }
+
+    // With the pressure given by the element, the volumetric energy is K / 2 * (J - 1)^2
+    const double det_F = MathUtils<double>::Det(F);
+    geometry.SetValue(PRESSURE, 0.0);
+    const double isochoric_energy = calculate_energy(F);
+    geometry.SetValue(PRESSURE, - bulk_modulus * (det_F - 1.0));
+    KRATOS_EXPECT_NEAR(calculate_energy(F) - isochoric_energy, 0.5 * bulk_modulus * std::pow(det_F - 1.0, 2), 1.0e-10);
+}
+
 } // namespace Kratos::Testing

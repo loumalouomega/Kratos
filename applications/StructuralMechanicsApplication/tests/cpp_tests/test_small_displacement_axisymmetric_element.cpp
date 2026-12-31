@@ -76,9 +76,10 @@ namespace Testing
         p_element->FinalizeNonLinearIteration(const_procinfo_ref);
         p_element->FinalizeSolutionStep(const_procinfo_ref);
 
-        const double reference_von_mises_pk2 = 167301.0;
-        const std::vector<double> reference_strain = {0.02,-0.01,0.0654206,0.1,0.0,0.0};
-        const std::vector<double> reference_stress = {117793,71639.1,187671,76923.1,0.0,0.0};
+        // The hoop strain is u_r / R, with the radius in the initial configuration. The stresses are the ones of linear elasticity
+        const double reference_von_mises_pk2 = 171315.8265;
+        const std::vector<double> reference_strain = {0.02,-0.01,0.07,0.1,0.0,0.0};
+        const std::vector<double> reference_stress = {123076.923,76923.077,200000.0,76923.077,0.0,0.0};
 
         std::vector<Vector> output_strains(1);
         p_element->CalculateOnIntegrationPoints(GREEN_LAGRANGE_STRAIN_VECTOR, output_strains, r_model_part.GetProcessInfo());
@@ -92,6 +93,14 @@ namespace Testing
         KRATOS_EXPECT_VECTOR_NEAR(output_strains[0], reference_strain, 1.0e-6);
         KRATOS_EXPECT_VECTOR_NEAR(output_stress[0], reference_stress, 1.0e-4*reference_stress[0]);
         KRATOS_EXPECT_NEAR((output_von_mises[0]-reference_von_mises_pk2)/reference_von_mises_pk2, 0.0,1e-6*reference_von_mises_pk2);
+
+        // The element is linear, so the stiffness matrix does not depend on the movement of the mesh
+        Matrix lhs_initial;
+        for (auto& r_node : r_model_part.Nodes()){
+            noalias(r_node.Coordinates()) = r_node.GetInitialPosition();
+        }
+        p_element->CalculateLocalSystem(lhs_initial, rhs, const_procinfo_ref);
+        KRATOS_EXPECT_MATRIX_RELATIVE_NEAR(lhs, lhs_initial, 1.0e-12);
     }
 }
 }

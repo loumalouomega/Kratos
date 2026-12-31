@@ -182,6 +182,21 @@ class TestGenericHyperelasticElements(KratosUnittest.TestCase):
                     solutions.append(self._displacements(model_part))
             self.assertVectorAlmostEqual(solutions[0], solutions[1], 9)
 
+    def test_q1p0_mixed(self):
+        """In two steps, as the pressure depended on the displacement increment of the step"""
+        young_modulus, poisson_ratio = 170.0, 0.49
+        bulk_modulus = young_modulus / (3.0 * (1.0 - 2.0 * poisson_ratio))
+        model_part = self._create_model_part(
+            "TotalLagrangianQ1P0MixedElement3D8N", 3, '{"name" : "HyperElasticIsotropicQuasiIncompressibleIshochoricNeoHookean3D"}',
+            f'{{"YOUNG_MODULUS" : {young_modulus}, "POISSON_RATIO" : {poisson_ratio}, "DENSITY" : 1.0}}')
+        for step in (1, 2):
+            self._check_quadratic_convergence(self._solve(model_part, [0.1 * step, 0.05 * step, 0.0], step))
+            for element in model_part.Elements:
+                geometry = element.GetGeometry()
+                initial_volume = 1.0 / DIVISIONS**3
+                pressure = -bulk_modulus * (geometry.Volume() / initial_volume - 1.0)
+                self.assertAlmostEqual(element.GetValue(KratosMultiphysics.PRESSURE), pressure, delta=1.0e-6 * bulk_modulus)
+
     def test_factory(self):
         """The law can be also created with the factory"""
         solutions = []
