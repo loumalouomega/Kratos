@@ -206,10 +206,10 @@ namespace {
 
     /*
     * Computes point local coordinates from a given point.
-    * This triangle does not ghave straight edges so this will
-    * throw an exception
+    * This triangle does not have straight edges, so the point
+    * is projected iteratively
     */
-    KRATOS_TEST_CASE_IN_SUITE(Triangle3D6PointLocalCoordinatesError, KratosCoreGeometriesFastSuite) {
+    KRATOS_TEST_CASE_IN_SUITE(Triangle3D6PointLocalCoordinatesCurved, KratosCoreGeometriesFastSuite) {
         Triangle3D6<Point> geom(
             Kratos::make_shared<Point>(1.0, 0.0, 0.0),
             Kratos::make_shared<Point>(0.0, 1.0, 0.0),
@@ -225,9 +225,28 @@ namespace {
 
         // Compute the baricentre local coordinates
         array_1d<double, 3> baricentre_local_coords;
-        KRATOS_EXPECT_EXCEPTION_IS_THROWN(
-        geom.PointLocalCoordinates(baricentre_local_coords, baricentre),
-            "ERROR:: Attention, the Point Local Coordinates must be specialized for the current geometry");
+        geom.PointLocalCoordinates(baricentre_local_coords, baricentre);
+
+        // The point is not on the curved surface, so the result must be its orthogonal projection
+        array_1d<double, 3> projection;
+        geom.GlobalCoordinates(projection, baricentre_local_coords);
+        const array_1d<double, 3> residual = baricentre - projection;
+        KRATOS_EXPECT_GT(norm_2(residual), 1.0e-3);
+        Matrix jacobian;
+        geom.Jacobian(jacobian, baricentre_local_coords);
+        const Vector tangent_residual = prod(trans(jacobian), residual);
+        KRATOS_EXPECT_NEAR(tangent_residual[0], 0.0, TOLERANCE);
+        KRATOS_EXPECT_NEAR(tangent_residual[1], 0.0, TOLERANCE);
+
+        // The nodes must be recovered
+        Matrix nodes_local_coords;
+        geom.PointsLocalCoordinates(nodes_local_coords);
+        for (std::size_t i_node = 0; i_node < geom.PointsNumber(); ++i_node) {
+            array_1d<double, 3> local_coords;
+            geom.PointLocalCoordinates(local_coords, geom[i_node]);
+            KRATOS_EXPECT_NEAR(local_coords[0], nodes_local_coords(i_node, 0), TOLERANCE);
+            KRATOS_EXPECT_NEAR(local_coords[1], nodes_local_coords(i_node, 1), TOLERANCE);
+        }
     }
 
 } // namespace Kratos::Testing.
