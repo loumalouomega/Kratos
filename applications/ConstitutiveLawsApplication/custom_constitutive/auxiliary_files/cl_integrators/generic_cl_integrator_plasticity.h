@@ -922,7 +922,7 @@ class GenericConstitutiveLawIntegratorPlasticity
 
         /*Since this law is used for Von Mises and Tresca, no
         scaling is necessary, even though the needed params are available*/
-        rEquivalentPlasticStrain = scalar_product / UniaxialStress;
+        rEquivalentPlasticStrain = (UniaxialStress != 0.0) ? scalar_product / UniaxialStress : 0.0;
     }
 
     /**
