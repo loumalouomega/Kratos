@@ -1009,9 +1009,7 @@ private:
         std::vector<TType>& rOutput
         )
     {
-        const GeometryType::IntegrationPointsArrayType& integration_points = GetGeometry().IntegrationPoints( this->GetIntegrationMethod() );
-
-        for ( IndexType point_number = 0; point_number <integration_points.size(); ++point_number ) {
+        for ( IndexType point_number = 0; point_number < mConstitutiveLawVector.size(); ++point_number ) {
             mConstitutiveLawVector[point_number]->GetValue( rVariable,rOutput[point_number]);
         }
     }

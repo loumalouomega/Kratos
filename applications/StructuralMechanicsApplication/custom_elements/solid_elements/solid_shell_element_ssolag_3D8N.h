@@ -49,6 +49,10 @@ namespace Kratos
  * With PURE_EXPLICIT_RHS_COMPUTATION (in the properties) the parameter is not solved. It is updated twice in each step, equations (92) and (93) of the paper:
  * with its residual when the internal forces are calculated, and with the increment of the displacements in FinalizeNonLinearIteration. The constitutive matrix is not calculated, the elastic one is used.
  *
+ * The results on the integration points are given on the 8 points of the rule 2x2x2 of the hexahedron, which is the one that the output processes expect.
+ * They are interpolated from the points across the thickness, so they are the same on the 4 points of each layer. With 2 points across the thickness the values are exact.
+ * The values of each point across the thickness can be obtained from its constitutive law (CONSTITUTIVE_LAW), as this output is not interpolated.
+ *
  * With CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT (in the properties) the constitutive law receives the logarithmic strain ln(C) / 2 instead of the Green-Lagrange one,
  * and its stress and constitutive matrix are transformed to PK2 and dS/dE. It must be a law that works with the strain given by the element (small strains).
  *
@@ -150,19 +154,27 @@ public:
     }
 
     /**
-     * @brief The integration points used by the element
+     * @brief The rule of the results on the integration points, not the one of the element
+     */
+    IntegrationMethod GetIntegrationMethod() const override
+    {
+        return GeometryData::IntegrationMethod::GI_GAUSS_2;
+    }
+
+    /**
+     * @brief The integration points used by the element: one point in the plane, Gauss-Legendre across the thickness
      */
     const GeometryType::IntegrationPointsArrayType IntegrationPoints() const override;
 
     /**
-     * @brief The integration points of a rule: one point in the plane, Gauss-Legendre across the thickness
-     * @param ThisMethod The integration method, which only gives the position in the list of rules
+     * @brief The integration points used by the element
+     * @param ThisMethod Not used, the rule only depends on INTEGRATION_ORDER
      */
     const GeometryType::IntegrationPointsArrayType IntegrationPoints(IntegrationMethod ThisMethod) const override;
 
     /**
-     * @brief The shape functions on the integration points of a rule
-     * @param ThisMethod The integration method, which only gives the position in the list of rules
+     * @brief The shape functions on the integration points used by the element
+     * @param ThisMethod Not used, the rule only depends on INTEGRATION_ORDER
      */
     const Matrix& ShapeFunctionsValues(IntegrationMethod ThisMethod) const override;
 
@@ -186,19 +198,55 @@ public:
         const ProcessInfo& rCurrentProcessInfo
         ) const override;
 
-    // The other variables are calculated by the base class
+    // The results on the 8 points of the rule given by GetIntegrationMethod
     using BaseType::CalculateOnIntegrationPoints;
+
+    void CalculateOnIntegrationPoints(
+        const Variable<bool>& rVariable,
+        std::vector<bool>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo
+        ) override;
+
+    void CalculateOnIntegrationPoints(
+        const Variable<int>& rVariable,
+        std::vector<int>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo
+        ) override;
+
+    void CalculateOnIntegrationPoints(
+        const Variable<double>& rVariable,
+        std::vector<double>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo
+        ) override;
+
+    void CalculateOnIntegrationPoints(
+        const Variable<array_1d<double, 3>>& rVariable,
+        std::vector<array_1d<double, 3>>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo
+        ) override;
+
+    void CalculateOnIntegrationPoints(
+        const Variable<array_1d<double, 6>>& rVariable,
+        std::vector<array_1d<double, 6>>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo
+        ) override;
 
     /**
      * @brief Calculates a vector on the integration points
      * @details The Cauchy stresses are obtained here from the PK2 ones, as the small strain laws return the PK2 stresses (in local axes) for any stress measure
      * @param rVariable The variable to be calculated
-     * @param rOutput The values, one for each point across the thickness
+     * @param rOutput The values
      * @param rCurrentProcessInfo The current process info instance
      */
     void CalculateOnIntegrationPoints(
         const Variable<Vector>& rVariable,
         std::vector<Vector>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo
+        ) override;
+
+    void CalculateOnIntegrationPoints(
+        const Variable<Matrix>& rVariable,
+        std::vector<Matrix>& rOutput,
         const ProcessInfo& rCurrentProcessInfo
         ) override;
 
@@ -426,6 +474,13 @@ private:
     ///@{
 
     /**
+     * @brief Interpolates the values of the points across the thickness to the points of the output
+     * @param rValues The values, which are replaced by the ones of the output
+     */
+    template<class TDataType>
+    void InterpolateToOutputPoints(std::vector<TDataType>& rValues) const;
+
+    /**
      * @brief If the enhanced parameter is updated explicitly
      */
     bool IsExplicit() const;
@@ -471,7 +526,7 @@ private:
 
     friend class Serializer;
 
-    // The integration order is saved by the base class, as the integration method. The stabilization factors are always read from the properties
+    // The stabilization factors are always read from the properties
     void save(Serializer& rSerializer) const override;
 
     void load(Serializer& rSerializer) override;

@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <numeric>
 
 // Project includes
 #include "containers/model.h"
@@ -451,7 +452,7 @@ KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_HomogeneousState, KratosStructuralMechanics
     const Vector expected = MathUtils<double>::StressTensorToVector(sigma, 6);
     std::vector<Vector> stresses;
     r_element.CalculateOnIntegrationPoints(CAUCHY_STRESS_VECTOR, stresses, mesh.GetModelPart().GetProcessInfo());
-    KRATOS_EXPECT_EQ(stresses.size(), 5);
+    KRATOS_EXPECT_EQ(stresses.size(), 8);
     for (const auto& r_stress : stresses) {
         KRATOS_EXPECT_LT(RelativeError(r_stress, expected), 1.0e-11);
     }
@@ -639,12 +640,12 @@ KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_BendingPatch, KratosStructuralMechanicsFast
             r_element.CalculateOnIntegrationPoints(CAUCHY_STRESS_VECTOR, stresses, mesh.GetModelPart().GetProcessInfo());
             for (std::size_t i = 0; i < 2; ++i) {
                 const double sign = i == 0 ? 1.0 : -1.0;
-                KRATOS_EXPECT_NEAR(stresses[i][0] / scale, sign * 0.3849, 0.3849e-3);
-                KRATOS_EXPECT_NEAR(stresses[i][1] / scale, sign * 0.3849, 0.3849e-3);
-                KRATOS_EXPECT_NEAR(stresses[i][2] / scale, 0.0, 0.3849e-3);
-                KRATOS_EXPECT_NEAR(stresses[i][3] / scale, sign * 0.1155, 0.3849e-3);
-                KRATOS_EXPECT_NEAR(stresses[i][4] / scale, 0.0, 0.3849e-3);
-                KRATOS_EXPECT_NEAR(stresses[i][5] / scale, 0.0, 0.3849e-3);
+                KRATOS_EXPECT_NEAR(stresses[4 * i][0] / scale, sign * 0.3849, 0.3849e-3);
+                KRATOS_EXPECT_NEAR(stresses[4 * i][1] / scale, sign * 0.3849, 0.3849e-3);
+                KRATOS_EXPECT_NEAR(stresses[4 * i][2] / scale, 0.0, 0.3849e-3);
+                KRATOS_EXPECT_NEAR(stresses[4 * i][3] / scale, sign * 0.1155, 0.3849e-3);
+                KRATOS_EXPECT_NEAR(stresses[4 * i][4] / scale, 0.0, 0.3849e-3);
+                KRATOS_EXPECT_NEAR(stresses[4 * i][5] / scale, 0.0, 0.3849e-3);
             }
         }
     }
@@ -698,7 +699,7 @@ KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_LogarithmicStrain, KratosStructuralMechanic
     std::vector<Vector> output;
     r_element.CalculateOnIntegrationPoints(CAUCHY_STRESS_VECTOR, output, r_process_info);
     KRATOS_EXPECT_LT(RelativeError(output[0], expected_stress), 1.0e-10);
-    KRATOS_EXPECT_LT(RelativeError(output[1], expected_stress), 1.0e-10);
+    KRATOS_EXPECT_LT(RelativeError(output[4], expected_stress), 1.0e-10);
 
     // The strain output is always the Green-Lagrange one
     r_element.CalculateOnIntegrationPoints(GREEN_LAGRANGE_STRAIN_VECTOR, output, r_process_info);
@@ -712,6 +713,41 @@ KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_LogarithmicStrain, KratosStructuralMechanic
     const Vector logarithmic_forces = mesh.InternalForces(r_element);
     r_element.GetProperties().SetValue(CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT, false);
     KRATOS_EXPECT_LT(RelativeError(logarithmic_forces, mesh.InternalForces(r_element)), 1.0e-5);
+}
+
+// The results are given on the points of the rule 2x2x2 of the geometry, for any number of points across the thickness
+KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_Output, KratosStructuralMechanicsFastSuite)
+{
+    // Bending of an element with nu = 0, so the strains and the PK2 stresses are linear across the thickness
+    const double curvature = 0.01;
+    for (int order = 0; order < 5; ++order) {
+        SsolagMesh mesh(DistortedElement(true), {{0, 1, 2, 3}}, 1.0e6, 0.0, order);
+        mesh.Deform([curvature](const array_1d<double, 3>& rX) {
+            return MakePoint(rX[0] * (1.0 + curvature * rX[2]), rX[1], rX[2]);
+        });
+        auto& r_element = mesh.GetElement();
+        const auto& r_process_info = mesh.GetModelPart().GetProcessInfo();
+        const auto& r_output_points = r_element.GetGeometry().IntegrationPoints(r_element.GetIntegrationMethod());
+        mesh.InternalForces(r_element);
+
+        std::vector<Vector> stresses;
+        std::vector<Matrix> stress_tensors;
+        std::vector<double> weights;
+        r_element.CalculateOnIntegrationPoints(PK2_STRESS_VECTOR, stresses, r_process_info);
+        r_element.CalculateOnIntegrationPoints(PK2_STRESS_TENSOR, stress_tensors, r_process_info);
+        r_element.CalculateOnIntegrationPoints(INTEGRATION_WEIGHT, weights, r_process_info);
+        KRATOS_EXPECT_EQ(r_output_points.size(), 8);
+        KRATOS_EXPECT_EQ(stresses.size(), 8);
+        KRATOS_EXPECT_EQ(stress_tensors.size(), 8);
+        KRATOS_EXPECT_EQ(weights.size(), 8);
+        for (std::size_t i = 0; i < 8; ++i) {
+            const double z = 0.05 * (1.0 + r_output_points[i].Z());
+            const double trace = stresses[i][0] + stresses[i][1];
+            KRATOS_EXPECT_NEAR(trace, 1.0e6 * curvature * z, 1.0e-3 * 1.0e6 * curvature * 0.1);
+            KRATOS_EXPECT_DOUBLE_EQ(stress_tensors[i](0, 1), stresses[i][3]);
+        }
+        KRATOS_EXPECT_NEAR(std::accumulate(weights.begin(), weights.end(), 0.0), r_element.GetGeometry().Volume(), 1.0e-12);
+    }
 }
 
 // The explicit update of the enhanced parameter follows the solution in a sequence of small steps
@@ -859,7 +895,7 @@ KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_CloneAndSerialization, KratosStructuralMech
     p_loaded->GetProperties().SetValue(INTEGRATION_ORDER, 0);
     r_model_part.GetProcessInfo().SetValue(IS_RESTARTED, true);
     p_loaded->Initialize(r_model_part.GetProcessInfo());
-    KRATOS_EXPECT_EQ(p_loaded->GetIntegrationMethod(), p_element->GetIntegrationMethod());
+    KRATOS_EXPECT_EQ(dynamic_cast<SolidShellElementSsolag3D8N&>(*p_loaded).IntegrationPoints().size(), 5);
     p_loaded->CalculateRightHandSide(value, r_model_part.GetProcessInfo());
     KRATOS_EXPECT_VECTOR_NEAR(value, reference, 1.0e-12 * norm_2(reference));
 }

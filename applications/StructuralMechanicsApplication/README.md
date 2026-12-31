@@ -35,6 +35,7 @@ The application includes tests to check the proper functioning of the applicatio
         * Mixed formulation ($Q1P0$)
     * *Updated Lagrangian* elements *irreducible (pure displacement)*
     * *Total Lagrangian prismatic solid-shell element (*SPrism*)*
+    * *Total Lagrangian hexahedral solid-shell element ([*SSOLAG*](https://github.com/KratosMultiphysics/Kratos/blob/master/docs/pages/Applications/Structural_Mechanics_Application/Elements/Solid_Shell_SSOLAG.md))*
 
 - **Structural elements**:
     * *Zero-dimensional elements* :

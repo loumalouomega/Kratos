@@ -152,6 +152,9 @@ from structural_mechanics_test_factory import ULThreeDTensionTetraPatchTest as T
 from structural_mechanics_test_factory import SprismMembranePatchTests as TSprismMembranePatchTests
 from structural_mechanics_test_factory import SprismBendingPatchTests as TSprismBendingPatchTests
 from test_sprism_convergence import TestSprismConvergence as TTestSprismConvergence
+# SSOLAG tests
+from test_ssolag_solid_shell import TestSsolagPatch as TTestSsolagPatch
+from test_ssolag_solid_shell import TestSsolagCantilever as TTestSsolagCantilever
 # Mixed displacement - volumetric strain tests
 from test_cook_membrane import TestCookMembrane as TTestCookMembrane
 # Explicit tests
@@ -327,6 +330,8 @@ def AssembleTestSuites():
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TStaticPatchTestBeam2D2N]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TDynamicPatchTestBeam3D2N]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TDynamicPatchTestBeam2D2N]))
+    # Solid-shells
+    smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestSsolagPatch]))
     # Loading Conditions
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestLoadingConditionsPoint]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestLoadingConditionsLine]))
@@ -423,6 +428,8 @@ def AssembleTestSuites():
     nightSuite.addTest(TSprismMembranePatchTests('test_execution'))
     nightSuite.addTest(TSprismBendingPatchTests('test_execution'))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestSprismConvergence]))
+    # SSOLAG tests
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestSsolagCantilever]))
     # Mixed displacement - volumetric strain tests
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestCookMembrane]))
     # Membrane tests

@@ -11,6 +11,9 @@
 
 // System includes
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <type_traits>
 
 // External includes
 
@@ -159,6 +162,23 @@ std::size_t RuleIndex(const GeometryData::IntegrationMethod ThisMethod)
     const std::size_t index = static_cast<std::size_t>(ThisMethod);
     KRATOS_DEBUG_ERROR_IF(index >= ThicknessPoints.size()) << "Integration method not available in SolidShellElementSsolag3D8N" << std::endl;
     return index;
+}
+
+/// One point in the plane, Gauss-Legendre across the thickness
+const Element::GeometryType::IntegrationPointsArrayType& ThicknessRule(const GeometryData::IntegrationMethod ThisMethod)
+{
+    static const auto s_rules = []() {
+        std::array<Element::GeometryType::IntegrationPointsArrayType, ThicknessPoints.size()> rules;
+        for (std::size_t i = 0; i < rules.size(); ++i) {
+            Element::GeometryType::IntegrationPointsArrayType line_points;
+            IntegrationPointUtilities::CreateIntegrationPoints1DGauss(line_points, {-1.0, 1.0}, ThicknessPoints[i]);
+            for (const auto& r_point : line_points) {
+                rules[i].push_back(IntegrationPoint<3>(0.0, 0.0, r_point.X(), 4.0 * r_point.Weight())); // 4 is the area of the plane xi-eta
+            }
+        }
+        return rules;
+    }();
+    return s_rules[RuleIndex(ThisMethod)];
 }
 
 /// Rows and columns of the in-plane part of the Jacobian in the given axes
@@ -451,7 +471,7 @@ void SolidShellElementSsolag3D8N::FinalizeSolutionStep(const ProcessInfo& rCurre
     }
 
     noalias(mElasticStrainRatios) = ZeroVector(2);
-    const auto integration_points = this->IntegrationPoints(mThisIntegrationMethod);
+    const auto& integration_points = ThicknessRule(mThisIntegrationMethod);
     KinematicVariables this_kinematic_variables(6, 3, 8);
     Vector plastic_strain;
     for (IndexType i_point = 0; i_point < integration_points.size(); ++i_point) {
@@ -480,7 +500,7 @@ void SolidShellElementSsolag3D8N::FinalizeSolutionStep(const ProcessInfo& rCurre
 
 const Element::GeometryType::IntegrationPointsArrayType SolidShellElementSsolag3D8N::IntegrationPoints() const
 {
-    return this->IntegrationPoints(mThisIntegrationMethod);
+    return ThicknessRule(mThisIntegrationMethod);
 }
 
 /***********************************************************************************/
@@ -488,18 +508,7 @@ const Element::GeometryType::IntegrationPointsArrayType SolidShellElementSsolag3
 
 const Element::GeometryType::IntegrationPointsArrayType SolidShellElementSsolag3D8N::IntegrationPoints(IntegrationMethod ThisMethod) const
 {
-    static const auto s_rules = []() {
-        std::array<GeometryType::IntegrationPointsArrayType, ThicknessPoints.size()> rules;
-        for (std::size_t i = 0; i < rules.size(); ++i) {
-            GeometryType::IntegrationPointsArrayType line_points;
-            IntegrationPointUtilities::CreateIntegrationPoints1DGauss(line_points, {-1.0, 1.0}, ThicknessPoints[i]);
-            for (const auto& r_point : line_points) {
-                rules[i].push_back(IntegrationPoint<3>(0.0, 0.0, r_point.X(), 4.0 * r_point.Weight())); // 4 is the area of the plane xi-eta
-            }
-        }
-        return rules;
-    }();
-    return s_rules[RuleIndex(ThisMethod)];
+    return ThicknessRule(mThisIntegrationMethod);
 }
 
 /***********************************************************************************/
@@ -507,10 +516,10 @@ const Element::GeometryType::IntegrationPointsArrayType SolidShellElementSsolag3
 
 const Matrix& SolidShellElementSsolag3D8N::ShapeFunctionsValues(IntegrationMethod ThisMethod) const
 {
-    static const auto s_values = [this]() {
+    static const auto s_values = []() {
         std::array<Matrix, ThicknessPoints.size()> values;
         for (std::size_t i = 0; i < values.size(); ++i) {
-            const auto points = this->IntegrationPoints(static_cast<IntegrationMethod>(i));
+            const auto& points = ThicknessRule(static_cast<IntegrationMethod>(i));
             values[i].resize(points.size(), 8, false);
             for (std::size_t j = 0; j < points.size(); ++j) {
                 for (std::size_t k = 0; k < 8; ++k) {
@@ -520,7 +529,7 @@ const Matrix& SolidShellElementSsolag3D8N::ShapeFunctionsValues(IntegrationMetho
         }
         return values;
     }();
-    return s_values[RuleIndex(ThisMethod)];
+    return s_values[RuleIndex(mThisIntegrationMethod)];
 }
 
 /***********************************************************************************/
@@ -600,6 +609,114 @@ void SolidShellElementSsolag3D8N::CalculateLumpedMassVector(
 /***********************************************************************************/
 /***********************************************************************************/
 
+template<class TDataType>
+void SolidShellElementSsolag3D8N::InterpolateToOutputPoints(std::vector<TDataType>& rValues) const
+{
+    const auto& r_points = ThicknessRule(mThisIntegrationMethod);
+    const auto& r_output_points = GetGeometry().IntegrationPoints(this->GetIntegrationMethod());
+
+    const std::vector<TDataType> values = rValues;
+    KRATOS_ERROR_IF(values.size() != r_points.size()) << "Wrong number of values: " << values.size() << std::endl;
+    rValues.resize(r_output_points.size());
+    for (IndexType i = 0; i < r_output_points.size(); ++i) {
+        const double zeta = r_output_points[i].Z();
+        IndexType upper = 1;
+        while (upper + 1 < r_points.size() && r_points[upper].Z() < zeta) {
+            ++upper;
+        }
+        const double weight = (zeta - r_points[upper - 1].Z()) / (r_points[upper].Z() - r_points[upper - 1].Z());
+        if constexpr (std::is_integral_v<TDataType>) { // It can not be interpolated
+            rValues[i] = weight < 0.5 ? values[upper - 1] : values[upper];
+        } else {
+            rValues[i] = (1.0 - weight) * values[upper - 1] + weight * values[upper];
+        }
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::CalculateOnIntegrationPoints(
+    const Variable<bool>& rVariable,
+    std::vector<bool>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo
+    )
+{
+    BaseType::CalculateOnIntegrationPoints(rVariable, rOutput, rCurrentProcessInfo);
+    InterpolateToOutputPoints(rOutput);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::CalculateOnIntegrationPoints(
+    const Variable<int>& rVariable,
+    std::vector<int>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo
+    )
+{
+    BaseType::CalculateOnIntegrationPoints(rVariable, rOutput, rCurrentProcessInfo);
+    InterpolateToOutputPoints(rOutput);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::CalculateOnIntegrationPoints(
+    const Variable<double>& rVariable,
+    std::vector<double>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo
+    )
+{
+    // The base class mixes the points of the element and the ones of the output
+    KRATOS_ERROR_IF(rVariable == ERROR_INTEGRATION_POINT) << "ERROR_INTEGRATION_POINT is not available in SolidShellElementSsolag3D8N" << std::endl;
+
+    BaseType::CalculateOnIntegrationPoints(rVariable, rOutput, rCurrentProcessInfo);
+    InterpolateToOutputPoints(rOutput);
+
+    if (rVariable == INTEGRATION_WEIGHT) { // They must add up to the volume
+        const auto& r_points = ThicknessRule(mThisIntegrationMethod);
+        AssumedStrains assumed_strains;
+        CalculateAssumedStrains(assumed_strains);
+        KinematicVariables this_kinematic_variables(6, 3, 8);
+        double volume = 0.0;
+        for (IndexType i_point = 0; i_point < r_points.size(); ++i_point) {
+            CalculateKinematicVariables(this_kinematic_variables, assumed_strains, this->GetValue(ALPHA_EAS), i_point);
+            volume += GetIntegrationWeight(r_points, i_point, this_kinematic_variables.detJ0);
+        }
+        std::fill(rOutput.begin(), rOutput.end(), volume / rOutput.size());
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::CalculateOnIntegrationPoints(
+    const Variable<array_1d<double, 3>>& rVariable,
+    std::vector<array_1d<double, 3>>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo
+    )
+{
+    BaseType::CalculateOnIntegrationPoints(rVariable, rOutput, rCurrentProcessInfo);
+    InterpolateToOutputPoints(rOutput);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::CalculateOnIntegrationPoints(
+    const Variable<array_1d<double, 6>>& rVariable,
+    std::vector<array_1d<double, 6>>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo
+    )
+{
+    BaseType::CalculateOnIntegrationPoints(rVariable, rOutput, rCurrentProcessInfo);
+    InterpolateToOutputPoints(rOutput);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 void SolidShellElementSsolag3D8N::CalculateOnIntegrationPoints(
     const Variable<Vector>& rVariable,
     std::vector<Vector>& rOutput,
@@ -610,6 +727,7 @@ void SolidShellElementSsolag3D8N::CalculateOnIntegrationPoints(
 
     if (rVariable != CAUCHY_STRESS_VECTOR) {
         BaseType::CalculateOnIntegrationPoints(rVariable, rOutput, rCurrentProcessInfo);
+        InterpolateToOutputPoints(rOutput);
         return;
     }
 
@@ -626,8 +744,37 @@ void SolidShellElementSsolag3D8N::CalculateOnIntegrationPoints(
         const Matrix cauchy_stress = prod(r_F, pk2_Ft) / this_kinematic_variables.detF;
         noalias(rOutput[i_point]) = MathUtils<double>::StressTensorToVector(cauchy_stress, 6);
     }
+    InterpolateToOutputPoints(rOutput);
 
     KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::CalculateOnIntegrationPoints(
+    const Variable<Matrix>& rVariable,
+    std::vector<Matrix>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo
+    )
+{
+    // The tensors are the vectors of the output points, which are already interpolated
+    const bool is_stress = rVariable == CAUCHY_STRESS_TENSOR || rVariable == PK2_STRESS_TENSOR;
+    if (is_stress || rVariable == GREEN_LAGRANGE_STRAIN_TENSOR || rVariable == ALMANSI_STRAIN_TENSOR) {
+        const auto& r_vector_variable = rVariable == CAUCHY_STRESS_TENSOR ? CAUCHY_STRESS_VECTOR :
+            rVariable == PK2_STRESS_TENSOR ? PK2_STRESS_VECTOR :
+            rVariable == GREEN_LAGRANGE_STRAIN_TENSOR ? GREEN_LAGRANGE_STRAIN_VECTOR : ALMANSI_STRAIN_VECTOR;
+        std::vector<Vector> values;
+        this->CalculateOnIntegrationPoints(r_vector_variable, values, rCurrentProcessInfo);
+        rOutput.resize(values.size());
+        for (IndexType i = 0; i < values.size(); ++i) {
+            rOutput[i] = is_stress ? MathUtils<double>::StressVectorToTensor(values[i]) : MathUtils<double>::StrainVectorToTensor(values[i]);
+        }
+        return;
+    }
+
+    BaseType::CalculateOnIntegrationPoints(rVariable, rOutput, rCurrentProcessInfo);
+    InterpolateToOutputPoints(rOutput);
 }
 
 /***********************************************************************************/
@@ -725,7 +872,7 @@ void SolidShellElementSsolag3D8N::CalculateAll(
     std::array<array_1d<double, 2>, 2> shear_forces{ZeroVector(2), ZeroVector(2)};    // S13, S23
     double normal_force = 0.0;                                                        // S33 * exp(2 * alpha * zeta)
 
-    const auto integration_points = this->IntegrationPoints(mThisIntegrationMethod);
+    const auto& integration_points = ThicknessRule(mThisIntegrationMethod);
     for (IndexType i_point = 0; i_point < integration_points.size(); ++i_point) {
         CalculateKinematicVariables(this_kinematic_variables, assumed_strains, alpha, i_point);
         CalculateConstitutiveVariables(this_kinematic_variables, this_constitutive_variables, cl_values, i_point, integration_points, GetStressMeasure(), false);
@@ -846,7 +993,7 @@ bool SolidShellElementSsolag3D8N::SolveEnhancedParameter(
     cl_values.SetStrainVector(this_constitutive_variables.StrainVector);
 
     double& r_alpha = this->GetValue(ALPHA_EAS);
-    const auto integration_points = this->IntegrationPoints(mThisIntegrationMethod);
+    const auto& integration_points = ThicknessRule(mThisIntegrationMethod);
     for (IndexType iteration = 0; iteration < MaxEnhancedIterations; ++iteration) {
         EnhancedOperators operators;
         for (IndexType i_point = 0; i_point < integration_points.size(); ++i_point) {
@@ -1150,7 +1297,7 @@ void SolidShellElementSsolag3D8N::CalculateKinematicVariables(
     KRATOS_ERROR_IF(rThisKinematicVariables.detJ0 <= 0.0) << "Element " << this->Id() << " is inverted. The Jacobian is " << rThisKinematicVariables.detJ0 << std::endl;
 
     // Interpolate C and B from the faces
-    const double zeta = this->IntegrationPoints(mThisIntegrationMethod)[PointNumber].Z();
+    const double zeta = ThicknessRule(mThisIntegrationMethod)[PointNumber].Z();
     const double face_weights[2] = {0.5 * (1.0 - zeta), 0.5 * (1.0 + zeta)};
     Matrix C = ZeroMatrix(3, 3);
     const double enhanced_factor = std::exp(2.0 * Alpha * zeta);
@@ -1211,6 +1358,8 @@ void SolidShellElementSsolag3D8N::CalculateKinematicVariables(
 void SolidShellElementSsolag3D8N::save(Serializer& rSerializer) const
 {
     KRATOS_SERIALIZE_SAVE_BASE_CLASS(rSerializer, BaseSolidElement);
+    // The base class saves the rule of the output
+    rSerializer.save("ThicknessIntegrationMethod", static_cast<int>(mThisIntegrationMethod));
     rSerializer.save("ElasticStrainRatios", mElasticStrainRatios);
 }
 
@@ -1220,6 +1369,9 @@ void SolidShellElementSsolag3D8N::save(Serializer& rSerializer) const
 void SolidShellElementSsolag3D8N::load(Serializer& rSerializer)
 {
     KRATOS_SERIALIZE_LOAD_BASE_CLASS(rSerializer, BaseSolidElement);
+    int integration_method;
+    rSerializer.load("ThicknessIntegrationMethod", integration_method);
+    mThisIntegrationMethod = static_cast<IntegrationMethod>(integration_method);
     rSerializer.load("ElasticStrainRatios", mElasticStrainRatios);
 }
 
