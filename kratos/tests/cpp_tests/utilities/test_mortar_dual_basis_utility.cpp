@@ -46,7 +46,7 @@ struct ParentIntegrationPoint
 
 using ParentTriangle = std::array<std::array<double, 2>, 3>;
 
-/// Integration on a triangle of the parent space. The degree of the rule is 8
+/// Integration on a triangle of the parent space. The rule is exact up to degree 6
 void AddParentTriangle(
     const ParentTriangle& rTriangle,
     std::vector<ParentIntegrationPoint>& rPoints

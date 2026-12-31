@@ -28,7 +28,7 @@ void MortarDualBasisUtility<TNumNodes>::CalculateDe(
     )
 {
     KRATOS_DEBUG_ERROR_IF(Alpha < 0.0 || Alpha >= 0.5) << "The parameter of the basis transformation must be in [0, 1/2): " << Alpha << std::endl;
-    KRATOS_DEBUG_ERROR_IF((TNumNodes == 2 || TNumNodes == 9) && Alpha > 0.0) << "There is no basis transformation for " << TNumNodes << " nodes" << std::endl;
+    KRATOS_DEBUG_ERROR_IF(!HasTransformation && Alpha > 0.0) << "There is no basis transformation for " << TNumNodes << " nodes" << std::endl;
 
     noalias(rDe) = ZeroMatrix(TNumNodes, TNumNodes);
     for (IndexType i = 0; i < TNumNodes; ++i) {
@@ -36,7 +36,7 @@ void MortarDualBasisUtility<TNumNodes>::CalculateDe(
     }
 
     // De = D~ T^-1, with D~ the diagonal matrix of the integrals of N~. The product is done analytically
-    if constexpr (TNumNodes != 2 && TNumNodes != 9) {
+    if constexpr (HasTransformation) {
         constexpr IndexType num_corners = TNumNodes == 3 ? 2 : TNumNodes / 2;
         for (IndexType i_edge = num_corners; i_edge < TNumNodes; ++i_edge) {
             const double contribution = Alpha * rShapeFunctionIntegrals[i_edge];
@@ -104,6 +104,7 @@ void MortarDualBasisUtility<TNumNodes>::CalculateDeltaAe(
 
 template class MortarDualBasisUtility<2>;
 template class MortarDualBasisUtility<3>;
+template class MortarDualBasisUtility<4>;
 template class MortarDualBasisUtility<6>;
 template class MortarDualBasisUtility<8>;
 template class MortarDualBasisUtility<9>;

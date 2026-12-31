@@ -38,7 +38,7 @@ namespace Kratos
  *   N~_e = (1 - 2 Alpha) N_e on the edge nodes
  * The dual shape functions, written with the original shape functions, are Phi = Ae * N, with Ae = De * Me^-1.
  * De is the integral of the products of Phi and N, eq. (3.76). It is only diagonal without transformation (Alpha = 0).
- * @tparam TNumNodes The number of nodes of the slave geometry: 2 (line2), 3 (line3), 6 (tri6), 8 (quad8) or 9 (quad9)
+ * @tparam TNumNodes The number of nodes of the slave geometry: 2 (line2), 3 (line3 or tri3), 4 (quad4), 6 (tri6), 8 (quad8) or 9 (quad9)
  */
 template<std::size_t TNumNodes>
 class KRATOS_API(KRATOS_CORE) MortarDualBasisUtility
@@ -55,6 +55,9 @@ public:
 
     /// Nodal matrices
     using MatrixType = BoundedMatrix<double, TNumNodes, TNumNodes>;
+
+    /// The nodes of the transformation are the ones of the line3, the tri6 and the quad8
+    static constexpr bool HasTransformation = TNumNodes == 3 || TNumNodes == 6 || TNumNodes == 8;
 
     /// Parameter for mesh tying, Popp (2012), p. 75. All the integrals are positive on fully integrated elements, except on strongly
     /// distorted quad8: random displacements of the nodes by 15% of the side are enough to find a negative one.
@@ -85,7 +88,7 @@ public:
      * @brief Computes De, the integral of the products of dual and original shape functions, eq. (3.76)
      * @details De is linear in the integrals, so the same method gives the derivative of De from the derivatives of the integrals
      * @param rShapeFunctionIntegrals The integrals of the original shape functions
-     * @param Alpha The parameter of the transformation, smaller than 1/2. It must be zero for the line2 and the quad9
+     * @param Alpha The parameter of the transformation, smaller than 1/2. It must be zero for the linear geometries and the quad9
      * @param rDe The resulting matrix
      */
     static void CalculateDe(
