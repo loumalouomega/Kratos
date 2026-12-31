@@ -889,16 +889,11 @@ void SolidShellElementSprism3D6N::CalculateOnIntegrationPoints(
 
             double strain_energy = 0.0;
 
-            // Compute stresses and constitutive parameters
-            if (mELementalFlags.Is(SolidShellElementSprism3D6N::TOTAL_UPDATED_LAGRANGIAN)) {
-                mConstitutiveLawVector[point_number]->CalculateMaterialResponseKirchhoff(cl_values);
-            } else {
-                mConstitutiveLawVector[point_number]->CalculateMaterialResponsePK2(cl_values);
-            }
+            // Compute the strain, as some constitutive laws need it to calculate the energy
+            mConstitutiveLawVector[point_number]->CalculateMaterialResponsePK2(cl_values);
 
-            mConstitutiveLawVector[point_number]->GetValue(STRAIN_ENERGY, strain_energy);
-
-            rOutput[point_number] = general_variables.detJ * r_integration_points[point_number].Weight() * strain_energy;  // 1/2 * sigma * epsilon
+            // Energy per unit of volume, as in the other solid elements
+            rOutput[point_number] = mConstitutiveLawVector[point_number]->CalculateValue(cl_values, STRAIN_ENERGY, strain_energy);
         }
     } else if (mConstitutiveLawVector[0]->Has( rVariable)) {
         GetValueOnConstitutiveLaw(rVariable, rOutput);

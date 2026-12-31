@@ -627,6 +627,13 @@ KRATOS_TEST_CASE_IN_SUITE(SprismShear_OutputAfterFinalizeSolutionStep, KratosStr
         for (const auto& r_value : output) {
             KRATOS_EXPECT_LT(RelativeError(r_value, stress), 1.0e-10);
         }
+        // The energy is per unit of volume, as in the other solid elements
+        const double energy = 0.5 * inner_prod(strain, stress);
+        std::vector<double> output_energy(2);
+        r_element.CalculateOnIntegrationPoints(STRAIN_ENERGY, output_energy, r_process_info);
+        for (const double value : output_energy) {
+            KRATOS_EXPECT_NEAR(value, energy, 1.0e-10 * energy);
+        }
     };
     r_element.InitializeSolutionStep(r_process_info);
     check_output();
