@@ -82,6 +82,11 @@ class SetInitialStateProcess(KratosMultiphysics.Process):
         # assign this here since it will change the "interval" prior to validation
         self.interval = KratosMultiphysics.IntervalUtility(settings)
 
+        # If only the strain or the stress is given, the other one is zero, with the same number of components
+        for given, missing in (("imposed_strain", "imposed_stress"), ("imposed_stress", "imposed_strain")):
+            if settings.Has(given) and not settings.Has(missing):
+                settings.AddVector(missing, KratosMultiphysics.Vector(settings[given].size(), 0.0))
+
         settings.ValidateAndAssignDefaults(default_settings)
         self.model_part = Model[settings["model_part_name"].GetString()]
         self.dimension = settings["dimension"].GetInt()
