@@ -363,6 +363,12 @@ public:
         const Properties &rMaterialProperties);
 
     /**
+     * @brief This function is designed to be called once to check compatibility with element
+     * @param rFeatures The Features of the law
+     */
+    void GetLawFeatures(Features& rFeatures) override;
+
+    /**
      * @brief This method checks the properties in the nested CL
      */
     int Check(

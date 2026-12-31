@@ -249,6 +249,18 @@ KRATOS_TEST_CASE_IN_SUITE(PlasticityIsotropicKinematicJ2StrainEnergy, KratosCons
     }
 }
 
+// The Updated Lagrangian element converts the stress of the small strain laws, but not the one of the laws that already do it
+KRATOS_TEST_CASE_IN_SUITE(LawsWithCauchyStressAreNotSmallStrainLaws, KratosConstitutiveLawsFastSuite)
+{
+    for (const std::string law_name : {"FiniteStrainIsotropicPlasticity3DVonMisesVonMises", "FiniteStrainKinematicPlasticity3DVonMisesVonMises", "GenericAnisotropic3DLaw", "SerialParallelRuleOfMixturesLaw3D", "ParallelRuleOfMixturesLaw3D"}) {
+        ConstitutiveLaw::Features features;
+        KratosComponents<ConstitutiveLaw>::Get(law_name).Clone()->GetLawFeatures(features);
+        KRATOS_EXPECT_TRUE(features.mOptions.IsNot(ConstitutiveLaw::INFINITESIMAL_STRAINS));
+        KRATOS_EXPECT_EQ(features.mStrainSize, 6);
+        KRATOS_EXPECT_EQ(features.mSpaceDimension, 3);
+    }
+}
+
 KRATOS_TEST_CASE_IN_SUITE(SmallStrainJ2Plasticity3DInitialStrain, KratosConstitutiveLawsFastSuite)
 {
     J2StrainTestUtilities::CheckInitialStrain("SmallStrainJ2Plasticity3DLaw", 6);

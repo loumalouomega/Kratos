@@ -479,6 +479,20 @@ Matrix& GenericFiniteStrainIsotropicPlasticity<TConstLawIntegratorType>::
 /***********************************************************************************/
 
 template<class TConstLawIntegratorType>
+void GenericFiniteStrainIsotropicPlasticity<TConstLawIntegratorType>::
+    GetLawFeatures(ConstitutiveLaw::Features& rFeatures)
+{
+    BaseType::GetLawFeatures(rFeatures);
+
+    // The base class is a small strain law
+    rFeatures.mOptions.Set(ConstitutiveLaw::INFINITESIMAL_STRAINS, false);
+    rFeatures.mOptions.Set(ConstitutiveLaw::FINITE_STRAINS);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template<class TConstLawIntegratorType>
 int GenericFiniteStrainIsotropicPlasticity<TConstLawIntegratorType>::
     Check(
         const Properties& rMaterialProperties,

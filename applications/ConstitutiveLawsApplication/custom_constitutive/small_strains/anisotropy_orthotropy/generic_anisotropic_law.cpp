@@ -563,6 +563,19 @@ void GenericAnisotropicLaw<TDim>::InitializeMaterialResponsePK2(Parameters& rVal
 /***********************************************************************************/
 
 template <SizeType TDim>
+void GenericAnisotropicLaw<TDim>::GetLawFeatures(Features& rFeatures)
+{
+    // Set the strain size
+    rFeatures.mStrainSize = GetStrainSize();
+
+    // Set the space dimension
+    rFeatures.mSpaceDimension = WorkingSpaceDimension();
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template <SizeType TDim>
 int GenericAnisotropicLaw<TDim>::Check(
     const Properties& rMaterialProperties,
     const GeometryType& rElementGeometry,

@@ -1653,6 +1653,19 @@ void SerialParallelRuleOfMixturesLaw<TDim>::CalculateTangentTensor(
 /***********************************************************************************/
 
 template<unsigned int TDim>
+void SerialParallelRuleOfMixturesLaw<TDim>::GetLawFeatures(Features& rFeatures)
+{
+    // Set the strain size
+    rFeatures.mStrainSize = GetStrainSize();
+
+    // Set the space dimension
+    rFeatures.mSpaceDimension = WorkingSpaceDimension();
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template<unsigned int TDim>
 int SerialParallelRuleOfMixturesLaw<TDim>::Check(
     const Properties& rMaterialProperties,
     const GeometryType& rElementGeometry,
