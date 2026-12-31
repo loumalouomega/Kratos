@@ -22,6 +22,7 @@
 
 /* Processes */
 #include "processes/set_initial_state_process.h"
+#include "includes/mat_variables.h"
 
 /* Testing */
 #include "tests/test_utilities/test_constitutive_law.h"
@@ -202,5 +203,40 @@ KRATOS_TEST_CASE_IN_SUITE(ImposingInitialState3D, KratosCoreFastSuite)
             KRATOS_EXPECT_LE(r_imposed_F(2,2) - initial_F(2,2), tolerance);
         }
     }
+}
+
+/**
+* Checks that the initial strain and stress must have the same size
+*/
+KRATOS_TEST_CASE_IN_SUITE(ImposingInitialStateDifferentSizes, KratosCoreFastSuite)
+{
+    const Vector strain = ZeroVector(3), stress = ZeroVector(6);
+    const Matrix F = ZeroMatrix(2, 2);
+    const std::string error = "The sizes of the initial strain (3) and the initial stress (6) are different";
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(InitialState(strain, stress), error);
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(InitialState(strain, stress, F), error);
+
+    // The values of an element
+    Model current_model;
+    auto& r_model_part = current_model.CreateModelPart("Main");
+    auto p_prop = r_model_part.CreateNewProperties(0);
+    p_prop->SetValue(CONSTITUTIVE_LAW, TestConstitutiveLaw().Clone());
+    auto p_geometry = Kratos::make_shared<Quadrilateral2D4<Node>>(
+        r_model_part.CreateNewNode(1, 0.0, 0.0, 0.0), r_model_part.CreateNewNode(2, 1.0, 0.0, 0.0),
+        r_model_part.CreateNewNode(3, 1.0, 1.0, 0.0), r_model_part.CreateNewNode(4, 0.0, 1.0, 0.0));
+    auto p_element = Kratos::make_intrusive<TestElement>(1, p_geometry, p_prop, TestElement::ResidualType::LINEAR);
+    p_element->Initialize(r_model_part.GetProcessInfo());
+    r_model_part.AddElement(p_element);
+    p_geometry->SetValue(INITIAL_STRESS_VECTOR, stress);
+    SetInitialStateProcess<2> process(r_model_part);
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(process.ExecuteInitializeSolutionStep(), error);
+
+    // Both values of the element have priority, also with a different size
+    p_geometry->SetValue(INITIAL_STRAIN_VECTOR, ScalarVector(6, 0.5));
+    process.ExecuteInitializeSolutionStep();
+    std::vector<ConstitutiveLaw::Pointer> laws;
+    p_element->CalculateOnIntegrationPoints(CONSTITUTIVE_LAW, laws, r_model_part.GetProcessInfo());
+    const Vector expected_strain = ScalarVector(6, 0.5);
+    KRATOS_EXPECT_VECTOR_NEAR(laws[0]->GetInitialState().GetInitialStrainVector(), expected_strain, 1.0e-16);
 }
 }  // namespace Kratos::Testing.

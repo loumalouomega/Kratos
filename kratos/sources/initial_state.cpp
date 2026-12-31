@@ -50,6 +50,7 @@ namespace Kratos
         const SizeType dimension  = rInitialDeformationGradientMatrix.size1();
 
         KRATOS_ERROR_IF(voigt_size <= 0 || dimension <= 0) << "The imposed vector or matrix is null..." << std::endl;
+        KRATOS_ERROR_IF(rInitialStrainVector.size() != rInitialStressVector.size()) << "The sizes of the initial strain (" << rInitialStrainVector.size() << ") and the initial stress (" << rInitialStressVector.size() << ") are different" << std::endl;
 
         mInitialStressVector.resize(voigt_size, false);
         mInitialStrainVector.resize(voigt_size, false);
@@ -92,6 +93,7 @@ namespace Kratos
         const SizeType voigt_size_2 = rInitialStressVector.size();
         const SizeType dimension = (voigt_size_1 == 6) ? 3 : 2;
         KRATOS_ERROR_IF(voigt_size_1 <= 0 || voigt_size_2 <= 0) << "The imposed vector is null..." << std::endl;
+        KRATOS_ERROR_IF(rInitialStrainVector.size() != rInitialStressVector.size()) << "The sizes of the initial strain (" << rInitialStrainVector.size() << ") and the initial stress (" << rInitialStressVector.size() << ") are different" << std::endl;
 
         mInitialStressVector.resize(voigt_size_1, false);
         mInitialStrainVector.resize(voigt_size_1, false);

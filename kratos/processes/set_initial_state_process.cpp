@@ -124,15 +124,11 @@ namespace Kratos
     void SetInitialStateProcess<TDim>::ExecuteInitializeSolutionStep()
     {
         KRATOS_TRY
-        const std::size_t strain_size = mInitialStrain.size();
         InitialState::Pointer p_initial_state = Kratos::make_intrusive<InitialState>(mInitialStrain, mInitialStress, mInitialF);
 
         block_for_each(mrModelPart.Elements(), [&](Element &r_element) {
-            Vector aux_initial_strain(strain_size);
-            noalias(aux_initial_strain) = mInitialStrain;
-
-            Vector aux_initial_stress(strain_size);
-            noalias(aux_initial_stress) = mInitialStress;
+            Vector aux_initial_strain = mInitialStrain;
+            Vector aux_initial_stress = mInitialStress;
 
             Matrix aux_initial_F(TDim, TDim);
             noalias(aux_initial_F) = mInitialF;
@@ -140,11 +136,11 @@ namespace Kratos
             // If the values are set element-wise have priority
             bool requires_unique_initial_state = false;
             if (r_element.GetGeometry().Has(INITIAL_STRAIN_VECTOR)) {
-                noalias(aux_initial_strain) = (r_element.GetGeometry()).GetValue(INITIAL_STRAIN_VECTOR);
+                aux_initial_strain = (r_element.GetGeometry()).GetValue(INITIAL_STRAIN_VECTOR);
                 requires_unique_initial_state = true;
             }
             if (r_element.GetGeometry().Has(INITIAL_STRESS_VECTOR)) {
-                noalias(aux_initial_stress) = (r_element.GetGeometry()).GetValue(INITIAL_STRESS_VECTOR);
+                aux_initial_stress = (r_element.GetGeometry()).GetValue(INITIAL_STRESS_VECTOR);
                 requires_unique_initial_state = true;
             }
             if (r_element.GetGeometry().Has(INITIAL_DEFORMATION_GRADIENT_MATRIX)) {
