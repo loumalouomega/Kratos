@@ -121,8 +121,8 @@ public:
     };
 
     /// Default limit for the (Frobenius) condition number of Me, scaled to have a unit diagonal.
-    /// On a straight line3 it is reached when the segment covers about 0.0006% of the element
-    static constexpr double DefaultConditionNumberLimit = 1.0e13;
+    /// On a straight line3 it is reached when the segment covers about 0.02% of the element
+    static constexpr double DefaultConditionNumberLimit = 1.0e10;
 
     ///@}
     ///@name Life Cycle
@@ -190,7 +190,7 @@ public:
      * @param rDualData The dual data, with De and Me already integrated. De and its derivative include the transformation afterwards
      * @param ConditionNumberLimit The limit for the condition number of Me
      * @param Alpha The parameter of the basis transformation of the line3, see MortarDualBasisUtility
-     * @return False if Me is too badly conditioned. Ae is then not modified, and the caller must discard the contribution
+     * @return False if Me is too badly conditioned. Ae is then not modified. See MortarDualBasisUtility::CalculateSliverAe
      */
     static bool CalculateAe(
         DualData& rDualData,
@@ -209,6 +209,7 @@ public:
 
     /**
      * @brief Computes D, M and derivatives of a pair, with Ae defined on the pair and five integration points
+     * @details If the overlap is too small for the dual shape functions it uses MortarDualBasisUtility::CalculateSliverAe
      * @param rOperatorData The resulting operators
      * @param rDualData The resulting dual data
      * @param ConditionNumberLimit The limit for the condition number of Me

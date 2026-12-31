@@ -185,12 +185,14 @@ template<std::size_t TNumNodes, std::size_t TNumNodesMaster>
 void CheckSurfaceDerivatives(
     const BoundedMatrix<double, TNumNodes, 3>& rSlave,
     const BoundedMatrix<double, TNumNodesMaster, 3>& rMaster,
-    const double Alpha
+    const double Alpha,
+    const bool IsSliver = false
     )
 {
     using Utility = MortarSurfaceIntegrationUtility<TNumNodes, TNumNodesMaster>;
     typename Utility::Settings settings;
     settings.Alpha = Alpha;
+    if (IsSliver) settings.ConditionNumberLimit = 0.0;
     typename Utility::DualData dual;
     typename Utility::OperatorData operators;
     KRATOS_EXPECT_TRUE(Utility::CalculatePairOperators(rSlave, rMaster, settings, dual, operators));
@@ -222,7 +224,11 @@ void CheckSurfaceDerivatives(
         reference[1] = std::max(reference[1], MaxSurfaceValue(delta_d));
         reference[2] = std::max(reference[2], MaxSurfaceValue(delta_m));
     }
-    for (std::size_t i = 0; i < 3; ++i) {
+    if (IsSliver) { // Ae is constant
+        KRATOS_EXPECT_EQ(error[0], 0.0);
+        KRATOS_EXPECT_EQ(reference[0], 0.0);
+    }
+    for (std::size_t i = IsSliver ? 1 : 0; i < 3; ++i) {
         KRATOS_EXPECT_GT(reference[i], 1.0e-3);
         KRATOS_EXPECT_LT(error[i], 1.0e-6 * reference[i]);
     }
@@ -518,6 +524,36 @@ KRATOS_TEST_CASE_IN_SUITE(MortarSurfaceIntegrationRigidMotion, KratosCoreFastSui
         KRATOS_EXPECT_TRUE(Utility::CalculatePairOperators(Transform(slave, rotate), Transform(master, rotate), settings, dual[1], operators[1]));
         KRATOS_EXPECT_LT(MaxSurfaceDifference(operators[0].D, operators[1].D), 1.0e-12);
         KRATOS_EXPECT_LT(MaxSurfaceDifference(operators[0].M, operators[1].M), 1.0e-12);
+    });
+}
+
+/// The operators of the parts too small for the dual shape functions, tested on normal overlaps
+KRATOS_TEST_CASE_IN_SUITE(MortarSurfaceIntegrationSliver, KratosCoreFastSuite)
+{
+    ForEachQuadraticPair([](auto Slave, auto Master) {
+        constexpr std::size_t num_nodes = decltype(Slave)::value, num_nodes_master = decltype(Master)::value;
+        using Utility = MortarSurfaceIntegrationUtility<num_nodes, num_nodes_master>;
+        const auto corners = CreatePairCorners<NumSurfaceCorners<num_nodes>>();
+        const auto slave = CurveSurface(CreateSurface<num_nodes>(corners.first), 0.0, 1.0);
+        const auto master = CurveSurface(CreateSurface<num_nodes_master>(corners.second), 0.05, 0.8);
+        typename Utility::Settings settings;
+        settings.ComputeDerivatives = false;
+        settings.Alpha = MortarDualBasisUtility<num_nodes>::ContactAlpha;
+        typename Utility::DualData dual, dual_sliver;
+        typename Utility::OperatorData operators, operators_sliver;
+        KRATOS_EXPECT_TRUE(Utility::CalculatePairOperators(slave, master, settings, dual, operators));
+        settings.ConditionNumberLimit = 0.0;
+        KRATOS_EXPECT_TRUE(Utility::CalculatePairOperators(slave, master, settings, dual_sliver, operators_sliver));
+
+        // Same D and same sum of the rows of M. The forces of a constant multiplier are also the same
+        const double tolerance = 1.0e-12 * SumOfEntries(dual.De);
+        KRATOS_EXPECT_LT(MaxSurfaceDifference(operators.D, operators_sliver.D), tolerance);
+        const Matrix difference = operators.M - operators_sliver.M;
+        KRATOS_EXPECT_GT(MaxSurfaceValue(difference), 1.0e-3 * SumOfEntries(dual.De));
+        for (std::size_t i = 0; i < num_nodes; ++i) KRATOS_EXPECT_LT(std::abs(sum(row(difference, i))), tolerance);
+        for (std::size_t i = 0; i < num_nodes_master; ++i) KRATOS_EXPECT_LT(std::abs(sum(column(difference, i))), tolerance);
+
+        CheckSurfaceDerivatives<num_nodes, num_nodes_master>(slave, master, settings.Alpha, true);
     });
 }
 

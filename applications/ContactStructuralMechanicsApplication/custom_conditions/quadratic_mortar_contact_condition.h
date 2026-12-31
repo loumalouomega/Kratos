@@ -40,8 +40,8 @@ namespace Kratos
  *
  * The dual shape functions are defined on the overlap of each pair, as in the linear geometries. The basis transformation uses
  * MortarDualBasisUtility::ContactAlpha, so the integrals are positive also on partially covered facets, except with the quad9
- * which is not transformed. Pairs with an overlap too small to compute the dual shape functions are discarded (flag ISOLATED), the
- * threshold is MortarDualBasisUtility::DefaultConditionNumberLimit.
+ * which is not transformed. If the overlap is too small to compute the dual shape functions the transformed ones are used, see
+ * MortarDualBasisUtility::CalculateSliverAe. The pairs without overlap have the flag ISOLATED.
  *
  * If CONSIDER_NORMAL_VARIATION is ELEMENTAL_DERIVATIVES or NODAL_ELEMENTAL_DERIVATIVES the derivatives of the nodal normals are considered. They are averaged
  * between the facets of each node, so they depend on the displacements of all of them. If the nodes have NEIGHBOUR_CONDITIONS

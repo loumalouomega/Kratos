@@ -70,10 +70,9 @@ public:
     static constexpr double ContactAlpha = TNumNodes == 3 ? 1.0 / 4.0 : ((TNumNodes == 6 || TNumNodes == 8) ? 3.0 / 8.0 : 0.0);
 
     /// Default limit for the (Frobenius) condition number of Me, scaled to have a unit diagonal. On straight elements it is reached
-    /// when the integrated part is on a corner with side 0.001% (tri6), 0.007% (quad8) or 1% (quad9) of the element side, or a strip
-    /// along an edge with width below 0.002%. Close to the limit the round-off error of the dual shape functions is about 1.0e-3,
-    /// which is multiplied by the area of the sliver. Discarding bigger parts gives a bigger error
-    static constexpr double DefaultConditionNumberLimit = 1.0e13;
+    /// when the integrated part is on a corner with side 0.04% (tri6), 0.2% (quad8) or 5% (quad9) of the element side, or a strip
+    /// along an edge with width 0.02% (tri6), 0.05% (quad8) or 0.04% (quad9)
+    static constexpr double DefaultConditionNumberLimit = 1.0e10;
 
     ///@}
     ///@name Life Cycle
@@ -105,7 +104,7 @@ public:
      * @param rAe The coefficients of the dual shape functions
      * @param rInverseMe The inverse of Me, needed for the derivatives
      * @param ConditionNumberLimit The limit for the condition number of Me, scaled to have a unit diagonal
-     * @return False if Me is too badly conditioned. The caller must then discard the contribution
+     * @return False if Me is too badly conditioned. See CalculateSliverAe
      */
     static bool CalculateAe(
         const MatrixType& rDe,
@@ -113,6 +112,20 @@ public:
         MatrixType& rAe,
         MatrixType& rInverseMe,
         const double ConditionNumberLimit = DefaultConditionNumberLimit
+        );
+
+    /**
+     * @brief Coefficients for the parts of the element which are too small for the dual shape functions: Phi = N~, eqs. (3.70)-(3.76)
+     * @details Used with D = De, which has the same structure as with the dual shape functions. The sum of the rows of D and M is the
+     * same, and the forces of a constant multiplier are exact in both sides, as with the dual shape functions. Only the products of the
+     * shape functions are lumped, which is multiplied by the area of the part. The coefficients are constant, so DeltaAe is zero.
+     * Popp (2012) does not consider this case
+     * @param Alpha The parameter of the transformation
+     * @param rAe The coefficients
+     */
+    static void CalculateSliverAe(
+        const double Alpha,
+        MatrixType& rAe
         );
 
     /**

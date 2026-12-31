@@ -97,6 +97,27 @@ bool MortarDualBasisUtility<TNumNodes>::CalculateAe(
 /***********************************************************************************/
 
 template<std::size_t TNumNodes>
+void MortarDualBasisUtility<TNumNodes>::CalculateSliverAe(
+    const double Alpha,
+    MatrixType& rAe
+    )
+{
+    noalias(rAe) = IdentityMatrix(TNumNodes);
+    if constexpr (HasTransformation) {
+        constexpr IndexType num_corners = TNumNodes == 3 ? 2 : TNumNodes / 2;
+        for (IndexType i_edge = num_corners; i_edge < TNumNodes; ++i_edge) {
+            rAe(i_edge, i_edge) = 1.0 - 2.0 * Alpha;
+            for (const IndexType i_corner : {i_edge - num_corners, (i_edge - num_corners + 1) % num_corners}) {
+                rAe(i_corner, i_edge) += Alpha;
+            }
+        }
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template<std::size_t TNumNodes>
 void MortarDualBasisUtility<TNumNodes>::CalculateDeltaAe(
     const MatrixType& rDeltaDe,
     const MatrixType& rDeltaMe,

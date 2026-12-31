@@ -156,7 +156,7 @@ public:
      * @brief Computes Ae = De Me^-1, eq. (4.60), and its derivative, eq. (4.58)
      * @param rSettings The options
      * @param rDualData The dual data, with De and Me already integrated. De and its derivative include the transformation afterwards
-     * @return False if Me is too badly conditioned. The caller must then discard the contribution
+     * @return False if Me is too badly conditioned. Ae is then not modified. See MortarDualBasisUtility::CalculateSliverAe
      */
     static bool CalculateAe(
         const Settings& rSettings,
@@ -175,6 +175,7 @@ public:
 
     /**
      * @brief Computes D, M and derivatives of a pair, with Ae defined on the pair
+     * @details If the overlap is too small for the dual shape functions it uses MortarDualBasisUtility::CalculateSliverAe
      * @param rDualData The resulting dual data
      * @param rOperatorData The resulting operators
      * @return True if the pair contributes

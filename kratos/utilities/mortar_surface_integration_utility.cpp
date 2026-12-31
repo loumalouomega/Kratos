@@ -770,13 +770,15 @@ bool MortarSurfaceIntegrationUtility<TNumNodes, TNumNodesMaster>::CalculateAe(
     };
 
     transform(rDualData.De);
+    if (rSettings.ComputeDerivatives) {
+        for (auto& r_delta_De : rDualData.DeltaDe) transform(r_delta_De);
+    }
     SlaveMatrixType inverse_mass;
     if (!DualBasisUtility::CalculateAe(rDualData.De, rDualData.Me, rDualData.Ae, inverse_mass, rSettings.ConditionNumberLimit)) {
         return false;
     }
     if (rSettings.ComputeDerivatives) {
         for (IndexType i_dof = 0; i_dof < NumDofs; ++i_dof) {
-            transform(rDualData.DeltaDe[i_dof]);
             DualBasisUtility::CalculateDeltaAe(rDualData.DeltaDe[i_dof], rDualData.DeltaMe[i_dof], rDualData.Ae, inverse_mass, rDualData.DeltaAe[i_dof]);
         }
     }
@@ -844,11 +846,14 @@ bool MortarSurfaceIntegrationUtility<TNumNodes, TNumNodesMaster>::CalculatePairO
     for (const auto& r_point : points) {
         AddDualContribution(r_point, rSettings.ComputeDerivatives, rDualData);
     }
-    if (!CalculateAe(rSettings, rDualData)) {
-        return false;
-    }
+    const bool is_dual = CalculateAe(rSettings, rDualData);
+    if (!is_dual) MortarDualBasisUtility<TNumNodes>::CalculateSliverAe(rSettings.Alpha, rDualData.Ae);
     for (const auto& r_point : points) {
         AddOperatorContribution(r_point, rDualData, rSettings.ComputeDerivatives, rOperatorData);
+    }
+    if (!is_dual) {
+        rOperatorData.D = rDualData.De;
+        rOperatorData.DeltaD = rDualData.DeltaDe;
     }
     return true;
 }

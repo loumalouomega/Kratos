@@ -450,7 +450,7 @@ KRATOS_TEST_CASE_IN_SUITE(MortarDualBasisSliver, KratosCoreFastSuite)
     Utility::MatrixType De, Ae, inverse_Me;
 
     std::vector<ParentIntegrationPoint> points;
-    AddParentTriangle({{{-1.0, -1.0}, {-0.9999, -1.0}, {-1.0, -0.9999}}}, points);
+    AddParentTriangle({{{-1.0, -1.0}, {-0.998, -1.0}, {-1.0, -0.998}}}, points);
     const ElementIntegrals<8> sliver(geometry, points);
     Utility::CalculateDe(sliver.Vector, Utility::ContactAlpha, De);
     KRATOS_EXPECT_FALSE(Utility::CalculateAe(De, sliver.Matrix, Ae, inverse_Me));

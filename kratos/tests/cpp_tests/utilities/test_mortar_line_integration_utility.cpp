@@ -372,16 +372,25 @@ KRATOS_TEST_CASE_IN_SUITE(MortarLineIntegrationFarFromOrigin, KratosCoreFastSuit
     KRATOS_EXPECT_NEAR(calculate_length(1.0e-3, 100.0), reference, 1.0e-8 * reference);
 }
 
-/// A sliver is reported, instead of returning wrong dual shape functions
+/// The dual shape functions are not used in a sliver, but it contributes
 KRATOS_TEST_CASE_IN_SUITE(MortarLineIntegrationSliver, KratosCoreFastSuite)
 {
     const auto slave = CreateLine<3>(0.0, 0.0, 2.0, 0.0);
     Utility33::DualData dual;
     Utility33::OperatorData operators;
     KRATOS_EXPECT_TRUE(ComputePair<Utility33>(slave, CreateLine<3>(4.0, 0.0, 1.8, 0.0), dual, operators));
-    KRATOS_EXPECT_FALSE(ComputePair<Utility33>(slave, CreateLine<3>(4.0, 0.0, 1.999995, 0.0), dual, operators));
-    KRATOS_EXPECT_EQ(MaxValue(operators.D), 0.0);
-    KRATOS_EXPECT_EQ(MaxValue(operators.M), 0.0);
+    for (const double alpha : {0.0, MortarDualBasisUtility<3>::ContactAlpha}) {
+        const auto master = CreateLine<3>(4.0, 0.0, 1.9998, 0.0);
+        KRATOS_EXPECT_TRUE(ComputePair<Utility33>(slave, master, dual, operators, alpha));
+        double total = 0.0;
+        for (std::size_t i = 0; i < 3; ++i) {
+            KRATOS_EXPECT_NEAR(sum(row(operators.D, i)), sum(row(operators.M, i)), 1.0e-15);
+            total += sum(row(operators.D, i));
+        }
+        KRATOS_EXPECT_NEAR(total, 2.0e-4, 1.0e-13);
+        CheckDerivatives<Utility33>(slave, master, 2.0e-3, alpha);
+    }
+    KRATOS_EXPECT_FALSE(ComputePair<Utility33>(slave, CreateLine<3>(4.0, 0.0, 2.1, 0.0), dual, operators));
 }
 
 KRATOS_TEST_CASE_IN_SUITE(MortarLineIntegrationDerivativesFull, KratosCoreFastSuite)
