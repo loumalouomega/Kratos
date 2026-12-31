@@ -129,10 +129,7 @@ KRATOS_TEST_CASE_IN_SUITE(SimoJuDamageWithoutTensionOrCompression, KratosConstit
                     KRATOS_EXPECT_TRUE(std::isfinite(norm_frobenius(law.mTangent)));
                     maximum_stress = std::max(maximum_stress, std::abs(stress[0]));
                 }
-                // The stress of the orthotropic laws is wrong in compression with any criterion, so only the NaN are checked
-                if (r_name.find("Orthotropic") == std::string::npos) {
-                    KRATOS_EXPECT_GT(maximum_stress, 0.5) << r_name;
-                }
+                KRATOS_EXPECT_GT(maximum_stress, 0.5) << r_name;
             }
         }
     }

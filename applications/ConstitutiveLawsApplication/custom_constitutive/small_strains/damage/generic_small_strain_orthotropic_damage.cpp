@@ -13,6 +13,8 @@
 //
 
 // System includes
+#include <algorithm>
+#include <functional>
 
 // External includes
 
@@ -115,10 +117,6 @@ void GenericSmallStrainOrthotropicDamage<TConstLawIntegratorType>::CalculateMate
         // S0 = C:E
         array_1d<double, VoigtSize> predictive_stress_vector = prod(r_constitutive_matrix, r_strain_vector);
 
-        // Now we compute the principal stresses
-        array_1d<double, Dimension> principal_stresses_vector;
-        AdvancedConstitutiveLawUtilities<VoigtSize>::CalculatePrincipalStresses(principal_stresses_vector, predictive_stress_vector);
-
         BoundedMatrix<double, Dimension, Dimension> predictive_stress_tensor;
         predictive_stress_tensor = MathUtils<double>::StressVectorToTensor(predictive_stress_vector);
         BoundedMatrix<double, Dimension, Dimension> eigen_vectors_matrix;
@@ -128,20 +126,8 @@ void GenericSmallStrainOrthotropicDamage<TConstLawIntegratorType>::CalculateMate
         Matrix rotation_matrix(VoigtSize,VoigtSize), inverse_rotation(VoigtSize,VoigtSize);
         this->CalculateRotationMatrix(rotation_matrix, trans(eigen_vectors_matrix), eigen_values_matrix);
 
-        double uniaxial_stress = 0.0;
-        bool is_damaging = false;
         // Now we compute the damages on each direction...
-        for (unsigned int i = 0; i < Dimension; i++) {
-            if (principal_stresses_vector[i] > tolerance) { // Damage only if positive
-                TConstLawIntegratorType::YieldSurfaceType::CalculateEquivalentStress(predictive_stress_vector, r_strain_vector, uniaxial_stress, rValues);
-            }
-            const double F = uniaxial_stress - thresholds[i];
-            if (F > tolerance) { // Damage Case
-                is_damaging = true;
-                const double characteristic_length = AdvancedConstitutiveLawUtilities<VoigtSize>::CalculateCharacteristicLength(rValues.GetElementGeometry());
-                TConstLawIntegratorType::IntegrateStressVector(predictive_stress_vector, uniaxial_stress, damages[i], thresholds[i], rValues, characteristic_length);
-            }
-        } // Damages computed
+        this->CalculateDamages(damages, thresholds, predictive_stress_vector, r_strain_vector, rValues);
 
         // We compute the secant tensor in principal axis
         Matrix secant_tensor(VoigtSize, VoigtSize);
@@ -157,7 +143,7 @@ void GenericSmallStrainOrthotropicDamage<TConstLawIntegratorType>::CalculateMate
         noalias(r_integrated_stress_vector) = prod(secant_tensor, r_strain_vector);
 
         if (r_constitutive_law_options.Is(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR)) {
-            if (is_damaging) { // Is damaging
+            if (norm_inf(damages) > 0.0) { // The secant does not consider that the damage rotates with the principal directions
                 this->CalculateTangentTensor(rValues);
             } else { // otherwise we use the secant
                 noalias(r_tangent_tensor) = secant_tensor;
@@ -289,22 +275,8 @@ void GenericSmallStrainOrthotropicDamage<TConstLawIntegratorType>::FinalizeMater
         // S0 = C:E
         array_1d<double, VoigtSize> predictive_stress_vector = prod(r_constitutive_matrix, r_strain_vector);
 
-        // Now we compute the principal stresses
-        array_1d<double, Dimension> principal_stresses_vector;
-        AdvancedConstitutiveLawUtilities<VoigtSize>::CalculatePrincipalStresses(principal_stresses_vector, predictive_stress_vector);
-
-        double uniaxial_stress = 0.0;
         // Now we compute the damages on each direction...
-        for (unsigned int i = 0; i < Dimension; i++) {
-            if (principal_stresses_vector[i] > tolerance) { // Damage only if positive
-                TConstLawIntegratorType::YieldSurfaceType::CalculateEquivalentStress(predictive_stress_vector, r_strain_vector, uniaxial_stress, rValues);
-            }
-            const double F = uniaxial_stress - mThresholds[i];
-            if (F > tolerance) { // Damage Case
-                const double characteristic_length = AdvancedConstitutiveLawUtilities<VoigtSize>::CalculateCharacteristicLength(rValues.GetElementGeometry());
-                TConstLawIntegratorType::IntegrateStressVector(predictive_stress_vector, uniaxial_stress, mDamages[i], mThresholds[i], rValues, characteristic_length);
-            }
-        } // Damages computed
+        this->CalculateDamages(mDamages, mThresholds, predictive_stress_vector, r_strain_vector, rValues);
     }
 }
 
@@ -492,6 +464,45 @@ int GenericSmallStrainOrthotropicDamage<TConstLawIntegratorType>::Check(
 /***********************************************************************************/
 
 template <class TConstLawIntegratorType>
+void GenericSmallStrainOrthotropicDamage<TConstLawIntegratorType>::CalculateDamages(
+    Vector& rDamages,
+    Vector& rThresholds,
+    array_1d<double, VoigtSize>& rPredictiveStressVector,
+    const Vector& rStrainVector,
+    ConstitutiveLaw::Parameters& rValues
+    )
+{
+    // The principal stresses, from the largest to the smallest, as in the rotation matrix
+    array_1d<double, Dimension> principal_stresses_vector;
+    AdvancedConstitutiveLawUtilities<VoigtSize>::CalculatePrincipalStresses(principal_stresses_vector, rPredictiveStressVector);
+    std::sort(principal_stresses_vector.begin(), principal_stresses_vector.end(), std::greater<double>());
+
+    // Damage only if positive, without considering the error of the principal stresses (about 1.0e-8 when two of them are equal)
+    const double positive_tolerance = 1.0e-6 * norm_inf(principal_stresses_vector);
+    if (principal_stresses_vector[0] <= positive_tolerance) {
+        return;
+    }
+
+    double equivalent_stress;
+    TConstLawIntegratorType::YieldSurfaceType::CalculateEquivalentStress(rPredictiveStressVector, rStrainVector, equivalent_stress, rValues);
+    const double characteristic_length = AdvancedConstitutiveLawUtilities<VoigtSize>::CalculateCharacteristicLength(rValues.GetElementGeometry());
+
+    for (unsigned int i = 0; i < Dimension; i++) {
+        if (principal_stresses_vector[i] > positive_tolerance) {
+            const double uniaxial_stress = equivalent_stress * principal_stresses_vector[i] / principal_stresses_vector[0];
+            if (uniaxial_stress - rThresholds[i] > tolerance) { // Damage Case
+                array_1d<double, VoigtSize> aux_stress_vector = rPredictiveStressVector; // It is modified by the integrator
+                TConstLawIntegratorType::IntegrateStressVector(aux_stress_vector, uniaxial_stress, rDamages[i], rThresholds[i], rValues, characteristic_length);
+                rThresholds[i] = uniaxial_stress;
+            }
+        }
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template <class TConstLawIntegratorType>
 void GenericSmallStrainOrthotropicDamage<TConstLawIntegratorType>::CalculateSecantTensor(
     Matrix& rSecantTensor,
     ConstitutiveLaw::Parameters& rValues,
@@ -521,8 +532,8 @@ void GenericSmallStrainOrthotropicDamage<TConstLawIntegratorType>::CalculateSeca
         rSecantTensor(2,0) = std::sqrt((1.0 - rDamages[0])*(1.0 - rDamages[2]))*c3;
         rSecantTensor(2,1) = std::sqrt((1.0 - rDamages[1])*(1.0 - rDamages[2]))*c3;
         rSecantTensor(3,3) = std::sqrt((1.0 - rDamages[0])*(1.0 - rDamages[1]))*c4;
-        rSecantTensor(4,4) = std::sqrt((1.0 - rDamages[0])*(1.0 - rDamages[2]))*c4;
-        rSecantTensor(5,5) = std::sqrt((1.0 - rDamages[1])*(1.0 - rDamages[2]))*c4;
+        rSecantTensor(4,4) = std::sqrt((1.0 - rDamages[1])*(1.0 - rDamages[2]))*c4;
+        rSecantTensor(5,5) = std::sqrt((1.0 - rDamages[0])*(1.0 - rDamages[2]))*c4;
     } else { // 2D Case -> Plane strain
         const double c0 = E / ((1.0 + nu)*(1.0 - 2.0 * nu));
         const double c1 = (1.0 - nu)*c0;
@@ -559,7 +570,7 @@ void GenericSmallStrainOrthotropicDamage<TConstLawIntegratorType>::CalculateRota
         if (a >= b && b >= c) {i=0; j=1; k=2;}
         else if (a >= c && c >= b) {i=0; j=2; k=1;}
         else if (b >= a && a >= c) {i=1; j=0; k=2;}
-        else if (b >= c && c >= a) {i=1; j=2; k=2;}
+        else if (b >= c && c >= a) {i=1; j=2; k=0;}
         else if (c >= a && a >= b) {i=2; j=0; k=1;}
         else if (c >= b && b >= a) {i=2; j=1; k=0;}
         else KRATOS_ERROR << "Problem with the principal stresses..." << std::endl;

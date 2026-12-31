@@ -329,6 +329,17 @@ public:
     void CalculateTangentTensor(ConstitutiveLaw::Parameters& rValues);
 
     /**
+     * @brief This method updates the damages and thresholds of the principal directions, from the largest to the smallest principal stress
+     * @details Only the directions in tension are damaged. The equivalent stress of each one is proportional to its principal stress
+     * @param rDamages The damages according to each principal direction
+     * @param rThresholds The thresholds according to each principal direction
+     * @param rPredictiveStressVector The stress without damage
+     * @param rStrainVector The strain vector
+     * @param rValues The constitutive law parameters and flags
+     */
+    void CalculateDamages(Vector& rDamages, Vector& rThresholds, array_1d<double, VoigtSize>& rPredictiveStressVector, const Vector& rStrainVector, ConstitutiveLaw::Parameters& rValues);
+
+    /**
      * @brief This method computes the secant tensor uin the principal direction axis
      * @param rValues The constitutive law parameters and flags
      * @param rSecantTensor The secant tensor

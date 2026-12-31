@@ -161,11 +161,11 @@ KRATOS_TEST_CASE_IN_SUITE(SmallStrainOrthotropicDamageIntegrateStressDamageLinea
     SJ SimoJuCL = SJ();
 
     std::vector<double> MCres, VMres, DPres, Tres, Rres, SJres;
-    MCres = {2.44168e+06,2.44168e+06,3.9072e+06,0,0,1.55171e-11};
-    VMres = {2.44168e+06,2.44168e+06,3.9072e+06,0,0,1.55171e-11};
-    DPres = {2.06524e+06,2.06524e+06,2.79529e+06,0,0,7.72992e-12};
-    Tres  = {2.44168e+06,2.44168e+06,3.9072e+06,0,0,1.55171e-11};
-    Rres  = {2.03248e+06,2.03248e+06,2.70731e+06,0,0,7.14527e-12};
+    MCres = {2.14018e+06,2.14018e+06,3.9072e+06,0,0,1.87095e-11};
+    VMres = {2.14018e+06,2.14018e+06,3.9072e+06,0,0,1.87095e-11};
+    DPres = {1.54927e+06,1.54927e+06,2.79529e+06,0,0,1.3193e-11};
+    Tres  = {2.14018e+06,2.14018e+06,3.9072e+06,0,0,1.87095e-11};
+    Rres  = {1.5025e+06,1.5025e+06,2.70731e+06,0,0,1.27567e-11};
     SJres = {5.40984e+06,5.40984e+06,1.91803e+07,0,0,1.45804e-10};
 
     Vector TestMC, TestVM, TestDP, TestT, TestR, TestSJ;
@@ -269,12 +269,12 @@ KRATOS_TEST_CASE_IN_SUITE(SmallStrainOrthotropicDamageIntegrateStressDamageExpon
     SJ SimoJuCL = SJ();
 
     std::vector<double> MCres, VMres, DPres, Tres, Rres, SJres;
-    MCres = {2.52344e+06,2.52344e+06,4.17324e+06,0,0,1.74683e-11};
-    VMres = {2.52344e+06,2.52344e+06,4.17324e+06,0,0,1.74683e-11};
-    DPres = {2.16811e+06,2.16811e+06,3.0807e+06,0,0,9.66264e-12};
-    Tres  = {2.52344e+06,2.52344e+06,4.17324e+06,0,0,1.74683e-11};
-    Rres  = {2.13747e+06,2.13747e+06,2.99425e+06,0,0,9.07172e-12};
-    SJres = {1.39358e+06,1.74487e+06,3.08804e+06,0,0,1.79412e-11};
+    MCres = {2.21765e+06,2.21765e+06,4.17324e+06,0,0,2.07061e-11};
+    VMres = {2.21765e+06,2.21765e+06,4.17324e+06,0,0,2.07061e-11};
+    DPres = {1.63741e+06,1.63741e+06,3.0807e+06,0,0,1.52817e-11};
+    Tres  = {2.21765e+06,2.21765e+06,4.17324e+06,0,0,2.07061e-11};
+    Rres  = {1.5915e+06,1.5915e+06,2.99425e+06,0,0,1.48525e-11};
+    SJres = {1.66661e+06,1.66661e+06,3.08804e+06,0,0,1.50503e-11};
 
     Vector TestMC, TestVM, TestDP, TestT, TestR, TestSJ;
     MohrCoulombCL.CalculateMaterialResponseCauchy(cl_parameters);
