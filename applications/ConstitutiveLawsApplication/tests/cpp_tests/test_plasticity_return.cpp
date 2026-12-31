@@ -121,6 +121,22 @@ public:
         Kratos::make_intrusive<Node>(3, 0.0, 1.0, 0.0), Kratos::make_intrusive<Node>(4, 0.0, 0.0, 1.0));
 };
 
+/// Rotation of 0.5 radians around Z, and 0.3 around X
+StressType RotateStress(const StressType& rStress)
+{
+    BoundedMatrix<double, 3, 3> rotation_z = IdentityMatrix(3), rotation_x = IdentityMatrix(3);
+    rotation_z(0, 0) = rotation_z(1, 1) = std::cos(0.5);
+    rotation_z(1, 0) = std::sin(0.5);
+    rotation_z(0, 1) = -rotation_z(1, 0);
+    rotation_x(1, 1) = rotation_x(2, 2) = std::cos(0.3);
+    rotation_x(2, 1) = std::sin(0.3);
+    rotation_x(1, 2) = -rotation_x(2, 1);
+    const Matrix rotation = prod(rotation_z, rotation_x);
+    const Matrix auxiliary = prod(rotation, MathUtils<double>::StressVectorToTensor(rStress));
+    const Matrix rotated_stress = prod(auxiliary, trans(rotation));
+    return MathUtils<double>::StressTensorToVector(rotated_stress, 6);
+}
+
 /// Compares the derivatives with finite differences. The friction and dilatancy angles are the same, so the flow is associated
 template<class TYieldSurface>
 void CheckDerivatives(const std::string& rName)
@@ -154,9 +170,9 @@ void CheckDerivatives(const std::string& rName)
     }
 }
 
-/// The stress must be on the yield surface. If it has no corners, the principal stresses must be in the same order as the elastic ones
+/// The stress must be on the yield surface, with the principal stresses in the same order as the elastic ones, and it must not depend on the axes
 template<class TYieldSurface>
-void CheckReturn(const std::string& rName, const std::string& rPotential, const double DilatancyAngle, const bool HasCorners)
+void CheckReturn(const std::string& rName, const std::string& rPotential, const double DilatancyAngle)
 {
     const std::vector<StressType> directions{StressType{1.0, 0.0, 0.0, 0.0, 0.0, 0.0}, StressType{-1.0, 0.0, 0.0, 0.0, 0.0, 0.0}, StressType{1.0, 1.0, 0.0, 0.0, 0.0, 0.0},
         StressType{1.0, 0.5, 0.0, 0.0, 0.0, 0.0}, StressType{1.0, 0.5, -0.5, 0.0, 0.0, 0.0}, StressType{1.0, -1.0, 0.0, 0.0, 0.0, 0.0}, StressType{1.0, 0.8, 0.5, 0.0, 0.0, 0.0},
@@ -176,13 +192,16 @@ void CheckReturn(const std::string& rName, const std::string& rPotential, const 
                 const double equivalent_stress = tester.CalculateEquivalentStress<TYieldSurface>(stress);
                 KRATOS_EXPECT_NEAR(equivalent_stress / threshold, 1.0, 1.0e-3) << law << rName << factor << r_direction << stress << std::endl;
 
-                if (!HasCorners && r_direction[3] == 0.0) {
+                if (r_direction[3] == 0.0) {
                     for (std::size_t i = 0; i < 3; ++i) {
                         const std::size_t j = (i + 1) % 3;
                         const double sign = r_direction[i] > r_direction[j] ? 1.0 : -1.0;
                         KRATOS_EXPECT_GT(sign * (stress[i] - stress[j]), -1.0e-4) << law << rName << factor << r_direction << stress << std::endl;
                     }
                 }
+
+                const StressType rotated_stress = tester.CalculateStress(law + rName + rPotential, RotateStress(elastic_stress));
+                KRATOS_EXPECT_NEAR(norm_2(rotated_stress - RotateStress(stress)), 0.0, 1.0e-3 * threshold) << law << rName << factor << r_direction << stress << std::endl;
             }
         }
     }
@@ -209,11 +228,11 @@ KRATOS_TEST_CASE_IN_SUITE(PlasticityYieldSurfaceDerivatives, KratosConstitutiveL
 KRATOS_TEST_CASE_IN_SUITE(PlasticityReturnToYieldSurface, KratosConstitutiveLawsFastSuite)
 {
     for (const double dilatancy : {32.0, 16.0}) {
-        CheckReturn<VonMisesYieldSurface<VonMisesPlasticPotential<6>>>("VonMises", "VonMises", dilatancy, false);
-        CheckReturn<TrescaYieldSurface<TrescaPlasticPotential<6>>>("Tresca", "Tresca", dilatancy, true);
-        CheckReturn<DruckerPragerYieldSurface<DruckerPragerPlasticPotential<6>>>("DruckerPrager", "DruckerPrager", dilatancy, false);
-        CheckReturn<MohrCoulombYieldSurface<MohrCoulombPlasticPotential<6>>>("MohrCoulomb", "MohrCoulomb", dilatancy, true);
-        CheckReturn<ModifiedMohrCoulombYieldSurface<ModifiedMohrCoulombPlasticPotential<6>>>("ModifiedMohrCoulomb", "ModifiedMohrCoulomb", dilatancy, true);
+        CheckReturn<VonMisesYieldSurface<VonMisesPlasticPotential<6>>>("VonMises", "VonMises", dilatancy);
+        CheckReturn<TrescaYieldSurface<TrescaPlasticPotential<6>>>("Tresca", "Tresca", dilatancy);
+        CheckReturn<DruckerPragerYieldSurface<DruckerPragerPlasticPotential<6>>>("DruckerPrager", "DruckerPrager", dilatancy);
+        CheckReturn<MohrCoulombYieldSurface<MohrCoulombPlasticPotential<6>>>("MohrCoulomb", "MohrCoulomb", dilatancy);
+        CheckReturn<ModifiedMohrCoulombYieldSurface<ModifiedMohrCoulombPlasticPotential<6>>>("ModifiedMohrCoulomb", "ModifiedMohrCoulomb", dilatancy);
     }
 }
 
@@ -235,6 +254,8 @@ KRATOS_TEST_CASE_IN_SUITE(PlasticityReturnToApex, KratosConstitutiveLawsFastSuit
                     const StressType stress = tester.CalculateStress(law + name, elastic_stress);
                     const StressType reference{apex, apex, apex, 0.0, 0.0, 0.0};
                     KRATOS_EXPECT_VECTOR_NEAR(stress, reference, 1.0e-3);
+                    const StressType rotated_stress = tester.CalculateStress(law + name, RotateStress(elastic_stress));
+                    KRATOS_EXPECT_VECTOR_NEAR(rotated_stress, reference, 1.0e-3);
                 }
             }
         }
@@ -273,6 +294,56 @@ KRATOS_TEST_CASE_IN_SUITE(ThermalMohrCoulombInitialThreshold, KratosConstitutive
         tester.mProperties.SetValue(FRICTION_ANGLE, friction_angle);
         KRATOS_EXPECT_NEAR(tester.CalculateThreshold<ThermalMohrCoulombYieldSurface<MohrCoulombPlasticPotential<6>>>(),
             std::cos(friction_angle * Globals::Pi / 180.0), 1.0e-12);
+    }
+}
+
+/**
+* Check that a large step is returned to the corner of the yield surface, compared with the exact solution
+*/
+KRATOS_TEST_CASE_IN_SUITE(PlasticityReturnToCorner, KratosConstitutiveLawsFastSuite)
+{
+    const StressType elastic_stress{10.0, 5.0, -5.0, 0.0, 0.0, 0.0};
+    const double shear_modulus = YoungModulus / (2.0 * (1.0 + PoissonRatio));
+    const double lame_modulus = YoungModulus * PoissonRatio / ((1.0 + PoissonRatio) * (1.0 - 2.0 * PoissonRatio));
+
+    for (const double dilatancy : {32.0, 16.0}) {
+        PlasticityTester tester(1.0, dilatancy);
+
+        // The yield surface is (1 + sin_phi) * s1 - (1 - sin_phi) * s3 = strength, and Tresca has null angles. The sum of both
+        // plastic multipliers is obtained with the average of the two largest stresses, which are equal at the corner
+        auto corner_stress = [&](const double SinPhi, const double SinPsi, const double Strength) {
+            const double average = 0.5 * (elastic_stress[0] + elastic_stress[1]);
+            const double average_slope = shear_modulus * (1.0 + SinPsi) + 2.0 * lame_modulus * SinPsi;
+            const double minimum_slope = -2.0 * shear_modulus * (1.0 - SinPsi) + 2.0 * lame_modulus * SinPsi;
+            const double multiplier = ((1.0 + SinPhi) * average - (1.0 - SinPhi) * elastic_stress[2] - Strength) / ((1.0 + SinPhi) * average_slope - (1.0 - SinPhi) * minimum_slope);
+            const double maximum = average - multiplier * average_slope;
+            return StressType{maximum, maximum, elastic_stress[2] - multiplier * minimum_slope, 0.0, 0.0, 0.0};
+        };
+        const double phi = 32.0 * Globals::Pi / 180.0, psi = dilatancy * Globals::Pi / 180.0;
+        const StressType tresca_reference = corner_stress(0.0, 0.0, 1.0);
+        const StressType mohr_coulomb_reference = corner_stress(std::sin(phi), std::sin(psi), 2.0 * std::cos(phi));
+
+        for (const std::string law : {"SmallStrainIsotropicPlasticity3D", "SmallStrainKinematicPlasticity3D"}) {
+            KRATOS_EXPECT_VECTOR_NEAR(tester.CalculateStress(law + "TrescaTresca", elastic_stress), tresca_reference, 1.0e-3);
+            KRATOS_EXPECT_VECTOR_NEAR(tester.CalculateStress(law + "MohrCoulombMohrCoulomb", elastic_stress), mohr_coulomb_reference, 1.0e-3);
+        }
+    }
+}
+
+/**
+* Check the Modified Mohr-Coulomb plasticity without dilatancy
+*/
+KRATOS_TEST_CASE_IN_SUITE(ModifiedMohrCoulombZeroDilatancy, KratosConstitutiveLawsFastSuite)
+{
+    using YieldSurfaceType = ModifiedMohrCoulombYieldSurface<ModifiedMohrCoulombPlasticPotential<6>>;
+    for (const double yield_compression : {1.0, 3.0}) {
+        PlasticityTester tester(yield_compression, 0.0);
+        const double threshold = tester.CalculateThreshold<YieldSurfaceType>();
+        for (const auto& r_stress : {StressType{4.0, 0.0, 0.0, 0.0, 0.0, 0.0}, StressType{-4.0, 0.0, 0.0, 0.0, 0.0, 0.0}, StressType{2.0, 0.5, -3.0, 0.4, 0.3, 0.2}}) {
+            const StressType stress = tester.CalculateStress("SmallStrainIsotropicPlasticity3DModifiedMohrCoulombModifiedMohrCoulomb", r_stress);
+            KRATOS_EXPECT_NEAR(tester.CalculateEquivalentStress<YieldSurfaceType>(stress) / threshold, 1.0, 1.0e-3) << r_stress << stress << std::endl;
+            KRATOS_EXPECT_NEAR(stress[0] + stress[1] + stress[2], r_stress[0] + r_stress[1] + r_stress[2], 1.0e-6); // There is no plastic volume change
+        }
     }
 }
 

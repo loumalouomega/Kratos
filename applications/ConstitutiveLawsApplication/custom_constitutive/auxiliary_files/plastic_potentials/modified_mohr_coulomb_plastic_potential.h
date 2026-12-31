@@ -155,8 +155,7 @@ class ModifiedMohrCoulombPlasticPotential
         const double CFL = 2.0 * std::tan(angle_phi) / cos_dil;
 
         const double K1 = 0.5 * (1 + alpha) - 0.5 * (1 - alpha) * sin_dil;
-        const double K2 = 0.5 * (1 + alpha) - 0.5 * (1 - alpha) / sin_dil;
-        const double K3 = 0.5 * (1 + alpha) * sin_dil - 0.5 * (1 - alpha);
+        const double K3 = 0.5 * (1 + alpha) * sin_dil - 0.5 * (1 - alpha); // It is also K2 * sin_dil, without dividing by a null dilatancy
 
         double c1, c2, c3;
         if (std::abs(sin_dil) > tolerance)
@@ -165,14 +164,14 @@ class ModifiedMohrCoulombPlasticPotential
             c1 = 0.0; // check
 
         if (checker < 29.0 && J2 > tolerance) {
-            c2 = cos_theta * CFL * (K1 * (1 + tan_theta * tan_3theta) + K2 * sin_dil * (tan_3theta - tan_theta) / Root3);
-            c3 = CFL * (K1 * Root3 * sin_theta + K2 * sin_dil * cos_theta) / (2.0 * J2 * cos_3theta);
+            c2 = cos_theta * CFL * (K1 * (1 + tan_theta * tan_3theta) + K3 * (tan_3theta - tan_theta) / Root3);
+            c3 = CFL * (K1 * Root3 * sin_theta + K3 * cos_theta) / (2.0 * J2 * cos_3theta);
         } else {
             c3 = 0.0;
             double Aux = 1.0;
             if (lode_angle > tolerance)
                 Aux = -1.0;
-            c2 = 0.5 * CFL * (K1 * Root3 + Aux * K2 * sin_dil / Root3);
+            c2 = 0.5 * CFL * (K1 * Root3 + Aux * K3 / Root3);
         }
 
         noalias(rGFlux) = c1 * first_vector + c2 * second_vector + c3 * third_vector;

@@ -248,6 +248,20 @@ class KRATOS_API(CONSTITUTIVE_LAWS_APPLICATION) AdvancedConstitutiveLawUtilities
         );
 
     /**
+     * @brief This method shortens the plastic strain increment if it swaps two principal stresses
+     * @details It is needed by the yield surfaces with corners. The two stresses end up equal, so the return continues at the corner.
+     * If the deviatoric stress only changes its size (as in the surfaces without corners) nothing is done.
+     * @param rStressVector The stress before applying the increment (without the back stress)
+     * @param rElasticMatrix The elastic constitutive matrix
+     * @param rPlasticStrainIncrement The plastic strain increment to be shortened
+     */
+    static void LimitPlasticStrainIncrementAtCorner(
+        const BoundedVectorType& rStressVector,
+        const Matrix& rElasticMatrix,
+        BoundedVectorType& rPlasticStrainIncrement
+        );
+
+    /**
      * @brief This method computes the lode angle
      * @param J2 The resultant J2 stress
      * @param J3 The resultant J3 stress

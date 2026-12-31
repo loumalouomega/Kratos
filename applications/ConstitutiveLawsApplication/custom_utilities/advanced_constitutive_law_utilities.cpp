@@ -120,6 +120,11 @@ void AdvancedConstitutiveLawUtilities<TVoigtSize>::CalculateSecondVector(
 
             for (IndexType i = Dimension; i < 6; ++i)
                 rSecondVector[i] *= 2.0;
+
+            // Without the round-off error, which is large if the stress is almost hydrostatic
+            const double mean = (rSecondVector[0] + rSecondVector[1] + rSecondVector[2]) / 3.0;
+            for (IndexType i = 0; i < Dimension; ++i)
+                rSecondVector[i] -= mean;
         } else {
             noalias(rSecondVector) = ZeroVector(VoigtSize);
         }
@@ -149,6 +154,11 @@ void AdvancedConstitutiveLawUtilities<TVoigtSize>::CalculateThirdVector(
         rThirdVector[3] = 2.0 * (rDeviator[4] * rDeviator[5] - rDeviator[3] * rDeviator[2]);
         rThirdVector[4] = 2.0 * (rDeviator[5] * rDeviator[3] - rDeviator[0] * rDeviator[4]);
         rThirdVector[5] = 2.0 * (rDeviator[3] * rDeviator[4] - rDeviator[1] * rDeviator[5]);
+
+        // Without the round-off error, as in the second vector
+        const double mean = (rThirdVector[0] + rThirdVector[1] + rThirdVector[2]) / 3.0;
+        for (IndexType i = 0; i < Dimension; ++i)
+            rThirdVector[i] -= mean;
     }
 }
 
@@ -205,6 +215,57 @@ void AdvancedConstitutiveLawUtilities<TVoigtSize>::CorrectPlasticStrainIncrement
             MathUtils<double>::InvertMatrix(rElasticMatrix, inverse_elastic_matrix, determinant);
             noalias(rPlasticStrainIncrement) = prod(inverse_elastic_matrix, corrected_increment);
         }
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template<SizeType TVoigtSize>
+void AdvancedConstitutiveLawUtilities<TVoigtSize>::LimitPlasticStrainIncrementAtCorner(
+    const BoundedVectorType& rStressVector,
+    const Matrix& rElasticMatrix,
+    BoundedVectorType& rPlasticStrainIncrement
+    )
+{
+    if constexpr (Dimension == 3) { // The surfaces with corners are not available in plane stress
+        double I1, J2, increment_I1, increment_J2;
+        BoundedVectorType deviator, increment_deviator;
+        CalculateI1Invariant(rStressVector, I1);
+        CalculateJ2Invariant(rStressVector, I1, deviator, J2);
+        if (J2 <= 1.0e-20 * I1 * I1) { // It is only the round-off error of the pressure
+            return;
+        }
+        const BoundedVectorType stress_increment = prod(rElasticMatrix, rPlasticStrainIncrement);
+        CalculateI1Invariant(stress_increment, increment_I1);
+        CalculateJ2Invariant(stress_increment, increment_I1, increment_deviator, increment_J2);
+
+        double projection = 0.0;
+        for (IndexType i = 0; i < VoigtSize; ++i) {
+            projection += (i < Dimension ? 0.5 : 1.0) * deviator[i] * increment_deviator[i];
+        }
+        if (projection * projection >= (1.0 - 1.0e-10) * J2 * increment_J2) { // Both deviators are parallel
+            return;
+        }
+
+        // The increment has the same principal directions as the stress
+        BoundedMatrix<double, Dimension, Dimension> eigen_vectors_matrix, eigen_values_matrix;
+        const BoundedMatrix<double, Dimension, Dimension> stress_tensor = MathUtils<double>::StressVectorToTensor(rStressVector);
+        const BoundedMatrix<double, Dimension, Dimension> increment_tensor = MathUtils<double>::StressVectorToTensor(stress_increment);
+        MathUtils<double>::GaussSeidelEigenSystem(stress_tensor, eigen_vectors_matrix, eigen_values_matrix, 1.0e-16, 20);
+        const BoundedMatrix<double, Dimension, Dimension> auxiliary = prod(increment_tensor, eigen_vectors_matrix);
+        const BoundedMatrix<double, Dimension, Dimension> principal_increment = prod(trans(eigen_vectors_matrix), auxiliary);
+
+        double factor = 1.0;
+        for (IndexType i = 0; i < Dimension; ++i) {
+            const IndexType j = (i + 1) % Dimension;
+            const double difference = eigen_values_matrix(i, i) - eigen_values_matrix(j, j);
+            const double difference_increment = principal_increment(i, i) - principal_increment(j, j);
+            if (difference * difference_increment > 0.0 && std::abs(difference_increment) > std::abs(difference)) {
+                factor = std::min(factor, difference / difference_increment);
+            }
+        }
+        rPlasticStrainIncrement *= factor;
     }
 }
 
