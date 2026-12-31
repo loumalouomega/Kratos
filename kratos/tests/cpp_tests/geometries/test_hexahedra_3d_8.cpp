@@ -402,4 +402,34 @@ KRATOS_TEST_CASE_IN_SUITE(Hexahedra3D8CalculateDistance, KratosCoreGeometriesFas
     KRATOS_EXPECT_DOUBLE_EQ(geom->CalculateDistance(point2), GeometryUtils::CalculateDistanceFrom3DGeometry(*geom, point2));
 }
 
+/** Checks that PointLocalCoordinates inverts the mapping of a distorted hexahedron up to roundoff.
+ */
+KRATOS_TEST_CASE_IN_SUITE(Hexahedra3D8PointLocalCoordinatesDistorted, KratosCoreGeometriesFastSuite)
+{
+    auto p_geom = GenerateHexahedra3D8(
+        GeneratePoint<PointType>( 0.0,  0.1, -0.1),
+        GeneratePoint<PointType>( 1.2,  0.0,  0.1),
+        GeneratePoint<PointType>( 1.1,  0.9,  0.0),
+        GeneratePoint<PointType>(-0.1,  1.0,  0.2),
+        GeneratePoint<PointType>( 0.2, -0.1,  1.0),
+        GeneratePoint<PointType>( 0.9,  0.1,  1.2),
+        GeneratePoint<PointType>( 1.0,  1.1,  0.9),
+        GeneratePoint<PointType>( 0.1,  0.8,  1.1));
+
+    const double tolerance = 1.0e-14;
+    array_1d<double, 3> local_coordinates, global_coordinates, result;
+    for (const double xi : {-1.0, -0.4, 0.3, 1.0}) {
+        for (const double eta : {-1.0, -0.7, 0.2, 1.0}) {
+            for (const double zeta : {-1.0, -0.1, 0.8, 1.0}) {
+                local_coordinates[0] = xi;
+                local_coordinates[1] = eta;
+                local_coordinates[2] = zeta;
+                p_geom->GlobalCoordinates(global_coordinates, local_coordinates);
+                p_geom->PointLocalCoordinates(result, global_coordinates);
+                KRATOS_EXPECT_VECTOR_NEAR(result, local_coordinates, tolerance);
+            }
+        }
+    }
+}
+
 }  // namespace Kratos::Testing.

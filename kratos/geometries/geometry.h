@@ -1935,6 +1935,7 @@ public:
         static constexpr std::size_t MaxLineSearchSteps  = 6;
         static constexpr double TolParametricStep        = 1.0e-10;
         static constexpr double RelTolResidual           = 1.0e-10;
+        static constexpr double RelTolResidualExact      = 1.0e-16; // The map can be inverted down to roundoff if both dimensions are equal
         static constexpr double RelTolGradient           = 1.0e-10;
         static constexpr double MaxParametricStep        = 1.5;
         static constexpr double MaxParametricCoordNorm   = 30.0;
@@ -1976,7 +1977,9 @@ public:
             }
         }
         const double char_length = (char_len_sq > 1.0e-30) ? std::sqrt(char_len_sq) : 1.0;
-        const double abs_res_tol_sq = (RelTolResidual * char_length) * (RelTolResidual * char_length);
+        const bool is_square = (work_dim == local_dim);
+        const double rel_tol_residual = is_square ? RelTolResidualExact : RelTolResidual;
+        const double abs_res_tol_sq = (rel_tol_residual * char_length) * (rel_tol_residual * char_length);
         const double abs_grad_tol   = RelTolGradient * char_length * char_length;
 
         // Fast exact-node hit check: avoids Newton altogether when projecting mesh nodes
@@ -2131,7 +2134,7 @@ public:
 
             // Stationary orthogonal projection check (essential when local_dim < work_dim
             // and rPoint lies off the curved surface/line manifold: J^T * residual == 0)
-            if (grad_inf_norm <= abs_grad_tol) {
+            if (!is_square && grad_inf_norm <= abs_grad_tol) {
                 converged = true;
                 break;
             }
@@ -2196,6 +2199,11 @@ public:
 
             // Converged in parametric space
             if (step_norm <= TolParametricStep) {
+                if (is_square) { // The last step still improves the solution
+                    for (SizeType i = 0; i < local_dim; ++i) {
+                        rResult[i] += delta_xi[i];
+                    }
+                }
                 converged = true;
                 break;
             }
