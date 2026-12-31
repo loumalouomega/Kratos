@@ -1455,6 +1455,20 @@ double BaseSolidElement::GetIntegrationWeight(
     return rThisIntegrationPoints[PointNumber].Weight() * detJ;
 }
 
+/***********************************************************************************/
+/***********************************************************************************/
+
+double BaseSolidElement::GetIntegrationWeightDerivative(
+    const GeometryType::IntegrationPointsArrayType& rThisIntegrationPoints,
+    const IndexType PointNumber,
+    const double detJ0,
+    const double detJ0Deriv,
+    const ShapeParameter Deriv
+    ) const
+{
+    return GetIntegrationWeight(rThisIntegrationPoints, PointNumber, detJ0Deriv);
+}
+
 //***********************************************************************
 //***********************************************************************
 
@@ -1500,7 +1514,7 @@ void BaseSolidElement::CalculateShapeGradientOfMassMatrix(MatrixType& rMassMatri
         double detJ0_deriv;
         geometrical_sensitivity.CalculateSensitivity(Deriv, detJ0_deriv, DN_DX0_deriv);
         const double integration_weight =
-            GetIntegrationWeight(integration_points, point_number, detJ0_deriv) * thickness;
+            GetIntegrationWeightDerivative(integration_points, point_number, MathUtils<double>::Det(J0), detJ0_deriv, Deriv) * thickness;
         const Vector& rN = row(Ncontainer, point_number);
 
         for (unsigned i = 0; i < r_geom.size(); ++i) {

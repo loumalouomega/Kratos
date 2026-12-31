@@ -97,6 +97,28 @@ double AxisymTotalLagrangian::GetIntegrationWeight(
 //************************************************************************************
 //************************************************************************************
 
+double AxisymTotalLagrangian::GetIntegrationWeightDerivative(
+    const GeometryType::IntegrationPointsArrayType& rThisIntegrationPoints,
+    const IndexType PointNumber,
+    const double detJ0,
+    const double detJ0Deriv,
+    const ShapeParameter Deriv
+    ) const
+{
+    double weight_derivative = GetIntegrationWeight(rThisIntegrationPoints, PointNumber, detJ0Deriv);
+    if (Deriv.Direction == 0) {
+        // The weight is proportional to the radius
+        Vector N;
+        N = GetGeometry().ShapeFunctionsValues(N, rThisIntegrationPoints[PointNumber].Coordinates());
+        const double radius = StructuralMechanicsMathUtilities::CalculateOriginalRadius(N, GetGeometry());
+        weight_derivative += GetIntegrationWeight(rThisIntegrationPoints, PointNumber, detJ0) * N[Deriv.NodeIndex] / radius;
+    }
+    return weight_derivative;
+}
+
+//************************************************************************************
+//************************************************************************************
+
 bool AxisymTotalLagrangian::IsAxisymmetric() const
 {
     return GetProperties().GetValue(CONSTITUTIVE_LAW)->GetStrainSize() == 4;

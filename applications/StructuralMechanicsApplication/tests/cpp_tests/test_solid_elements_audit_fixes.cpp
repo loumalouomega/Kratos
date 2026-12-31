@@ -316,6 +316,82 @@ KRATOS_TEST_CASE_IN_SUITE(AxisymTotalLagrangianElementForces, KratosStructuralMe
     }
 }
 
+// The shape sensitivities must be the derivatives of the residual with respect to the original coordinates
+KRATOS_TEST_CASE_IN_SUITE(TotalLagrangianShapeSensitivities, KratosStructuralMechanicsFastSuite)
+{
+    const std::vector<std::tuple<std::string, std::string, double>> cases{
+        {"TotalLagrangianElement2D4N", "LinearElasticPlaneStrain2DLaw", 1.0},
+        {"TotalLagrangianElement2D4N", "LinearElasticPlaneStrain2DLaw", 2.0},
+        {"AxisymTotalLagrangianElement2D4N", "LinearElasticAxisym2DLaw", 1.0},
+        {"AxisymTotalLagrangianElement2D4N", "LinearElasticAxisym2DLaw", 2.0}};
+    for (const auto& [element_name, law_name, thickness] : cases) {
+        Model current_model;
+        auto& r_model_part = current_model.CreateModelPart("ModelPart", 2);
+        r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+        r_model_part.AddNodalSolutionStepVariable(ACCELERATION);
+        r_model_part.AddNodalSolutionStepVariable(VOLUME_ACCELERATION);
+
+        auto p_prop = r_model_part.CreateNewProperties(0);
+        p_prop->SetValue(YOUNG_MODULUS, 1.0e6);
+        p_prop->SetValue(POISSON_RATIO, 0.3);
+        p_prop->SetValue(DENSITY, 1000.0);
+        p_prop->SetValue(THICKNESS, thickness);
+        p_prop->SetValue(CONSTITUTIVE_LAW, KratosComponents<ConstitutiveLaw>::Get(law_name).Clone());
+
+        r_model_part.CreateNewNode(1, 1.0, 0.0, 0.0);
+        r_model_part.CreateNewNode(2, 2.1, 0.1, 0.0);
+        r_model_part.CreateNewNode(3, 2.0, 1.0, 0.0);
+        r_model_part.CreateNewNode(4, 0.9, 1.2, 0.0);
+        const std::vector<double> displacements{0.01, 0.02, -0.013, 0.017, 0.021, -0.008, -0.004, 0.012};
+        for (auto& r_node : r_model_part.Nodes()) {
+            const std::size_t index = 2 * (r_node.Id() - 1);
+            r_node.FastGetSolutionStepValue(DISPLACEMENT_X) = displacements[index];
+            r_node.FastGetSolutionStepValue(DISPLACEMENT_Y) = displacements[index + 1];
+            r_node.FastGetSolutionStepValue(ACCELERATION_X) = 3.0 * r_node.Id();
+            r_node.FastGetSolutionStepValue(ACCELERATION_Y) = 20.0 - 4.0 * r_node.Id();
+            r_node.FastGetSolutionStepValue(VOLUME_ACCELERATION_X) = 2.0;
+            r_node.FastGetSolutionStepValue(VOLUME_ACCELERATION_Y) = -9.8;
+            noalias(r_node.Coordinates()) = r_node.GetInitialPosition() + r_node.FastGetSolutionStepValue(DISPLACEMENT);
+        }
+
+        const auto& r_pi = r_model_part.GetProcessInfo();
+        auto p_elem = r_model_part.CreateNewElement(element_name, 1, {1, 2, 3, 4}, p_prop);
+        p_elem->Initialize(r_pi);
+
+        Matrix sensitivity_matrix;
+        p_elem->CalculateSensitivityMatrix(SHAPE_SENSITIVITY, sensitivity_matrix, r_pi);
+
+        auto calculate_residual = [&p_elem, &r_pi]() -> Vector {
+            Vector residual, acceleration;
+            Matrix mass_matrix;
+            p_elem->CalculateRightHandSide(residual, r_pi);
+            p_elem->CalculateMassMatrix(mass_matrix, r_pi);
+            p_elem->GetSecondDerivativesVector(acceleration);
+            return residual - prod(mass_matrix, acceleration);
+        };
+
+        // The displacements are constant, so the original and the current positions move together
+        const double perturbation = 1.0e-6;
+        auto move_node = [](Node& rNode, const std::size_t Direction, const double Delta) {
+            rNode.GetInitialPosition()[Direction] += Delta;
+            rNode.Coordinates()[Direction] += Delta;
+        };
+        Matrix numerical_sensitivity_matrix(8, 8);
+        for (auto& r_node : r_model_part.Nodes()) {
+            for (std::size_t direction = 0; direction < 2; ++direction) {
+                move_node(r_node, direction, perturbation);
+                const Vector residual_plus = calculate_residual();
+                move_node(r_node, direction, -2.0 * perturbation);
+                const Vector residual_minus = calculate_residual();
+                move_node(r_node, direction, perturbation);
+                noalias(row(numerical_sensitivity_matrix, 2 * (r_node.Id() - 1) + direction)) = (residual_plus - residual_minus) / (2.0 * perturbation);
+            }
+        }
+
+        KRATOS_EXPECT_LT(norm_frobenius(sensitivity_matrix - numerical_sensitivity_matrix), 1.0e-6 * norm_frobenius(numerical_sensitivity_matrix));
+    }
+}
+
 KRATOS_TEST_CASE_IN_SUITE(MVSE_And_OSS_SubscaleOutputsAndCopy, KratosStructuralMechanicsFastSuite)
 {
     for (const char* const elem_name : {

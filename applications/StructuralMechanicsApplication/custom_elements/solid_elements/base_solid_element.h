@@ -932,6 +932,22 @@ protected:
         ) const;
 
     /**
+     * @brief This functions computes the derivative of the integration weight in the original configuration with respect to a nodal coordinate
+     * @param rThisIntegrationPoints The array containing the integration points
+     * @param PointNumber The id of the integration point considered
+     * @param detJ0 The determinant of the jacobian in the original configuration
+     * @param detJ0Deriv The derivative of the determinant of the jacobian in the original configuration
+     * @param Deriv The shape parameter
+     */
+    virtual double GetIntegrationWeightDerivative(
+        const GeometryType::IntegrationPointsArrayType& rThisIntegrationPoints,
+        const IndexType PointNumber,
+        const double detJ0,
+        const double detJ0Deriv,
+        const ShapeParameter Deriv
+        ) const;
+
+    /**
     * @brief This function computes the shape gradient of mass matrix
     * @param rMassMatrix The mass matrix
     * @param Deriv The shape parameter

@@ -26,55 +26,6 @@ namespace Kratos
 {
 namespace
 {
-class LargeDisplacementKinematics
-{
-public:
-    LargeDisplacementKinematics(Element::GeometryType const& rGeom) : mrGeom(rGeom) { mThisIntegrationMethod = rGeom.GetDefaultIntegrationMethod();}
-    LargeDisplacementKinematics(Element::GeometryType const& rGeom, Element::GeometryType::IntegrationMethod ThisIntegrationMethod) : mrGeom(rGeom), mThisIntegrationMethod(ThisIntegrationMethod) {}
-
-    void DeformationGradient(std::size_t IntegrationPoint, Matrix& rF)
-    {
-        if (IntegrationPoint != mCurrentIntegrationPoint)
-            Recalculate(IntegrationPoint);
-        GeometryUtils::DeformationGradient(mJ, mInvJ0, rF);
-    }
-
-    void ShapeFunctionsGradients(std::size_t IntegrationPoint, Matrix& rDN_DX0)
-    {
-        if (IntegrationPoint != mCurrentIntegrationPoint)
-            Recalculate(IntegrationPoint);
-        Matrix const& rDN_De = mrGeom.ShapeFunctionsLocalGradients(mThisIntegrationMethod)[IntegrationPoint];
-        GeometryUtils::ShapeFunctionsGradients(rDN_De, mInvJ0, rDN_DX0);
-    }
-
-    double DetJ0(std::size_t IntegrationPoint)
-    {
-        if (IntegrationPoint != mCurrentIntegrationPoint)
-            Recalculate(IntegrationPoint);
-        return mDetJ0;
-    }
-
-private:
-    void Recalculate(std::size_t IntegrationPoint)
-    {
-        // Calculate mInvJ0 and mDetJ0.
-        GeometryUtils::JacobianOnInitialConfiguration(
-            mrGeom, mrGeom.IntegrationPoints(mThisIntegrationMethod)[IntegrationPoint], mJ);
-        MathUtils<double>::InvertMatrix(mJ, mInvJ0, mDetJ0);
-        // Calculate mJ.
-        mrGeom.Jacobian(mJ, IntegrationPoint, mThisIntegrationMethod);
-        // Update current integration point.
-        mCurrentIntegrationPoint = IntegrationPoint;
-    }
-
-    Element::GeometryType const& mrGeom; /// Currently geometry
-    Element::GeometryType::IntegrationMethod mThisIntegrationMethod; /// Currently selected integration methods
-    Matrix mJ;
-    Matrix mInvJ0;
-    double mDetJ0 = 0.0;
-    std::size_t mCurrentIntegrationPoint = -1;
-};
-
 void CalculateGreenLagrangeStrainSensitivity(Matrix const& rF,
                                              Matrix const& rF_Deriv,
                                              Matrix& rE_Deriv)
@@ -409,49 +360,6 @@ void TotalLagrangian::CalculateAxisymmetricF(Matrix const& rJ,
     KRATOS_CATCH("");
 }
 
-void TotalLagrangian::CalculateStress(Vector& rStrain,
-                                      std::size_t IntegrationPoint,
-                                      Vector& rStress,
-                                      ProcessInfo const& rCurrentProcessInfo)
-{
-    KRATOS_TRY;
-    ConstitutiveLaw::Parameters cl_params(GetGeometry(), GetProperties(), rCurrentProcessInfo);
-    cl_params.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS | ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN);
-    cl_params.SetStrainVector(rStrain);
-    cl_params.SetStressVector(rStress);
-    mConstitutiveLawVector[IntegrationPoint]->CalculateMaterialResponse(cl_params, GetStressMeasure());
-    KRATOS_CATCH("");
-}
-
-void TotalLagrangian::CalculateStress(Matrix const& rF,
-                                      std::size_t IntegrationPoint,
-                                      Vector& rStress,
-                                      ProcessInfo const& rCurrentProcessInfo)
-{
-    KRATOS_TRY;
-    Vector strain(mConstitutiveLawVector[IntegrationPoint]->GetStrainSize());
-    CalculateStrain(rF, IntegrationPoint, strain, rCurrentProcessInfo);
-    ConstitutiveLaw::Parameters cl_params(GetGeometry(), GetProperties(), rCurrentProcessInfo);
-    cl_params.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS | ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN);
-    cl_params.SetStrainVector(strain);
-    cl_params.SetStressVector(rStress);
-    mConstitutiveLawVector[IntegrationPoint]->CalculateMaterialResponse(cl_params, GetStressMeasure());
-    KRATOS_CATCH("");
-}
-
-void TotalLagrangian::CalculateStrain(Matrix const& rF,
-                                      std::size_t IntegrationPoint,
-                                      Vector& rStrain,
-                                      ProcessInfo const& rCurrentProcessInfo)
-{
-    KRATOS_TRY;
-    ConstitutiveLaw::Parameters cl_params(GetGeometry(), GetProperties(), rCurrentProcessInfo);
-    cl_params.SetDeformationGradientF(rF);
-    cl_params.SetStrainVector(rStrain);
-    mConstitutiveLawVector[IntegrationPoint]->CalculateMaterialResponse(cl_params, GetStressMeasure());
-    KRATOS_CATCH("");
-}
-
 void TotalLagrangian::CalculateShapeSensitivity(ShapeParameter Deriv,
                                                 Matrix& rDN_DX0,
                                                 Matrix& rDN_DX0_Deriv,
@@ -465,7 +373,7 @@ void TotalLagrangian::CalculateShapeSensitivity(ShapeParameter Deriv,
     Matrix J0(ws_dim, ls_dim);
     GeometryUtils::JacobianOnInitialConfiguration(
         GetGeometry(), GetGeometry().IntegrationPoints(this->GetIntegrationMethod())[IntegrationPointIndex], J0);
-    const Matrix& rDN_De = GetGeometry().ShapeFunctionsLocalGradients()[IntegrationPointIndex];
+    const Matrix& rDN_De = GetGeometry().ShapeFunctionsLocalGradients(this->GetIntegrationMethod())[IntegrationPointIndex];
     auto sensitivity_utility =
         GeometricalSensitivityUtility(J0, rDN_De);
     sensitivity_utility.CalculateSensitivity(Deriv, rDetJ0_Deriv, rDN_DX0_Deriv);
@@ -528,39 +436,62 @@ void TotalLagrangian::CalculateSensitivityMatrix(
         const std::size_t mat_dim = nnodes * ws_dim;
         rOutput.resize(mat_dim, mat_dim, false);
         rOutput.clear();
-        Matrix F, F_deriv, DN_DX0_deriv, strain_tensor_deriv, DN_DX0, B, B_deriv;
+        Matrix F_deriv, DN_DX0_deriv, strain_tensor_deriv, B_deriv;
         Matrix M_deriv;
         const auto strain_size = GetStrainSize();
-        B.resize(strain_size, ws_dim * nnodes, false);
-        Vector strain_vector_deriv(strain_size);
-        Vector stress_vector(strain_size), stress_vector_deriv(strain_size);
-        Vector residual_deriv(ws_dim * nnodes);
+        const bool is_rotated = IsElementRotated();
+        const bool is_axisymmetric = IsAxisymmetric();
+        KinematicVariables kinematic_variables(strain_size, ws_dim, nnodes);
+        ConstitutiveVariables constitutive_variables(strain_size);
+        Vector strain_vector_deriv(strain_size), stress_vector_deriv(strain_size);
+        Vector residual_deriv(mat_dim);
         Vector body_force, acceleration;
         double detJ0_deriv;
-        LargeDisplacementKinematics large_disp_kinematics(r_geom, this->GetIntegrationMethod());
-        for (std::size_t g = 0; g < r_geom.IntegrationPointsNumber(); ++g) {
-            large_disp_kinematics.DeformationGradient(g, F);
-            large_disp_kinematics.ShapeFunctionsGradients(g, DN_DX0);
-            CalculateB(B, F, DN_DX0);
-            CalculateStress(F, g, stress_vector, rCurrentProcessInfo);
-            double weight = GetIntegrationWeight(
-                r_geom.IntegrationPoints(this->GetIntegrationMethod()), g, large_disp_kinematics.DetJ0(g));
-            const Vector& rN = row(GetGeometry().ShapeFunctionsValues(), g);
-            body_force = GetBodyForce(r_geom.IntegrationPoints(this->GetIntegrationMethod()), g);
+        const auto& r_integration_points = r_geom.IntegrationPoints(this->GetIntegrationMethod());
+        const double thickness = (ws_dim == 2 && GetProperties().Has(THICKNESS)) ? GetProperties()[THICKNESS] : 1.0;
+
+        ConstitutiveLaw::Parameters cl_params(r_geom, GetProperties(), rCurrentProcessInfo);
+        cl_params.GetOptions().Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, UseElementProvidedStrain());
+        cl_params.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+        cl_params.GetOptions().Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, true);
+        cl_params.SetStrainVector(constitutive_variables.StrainVector);
+
+        for (std::size_t g = 0; g < r_integration_points.size(); ++g) {
+            this->CalculateKinematicVariables(kinematic_variables, g, this->GetIntegrationMethod());
+            this->CalculateConstitutiveVariables(kinematic_variables, constitutive_variables, cl_params, g, r_integration_points, this->GetStressMeasure(), is_rotated);
+            const Vector& rN = kinematic_variables.N;
+            const double weight = thickness * GetIntegrationWeight(r_integration_points, g, kinematic_variables.detJ0);
+            const double original_radius = is_axisymmetric ? StructuralMechanicsMathUtilities::CalculateOriginalRadius(rN, r_geom) : 0.0;
+            body_force = GetBodyForce(r_integration_points, g);
 
             for (auto s = ShapeParameter::Sequence(nnodes, ws_dim); s; ++s) {
                 const auto& deriv = s.CurrentValue();
-                CalculateShapeSensitivity(deriv, DN_DX0, DN_DX0_deriv, F_deriv, detJ0_deriv, g);
-                CalculateGreenLagrangeStrainSensitivity(F, F_deriv, strain_tensor_deriv);
+                CalculateShapeSensitivity(deriv, kinematic_variables.DN_DX, DN_DX0_deriv, F_deriv, detJ0_deriv, g);
+                CalculateBSensitivity(kinematic_variables.DN_DX, kinematic_variables.F, DN_DX0_deriv, F_deriv, B_deriv);
+                if (is_axisymmetric) {
+                    // The original and the current radius have the same derivative
+                    const double relative_radius_deriv = deriv.Direction == 0 ? rN[deriv.NodeIndex] / original_radius : 0.0;
+                    const double F_hoop = kinematic_variables.F(2, 2);
+                    F_deriv.resize(3, 3, true);
+                    F_deriv(0, 2) = F_deriv(1, 2) = F_deriv(2, 0) = F_deriv(2, 1) = 0.0;
+                    F_deriv(2, 2) = relative_radius_deriv * (1.0 - F_hoop);
+                    for (std::size_t i = 0; i < nnodes; ++i) {
+                        B_deriv(2, i * ws_dim) = (F_deriv(2, 2) - F_hoop * relative_radius_deriv) * rN[i] / original_radius;
+                    }
+                }
+                CalculateGreenLagrangeStrainSensitivity(kinematic_variables.F, F_deriv, strain_tensor_deriv);
+                if (strain_size == 4 && !is_axisymmetric) { // Plane strain laws with components xx, yy, zz and xy
+                    strain_tensor_deriv.resize(3, 3, true);
+                    strain_tensor_deriv(2, 2) = 0.0;
+                }
                 noalias(strain_vector_deriv) =
-                    MathUtils<double>::StrainTensorToVector(strain_tensor_deriv);
-                CalculateStress(strain_vector_deriv, g, stress_vector_deriv, rCurrentProcessInfo);
-                CalculateBSensitivity(DN_DX0, F, DN_DX0_deriv, F_deriv, B_deriv);
+                    MathUtils<double>::StrainTensorToVector(strain_tensor_deriv, strain_size);
+                noalias(stress_vector_deriv) = prod(constitutive_variables.D, strain_vector_deriv);
                 const double weight_deriv =
-                    GetIntegrationWeight(r_geom.IntegrationPoints(this->GetIntegrationMethod()), g, detJ0_deriv);
-                noalias(residual_deriv) = -weight_deriv * prod(trans(B), stress_vector);
-                noalias(residual_deriv) -= weight * prod(trans(B_deriv), stress_vector);
-                noalias(residual_deriv) -= weight * prod(trans(B), stress_vector_deriv);
+                    thickness * GetIntegrationWeightDerivative(r_integration_points, g, kinematic_variables.detJ0, detJ0_deriv, deriv);
+                noalias(residual_deriv) = -weight_deriv * prod(trans(kinematic_variables.B), constitutive_variables.StressVector);
+                noalias(residual_deriv) -= weight * prod(trans(B_deriv), constitutive_variables.StressVector);
+                noalias(residual_deriv) -= weight * prod(trans(kinematic_variables.B), stress_vector_deriv);
                 CalculateAndAddExtForceContribution(
                     rN, rCurrentProcessInfo, body_force, residual_deriv, weight_deriv);
                 for (std::size_t k = 0; k < residual_deriv.size(); ++k)
