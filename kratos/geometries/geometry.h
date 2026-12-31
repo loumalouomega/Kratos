@@ -1933,9 +1933,11 @@ public:
         // Tunable solver constants
         static constexpr std::size_t MaxIterations       = 40;
         static constexpr std::size_t MaxLineSearchSteps  = 6;
+        static constexpr std::size_t MaxNewtonIterations = 1000;
         static constexpr double TolParametricStep        = 1.0e-10;
         static constexpr double RelTolResidual           = 1.0e-10;
         static constexpr double RelTolResidualExact      = 1.0e-16; // The map can be inverted down to roundoff if both dimensions are equal
+        static constexpr double RelTolStalled            = 1.0e-6;  // Residual above which a finished iteration is considered stalled
         static constexpr double RelTolGradient           = 1.0e-10;
         static constexpr double MaxParametricStep        = 1.5;
         static constexpr double MaxParametricCoordNorm   = 30.0;
@@ -2270,6 +2272,35 @@ public:
                 if (lambda > 1.0e6) {
                     // Already at pure tiny gradient steps with no progress -> local minimum reached
                     converged = (grad_inf_norm <= 1.0e-6 * char_length * char_length);
+                    break;
+                }
+            }
+        }
+
+        // The minimization can stall at a folded configuration (null Jacobian) with coordinates that do not correspond
+        // to rPoint, even inside the element. In that case plain Newton iterations from the local origin are tried
+        if (is_square && 2.0 * cost > RelTolStalled * RelTolStalled * char_length * char_length) {
+            converged = false;
+            CoordinatesArrayType newton_xi = ZeroVector(3);
+            for (std::size_t k = 0; k < MaxNewtonIterations; ++k) {
+                this->GlobalCoordinates(trial_global, newton_xi);
+                noalias(trial_res) = rPoint - trial_global;
+                this->InverseOfJacobian(J, newton_xi);
+                double step_norm_sq = 0.0;
+                for (SizeType i = 0; i < local_dim; ++i) {
+                    double step = 0.0;
+                    for (SizeType d = 0; d < work_dim; ++d) {
+                        step += J(i, d) * trial_res[d];
+                    }
+                    newton_xi[i] += step;
+                    step_norm_sq += step * step;
+                }
+                if (step_norm_sq > MaxParametricCoordNorm * MaxParametricCoordNorm) {
+                    break;
+                }
+                if (step_norm_sq < TolParametricStep * TolParametricStep) {
+                    rResult = newton_xi;
+                    converged = true;
                     break;
                 }
             }
