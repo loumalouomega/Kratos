@@ -162,7 +162,7 @@ KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawIntegrateStressPlasticitySmallStrain, K
     std::vector<double> MCres, VMres, DPres, Tres;
     MCres = {1.00033e+07,1.00033e+07,9.99343e+06,0,0,-1.0439e-13};
     VMres = {1.00033e+07, 1.00033e+07, 9.99343e+06, 0, 0, -1.0439e-13};
-    DPres = {11102.3, 11102.3, 11101.8, 0, 0, -5.46183e-18};
+    DPres = {10685.9, 10685.9, 10685.9, 0, 0, 0};
     Tres = {1.00033e+07, 1.00033e+07, 9.99343e+06, 0, 0, -1.0439e-13};
 
     double plastic_dissipation;

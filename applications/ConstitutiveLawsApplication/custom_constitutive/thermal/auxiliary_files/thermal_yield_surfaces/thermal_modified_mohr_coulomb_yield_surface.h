@@ -151,12 +151,8 @@ class ThermalModifiedMohrCoulombYieldSurface
         const double K3 = 0.5 * (1.0 + alpha_r) * sin_phi - 0.5 * (1.0 - alpha_r);
 
         // Check Modified Mohr-Coulomb criterion
-        if (std::abs(I1) < tolerance) {
-            rEquivalentStress = 0.0;
-        } else {
-            AdvCLutils::CalculateLodeAngle(J2, J3, theta);
-            rEquivalentStress = (2.0 * std::tan(Globals::Pi * 0.25 + friction_angle * 0.5) / std::cos(friction_angle)) * ((I1 * K3 / 3.0) + std::sqrt(J2) * (K1 * std::cos(theta) - K2 * std::sin(theta) * sin_phi / std::sqrt(3.0)));
-        }
+        AdvCLutils::CalculateLodeAngle(J2, J3, theta);
+        rEquivalentStress = (2.0 * std::tan(Globals::Pi * 0.25 + friction_angle * 0.5) / std::cos(friction_angle)) * ((I1 * K3 / 3.0) + std::sqrt(J2) * (K1 * std::cos(theta) - K2 * std::sin(theta) * sin_phi / std::sqrt(3.0)));
     }
 
     /**
@@ -303,7 +299,7 @@ class ThermalModifiedMohrCoulombYieldSurface
         else
             c1 = 0.0; // check
 
-        if (std::abs(checker) < 29.0) { // Lode angle not greater than pi/6
+        if (std::abs(checker) < 29.0 && J2 > tolerance) { // Lode angle not greater than pi/6
             c2 = cos_theta * CFL * (K1 * (1.0 + tan_theta * tan_3theta) + K2 * sin_phi * (tan_3theta - tan_theta) / Root3);
             c3 = CFL * (K1 * Root3 * sin_theta + K2 * sin_phi * cos_theta) / (2.0 * J2 * cos_3theta);
         } else {

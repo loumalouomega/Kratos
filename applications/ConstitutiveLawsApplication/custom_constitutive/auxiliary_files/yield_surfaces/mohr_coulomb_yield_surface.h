@@ -227,19 +227,15 @@ public:
         AdvancedConstitutiveLawUtilities<VoigtSize>::CalculateJ3Invariant(rDeviator, J3);
         AdvancedConstitutiveLawUtilities<VoigtSize>::CalculateLodeAngle(J2, J3, lode_angle);
 
-        double c1, c3, c2;
-		double checker = std::abs(lode_angle * 180.0 / Globals::Pi);
+        const double checker = std::abs(lode_angle * 180.0 / Globals::Pi);
 
-        if (std::abs(checker) < 29.0) { // If it is not the edge
-            c1 = std::sin(friction_angle) / 3.0;
+        const double c1 = std::sin(friction_angle) / 3.0;
+        double c2 = std::cos(lode_angle) - std::sin(lode_angle) * std::sin(friction_angle) / std::sqrt(3.0);
+        double c3 = 0.0;
+        if (checker < 29.0 && J2 > tolerance) { // At the edges the lode angle is considered constant
+            c2 += std::tan(3.0 * lode_angle) * (std::sin(lode_angle) + std::cos(lode_angle) * std::sin(friction_angle) / std::sqrt(3.0));
             c3 = (std::sqrt(3.0) * std::sin(lode_angle) + std::sin(friction_angle) * std::cos(lode_angle)) /
                 (2.0 * J2 * std::cos(3.0 * lode_angle));
-            c2 = 0.5 * std::cos(lode_angle)*(1.0 + std::tan(lode_angle) * std::sin(3.0 * lode_angle) +
-                std::sin(friction_angle) * (std::tan(3.0 * lode_angle) - std::tan(lode_angle)) / std::sqrt(3.0));
-        } else { // smoothing with drucker-praguer
-            c1 = 3.0 * (2.0 * std::sin(friction_angle) / (std::sqrt(3.0) * (3.0 - std::sin(friction_angle))));
-            c2 = 1.0;
-            c3 = 0.0;
         }
 
         noalias(rFFlux) = c1 * first_vector + c2 * second_vector + c3 * third_vector;

@@ -189,6 +189,7 @@ class GenericConstitutiveLawIntegratorPlasticity
             plastic_consistency_factor_increment = F * rPlasticDenominator;
             plastic_consistency_factor_increment = (plastic_consistency_factor_increment < 0.0) ? 0.0 : plastic_consistency_factor_increment;
             noalias(rPlasticStrainIncrement) = plastic_consistency_factor_increment * rGflux;
+            AdvancedConstitutiveLawUtilities<VoigtSize>::CorrectPlasticStrainIncrementAtApex(rPredictiveStressVector, F, rFflux, rGflux, rPlasticDenominator, rConstitutiveMatrix, rPlasticStrainIncrement);
             noalias(rPlasticStrain) += rPlasticStrainIncrement;
             noalias(delta_sigma) = prod(rConstitutiveMatrix, rPlasticStrainIncrement);
 

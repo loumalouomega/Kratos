@@ -164,13 +164,13 @@ class ModifiedMohrCoulombPlasticPotential
         else
             c1 = 0.0; // check
 
-        if (checker < 29.0) {
+        if (checker < 29.0 && J2 > tolerance) {
             c2 = cos_theta * CFL * (K1 * (1 + tan_theta * tan_3theta) + K2 * sin_dil * (tan_3theta - tan_theta) / Root3);
             c3 = CFL * (K1 * Root3 * sin_theta + K2 * sin_dil * cos_theta) / (2.0 * J2 * cos_3theta);
         } else {
             c3 = 0.0;
             double Aux = 1.0;
-            if (std::abs(lode_angle) > tolerance)
+            if (lode_angle > tolerance)
                 Aux = -1.0;
             c2 = 0.5 * CFL * (K1 * Root3 + Aux * K2 * sin_dil / Root3);
         }

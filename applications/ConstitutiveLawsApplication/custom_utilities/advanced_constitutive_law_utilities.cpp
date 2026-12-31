@@ -147,8 +147,64 @@ void AdvancedConstitutiveLawUtilities<TVoigtSize>::CalculateThirdVector(
         rThirdVector[1] = rDeviator[0] * rDeviator[2] - rDeviator[5] * rDeviator[5] + J2thirds;
         rThirdVector[2] = rDeviator[0] * rDeviator[1] - rDeviator[3] * rDeviator[3] + J2thirds;
         rThirdVector[3] = 2.0 * (rDeviator[4] * rDeviator[5] - rDeviator[3] * rDeviator[2]);
-        rThirdVector[4] = 2.0 * (rDeviator[3] * rDeviator[4] - rDeviator[1] * rDeviator[5]);
-        rThirdVector[5] = 2.0 * (rDeviator[5] * rDeviator[3] - rDeviator[0] * rDeviator[4]);
+        rThirdVector[4] = 2.0 * (rDeviator[5] * rDeviator[3] - rDeviator[0] * rDeviator[4]);
+        rThirdVector[5] = 2.0 * (rDeviator[3] * rDeviator[4] - rDeviator[1] * rDeviator[5]);
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template<SizeType TVoigtSize>
+void AdvancedConstitutiveLawUtilities<TVoigtSize>::CorrectPlasticStrainIncrementAtApex(
+    const BoundedVectorType& rStressVector,
+    const double ThresholdIndicator,
+    const BoundedVectorType& rYieldSurfaceDerivative,
+    const BoundedVectorType& rPlasticPotentialDerivative,
+    const double PlasticDenominator,
+    const Matrix& rElasticMatrix,
+    BoundedVectorType& rPlasticStrainIncrement
+    )
+{
+    if constexpr (Dimension == 3) { // In plane stress the apex cannot be reached
+        // The volumetric part of the derivatives
+        const double f_volumetric = (rYieldSurfaceDerivative[0] + rYieldSurfaceDerivative[1] + rYieldSurfaceDerivative[2]) / 3.0;
+        const double g_volumetric = (rPlasticPotentialDerivative[0] + rPlasticPotentialDerivative[1] + rPlasticPotentialDerivative[2]) / 3.0;
+        if (f_volumetric * g_volumetric < 1.0e-12) {
+            return;
+        }
+
+        double I1, J2;
+        BoundedVectorType deviator, increment_deviator;
+        const BoundedVectorType stress_increment = prod(rElasticMatrix, rPlasticStrainIncrement);
+        CalculateI1Invariant(rStressVector, I1);
+        CalculateJ2Invariant(rStressVector, I1, deviator, J2);
+        CalculateI1Invariant(stress_increment, I1);
+        CalculateJ2Invariant(stress_increment, I1, increment_deviator, J2);
+
+        double projection = 0.0;
+        for (IndexType i = 0; i < VoigtSize; ++i) {
+            projection += (i < Dimension ? 1.0 : 2.0) * deviator[i] * (deviator[i] - increment_deviator[i]);
+        }
+
+        // The part of the threshold indicator that remains without the deviatoric stress
+        const double apex_indicator = ThresholdIndicator - inner_prod(rYieldSurfaceDerivative, deviator);
+
+        if (projection < 0.0 && apex_indicator > 0.0) {
+            const double bulk_modulus = (rElasticMatrix(0, 0) + rElasticMatrix(0, 1) + rElasticMatrix(0, 2)) / 3.0;
+            const BoundedVectorType elastic_flow = prod(rElasticMatrix, rPlasticPotentialDerivative);
+            const double hardening = std::max(0.0, 1.0 / PlasticDenominator - inner_prod(rYieldSurfaceDerivative, elastic_flow));
+            const double pressure_increment = apex_indicator / (3.0 * f_volumetric + hardening / (3.0 * bulk_modulus * g_volumetric));
+
+            BoundedVectorType corrected_increment = deviator;
+            for (IndexType i = 0; i < Dimension; ++i) {
+                corrected_increment[i] += pressure_increment;
+            }
+            Matrix inverse_elastic_matrix(VoigtSize, VoigtSize);
+            double determinant;
+            MathUtils<double>::InvertMatrix(rElasticMatrix, inverse_elastic_matrix, determinant);
+            noalias(rPlasticStrainIncrement) = prod(inverse_elastic_matrix, corrected_increment);
+        }
     }
 }
 

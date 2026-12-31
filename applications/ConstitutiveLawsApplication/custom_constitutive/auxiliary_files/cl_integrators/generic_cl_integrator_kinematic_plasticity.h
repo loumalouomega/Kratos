@@ -207,6 +207,8 @@ class GenericConstitutiveLawIntegratorKinematicPlasticity
             plastic_consistency_factor_increment = threshold_indicator * rPlasticDenominator;
             plastic_consistency_factor_increment = (plastic_consistency_factor_increment < 0.0) ? 0.0 : plastic_consistency_factor_increment;
             noalias(rPlasticStrainIncrement) = plastic_consistency_factor_increment * rDerivativePlasticPotential;
+            noalias(kin_hard_stress_vector) = rPredictiveStressVector - rBackStressVector;
+            AdvancedConstitutiveLawUtilities<VoigtSize>::CorrectPlasticStrainIncrementAtApex(kin_hard_stress_vector, threshold_indicator, rYieldSurfaceDerivative, rDerivativePlasticPotential, rPlasticDenominator, rConstitutiveMatrix, rPlasticStrainIncrement);
             noalias(rPlasticStrain) += rPlasticStrainIncrement;
             noalias(delta_sigma) = prod(rConstitutiveMatrix, rPlasticStrainIncrement);
             noalias(rPredictiveStressVector) -= delta_sigma;

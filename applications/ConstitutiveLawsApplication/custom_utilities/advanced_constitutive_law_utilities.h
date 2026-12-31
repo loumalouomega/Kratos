@@ -226,6 +226,28 @@ class KRATOS_API(CONSTITUTIVE_LAWS_APPLICATION) AdvancedConstitutiveLawUtilities
         );
 
     /**
+     * @brief This method corrects the plastic strain increment if the return goes past the apex of the yield surface
+     * @details It is needed if the increment reverses the deviatoric stress and there is volumetric plastic flow.
+     * Then the deviatoric stress is set to zero, and the pressure is the one of the apex.
+     * @param rStressVector The stress before applying the increment (without the back stress)
+     * @param ThresholdIndicator The equivalent stress minus the threshold
+     * @param rYieldSurfaceDerivative The derivative of the yield surface
+     * @param rPlasticPotentialDerivative The derivative of the plastic potential
+     * @param PlasticDenominator The inverse of the derivative of the threshold indicator with respect to the plastic multiplier
+     * @param rElasticMatrix The elastic constitutive matrix
+     * @param rPlasticStrainIncrement The plastic strain increment to be corrected
+     */
+    static void CorrectPlasticStrainIncrementAtApex(
+        const BoundedVectorType& rStressVector,
+        const double ThresholdIndicator,
+        const BoundedVectorType& rYieldSurfaceDerivative,
+        const BoundedVectorType& rPlasticPotentialDerivative,
+        const double PlasticDenominator,
+        const Matrix& rElasticMatrix,
+        BoundedVectorType& rPlasticStrainIncrement
+        );
+
+    /**
      * @brief This method computes the lode angle
      * @param J2 The resultant J2 stress
      * @param J3 The resultant J3 stress

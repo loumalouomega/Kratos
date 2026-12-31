@@ -126,7 +126,7 @@ class TrescaPlasticPotential
         const double checker = std::abs(lode_angle * 180.0 / Globals::Pi);
 
         double c2, c3;
-        if (checker < 29.0) {
+        if (checker < 29.0 && J2 > std::numeric_limits<double>::epsilon()) {
             c2 = 2.0 * (std::cos(lode_angle) + std::sin(lode_angle) * std::tan(3.0 * lode_angle));
             c3 = std::sqrt(3.0) * std::sin(lode_angle) / (J2 * std::cos(3.0 * lode_angle));
         } else {

@@ -226,7 +226,7 @@ public:
         const double checker = std::abs(lode_angle * 180.0 / Globals::Pi);
 
         double c2, c3;
-        if (std::abs(checker) < 29.0) { // the lode_angle cannot be greater than pi/6
+        if (std::abs(checker) < 29.0 && J2 > tolerance) { // the lode_angle cannot be greater than pi/6
             c2 = 2.0 * (std::cos(lode_angle) + std::sin(lode_angle) * std::tan(3.0 * lode_angle));
             c3 = std::sqrt(3.0) * std::sin(lode_angle) / (J2 * std::cos(3.0 * lode_angle));
         } else {
