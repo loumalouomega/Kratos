@@ -1556,88 +1556,8 @@ void SolidShellElementSprism3D6N::InitializeNonLinearIteration( const ProcessInf
 
 void SolidShellElementSprism3D6N::FinalizeNonLinearIteration( const ProcessInfo& rCurrentProcessInfo )
 {
-    // Get geometry
-    const auto& r_geometry = GetGeometry();
-
-    // Call base class
+    // NOTE: The EAS parameter is not updated here, as the RHS calculation already solves it (see ApplyEASRHS)
     BaseType::FinalizeNonLinearIteration(rCurrentProcessInfo);
-
-    /* Create and initialize element variables: */
-    GeneralVariables general_variables;
-    this->InitializeGeneralVariables(general_variables);
-
-    /* Create constitutive law parameters: */
-    ConstitutiveLaw::Parameters cl_values(r_geometry, GetProperties(), rCurrentProcessInfo);
-
-    /* Set constitutive law flags: */
-    Flags& r_constitutive_law_options = cl_values.GetOptions();
-    r_constitutive_law_options.Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, false);
-    r_constitutive_law_options.Set(ConstitutiveLaw::COMPUTE_STRESS, true);
-    if (mELementalFlags.IsNot(SolidShellElementSprism3D6N::EXPLICIT_RHS_COMPUTATION) ) { // Implicit calculation of the RHS
-        r_constitutive_law_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, true);
-    } else {
-        r_constitutive_law_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, false);
-    }
-
-    /* Reading integration points */
-    const IntegrationPointsArrayType& r_integration_points = msGeometryData.IntegrationPoints( this->GetIntegrationMethod() );
-
-    /* Getting the alpha parameter of the EAS improvement */
-    double& r_alpha_eas = this->GetValue(ALPHA_EAS);
-
-    /* Calculate the cartesian derivatives */
-    CartesianDerivatives this_cartesian_derivatives;
-    this->CalculateCartesianDerivatives(this_cartesian_derivatives);
-
-    /* Calculate common components (B, C) */
-    CommonComponents common_components;
-    common_components.clear();
-    this->CalculateCommonComponents(common_components, this_cartesian_derivatives);
-
-    /* Reset the EAS integrated components */
-    EASComponents EAS;
-    EAS.clear();
-
-    // Reading integration points
-    for (unsigned int point_number = 0; point_number < r_integration_points.size(); ++point_number ) {
-        const double zeta_gauss = 2.0 * r_integration_points[point_number].Z() - 1.0;
-
-        /* Assemble B */
-        this->CalculateDeformationMatrix(general_variables.B, common_components, zeta_gauss, r_alpha_eas);
-
-        // Compute element kinematics C, F ...
-        this->CalculateKinematics(general_variables, common_components, r_integration_points, point_number, r_alpha_eas, zeta_gauss);
-
-        // Set general variables to constitutive law parameters
-        this->SetGeneralVariables(general_variables, cl_values, point_number);
-
-        // Compute stresses and constitutive parameters
-        mConstitutiveLawVector[point_number]->CalculateMaterialResponse(cl_values, general_variables.StressMeasure);
-
-        // Calculating weights for integration on the "reference configuration"
-        const double integration_weight = r_integration_points[point_number].Weight() * general_variables.detJ;
-
-        /* Integrate in Zeta */
-        // EAS components
-        IntegrateEASInZeta(general_variables, EAS, zeta_gauss, integration_weight);
-    }
-
-    // /* Getting the increase of displacements */
-    // BoundedMatrix<double, 36, 1> delta_disp, current_disp, previous_disp;
-    // GetVectorCurrentPosition(current_disp);
-    // GetVectorPreviousPosition(previous_disp);
-
-    // // Calculates the increase of displacements
-    // noalias(delta_disp) = current_disp - previous_disp;
-
-    /* Getting the increase of displacements */
-    BoundedMatrix<double,36,1> delta_disp;
-    GetDeltaDisplacement(delta_disp);
-
-    /* Update alpha EAS */
-    if (EAS.mStiffAlpha > std::numeric_limits<double>::epsilon()) { // Avoid division by zero
-        r_alpha_eas -= prod(EAS.mHEAS, delta_disp)(0, 0) / EAS.mStiffAlpha;
-    }
 }
 
 /***********************************************************************************/
@@ -3322,69 +3242,6 @@ void SolidShellElementSprism3D6N::GetVectorPreviousPosition(BoundedMatrix<double
 
     KRATOS_CATCH( "" );
 }
-
-/***********************************************************************************/
-/***********************************************************************************/
-
-void SolidShellElementSprism3D6N::GetDeltaDisplacement(BoundedMatrix<double, 36, 1>& rDeltaDisplacement)
-{
-    KRATOS_TRY;
-
-    // Retrieve geometry and neighbour info
-    const auto& r_geometry                = this->GetGeometry();
-    const auto& r_neighbour_nodes         = this->GetValue(NEIGHBOUR_NODES);
-    const unsigned int number_of_nodes    = r_geometry.size();
-    const unsigned int number_of_active_neighbours = NumberOfActiveNeighbours(r_neighbour_nodes);
-    const bool all_neighbours_active      = (number_of_active_neighbours == number_of_nodes);
-
-    // Auxiliary variables
-    array_1d<double,3> previous_position;
-
-    // Element’s own nodes
-    for (unsigned int node_index = 0; node_index < number_of_nodes; ++node_index) {
-        // Current position
-        const array_1d<double,3>& r_current_position = r_geometry[node_index].Coordinates();
-
-        // Previous position = original position + last‐step displacement
-        noalias(previous_position) = r_geometry[node_index].GetInitialPosition().Coordinates() + r_geometry[node_index].FastGetSolutionStepValue(DISPLACEMENT, 1);
-
-        // Delta = current – previous
-        for (unsigned int component = 0; component < 3; ++component) {
-            rDeltaDisplacement(node_index*3 + component, 0) = r_current_position[component] - previous_position[component];
-        }
-    }
-
-    // Neighbour nodes
-    for (unsigned int neighbour_index = 0; neighbour_index < number_of_nodes; ++neighbour_index) {
-        // Check if the neighbour node is active
-        const bool neighbour_exists = all_neighbours_active || this->HasNeighbour(neighbour_index, r_neighbour_nodes[neighbour_index]);
-
-        // If neighbour exists, get its current position and previous position
-        if (neighbour_exists) {
-            // Get the neighbour node
-            const auto& r_neighbour_node = r_neighbour_nodes[neighbour_index];
-
-            // Current position
-            const array_1d<double,3>& r_current_position = r_neighbour_node.Coordinates();
-
-            // Previous position = original position + last‐step displacement
-            noalias(previous_position) = r_neighbour_node.GetInitialPosition().Coordinates() + r_neighbour_node.FastGetSolutionStepValue(DISPLACEMENT, 1);
-
-            // Delta = current – previous
-            for (unsigned int component = 0; component < 3; ++component) {
-                rDeltaDisplacement(18 + neighbour_index*3 + component, 0) = r_current_position[component] - previous_position[component];
-            }
-        } else {
-            // No neighbour equal to zero displacement increment
-            for (unsigned int component = 0; component < 3; ++component) {
-                rDeltaDisplacement(18 + neighbour_index*3 + component, 0) = 0.0;
-            }
-        }
-    }
-
-    KRATOS_CATCH( "" );
-}
-
 
 /***********************************************************************************/
 /***********************************************************************************/

@@ -151,6 +151,7 @@ from structural_mechanics_test_factory import ULThreeDTensionTetraPatchTest as T
 # SPRISM tests
 from structural_mechanics_test_factory import SprismMembranePatchTests as TSprismMembranePatchTests
 from structural_mechanics_test_factory import SprismBendingPatchTests as TSprismBendingPatchTests
+from test_sprism_convergence import TestSprismConvergence as TTestSprismConvergence
 # Mixed displacement - volumetric strain tests
 from test_cook_membrane import TestCookMembrane as TTestCookMembrane
 # Explicit tests
@@ -421,6 +422,7 @@ def AssembleTestSuites():
     # SPRISM tests
     nightSuite.addTest(TSprismMembranePatchTests('test_execution'))
     nightSuite.addTest(TSprismBendingPatchTests('test_execution'))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestSprismConvergence]))
     # Mixed displacement - volumetric strain tests
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestCookMembrane]))
     # Membrane tests
