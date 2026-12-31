@@ -4088,11 +4088,14 @@ void SolidShellElementSprism3D6N::GetHistoricalVariables(
     const unsigned int PointNumber
     )
 {
-    /* Deformation Gradient F ( set to identity ) */
-    const IndexType size =  rVariables.F.size1();
+    // In total Lagrangian F is already the total one, so there is nothing to recover
+    if (mELementalFlags.IsNot(SolidShellElementSprism3D6N::TOTAL_UPDATED_LAGRANGIAN)) {
+        /* Deformation Gradient F ( set to identity ) */
+        const IndexType size =  rVariables.F.size1();
 
-    rVariables.detF  = 1.0;
-    rVariables.F     = IdentityMatrix(size);
+        rVariables.detF  = 1.0;
+        rVariables.F     = IdentityMatrix(size);
+    }
 }
 
 /**************************** CALCULATE VOLUME CHANGE ******************************/

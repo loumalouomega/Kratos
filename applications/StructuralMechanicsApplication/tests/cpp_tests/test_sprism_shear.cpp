@@ -589,6 +589,51 @@ KRATOS_TEST_CASE_IN_SUITE(SprismShear_MaterialAngle, KratosStructuralMechanicsFa
     }
 }
 
+// The results are usually written after the end of the step, so they must be the same as during the step
+KRATOS_TEST_CASE_IN_SUITE(SprismShear_OutputAfterFinalizeSolutionStep, KratosStructuralMechanicsFastSuite)
+{
+    SprismPatch patch;
+    Matrix f = IdentityMatrix(3);
+    f(0, 0) = 1.02;
+    f(0, 1) = 0.01;
+    f(0, 2) = 0.03;
+    f(1, 2) = -0.02;
+    patch.Deform([&f](const array_1d<double, 3>& rX) {
+        const array_1d<double, 3> x = prod(f, rX);
+        return x;
+    });
+    const Matrix e = 0.5 * (prod(trans(f), f) - IdentityMatrix(3)); // The local axes are the global ones
+    const double mu = 0.5 * Young / (1.0 + Poisson);
+    const double lambda = Young * Poisson / ((1.0 + Poisson) * (1.0 - 2.0 * Poisson));
+    const double pressure = lambda * (e(0, 0) + e(1, 1) + e(2, 2));
+    Vector strain(6), stress(6);
+    strain[0] = e(0, 0); strain[1] = e(1, 1); strain[2] = e(2, 2);
+    strain[3] = 2.0 * e(0, 1); strain[4] = 2.0 * e(1, 2); strain[5] = 2.0 * e(0, 2);
+    for (std::size_t i = 0; i < 3; ++i) {
+        stress[i] = pressure + 2.0 * mu * strain[i];
+        stress[i + 3] = mu * strain[i + 3];
+    }
+
+    auto& r_element = patch.GetElement();
+    const auto& r_process_info = patch.GetModelPart().GetProcessInfo();
+    const auto check_output = [&]() {
+        std::vector<Vector> output(2);
+        r_element.CalculateOnIntegrationPoints(GREEN_LAGRANGE_STRAIN_VECTOR, output, r_process_info);
+        for (const auto& r_value : output) {
+            KRATOS_EXPECT_LT(RelativeError(r_value, strain), 1.0e-10);
+        }
+        output.assign(2, Vector());
+        r_element.CalculateOnIntegrationPoints(PK2_STRESS_VECTOR, output, r_process_info);
+        for (const auto& r_value : output) {
+            KRATOS_EXPECT_LT(RelativeError(r_value, stress), 1.0e-10);
+        }
+    };
+    r_element.InitializeSolutionStep(r_process_info);
+    check_output();
+    r_element.FinalizeSolutionStep(r_process_info);
+    check_output();
+}
+
 // T6: same nodal forces after renumbering the nodes and after rotating the mesh in its plane
 KRATOS_TEST_CASE_IN_SUITE(SprismShear_NumberingAndMeshRotation, KratosStructuralMechanicsFastSuite)
 {
