@@ -51,7 +51,7 @@
             "constitutive_law" : {
                 "name" : "ThicknessIntegratedCompositeConstitutiveLaw",
                 "z_layer_coordinate_vector" : [-0.25, 0.25],
-                "Euler_angle_layer_vector"  : [0.0, 90.0],
+                "Euler_angle_layer_vector"  : [90.0, 0.0],
                 "thickness_layer_vector"    : [0.5, 0.5]
             },
             "Variables"        : {
