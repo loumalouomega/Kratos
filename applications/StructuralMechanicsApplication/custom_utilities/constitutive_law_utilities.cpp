@@ -77,7 +77,7 @@ void ConstitutiveLawUtilities<TVoigtSize>::PolarDecomposition(
     for (IndexType i = 0; i < Dimension; ++i)
         eigen_values_matrix(i, i) = std::sqrt(eigen_values_matrix(i, i));
 
-    noalias(rUMatrix) = prod(eigen_values_matrix, trans(eigen_vector_matrix));
+    MathUtils<double>::BDBtProductOperation(rUMatrix, eigen_values_matrix, eigen_vector_matrix);
 
     double aux_det;
     MatrixType invU(Dimension, Dimension);

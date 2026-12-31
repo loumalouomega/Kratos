@@ -152,22 +152,23 @@ KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawUtilitiesPolarDecomposition, KratosCons
     // Compute Green-Lagrange
     ConstitutiveLawUtilities<6>::PolarDecomposition(F, R, U);
 
-    // Reference solutions
-    Matrix R_ref = ZeroMatrix(3, 3);
-    Matrix U_ref = ZeroMatrix(3, 3);
-
-    R_ref(0, 0) = 0.850651;
-    R_ref(0, 1) = 0.525731;
-    R_ref(1, 0) = -0.525731;
-    R_ref(1, 1) = 0.850651;
-    R_ref(2, 2) = 1.0;
-    U_ref(0, 0) = 0.988289;
-    U_ref(0, 1) = -0.610796;
-    U_ref(1, 0) = 0.493239;
-    U_ref(1, 1) = 0.798078;
-    U_ref(2, 2) = 1.0;
+    // F is symmetric and positive definite, so there is no rotation
+    const Matrix R_ref = IdentityMatrix(3);
+    const Matrix U_ref = F;
 
     KRATOS_EXPECT_LE(norm_frobenius(R-R_ref), tolerance);
+    KRATOS_EXPECT_LE(norm_frobenius(U-U_ref), tolerance);
+
+    // The same stretch with a rotation of 0.8 rad around X
+    Matrix rotation = IdentityMatrix(3);
+    rotation(1, 1) = std::cos(0.8);
+    rotation(1, 2) = -std::sin(0.8);
+    rotation(2, 1) = std::sin(0.8);
+    rotation(2, 2) = std::cos(0.8);
+    const Matrix rotated_F = prod(rotation, F);
+    ConstitutiveLawUtilities<6>::PolarDecomposition(rotated_F, R, U);
+
+    KRATOS_EXPECT_LE(norm_frobenius(R-rotation), tolerance);
     KRATOS_EXPECT_LE(norm_frobenius(U-U_ref), tolerance);
 }
 /**

@@ -87,6 +87,20 @@ public:
         return k_element;
     }
 
+    /// The deformation gradient given to the constitutive law
+    Matrix LawF(const std::size_t PointNumber)
+    {
+        const auto common = Common();
+        const double z = 0.5 / std::sqrt(3.0);
+        IntegrationPointsArrayType points;
+        points.push_back(IntegrationPoint<3>(1.0/3.0, 1.0/3.0, 0.5 - z, 0.25));
+        points.push_back(IntegrationPoint<3>(1.0/3.0, 1.0/3.0, 0.5 + z, 0.25));
+        GeneralVariables variables;
+        InitializeGeneralVariables(variables);
+        CalculateKinematics(variables, common, points, PointNumber, 0.0, 2.0 * points[PointNumber].Z() - 1.0);
+        return variables.F;
+    }
+
     /// Saint Venant-Kirchhoff energy of the assumed strain field for the current EAS parameter
     double StrainEnergy()
     {
@@ -459,6 +473,23 @@ KRATOS_TEST_CASE_IN_SUITE(SprismShear_ConstantShearPatch, KratosStructuralMechan
             KRATOS_EXPECT_NEAR(shear[1], c(1, 2), 1.0e-13);
         }
     }
+}
+
+// The constitutive law receives the deformation gradient, with its rotation, when the state is homogeneous
+KRATOS_TEST_CASE_IN_SUITE(SprismShear_LawDeformationGradient, KratosStructuralMechanicsFastSuite)
+{
+    SprismPatch patch;
+    Matrix stretch = IdentityMatrix(3);
+    stretch(0, 0) = 1.2;
+    stretch(0, 1) = 0.1;
+    stretch(0, 2) = 0.05;
+    const Matrix f = prod(RotationMatrix(MakePoint(0.3, 1.0, 0.4), 0.8), stretch);
+    patch.Deform([&f](const array_1d<double, 3>& rX) {
+        const array_1d<double, 3> x = prod(f, rX);
+        return x;
+    });
+    KRATOS_EXPECT_LT(RelativeError(patch.GetElement().LawF(0), f), 1.0e-12);
+    KRATOS_EXPECT_LT(RelativeError(patch.GetElement().LawF(1), f), 1.0e-12);
 }
 
 // T6: same nodal forces after renumbering the nodes and after rotating the mesh in its plane

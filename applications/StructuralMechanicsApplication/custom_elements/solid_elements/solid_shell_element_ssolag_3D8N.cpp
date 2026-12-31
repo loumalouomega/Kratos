@@ -21,6 +21,7 @@
 #include "solid_shell_element_ssolag_3D8N.h"
 #include "integration/integration_point_utilities.h"
 #include "structural_mechanics_application_variables.h"
+#include "custom_utilities/constitutive_law_utilities.h"
 #include "custom_utilities/structural_mechanics_element_utilities.h"
 #include "utilities/integration_utilities.h"
 #include "utilities/math_utils.h"
@@ -1354,24 +1355,17 @@ void SolidShellElementSsolag3D8N::CalculateKinematicVariables(
         << "The right Cauchy-Green tensor of element " << this->Id() << " is not positive definite: " << C << std::endl;
 
     // Rotation of the displacement based deformation gradient
-    // NOTE: ConstitutiveLawUtilities::PolarDecomposition can not be used, as its R is not the rotation of F (it is multiplied by the eigenvectors)
     const auto& r_geometry = GetGeometry();
     Matrix F = ZeroMatrix(3, 3);
     for (IndexType i_node = 0; i_node < 8; ++i_node) {
         const array_1d<double, 3> position = r_geometry[i_node].GetInitialPosition().Coordinates() + r_geometry[i_node].FastGetSolutionStepValue(DISPLACEMENT);
         noalias(F) += outer_prod(position, row(rThisKinematicVariables.DN_DX, i_node));
     }
-    const double tolerance = 1.0e-24;
-    const SizeType max_iterations = 100;
-    const Matrix C_displacement = prod(trans(F), F);
-    Matrix U_displacement(3, 3), inv_U_displacement(3, 3), U(3, 3);
-    MathUtils<double>::MatrixSquareRoot(C_displacement, U_displacement, tolerance, max_iterations);
-    double det_U_displacement;
-    MathUtils<double>::InvertMatrix(U_displacement, inv_U_displacement, det_U_displacement);
-    const Matrix R = prod(F, inv_U_displacement);
+    Matrix R(3, 3), U_displacement(3, 3), U(3, 3);
+    ConstitutiveLawUtilities<6>::PolarDecomposition(F, R, U_displacement);
 
     // The deformation gradient that corresponds to the modified C, in local axes in the reference configuration
-    MathUtils<double>::MatrixSquareRoot(C, U, tolerance, max_iterations);
+    MathUtils<double>::MatrixSquareRoot(C, U, 1.0e-24, 100);
     const Matrix R_local = prod(R, rAssumedStrains.LocalAxes);
     noalias(rThisKinematicVariables.F) = prod(R_local, U);
     rThisKinematicVariables.detF = std::sqrt(det_C);
