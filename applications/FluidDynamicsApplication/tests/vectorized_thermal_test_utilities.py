@@ -1,6 +1,7 @@
 """Shared helpers of the vectorized thermal tests: structured meshes, backend scope and a CPU stand-in for RawKernel."""
 import contextlib
 import ctypes
+import json
 import os
 import subprocess
 import sys
@@ -13,6 +14,7 @@ import numpy as np
 import KratosMultiphysics as KM
 import KratosMultiphysics.FluidDynamicsApplication.cfd_utils as cfd_utils
 import KratosMultiphysics.FluidDynamicsApplication.vectorized_thermal_solver as vectorized_thermal_solver
+from KratosMultiphysics.FluidDynamicsApplication.vectorized_cfd_stage import VectorizedCFDStage
 
 try:
     import cupy
@@ -113,8 +115,8 @@ class SimplicialMesh:
 SIDES = {2: ("Left", "Right", "Bottom", "Top"), 3: ("Left", "Right", "Bottom", "Top", "Back", "Front")}
 
 
-def WriteMdpa(mesh, filename):
-    """Write the mesh with one sub model part per side, the volume in 'Fluid' and a single-node 'PressurePoint'."""
+def WriteMdpa(mesh, filename, solid_elements=()):
+    """Write the mesh with one sub model part per side, the volume in 'Fluid' and 'Solid' and a single-node 'PressurePoint'."""
     face_name, volume_name = ("Line2D2", "Triangle2D3") if mesh.dim == 2 else ("Triangle3D3", "Tetrahedra3D4")
     sides = {name: mesh.BoundaryFaces(i // 2, i % 2)[0] for i, name in enumerate(SIDES[mesh.dim])}
     lines = ["Begin ModelPartData", "End ModelPartData", "", "Begin Properties 0", "End Properties", "", "Begin Nodes"]
@@ -136,10 +138,13 @@ def WriteMdpa(mesh, filename):
         lines.extend(f"    {g}" for g in geometries)
         lines.extend(["    End SubModelPartGeometries", "End SubModelPart"])
 
-    AddSubModelPart("Fluid", range(1, mesh.n_nodes + 1), range(1, len(mesh.conn) + 1))
+    fluid_elements = np.setdiff1d(np.arange(len(mesh.conn)), solid_elements)
+    for name, elements in (("Fluid", fluid_elements), ("Solid", np.asarray(solid_elements, dtype=int))):
+        if len(elements) > 0:
+            AddSubModelPart(name, np.unique(mesh.conn[elements]) + 1, elements + 1)
     for name, faces in sides.items():
         AddSubModelPart(name, np.unique(faces) + 1, ids[name])
-    AddSubModelPart("PressurePoint", [mesh.n_nodes], [])
+    AddSubModelPart("PressurePoint", [1 if len(solid_elements) > 0 else mesh.n_nodes], [])
     with open(filename, "w") as f:
         f.write("\n".join(lines) + "\n")
 
@@ -174,6 +179,63 @@ def Report(name, value):
 def Slopes(errors, sizes):
     e, s = np.log(errors), np.log(sizes)
     return (e[:-1] - e[1:]) / (s[:-1] - s[1:])
+
+
+# ----------------------------------------------------------------------
+# Coupled problem
+# ----------------------------------------------------------------------
+class MeshCFDStage(VectorizedCFDStage):
+    """VectorizedCFDStage on a SimplicialMesh. The boundary conditions are set by the caller after Initialize()."""
+
+    def __init__(self, mesh, solver_settings, rho=1.0, mu=1.0, cp=1.0, k=1.0, time_step=0.1):
+        self.mesh = mesh
+        self.material = {"DENSITY": rho, "DYNAMIC_VISCOSITY": mu, "SPECIFIC_HEAT": cp, "CONDUCTIVITY": k}
+        settings = {
+            "model_part_name": "Fluid",
+            "domain_size": mesh.dim,
+            "weak_compressibility": False,
+            "linear_solver_settings": {"tolerance": 1.0e-6, "warm_start": True},
+            "time_stepping": {"time_step": time_step}}
+        settings.update(solver_settings)
+        parameters = KM.Parameters(json.dumps({
+            "problem_data": {
+                "problem_name": "test", "echo_level": 0, "start_time": 0.0, "end_time": 1.0,
+                "parallel_type": "gpu" if cfd_utils.USE_CUPY else "open_mp",
+                "precision": np.dtype(cfd_utils.PRECISION).name},
+            "solver_settings": settings}))
+        cfd_utils.reset() # The stage configures the backend by itself
+        super().__init__(KM.Model(), parameters)
+
+    def _PrepareModelPart(self):
+        for i, x in enumerate(self.mesh.X):
+            self.model_part.CreateNewNode(i + 1, *(*x, 0.0)[:3])
+        name = "Triangle2D3" if self.dim == 2 else "Tetrahedra3D4"
+        for i, nodes in enumerate(self.mesh.conn + 1):
+            self.model_part.CreateNewGeometry(name, i + 1, nodes.tolist())
+        self.model_part.CreateNewProperties(1)
+        with tempfile.TemporaryDirectory() as folder:
+            filename = os.path.join(folder, "materials.json")
+            with open(filename, "w") as f:
+                json.dump({"properties": [{"model_part_name": "Fluid", "properties_id": 1, "Material": {"Variables": self.material}}]}, f)
+            self.material_import_settings["materials_filename"].SetString(filename)
+            super()._PrepareModelPart()
+
+    def Set(self, variable, values, nodes=None, fix=False):
+        """Set a nodal value in the whole buffer (nodes are 0-based), optionally fixing it."""
+        nodes = range(self.mesh.n_nodes) if nodes is None else nodes
+        for i, value in zip(nodes, np.broadcast_to(values, len(nodes))):
+            node = self.model_part.Nodes[int(i) + 1]
+            node.SetSolutionStepValue(variable, 0, float(value))
+            node.SetSolutionStepValue(variable, 1, float(value))
+            if fix:
+                node.Fix(variable)
+
+    def Get(self, variable):
+        return np.array([node.GetSolutionStepValue(variable) for node in self.model_part.Nodes])
+
+    def Step(self):
+        self._AdvanceTime()
+        self.SolveSolutionStep()
 
 
 # ----------------------------------------------------------------------

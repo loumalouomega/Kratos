@@ -1729,6 +1729,25 @@ class CFDUtils:
 
         return out
 
+    def ComputeViscousStress(self, DN, grad_v, viscosity, out=None):
+        """
+        Compute (∇w, mu (∇v + ∇v^T)) with elementwise constant mu.
+
+        Unlike the Laplacian form (∇w, mu ∇v), it is also valid when the viscosity changes from element to element.
+
+        Parameters
+        ----------
+        DN : (n_elem, n_node, n_dim)
+        grad_v : (n_elem, n_dim, n_dim)
+            grad_v[e,k,l] = ∂v_k/∂x_l
+        viscosity : (n_elem,)
+        out : ndarray, optional
+            Pre-allocated output array of shape (n_elem, n_node, n_dim). The volume must be applied externally.
+        """
+        stress = grad_v + grad_v.swapaxes(1, 2)
+        stress *= viscosity[:, None, None]
+        return xp.matmul(DN, stress, out=out)
+
     def ComputeCrosswindDiffusion(self, DN, grad, u_mean, conductivity, out=None):
         """
         Compute (∇w, k (I - û⊗û) ∇T) with elementwise constant k, û = u/|u| and ∇T.

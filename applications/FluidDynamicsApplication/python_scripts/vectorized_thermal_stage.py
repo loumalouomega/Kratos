@@ -106,19 +106,8 @@ class VectorizedThermalStage(analysis_stage.AnalysisStage):
 
         volume_mp = self.model_part.CreateSubModelPart("thermal_computational_model_part")
         volume_mp.AddGeometries([g.Id for g in self.model_part.Geometries if len(g) == self.dim + 1])
-        connectivity_adaptor = KM.TensorAdaptors.ConnectivityIdsTensorAdaptor(volume_mp.Geometries)
-        connectivity_adaptor.CollectData()
-        connectivity = np.asarray(connectivity_adaptor.data).astype(np.int64) - 1 # Indices start in 0
-        DN_adaptor = KM.TensorAdaptors.GeometriesTensorAdaptor(
-            volume_mp.Geometries,
-            KM.TensorAdaptors.GeometriesTensorAdaptor.DatumType.ShapeFunctionDerivatives,
-            KM.GeometryData.IntegrationMethod.GI_GAUSS_1)
-        DN_adaptor.CollectData()
-        DN = np.array(DN_adaptor.data)[:, 0] # A single integration point
-        volumes = np.array([g.DomainSize() for g in volume_mp.Geometries])
-        h = np.mean(1.0 / np.linalg.norm(DN, axis=2), axis=1) # As in VectorizedCFDStage.ComputeH
-
-        self.thermal = ThermalModelPartInterface(self.model, self.model_part, self.settings["thermal_settings"], DN, volumes, connectivity, h)
+        geometry_arrays = ThermalModelPartInterface.GetGeometryArrays(volume_mp.Geometries)
+        self.thermal = ThermalModelPartInterface(self.model, self.model_part, self.settings["thermal_settings"], *geometry_arrays)
         self.v_adaptor = KM.TensorAdaptors.HistoricalVariableTensorAdaptor(self.model_part.Nodes, KM.VELOCITY, data_shape=[self.dim], step_index=0)
         self.v_adaptor_n = KM.TensorAdaptors.HistoricalVariableTensorAdaptor(self.model_part.Nodes, KM.VELOCITY, data_shape=[self.dim], step_index=1)
 

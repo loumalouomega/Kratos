@@ -4,6 +4,7 @@ import numpy as np
 import KratosMultiphysics as KM
 import KratosMultiphysics.FluidDynamicsApplication.python_pool as python_pool
 import KratosMultiphysics.FluidDynamicsApplication.cfd_utils as cfd_utils
+from KratosMultiphysics.FluidDynamicsApplication.vectorized_material_laws import TemperatureLaw
 
 xp = None
 
@@ -21,7 +22,13 @@ class VectorizedThermalSolver:
     one is simply repeated from BeginSubstep.
     """
 
-    def __init__(self, settings, DN, volumes, connectivity, h, n_nodes, rho, cp, k):
+    def __init__(self, settings, DN, volumes, connectivity, h, n_nodes, rho, cp, k, n_fluid_elem=None):
+        """
+        rho, cp and k can be constants or elemental arrays.
+
+        The temperature laws only apply to the first n_fluid_elem elements (all of them by default), which must have
+        the same rho, cp and k. The rest are solids.
+        """
         global xp
         xp = cfd_utils.xp
 
@@ -52,17 +59,21 @@ class VectorizedThermalSolver:
         self.assembly_indices = self.connectivity.ravel().astype(xp.int64)
 
         # Material properties are stored per element
-        self.rho_cp = xp.full(self.n_elem, rho * cp, dtype=precision)
-        self.k = xp.full(self.n_elem, k, dtype=precision)
+        rho, cp, k = (np.broadcast_to(np.asarray(value, dtype=float), (self.n_elem,)) for value in (rho, cp, k))
+        self.rho_cp = xp.asarray(rho * cp, dtype=precision).copy()
+        self.k = xp.asarray(k, dtype=precision).copy()
+        self.n_fluid_elem = self.n_elem if n_fluid_elem is None else n_fluid_elem
+        self.k_law = TemperatureLaw(settings["conductivity_law"], float(k[0]))
+        self.rho_cp_law = TemperatureLaw(settings["specific_heat_law"], float(rho[0] * cp[0]))
+        self.k_turbulent = None # Added to the conductivity of the fluid elements
 
         # Lumped volume (projection) and lumped heat capacity (time derivative)
         ones = xp.ones(self.n_in_el, dtype=precision) / self.n_in_el
         lumped_volume = xp.zeros(n_nodes, dtype=precision)
         self.cfd_utils.AssembleVector(self.connectivity, self.volumes[:, None] * ones, lumped_volume)
         self.inv_lumped_volume = 1.0 / lumped_volume
-        self.lumped_capacity = xp.zeros(n_nodes, dtype=precision)
-        self.cfd_utils.AssembleVector(self.connectivity, (self.rho_cp * self.volumes)[:, None] * ones, self.lumped_capacity)
-        self.inv_lumped_capacity = 1.0 / self.lumped_capacity
+        self.lumped_capacity = xp.empty(n_nodes, dtype=precision)
+        self._AssembleLumpedCapacity()
 
         # Nodal state and Runge-Kutta storage
         self.T = xp.zeros(n_nodes, dtype=precision)
@@ -91,11 +102,13 @@ class VectorizedThermalSolver:
         self.T_fixed_new = xp.zeros(0, dtype=precision)
         self.faces = []
         self.source = None
+        self.source_increment = None
+        self.maximum_source = 0.0
         self.bounds = None
 
     @classmethod
     def GetDefaultSettings(cls):
-        return KM.Parameters("""{
+        settings = KM.Parameters("""{
             "enabled" : false,
             "max_fourier_number" : 0.2,
             "conservative_form" : true,
@@ -111,6 +124,9 @@ class VectorizedThermalSolver:
             },
             "thermal_faces" : []
         }""")
+        settings.AddValue("conductivity_law", TemperatureLaw.GetDefaultSettings())
+        settings.AddValue("specific_heat_law", TemperatureLaw.GetDefaultSettings())
+        return settings
 
     @classmethod
     def GetDefaultFaceSettings(cls):
@@ -126,6 +142,29 @@ class VectorizedThermalSolver:
         }""")
 
     # ------------------------------------------------------------------
+    # Temperature-dependent properties
+    # ------------------------------------------------------------------
+    def _AssembleLumpedCapacity(self):
+        self.lumped_capacity.fill(0.0)
+        self._Assemble(xp.repeat((self.rho_cp * self.volumes / self.n_in_el)[:, None], self.n_in_el, axis=1), self.lumped_capacity)
+        self.inv_lumped_capacity = 1.0 / self.lumped_capacity
+
+    def UpdateProperties(self, T):
+        """Evaluate the laws of the fluid elements at their mean temperature."""
+        if self.k_law.is_constant and self.rho_cp_law.is_constant and self.k_turbulent is None:
+            return
+        n = self.n_fluid_elem
+        T_mean = xp.mean(xp.take(T, self.connectivity[:n], axis=0), axis=1)
+        self.k[:n] = self.k_law.Compute(T_mean)
+        if self.k_turbulent is not None:
+            self.k[:n] += self.k_turbulent
+        if not self.rho_cp_law.is_constant:
+            self.rho_cp[:n] = self.rho_cp_law.Compute(T_mean)
+            self._AssembleLumpedCapacity()
+            if self.fct:
+                self._AssembleFCTCapacity()
+
+    # ------------------------------------------------------------------
     # Problem data
     # ------------------------------------------------------------------
     def SetTemperature(self, T):
@@ -137,14 +176,30 @@ class VectorizedThermalSolver:
         self.T_fixed_old = xp.asarray(old_values, dtype=cfd_utils.PRECISION)
         self.T_fixed_new = xp.asarray(new_values, dtype=cfd_utils.PRECISION)
 
-    def SetSource(self, Q):
-        """Set the nodal volumetric source (None or an all-zero field disable it)."""
+    def SetSource(self, Q, Q_old=None):
+        """
+        Set the nodal volumetric source at the end of the time step. An all-zero field disables it.
+
+        Q_old is the source at the beginning of the time step, with a linear variation in between.
+        """
+        fields = [xp.asarray(q, dtype=cfd_utils.PRECISION) for q in (Q, Q_old) if q is not None]
+        self.maximum_source = max(float(xp.max(xp.abs(q))) for q in fields)
         self.source = None
-        if Q is not None:
-            Q = xp.asarray(Q, dtype=cfd_utils.PRECISION)
-            if bool(xp.any(Q != 0.0)):
-                self.source = self.cfd_utils.ComputeConvectiveContribution(xp.take(Q, self.connectivity, axis=0))
-                self.source *= self.volumes[:, None]
+        self.source_increment = None
+        if self.maximum_source > 0.0:
+            self.source_new = self._IntegrateSource(fields[0])
+            self.source = self.source_new
+            if len(fields) == 2 and bool(xp.any(fields[1] != fields[0])):
+                self.source_increment = self.source_new - self._IntegrateSource(fields[1])
+
+    def _IntegrateSource(self, Q):
+        source = self.cfd_utils.ComputeConvectiveContribution(xp.take(Q, self.connectivity, axis=0))
+        source *= self.volumes[:, None]
+        return source
+
+    def _InterpolateSource(self, time_factor):
+        if self.source_increment is not None:
+            self.source = self.source_new - (1.0 - time_factor) * self.source_increment
 
     def AddFaces(self, face_connectivity, face_areas, heat_flux=0.0, convection_coefficient=0.0, emissivity=0.0, ambient_temperature=0.0):
         """
@@ -177,12 +232,12 @@ class VectorizedThermalSolver:
             if self.source is not None or any(f["heat_flux"] != 0.0 for f in self.faces):
                 self.bounds = None
                 return
-            values = [self.T, self.T_fixed_old, self.T_fixed_new]
-            candidates = [float(reduction(v)) for v in values if v.size for reduction in (xp.min, xp.max)]
+            # The current temperature only counts the first time: otherwise a slow drift would enlarge the range
+            values = [self.T_fixed_old, self.T_fixed_new] + ([self.T] if self.bounds is None else [])
+            candidates = [] if self.bounds is None else list(self.bounds)
+            candidates += [float(reduction(v)) for v in values if v.size for reduction in (xp.min, xp.max)]
             candidates += [f["T_inf"] for f in self.faces if f["h"] != 0.0 or f["emissivity_sigma"] != 0.0]
             minimum, maximum = min(candidates), max(candidates)
-            if self.bounds is not None: # Dirichlet values may change in time: only enlarge the range
-                minimum, maximum = min(minimum, self.bounds[0]), max(maximum, self.bounds[1])
         self.bounds = (minimum, maximum)
 
     # ------------------------------------------------------------------
@@ -199,6 +254,7 @@ class VectorizedThermalSolver:
 
         With discontinuity capturing or FCT it also depends on the velocity.
         """
+        self.UpdateProperties(self.T)
         rate = self.k / (self.rho_cp * self.h**2)
         if self.discontinuity_capturing and u_el is not None:
             rate += self._ComputeMaximumCapturingConductivity(self.cfd_utils.ComputeElementalMean(u_el)) / (self.rho_cp * self.h**2)
@@ -360,10 +416,14 @@ class VectorizedThermalSolver:
         transposed = xp.argsort(columns * self.n_nodes + rows)
         self.fct_graph = tuple(a.astype(xp.int32) for a in (indptr, columns, rows, transposed))
 
+        self.fct_capacity = xp.empty(unique_keys.shape[0], dtype=cfd_utils.PRECISION)
+        self._AssembleFCTCapacity()
+
+    def _AssembleFCTCapacity(self):
         M_e = self.cfd_utils.GetElementalMassMatrix(self.dim)
-        self.fct_capacity = xp.zeros(unique_keys.shape[0], dtype=cfd_utils.PRECISION)
+        self.fct_capacity.fill(0.0)
         capacity_el = (self.rho_cp * self.volumes)[:, None, None] * M_e
-        self.cfd_utils.AssembleVector(self.fct_csr_indices, capacity_el.reshape(self.n_elem * n_in_el**2), self.fct_capacity)
+        self.cfd_utils.AssembleVector(self.fct_csr_indices, capacity_el.reshape(self.n_elem * self.n_in_el**2), self.fct_capacity)
 
     def _ComputeFCTOperator(self, u_el):
         if u_el is None:
@@ -430,6 +490,7 @@ class VectorizedThermalSolver:
             raise ValueError("'fct' requires the SSPRK3 time scheme.")
         if len(self.k_rk) != len(self.b):
             self.k_rk = [xp.empty(self.n_nodes, dtype=cfd_utils.PRECISION) for _ in self.b]
+        self.UpdateProperties(self.T)
         if u_el is not None and not self.fct:
             self.ComputeTau(self.ComputeConvectiveSpectralRadius(u_el), dt)
             self.ComputeProjection(self.T, u_el)
@@ -452,8 +513,10 @@ class VectorizedThermalSolver:
         return self.T_stage
 
     def EvaluateStage(self, i, u_el):
+        t_0, t_1 = self.time_factors
+        self._InterpolateSource(t_0 + self.c[i] * (t_1 - t_0))
+        self.UpdateProperties(self.T_stage)
         if self.fct:
-            t_0, t_1 = self.time_factors
             self._ComputeFCTForwardEuler(self.T_stage, u_el, t_0 + min(self.c[i] + 1.0, 1.0) * (t_1 - t_0), self.k_rk[i])
             return
         self.ComputeResidual(self.T_stage, u_el, self.k_rk[i])
@@ -501,10 +564,12 @@ class VectorizedThermalSolver:
 
         dt_step is the user time step, needed for the capacity term if the fixed values change in time.
         """
+        self.UpdateProperties(self.T)
         if u_el is not None:
             self.ComputeProjection(self.T, u_el)
             if self.fct: # Near the wall the reaction is that of the stabilized scheme, which needs tau
                 self.ComputeTau(self.ComputeConvectiveSpectralRadius(u_el), dt_step)
+        self._InterpolateSource(1.0)
         residual = self.ComputeResidual(self.T, u_el, xp.empty(self.n_nodes, dtype=cfd_utils.PRECISION))
         reactions = xp.zeros(self.n_nodes, dtype=cfd_utils.PRECISION)
         rate = (self.T_fixed_new - self.T_fixed_old) / dt_step
@@ -537,9 +602,36 @@ class ThermalModelPartInterface:
             raise Exception(f"{variable.Name()} is not found in the material properties.")
         return properties.GetValue(variable)
 
-    def __init__(self, model, model_part, settings, DN, volumes, connectivity, h):
-        rho, cp, k = (self.GetMaterialProperty(model_part, v) for v in (KM.DENSITY, KM.SPECIFIC_HEAT, KM.CONDUCTIVITY))
-        self.solver = VectorizedThermalSolver(settings, DN, volumes, connectivity, h, len(model_part.Nodes), rho, cp, k)
+    @staticmethod
+    def GetGeometryArrays(geometries):
+        """Return DN, volumes, connectivity (starting in 0) and h of a container with linear simplices."""
+        connectivity_adaptor = KM.TensorAdaptors.ConnectivityIdsTensorAdaptor(geometries)
+        connectivity_adaptor.CollectData()
+        connectivity = np.asarray(connectivity_adaptor.data).astype(np.int64) - 1
+        DN_adaptor = KM.TensorAdaptors.GeometriesTensorAdaptor(
+            geometries,
+            KM.TensorAdaptors.GeometriesTensorAdaptor.DatumType.ShapeFunctionDerivatives,
+            KM.GeometryData.IntegrationMethod.GI_GAUSS_1)
+        DN_adaptor.CollectData()
+        DN = np.array(DN_adaptor.data)[:, 0] # A single integration point
+        volumes = np.array([g.DomainSize() for g in geometries])
+        h = np.mean(1.0 / np.linalg.norm(DN, axis=2), axis=1) # As in VectorizedCFDStage.ComputeH
+        return DN, volumes, connectivity, h
+
+    def __init__(self, model, model_part, settings, DN, volumes, connectivity, h, solids=()):
+        """
+        DN, volumes, connectivity and h are those of the fluid. 'solids' is a list of (geometries, rho, cp, k)
+        with the solid regions, whose elements are added after those of the fluid.
+        """
+        properties = [self.GetMaterialProperty(model_part, v) for v in (KM.DENSITY, KM.SPECIFIC_HEAT, KM.CONDUCTIVITY)]
+        n_fluid_elem = len(volumes)
+        if len(solids) > 0:
+            arrays = [[cfd_utils.asnumpy(a) for a in (DN, volumes, connectivity, h)]]
+            arrays += [self.GetGeometryArrays(geometries) for geometries, *_ in solids]
+            DN, volumes, connectivity, h = (np.concatenate(a) for a in zip(*arrays))
+            sizes = [len(a[1]) for a in arrays]
+            properties = [np.repeat([fluid_value, *solid_values], sizes) for fluid_value, *solid_values in zip(properties, *(s[1:] for s in solids))]
+        self.solver = VectorizedThermalSolver(settings, DN, volumes, connectivity, h, len(model_part.Nodes), *properties, n_fluid_elem=n_fluid_elem)
 
         for face_settings in settings["thermal_faces"].values():
             face_settings.ValidateAndAssignDefaults(VectorizedThermalSolver.GetDefaultFaceSettings())
@@ -559,6 +651,7 @@ class ThermalModelPartInterface:
         self.T_adaptor = adaptor(nodes, KM.TEMPERATURE, 0)
         self.T_adaptor_n = adaptor(nodes, KM.TEMPERATURE, 1)
         self.Q_adaptor = adaptor(nodes, KM.HEAT_FLUX, 0)
+        self.Q_adaptor_n = adaptor(nodes, KM.HEAT_FLUX, 1)
         self.reaction_adaptor = adaptor(nodes, KM.REACTION_FLUX, 0)
         self.nodes = nodes
         self.fixed_nodes = None
@@ -570,11 +663,11 @@ class ThermalModelPartInterface:
             fixity_adaptor.CollectData()
             self.fixed_nodes = np.where(np.asarray(fixity_adaptor.data).ravel())[0]
 
-        for adaptor in (self.T_adaptor, self.T_adaptor_n, self.Q_adaptor):
+        for adaptor in (self.T_adaptor, self.T_adaptor_n, self.Q_adaptor, self.Q_adaptor_n):
             adaptor.CollectData()
         self.solver.SetTemperature(self.T_adaptor_n.data)
         self.solver.SetDirichlet(self.fixed_nodes, self.T_adaptor_n.data[self.fixed_nodes], self.T_adaptor.data[self.fixed_nodes])
-        self.solver.SetSource(self.Q_adaptor.data)
+        self.solver.SetSource(self.Q_adaptor.data, self.Q_adaptor_n.data)
         self.solver.InitializeBounds()
 
     def StoreStepData(self, u_el, dt_step):
@@ -582,3 +675,10 @@ class ThermalModelPartInterface:
         self.T_adaptor.StoreData()
         self.reaction_adaptor.data = cfd_utils.asnumpy(self.solver.ComputeReactions(u_el, dt_step)).astype(np.float64)
         self.reaction_adaptor.StoreData()
+
+    @staticmethod
+    def ComputeNusseltNumber(boundary_model_part, length, delta_T, conductivity):
+        """Nu = L/(k·dT)·(heat entering through the boundary)/(its area), from the reactions of the fixed nodes."""
+        heat = math.fsum(node.GetSolutionStepValue(KM.REACTION_FLUX) for node in boundary_model_part.Nodes)
+        area = math.fsum(geometry.DomainSize() for geometry in boundary_model_part.Geometries)
+        return length / (conductivity * delta_T) * heat / area

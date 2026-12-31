@@ -1,7 +1,8 @@
 # Phase 2: boundedness
 
 **Status: `fct` meets its requirement. `discontinuity_capturing` does not: the undershoot is -11.0% of the peak and the
-requirement is -1%.** `test_dc_rotating_hill` keeps the required threshold and therefore fails.
+requirement is -1%.** `test_dc_rotating_hill` keeps the required threshold and is marked as an expected
+failure.
 
 - `discontinuity_capturing` (off by default): crosswind dissipation with `discontinuity_capturing_constant` (0.7).
 - `fct` (off by default): linearized FEM-FCT in each forward Euler stage of SSPRK3. It replaces the OSS stabilization and

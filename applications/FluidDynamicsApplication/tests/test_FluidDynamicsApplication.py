@@ -74,6 +74,8 @@ from test_vectorized_cfd_stage import TestVectorizedCFDStageHelpers
 from vectorized_fluid_dynamics_analysis_test import VectorizedFluidDynamicsAnalysisTestOpenMP
 import test_vectorized_thermal_solver
 import test_vectorized_thermal_boundedness
+import test_vectorized_thermal_coupling
+import test_vectorized_thermal_properties
 if HAS_CUPY:
     from vectorized_fluid_dynamics_analysis_test import VectorizedFluidDynamicsAnalysisTestGPU
 
@@ -121,7 +123,7 @@ def AssembleTestSuites():
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestRobustCG]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestVectorizedCFDStageHelpers]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestBufferPoolNumPy]))
-    smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([test_vectorized_thermal_solver.TestButcherTableaus, test_vectorized_thermal_solver.TestVectorizedThermalStage, test_vectorized_thermal_boundedness.TestVectorizedThermalFCTStage]))
+    smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([test_vectorized_thermal_solver.TestButcherTableaus, test_vectorized_thermal_solver.TestVectorizedThermalStage, test_vectorized_thermal_boundedness.TestVectorizedThermalFCTStage, test_vectorized_thermal_coupling.TestVectorizedThermalCouplingStage, test_vectorized_thermal_properties.TestVectorizedConjugateHeatTransfer]))
     if HAS_CUPY:
         smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestBufferPoolCuPy]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([ApplyMassFlowProcessTest]))
@@ -175,7 +177,11 @@ def AssembleTestSuites():
         test_vectorized_thermal_boundedness.TestVectorizedThermalFCTGPU,
         test_vectorized_thermal_boundedness.TestVectorizedThermalDiscontinuityCapturing,
         test_vectorized_thermal_boundedness.TestVectorizedThermalBoundednessParityGPU,
-        test_vectorized_thermal_boundedness.TestVectorizedThermalBoundednessKernels]))
+        test_vectorized_thermal_boundedness.TestVectorizedThermalBoundednessKernels,
+        test_vectorized_thermal_coupling.TestVectorizedThermalCoupling,
+        test_vectorized_thermal_coupling.TestVectorizedThermalCouplingParityGPU,
+        test_vectorized_thermal_properties.TestVectorizedThermalProperties,
+        test_vectorized_thermal_properties.TestVectorizedThermalPropertiesParityGPU]))
     if HAS_CUPY:
         nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([VectorizedFluidDynamicsAnalysisTestGPU]))
 
@@ -183,6 +189,7 @@ def AssembleTestSuites():
     validationSuite = suites['validation']
     validationSuite.addTests(nightSuite)
     validationSuite.addTest(BuoyancyTest('validationEulerian'))
+    validationSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([test_vectorized_thermal_coupling.TestVectorizedThermalCouplingValidation, test_vectorized_thermal_properties.TestVectorizedConjugateHeatTransferValidation]))
     validationSuite.addTest(AdjointVMSSensitivity2D('testCylinder'))
     validationSuite.addTest(AdjointVMSSensitivity2D('testSteadyCylinder'))
     validationSuite.addTest(AdjointVMSSensitivity2D('testSlipNormCylinder'))
