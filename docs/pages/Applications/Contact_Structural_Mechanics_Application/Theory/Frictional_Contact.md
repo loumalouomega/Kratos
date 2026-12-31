@@ -506,8 +506,26 @@ The corresponding solver-side settings are `mortar_type` (`ALMContactFrictional`
 
 The frictional formulation is exercised by the `ALM_frictional_contact_test_2D` / `_3D` and `penalty_frictional_contact_test_2D` data folders: the hyper-simple patch family (`ALMHyperSimplePatchFrictionalTestContact`, `…NoFriction…`, `…PerfectStick…`, `…ThresholdSlip…`, `…FrictionalSlip…`, `…FrictionalStick…`, and their `Penalty…` twins in `tests/SmallTests.py`) checks each branch of the formulation (no friction, perfect stick, threshold slip, imposed slip, imposed stick); the pure-slip machinery is covered by `ALMMeshMovingMatchingTestFrictionalPureSlipContact` / `…NotMatching…` (`tests/ValidationTests.py`, `mortar_type: "ALMContactFrictionalPureSlip"`); the Hertz and evolution-load cases (`hertz_complete_test`, `evolution_load_test`) cover the sliding benchmarks of the thesis (§4.5.3, §4.5.4). See [Validation](../Validation/Benchmarks.html) and the [test suite reference](../Validation/Test_Suite_Reference.html).
 
+### Newton convergence
+
+Absolute residual of the displacements in each iteration of the slip step of the patches of `tests/test_frictional_laws.py` (Coulomb with $$\mu = 0.1$$, Tresca with a threshold of `5.0e4` in 2D and `230` in 3D). The first iterations find the active and stick/slip sets:
+
+| Case | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| ALM 2D, Coulomb | 3.1e0 | 1.8e4 | 4.1e-1 | 1.3e-5 | 3.4e-10 |
+| ALM 2D, Tresca | 3.1e0 | 2.3e4 | 4.1e-1 | 1.2e-5 | 2.7e-10 |
+| ALM 3D, Coulomb | 9.0e2 | 1.7e3 | 3.8e-5 | 2.5e-6 | 3.5e-15 |
+| ALM 3D, Tresca | 9.0e2 | 1.6e3 | 1.9e-5 | 1.4e-6 | 2.8e-15 |
+| Penalty 2D, Coulomb | 2.4e8 | 2.5e10 | 3.4e1 | 6.8e-5 | |
+| Penalty 2D, Tresca | 2.4e8 | 4.5e10 | 3.9e1 | 6.4e-5 | |
+| Penalty 3D, Coulomb | 3.2e7 | 3.7e2 | 1.1e3 | 6.5e-5 | |
+| Penalty 3D, Tresca | 3.2e7 | 3.7e2 | 4.2e2 | 8.5e-7 | |
+
 ## Notes and limitations
 
+- With very high penalties the active set of the penalty contact may cycle between contact and no contact, also without friction. A lower `stiffness_factor` in `advanced_ALM_parameters` avoids it in the patch tests.
+- With pure slip a node cannot stick, so there may not be convergence when the direction of the motion changes.
+- In 3D, when the slave and master faces do not match, the total normal force of the ALM includes the penalty of the gap of each pair, so the ratio between the total forces is not exactly $$\mu$$ (0.97 in the patch). It is exact in the nodal multipliers.
 - The pure-slip and stick/slip logic is the same for all the laws; a node whose law is always zero is always in slip.
 - The MPC frictional variant models stick / frictionless slip, not the Coulomb cone.
 - The thesis equations (4.70)–(4.72) are written with a single tangential penalty $$\varepsilon_\tau$$; in the code $$\varepsilon_\tau = \kappa \varepsilon_n$$ with the nodal $$\varepsilon_n$$ (`INITIAL_PENALTY`, possibly adapted by `AALMAdaptPenaltyValueProcess`), so `tangent_factor` should be understood as a ratio, not as an absolute penalty.
