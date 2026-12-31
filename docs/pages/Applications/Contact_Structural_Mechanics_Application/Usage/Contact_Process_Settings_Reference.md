@@ -175,7 +175,7 @@ The values used are printed at start-up (`SCALE_FACTOR: …`, `INITIAL_PENALTY: 
 |---|---|---|
 | `integration_order` | `2` | Gauss order per integration cell (`INTEGRATION_ORDER_CONTACT`, 1–5); see [Mortar integration](../Theory/Mortar_Integration_And_Dual_Lagrange_Multipliers.html). |
 | `consider_tessellation` | `false` | Tessellate warped quadrilaterals before the segmentation (`CONSIDER_TESSELLATION`). Mesh tying defaults to `true`. |
-| `consider_quadratic_geometry` | `false` | Keep the quadratic faces (`Line2D3`, `Triangle3D6`, `Quadrilateral3D8`, `Quadrilateral3D9`) instead of coercing them to linear ones. The master can be of the same type, or its linear counterpart. The integration order is always 5. Available in the ALM and penalty processes, without friction and axisymmetry. For vector multipliers set also `mixed_ulm_solver_parameters.allow_triangular_dual_lm`. |
+| `consider_quadratic_geometry` | `false` | Keep the quadratic faces (`Line2D3`, `Triangle3D6`, `Quadrilateral3D8`, `Quadrilateral3D9`) instead of coercing them to linear ones. The master can be of the same type, or its linear counterpart. The integration order is always 5. Available in the ALM process and in the frictionless penalty process, without axisymmetry. For vector multipliers set also `mixed_ulm_solver_parameters.allow_triangular_dual_lm`. |
 | `zero_tolerance_factor` | `1.0` | Multiplies the machine epsilon used as geometric tolerance in the segmentation (`ZERO_TOLERANCE_FACTOR`). |
 | `normal_check_proportion` | `0.1` | Offset (fraction of the element size) used by `NormalCheckProcess` to detect inverted condition normals. |
 | `clear_inactive_for_post` | `true` | Zero the augmented pressures of inactive nodes before writing output. |

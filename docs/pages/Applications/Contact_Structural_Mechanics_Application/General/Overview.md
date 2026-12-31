@@ -44,7 +44,7 @@ Two (or more) deformable bodies $$\Omega^1$$ and $$\Omega^2$$ may come into cont
 
 | Capability | Status |
 |---|---|
-| Dimensions | 2D (`Line2D2` pairs), 3D (`Triangle3D3`, `Quadrilateral3D4` and mixed triangle/quadrilateral pairs), quadratic pairs with `consider_quadratic_geometry` (frictionless ALM and penalty, and mesh tying), axisymmetric 2D (ALM and penalty, non-components) |
+| Dimensions | 2D (`Line2D2` pairs), 3D (`Triangle3D3`, `Quadrilateral3D4` and mixed triangle/quadrilateral pairs), quadratic pairs with `consider_quadratic_geometry` (ALM, frictionless penalty and mesh tying), axisymmetric 2D (ALM and penalty, non-components) |
 | Kinematics | Finite deformations and large sliding (mortar segmentation and gap recomputed every iteration; optional consistent linearisation of the normals, `normal_variation`) |
 | Search | KD-tree in radius / in box, optionally with oriented bounding boxes (OBB, separating axis theorem), octree with OBB, k-DOP; dynamic (velocity-predicted) search; self-contact pairing |
 | Enforcement | Augmented Lagrangian (scalar or vector multiplier), penalty (implicit and explicit), multipoint constraints, adapted augmented Lagrangian (automatic penalty update) |

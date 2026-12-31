@@ -32,6 +32,7 @@
 // Application includes
 #include "custom_conditions/ALM_frictionless_mortar_contact_condition.h"
 #include "custom_conditions/ALM_frictionless_components_mortar_contact_condition.h"
+#include "custom_conditions/ALM_frictional_mortar_contact_condition.h"
 #include "custom_conditions/penalty_frictionless_mortar_contact_condition.h"
 #include "custom_conditions/quadratic_mortar_contact_condition.h"
 #include "tests/cpp_tests/contact_structural_mechanics_fast_suite.h"
@@ -64,6 +65,12 @@ struct GeneratedCondition<TDim, TNumNodes, TNumNodesMaster, FrictionalCase::FRIC
     using Type = PenaltyMethodFrictionlessMortarContactCondition<TDim, TNumNodes, true, TNumNodesMaster>;
 };
 
+template<std::size_t TDim, std::size_t TNumNodes, std::size_t TNumNodesMaster>
+struct GeneratedCondition<TDim, TNumNodes, TNumNodesMaster, FrictionalCase::FRICTIONAL>
+{
+    using Type = AugmentedLagrangianMethodFrictionalMortarContactCondition<TDim, TNumNodes, true, TNumNodesMaster>;
+};
+
 /// Gives access to the local systems of the generated code
 template<class TCondition>
 class ExposedCondition : public TCondition
@@ -72,6 +79,11 @@ public:
     using TCondition::TCondition;
     using TCondition::CalculateLocalLHS;
     using TCondition::CalculateLocalRHS;
+
+    auto& GetPreviousMortarOperators() requires requires { this->mPreviousMortarOperators; }
+    {
+        return this->mPreviousMortarOperators;
+    }
 };
 
 /// The geometry of a facet
@@ -97,6 +109,7 @@ ModelPart& CreateContactModelPart(Model& rModel, const std::size_t Dimension)
     r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
     r_model_part.AddNodalSolutionStepVariable(NORMAL);
     r_model_part.AddNodalSolutionStepVariable(WEIGHTED_GAP);
+    r_model_part.AddNodalSolutionStepVariable(WEIGHTED_SLIP);
     r_model_part.AddNodalSolutionStepVariable(LAGRANGE_MULTIPLIER_CONTACT_PRESSURE);
     r_model_part.AddNodalSolutionStepVariable(VECTOR_LAGRANGE_MULTIPLIER);
     r_model_part.CreateNewProperties(0);
@@ -116,6 +129,12 @@ void SetNodalState(Node& rNode, const bool IsActive, std::mt19937& rGenerator)
     rNode.FastGetSolutionStepValue(LAGRANGE_MULTIPLIER_CONTACT_PRESSURE) = random(rGenerator);
     for (std::size_t i = 0; i < 3; ++i) rNode.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER)[i] = random(rGenerator);
     rNode.Set(ACTIVE, IsActive);
+
+    // Friction
+    array_1d<double, 3> tangent;
+    for (std::size_t i = 0; i < 3; ++i) tangent[i] = random(rGenerator);
+    rNode.SetValue(TANGENT_XI, tangent);
+    rNode.SetValue(FRICTION_COEFFICIENT, 0.3 + 0.2 * random(rGenerator));
 }
 
 /// The loops must give the same as the generated code, for any operators
@@ -143,8 +162,16 @@ void CheckKernels()
     typename ConditionType::DerivativeDataType derivative_data;
     const std::size_t number_operator_derivatives = operators.DeltaDOperator.size();
 
-    for (std::size_t active_set = 0; active_set < (1u << TNumNodes); ++active_set) {
-        for (std::size_t i = 0; i < TNumNodes; ++i) SetNodalState(slave_nodes[i], active_set & (1u << i), generator);
+    // All the combinations of states. The slip is computed with both definitions
+    constexpr bool is_frictional = TFormulation == FrictionalCase::FRICTIONAL;
+    for (std::size_t i_case = 0; i_case < (is_frictional ? (2u << (2 * TNumNodes)) : (1u << TNumNodes)); ++i_case) {
+        const std::size_t active_set = i_case & ((1u << TNumNodes) - 1);
+        const std::size_t slip_set = (i_case >> TNumNodes) & ((1u << TNumNodes) - 1);
+        const bool is_objective = i_case >> (2 * TNumNodes);
+        for (std::size_t i = 0; i < TNumNodes; ++i) {
+            SetNodalState(slave_nodes[i], active_set & (1u << i), generator);
+            slave_nodes[i].Set(SLIP, slip_set & (1u << i));
+        }
 
         typename KernelsType::NodalData data;
         typename KernelsType::SlaveMatrixType D;
@@ -178,7 +205,7 @@ void CheckKernels()
             data.IsActive[i] = r_node.Is(ACTIVE);
             if constexpr (TFormulation == FrictionalCase::FRICTIONLESS) {
                 data.Multipliers(i, 0) = r_node.FastGetSolutionStepValue(LAGRANGE_MULTIPLIER_CONTACT_PRESSURE);
-            } else if constexpr (TFormulation == FrictionalCase::FRICTIONLESS_COMPONENTS) {
+            } else if constexpr (TFormulation != FrictionalCase::FRICTIONLESS_PENALTY) {
                 for (std::size_t j = 0; j < TDim; ++j) data.Multipliers(i, j) = r_node.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER)[j];
             }
         }
@@ -197,6 +224,27 @@ void CheckKernels()
         for (std::size_t i = 0; i < number_operator_derivatives; ++i) {
             noalias(operators.DeltaDOperator[i]) = delta_D[i];
             noalias(operators.DeltaMOperator[i]) = delta_M[i];
+        }
+
+        if constexpr (is_frictional) {
+            data.TangentFactor = 0.13;
+            data.IsObjectiveSlip = is_objective;
+            fill(data.PreviousSlaveCoordinates);
+            fill(data.PreviousMasterCoordinates);
+            fill(data.PreviousD);
+            fill(data.PreviousM);
+            noalias(data.Tangents) = MortarUtilities::ComputeTangentMatrix<TNumNodes, TDim>(condition.GetParentGeometry());
+            for (std::size_t i = 0; i < TNumNodes; ++i) {
+                data.FrictionCoefficient[i] = slave_nodes[i].GetValue(FRICTION_COEFFICIENT);
+                data.IsSlip[i] = slave_nodes[i].Is(SLIP);
+            }
+
+            r_model_part.GetProcessInfo()[OPERATOR_THRESHOLD] = is_objective ? 0.0 : 1.0e10;
+            derivative_data.TangentFactor = data.TangentFactor;
+            noalias(derivative_data.u1old) = data.PreviousSlaveCoordinates - derivative_data.X1;
+            noalias(derivative_data.u2old) = data.PreviousMasterCoordinates - derivative_data.X2;
+            noalias(condition.GetPreviousMortarOperators().DOperator) = data.PreviousD;
+            noalias(condition.GetPreviousMortarOperators().MOperator) = data.PreviousM;
         }
 
         Matrix lhs, reference_lhs(KernelsType::MatrixSize, KernelsType::MatrixSize);
@@ -281,7 +329,7 @@ std::vector<Geometry<Node>::Pointer> CreateSurface(
 
 /// The LHS must be the derivative of the RHS, including the one of the averaged normals, on curved and partially covered facets
 template<std::size_t TDim, std::size_t TNumNodes, std::size_t TNumNodesMaster, FrictionalCase TFormulation>
-void CheckTangent()
+void CheckTangent(const bool ObjectiveSlip = true)
 {
     using ConditionType = QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulation>;
 
@@ -324,17 +372,36 @@ void CheckTangent()
     };
     FindGlobalNodalEntityNeighboursProcess<ModelPart::ConditionsContainerType>(r_slave_model_part).Execute();
 
+    // With friction the previous step is another configuration, and there are nodes with slip and without it
+    constexpr bool is_frictional = TFormulation == FrictionalCase::FRICTIONAL;
+    r_process_info[TANGENT_FACTOR] = 0.13;
+    r_process_info[OPERATOR_THRESHOLD] = ObjectiveSlip ? 0.0 : 1.0e10;
+    std::uniform_real_distribution<double> random(-1.0, 1.0);
+    for (auto& r_node : r_model_part.Nodes()) {
+        r_node.Set(SLIP, r_node.Id() % 2 == 0);
+        for (std::size_t i = 0; i < TDim; ++i) r_node.FastGetSolutionStepValue(DISPLACEMENT, 1)[i] = 0.01 * random(generator);
+    }
+    const auto move_to_previous = [&](const double Factor) {
+        for (auto& r_node : r_model_part.Nodes()) noalias(r_node.Coordinates()) += Factor * r_node.FastGetSolutionStepValue(DISPLACEMENT, 1);
+        update_normals();
+    };
+
     // The facet in the middle of the slave has neighbours on several sides
     std::size_t number_pairs = 0;
     const auto& p_slave_facet = slave_facets[slave_facets.size() / 2];
     for (const auto& p_master_facet : master_facets) {
         ConditionType condition(++id, p_slave_facet, r_model_part.pGetProperties(0), p_master_facet);
         condition.Initialize(r_process_info);
-        update_normals();
+        move_to_previous(1.0);
+        condition.InitializeSolutionStep(r_process_info);
+        move_to_previous(-1.0);
         KRATOS_EXPECT_EQ(condition.Check(r_process_info), 0);
 
-        // The weighted gap is the residual of the multiplier
-        for (auto& r_node : r_slave_model_part.Nodes()) r_node.FastGetSolutionStepValue(WEIGHTED_GAP) = 0.0;
+        // The weighted gap, and the slip, are the residual of the multiplier
+        for (auto& r_node : r_slave_model_part.Nodes()) {
+            r_node.FastGetSolutionStepValue(WEIGHTED_GAP) = 0.0;
+            r_node.FastGetSolutionStepValue(WEIGHTED_SLIP) = ZeroVector(3);
+        }
         condition.AddExplicitContribution(r_process_info);
 
         Matrix lhs, only_lhs;
@@ -364,6 +431,18 @@ void CheckTangent()
                 const Node& r_node = (*p_slave_facet)[i];
                 if (r_node.Is(ACTIVE)) {
                     KRATOS_EXPECT_NEAR(rhs[TDim * (TNumNodes + TNumNodesMaster) + i], 1.7 * r_node.FastGetSolutionStepValue(WEIGHTED_GAP), 1.0e-14);
+                }
+            }
+        }
+
+        if constexpr (is_frictional) {
+            for (std::size_t i = 0; i < TNumNodes; ++i) {
+                const Node& r_node = (*p_slave_facet)[i];
+                if (r_node.IsNot(ACTIVE) || r_node.Is(SLIP)) continue;
+                KRATOS_EXPECT_GT(norm_2(r_node.FastGetSolutionStepValue(WEIGHTED_SLIP)), 1.0e-8);
+                const array_1d<double, 3> expected = 1.7 * (r_node.FastGetSolutionStepValue(WEIGHTED_GAP) * r_node.FastGetSolutionStepValue(NORMAL) + r_node.FastGetSolutionStepValue(WEIGHTED_SLIP));
+                for (std::size_t j = 0; j < TDim; ++j) {
+                    KRATOS_EXPECT_NEAR(rhs[TDim * (TNumNodes + TNumNodesMaster + i) + j], expected[j], 1.0e-14);
                 }
             }
         }
@@ -459,6 +538,39 @@ KRATOS_TEST_CASE_IN_SUITE(QuadraticMortarContactConditionTangentPenaltyFrictionl
     CheckTangent<3, 8, 4, FrictionalCase::FRICTIONLESS_PENALTY>();
     CheckTangent<3, 9, 9, FrictionalCase::FRICTIONLESS_PENALTY>();
     CheckTangent<3, 9, 4, FrictionalCase::FRICTIONLESS_PENALTY>();
+}
+
+KRATOS_TEST_CASE_IN_SUITE(MortarContactKernelsALMFrictional, KratosContactStructuralMechanicsFastSuite)
+{
+    CheckKernels<2, 2, 2, FrictionalCase::FRICTIONAL>();
+    CheckKernels<3, 3, 3, FrictionalCase::FRICTIONAL>();
+    CheckKernels<3, 4, 4, FrictionalCase::FRICTIONAL>();
+    CheckKernels<3, 3, 4, FrictionalCase::FRICTIONAL>();
+    CheckKernels<3, 4, 3, FrictionalCase::FRICTIONAL>();
+}
+
+KRATOS_TEST_CASE_IN_SUITE(QuadraticMortarContactConditionTangentALMFrictional, KratosContactStructuralMechanicsFastSuite)
+{
+    CheckTangent<2, 3, 3, FrictionalCase::FRICTIONAL>(true);
+    CheckTangent<2, 3, 2, FrictionalCase::FRICTIONAL>(true);
+    CheckTangent<3, 6, 6, FrictionalCase::FRICTIONAL>(true);
+    CheckTangent<3, 6, 3, FrictionalCase::FRICTIONAL>(true);
+    CheckTangent<3, 8, 8, FrictionalCase::FRICTIONAL>(true);
+    CheckTangent<3, 8, 4, FrictionalCase::FRICTIONAL>(true);
+    CheckTangent<3, 9, 9, FrictionalCase::FRICTIONAL>(true);
+    CheckTangent<3, 9, 4, FrictionalCase::FRICTIONAL>(true);
+}
+
+KRATOS_TEST_CASE_IN_SUITE(QuadraticMortarContactConditionTangentALMFrictionalNonObjectiveSlip, KratosContactStructuralMechanicsFastSuite)
+{
+    CheckTangent<2, 3, 3, FrictionalCase::FRICTIONAL>(false);
+    CheckTangent<2, 3, 2, FrictionalCase::FRICTIONAL>(false);
+    CheckTangent<3, 6, 6, FrictionalCase::FRICTIONAL>(false);
+    CheckTangent<3, 6, 3, FrictionalCase::FRICTIONAL>(false);
+    CheckTangent<3, 8, 8, FrictionalCase::FRICTIONAL>(false);
+    CheckTangent<3, 8, 4, FrictionalCase::FRICTIONAL>(false);
+    CheckTangent<3, 9, 9, FrictionalCase::FRICTIONAL>(false);
+    CheckTangent<3, 9, 4, FrictionalCase::FRICTIONAL>(false);
 }
 
 } // namespace Kratos::Testing

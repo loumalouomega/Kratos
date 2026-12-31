@@ -35,7 +35,7 @@ with `<geometry>` one of `2D2N` (line–line), `3D3N` (triangle–triangle), `3D
 
 `MeshTyingMortarCondition` is also registered for the quadratic pairs `2D3N`, `2D3N2N`, `3D6N`, `3D6N3N`, `3D8N`, `3D8N4N`, `3D9N` and `3D9N4N` (first the slave). They are used only with `consider_quadratic_geometry`.
 
-The same pairs are registered for the contact conditions `ALMFrictionlessMortarContactCondition`, `ALMFrictionlessComponentsMortarContactCondition` and `PenaltyFrictionlessMortarContactCondition`, all of them `QuadraticMortarContactCondition`. There are no `NV` names: the derivatives of the normals are considered or not depending on `CONSIDER_NORMAL_VARIATION`.
+The same pairs are registered for the contact conditions `ALMFrictionlessMortarContactCondition`, `ALMFrictionlessComponentsMortarContactCondition`, `ALMFrictionalMortarContactCondition` and `PenaltyFrictionlessMortarContactCondition`, all of them `QuadraticMortarContactCondition`. There are no `NV` names: the derivatives of the normals are considered or not depending on `CONSIDER_NORMAL_VARIATION`.
 
 ## Quadratic mesh tying
 
@@ -53,6 +53,7 @@ The same pairs are registered for the contact conditions `ALMFrictionlessMortarC
 - The dual shape functions are defined on the overlap of each pair, as in the linear geometries. The basis transformation has $\alpha = 3/8$ for `3D6N` and `3D8N` slaves and $\alpha = 1/4$ for `2D3N` ones, so the weighted gaps have the right sign also on partially covered facets. `3D9N` slaves are not transformed, and their weights can be negative there.
 - The pairs whose overlap is too small to compute the dual shape functions do not contribute (`ISOLATED`). The threshold is a condition number of the mass matrix of the overlap of $10^{10}$, `MortarDualBasisUtility::DefaultConditionNumberLimit`. It is reached by strips with a width between 1 and 2 % of the facet, and by corners with a side of 2 % (`3D6N`), 8 % (`3D8N`) and 17 % (`3D9N`).
 - With `elemental_derivatives` or `nodal_elemental_derivatives` the tangent is exact. The nodal normals are averaged between the facets of each node, so the condition includes the displacements of the nodes of the neighbour facets (`NEIGHBOUR_CONDITIONS`), after its own DoFs.
+- With friction the direction of the slip `TANGENT_XI` is constant in the linearization, as in the generated conditions. The penalty method has no frictional condition for quadratic geometries.
 
 ## What a contact condition does
 

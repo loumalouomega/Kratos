@@ -30,18 +30,20 @@ namespace Kratos
 /**
  * @class MortarContactKernels
  * @ingroup ContactStructuralMechanicsApplication
- * @brief Local systems of the frictionless mortar contact conditions, written with loops for any number of nodes
+ * @brief Local systems of the mortar contact conditions, written with loops for any number of nodes
  * @details The functionals are the ones of the generated conditions (see automatic_differentiation): with r = D x1 - M x2 on
  * each slave node, n its normal and g = - n . r the weighted gap, the residual of an active node is the derivative respect to the
  * test functions of
  *   DynamicFactor (ScaleFactor lambda + PenaltyParameter g) n . (D w1 - M w2) + ScaleFactor g w_lambda
+ * With friction there is a tangential part too. On a sticking node the slip is constrained to zero, and on a sliding node the
+ * tangential multiplier is constrained to - mu p tau, where p is the augmented pressure and tau the direction, which is constant.
  * The LHS is minus the derivative of the residual. The generated code grows with the number of nodes, this one does not.
  * D is not supposed to be diagonal, so it can be used with the basis transformation of the quadratic dual shape functions.
  * The order of the DoF of the system is master displacements, slave displacements and Lagrange multipliers.
  * @tparam TDim The dimension of work
  * @tparam TNumNodes The number of nodes of the slave
  * @tparam TNumNodesMaster The number of nodes of the master
- * @tparam TFormulation The formulation: FRICTIONLESS, FRICTIONLESS_COMPONENTS or FRICTIONLESS_PENALTY
+ * @tparam TFormulation The formulation: FRICTIONLESS, FRICTIONLESS_COMPONENTS, FRICTIONLESS_PENALTY or FRICTIONAL
  */
 template<std::size_t TDim, std::size_t TNumNodes, std::size_t TNumNodesMaster, FrictionalCase TFormulation>
 class MortarContactKernels
@@ -52,10 +54,13 @@ public:
 
     using IndexType = std::size_t;
 
-    static_assert(TFormulation == FrictionalCase::FRICTIONLESS || TFormulation == FrictionalCase::FRICTIONLESS_COMPONENTS || TFormulation == FrictionalCase::FRICTIONLESS_PENALTY);
+    static_assert(TFormulation == FrictionalCase::FRICTIONLESS || TFormulation == FrictionalCase::FRICTIONLESS_COMPONENTS || TFormulation == FrictionalCase::FRICTIONLESS_PENALTY || TFormulation == FrictionalCase::FRICTIONAL);
+
+    /// If there is friction
+    static constexpr bool IsFrictional = TFormulation == FrictionalCase::FRICTIONAL;
 
     /// The number of components of the multiplier on each node
-    static constexpr std::size_t MultiplierSize = TFormulation == FrictionalCase::FRICTIONLESS ? 1 : (TFormulation == FrictionalCase::FRICTIONLESS_COMPONENTS ? TDim : 0);
+    static constexpr std::size_t MultiplierSize = TFormulation == FrictionalCase::FRICTIONLESS ? 1 : (TFormulation == FrictionalCase::FRICTIONLESS_PENALTY ? 0 : TDim);
 
     static constexpr std::size_t NumSlaveDofs = TDim * TNumNodes;
     static constexpr std::size_t NumMasterDofs = TDim * TNumNodesMaster;
@@ -79,6 +84,17 @@ public:
         array_1d<double, TNumNodes> DynamicFactor;
         std::array<bool, TNumNodes> IsActive;
         double ScaleFactor;
+
+        /// Only with friction
+        SlaveNodalType Tangents;
+        array_1d<double, TNumNodes> FrictionCoefficient;
+        std::array<bool, TNumNodes> IsSlip;
+        double TangentFactor;
+        bool IsObjectiveSlip;                    /// If the slip is computed with the variation of the operators, or of the positions
+        SlaveNodalType PreviousSlaveCoordinates; /// The values of the previous step
+        MasterNodalType PreviousMasterCoordinates;
+        SlaveMatrixType PreviousD;
+        MasterMatrixType PreviousM;
     };
 
     ///@}
@@ -120,6 +136,33 @@ public:
             }
             for (IndexType d = 0; d < MultiplierSize; ++d) rRHS[MultiplierIndex(i, d)] = constraint[d];
         }
+    }
+
+    /**
+     * @brief The weighted gap of a slave node
+     */
+    static double CalculateWeightedGap(
+        const NodalData& rData,
+        const SlaveMatrixType& rD,
+        const MasterMatrixType& rM,
+        const IndexType Node
+        )
+    {
+        return NodeState(rData, rD, rM, Node).Gap;
+    }
+
+    /**
+     * @brief The weighted slip of a slave node on its tangent plane, only with friction
+     */
+    static array_1d<double, TDim> CalculateWeightedSlip(
+        const NodalData& rData,
+        const SlaveMatrixType& rD,
+        const MasterMatrixType& rM,
+        const IndexType Node
+        )
+    {
+        const NodeState state(rData, rD, rM, Node);
+        return Project(state.Slip, state.Normal);
     }
 
     /**
@@ -179,6 +222,15 @@ public:
                 const IndexType column = is_slave ? SlaveIndex(node, direction) : MasterIndex(node, direction);
 
                 noalias(variation.RelativePosition) = delta_operators(rDeltaD[i_dof], rDeltaM[i_dof]);
+                if constexpr (IsFrictional) {
+                    if (rData.IsObjectiveSlip) {
+                        noalias(variation.Slip) = variation.RelativePosition;
+                        variation.Slip[direction] += is_slave ? rD(i, node) - rData.PreviousD(i, node) : rData.PreviousM(i, node) - rM(i, node);
+                    } else {
+                        noalias(variation.Slip) = prod(row(rDeltaM[i_dof], i), rData.MasterCoordinates - rData.PreviousMasterCoordinates) - prod(row(rDeltaD[i_dof], i), rData.SlaveCoordinates - rData.PreviousSlaveCoordinates);
+                        variation.Slip[direction] += is_slave ? - rD(i, node) : rM(i, node);
+                    }
+                }
                 variation.RelativePosition[direction] += is_slave ? rD(i, node) : - rM(i, node);
                 if (is_slave && !rDeltaNormals.empty()) {
                     noalias(variation.Normal) = row(rDeltaNormals[i_dof], i);
@@ -194,8 +246,16 @@ public:
                 const IndexType column = MatrixSize + i_dof;
                 noalias(variation.Normal) = row(rDeltaNormals[NumSlaveDofs + i_dof], i);
                 noalias(variation.RelativePosition) = zero_vector;
+                noalias(variation.Slip) = zero_vector;
                 if (!rExteriorDeltaD.empty()) {
                     noalias(variation.RelativePosition) = delta_operators(rExteriorDeltaD[i_dof], rExteriorDeltaM[i_dof]);
+                    if constexpr (IsFrictional) {
+                        if (rData.IsObjectiveSlip) {
+                            noalias(variation.Slip) = variation.RelativePosition;
+                        } else {
+                            noalias(variation.Slip) = prod(row(rExteriorDeltaM[i_dof], i), rData.MasterCoordinates - rData.PreviousMasterCoordinates) - prod(row(rExteriorDeltaD[i_dof], i), rData.SlaveCoordinates - rData.PreviousSlaveCoordinates);
+                        }
+                    }
                     AddForces(i, column, traction, rExteriorDeltaD[i_dof], rExteriorDeltaM[i_dof], rLHS);
                 }
                 add_column(column, variation);
@@ -239,6 +299,7 @@ private:
         NodalVectorType Normal;
         NodalVectorType RelativePosition; /// D x1 - M x2
         double Gap;                       /// The weighted gap
+        NodalVectorType Slip;             /// The weighted slip, before the projection on the tangent plane. Only with friction
         ConstraintType Multiplier;
 
         NodeState(
@@ -252,6 +313,13 @@ private:
             noalias(RelativePosition) = prod(row(rD, Node), rData.SlaveCoordinates) - prod(row(rM, Node), rData.MasterCoordinates);
             noalias(Multiplier) = row(rData.Multipliers, Node);
             Gap = - inner_prod(Normal, RelativePosition);
+            if constexpr (IsFrictional) {
+                if (rData.IsObjectiveSlip) {
+                    noalias(Slip) = prod(row(rD, Node) - row(rData.PreviousD, Node), rData.SlaveCoordinates) - prod(row(rM, Node) - row(rData.PreviousM, Node), rData.MasterCoordinates);
+                } else {
+                    noalias(Slip) = prod(row(rM, Node), rData.MasterCoordinates - rData.PreviousMasterCoordinates) - prod(row(rD, Node), rData.SlaveCoordinates - rData.PreviousSlaveCoordinates);
+                }
+            }
         }
     };
 
@@ -260,8 +328,29 @@ private:
     {
         NodalVectorType Normal = ZeroVector(TDim);
         NodalVectorType RelativePosition = ZeroVector(TDim);
+        NodalVectorType Slip = ZeroVector(TDim);
         ConstraintType Multiplier = ZeroVector(MultiplierSize > 0 ? MultiplierSize : 1);
     };
+
+    /// The projection of a vector on the tangent plane
+    static NodalVectorType Project(
+        const NodalVectorType& rVector,
+        const NodalVectorType& rNormal
+        )
+    {
+        return rVector - inner_prod(rVector, rNormal) * rNormal;
+    }
+
+    /// The variation of the projection of a vector on the tangent plane
+    static NodalVectorType ProjectVariation(
+        const NodalVectorType& rVector,
+        const NodalVectorType& rDeltaVector,
+        const NodalVectorType& rNormal,
+        const NodalVectorType& rDeltaNormal
+        )
+    {
+        return rDeltaVector - (inner_prod(rDeltaVector, rNormal) + inner_prod(rVector, rDeltaNormal)) * rNormal - inner_prod(rVector, rNormal) * rDeltaNormal;
+    }
 
     /**
      * @brief Computes the terms of the functional of a node: rTraction . (D w1 - M w2) + rConstraint . w_lambda
@@ -281,6 +370,9 @@ private:
         if (!rData.IsActive[Node]) {
             noalias(rTraction) = ZeroVector(TDim);
             noalias(rConstraint) = - k * k / epsilon * rState.Multiplier;
+            if constexpr (IsFrictional) { // The tangential part has a different penalty
+                noalias(rConstraint) -= k * k / epsilon * (1.0 / rData.TangentFactor - 1.0) * Project(rState.Multiplier, r_normal);
+            }
             return;
         }
 
@@ -290,7 +382,18 @@ private:
             rConstraint[0] = k * rState.Gap;
         } else if constexpr (TFormulation == FrictionalCase::FRICTIONLESS_COMPONENTS) {
             noalias(rTraction) += k * rState.Multiplier;
-            noalias(rConstraint) = k * rState.Gap * r_normal - k * k / epsilon * (rState.Multiplier - inner_prod(rState.Multiplier, r_normal) * r_normal);
+            noalias(rConstraint) = k * rState.Gap * r_normal - k * k / epsilon * Project(rState.Multiplier, r_normal);
+        } else if constexpr (IsFrictional) {
+            noalias(rTraction) += k * rState.Multiplier;
+            noalias(rConstraint) = k * rState.Gap * r_normal;
+            if (rData.IsSlip[Node]) {
+                const double pressure = k * inner_prod(rState.Multiplier, r_normal) + epsilon * rState.Gap;
+                noalias(rConstraint) -= k / epsilon * Project(k * rState.Multiplier + rData.FrictionCoefficient[Node] * pressure * row(rData.Tangents, Node), r_normal);
+            } else {
+                const NodalVectorType slip = Project(rState.Slip, r_normal);
+                noalias(rTraction) += rData.TangentFactor * epsilon * slip;
+                noalias(rConstraint) += k * slip;
+            }
         }
         rTraction *= rData.DynamicFactor[Node];
     }
@@ -315,6 +418,9 @@ private:
         if (!rData.IsActive[Node]) {
             noalias(rDeltaTraction) = ZeroVector(TDim);
             noalias(rDeltaConstraint) = - k * k / epsilon * rVariation.Multiplier;
+            if constexpr (IsFrictional) {
+                noalias(rDeltaConstraint) -= k * k / epsilon * (1.0 / rData.TangentFactor - 1.0) * ProjectVariation(rState.Multiplier, rVariation.Multiplier, r_normal, r_delta_normal);
+            }
             return;
         }
 
@@ -325,10 +431,21 @@ private:
             rDeltaConstraint[0] = k * delta_gap;
         } else if constexpr (TFormulation == FrictionalCase::FRICTIONLESS_COMPONENTS) {
             noalias(rDeltaTraction) += k * rVariation.Multiplier;
-            const double normal_multiplier = inner_prod(rState.Multiplier, r_normal);
-            const double delta_normal_multiplier = inner_prod(rVariation.Multiplier, r_normal) + inner_prod(rState.Multiplier, r_delta_normal);
             noalias(rDeltaConstraint) = k * (delta_gap * r_normal + rState.Gap * r_delta_normal)
-                - k * k / epsilon * (rVariation.Multiplier - delta_normal_multiplier * r_normal - normal_multiplier * r_delta_normal);
+                - k * k / epsilon * ProjectVariation(rState.Multiplier, rVariation.Multiplier, r_normal, r_delta_normal);
+        } else if constexpr (IsFrictional) {
+            noalias(rDeltaTraction) += k * rVariation.Multiplier;
+            noalias(rDeltaConstraint) = k * (delta_gap * r_normal + rState.Gap * r_delta_normal);
+            if (rData.IsSlip[Node]) {
+                const NodalVectorType tangent = rData.FrictionCoefficient[Node] * row(rData.Tangents, Node);
+                const double pressure = k * inner_prod(rState.Multiplier, r_normal) + epsilon * rState.Gap;
+                const double delta_pressure = k * (inner_prod(rVariation.Multiplier, r_normal) + inner_prod(rState.Multiplier, r_delta_normal)) + epsilon * delta_gap;
+                noalias(rDeltaConstraint) -= k / epsilon * ProjectVariation(k * rState.Multiplier + pressure * tangent, k * rVariation.Multiplier + delta_pressure * tangent, r_normal, r_delta_normal);
+            } else {
+                const NodalVectorType delta_slip = ProjectVariation(rState.Slip, rVariation.Slip, r_normal, r_delta_normal);
+                noalias(rDeltaTraction) += rData.TangentFactor * epsilon * delta_slip;
+                noalias(rDeltaConstraint) += k * delta_slip;
+            }
         }
         rDeltaTraction *= rData.DynamicFactor[Node];
     }

@@ -11,7 +11,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
     def setUp(self):
         KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)
 
-    def _create_analysis(self, dimension, formulation, normal_variation = "nodal_elemental_derivatives", solver_parameters = "{}"):
+    def _create_analysis(self, dimension, formulation, normal_variation = "nodal_elemental_derivatives", solver_parameters = "{}", friction_coefficient = 0.0):
         self.model = KM.Model()
         process_parameters = KM.Parameters("""{
             "model_part_name"             : "Structure",
@@ -20,9 +20,12 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             "consider_quadratic_geometry" : true
         }""")
         process_parameters.AddEmptyValue("normal_variation").SetString(normal_variation)
-        process_parameters.AddEmptyValue("contact_type").SetString("FrictionlessComponents" if formulation == "Components" else "Frictionless")
+        process_parameters.AddEmptyValue("contact_type").SetString({"Components" : "FrictionlessComponents", "Frictional" : "Frictional"}.get(formulation, "Frictionless"))
         process = "penalty_contact_process" if formulation == "Penalty" else "alm_contact_process"
-        mortar_type = {"ALM" : "ALMContactFrictionless", "Components" : "ALMContactFrictionlessComponents", "Penalty" : "PenaltyContactFrictionless"}[formulation]
+        mortar_type = {"ALM" : "ALMContactFrictionless", "Components" : "ALMContactFrictionlessComponents", "Penalty" : "PenaltyContactFrictionless", "Frictional" : "ALMContactFrictional"}[formulation]
+        if formulation == "Frictional":
+            process_parameters.AddValue("friction_coefficients", KM.Parameters("""{"0" : 0.0}"""))
+            process_parameters["friction_coefficients"]["0"].SetDouble(friction_coefficient)
         if formulation == "Penalty":
             process_parameters.AddValue("advanced_ALM_parameters", KM.Parameters("""{"manual_ALM" : true, "penalty" : 1.0e10}"""))
         analysis = test_utilities.create_analysis(self.model, dimension, mortar_type, process, process_parameters, solver_parameters)
@@ -103,6 +106,69 @@ class TestQuadraticContact(KratosUnittest.TestCase):
                 for i in range(dimension):
                     self.assertAlmostEqual(abs(traction[i]), abs(pressure) if i == dimension - 1 else 0.0, delta = 1.0e-8)
 
+    def _friction_test(self, slave_element, master_element, slave_divisions, master_divisions, friction_coefficient, slip):
+        """ A block is compressed over a bigger one and then moved parallel to the interface in several steps, in a direction not aligned with the mesh
+
+        Keyword arguments:
+        slip -- If the friction is exceeded. Otherwise the block must stick
+        """
+        dimension = len(slave_divisions)
+        direction = [1.0, 0.0, 0.0] if dimension == 2 else [math.cos(0.6), math.sin(0.6), 0.0]
+        analysis = self._create_analysis(dimension, "Frictional", friction_coefficient = friction_coefficient)
+        self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: xi[:-1] + [xi[-1]], lambda xi: [2.0*v - 0.5 for v in xi[:-1]] + [xi[-1] - 1.0])
+        self._impose_displacement(lambda node: [0.0, 0.0, 0.0])
+
+        analysis.Initialize()
+        solver = analysis._GetSolver()
+        scale_factor = self.main_model_part.ProcessInfo[KM.SCALE_FACTOR]
+        solutions = []
+        for step in range(5):
+            analysis.time = solver.AdvanceInTime(analysis.time)
+            # When it sticks the last steps have the same load, and the block must not move
+            movement = 0.02*step if slip else 1.0e-4*min(step, 2)
+            for node in self.slave_exterior:
+                displacement = [movement*d for d in direction]
+                displacement[dimension - 1] = -1.0e-3
+                node.SetSolutionStepValue(KM.DISPLACEMENT, displacement)
+            analysis.InitializeSolutionStep()
+            solver.Predict()
+            self.assertTrue(solver.SolveSolutionStep())
+            analysis.FinalizeSolutionStep()
+            solutions.append([v for node in self.main_model_part.Nodes for v in node.GetSolutionStepValue(KM.DISPLACEMENT)])
+
+            # The law of Coulomb on each node
+            for node in self.slave_interface:
+                if node.IsNot(KM.ACTIVE):
+                    continue
+                multiplier = node.GetSolutionStepValue(KM.VECTOR_LAGRANGE_MULTIPLIER)
+                pressure = abs(scale_factor*multiplier[dimension - 1])
+                friction = [scale_factor*multiplier[i] for i in range(dimension - 1)]
+                norm_friction = math.sqrt(sum(v*v for v in friction))
+                self.assertLess(norm_friction, friction_coefficient*pressure*(1.0 + 1.0e-6))
+                if step < 2:
+                    continue
+                self.assertEqual(node.Is(KM.SLIP), slip)
+                weighted_slip = node.GetSolutionStepValue(CSMA.WEIGHTED_SLIP)
+                if slip:
+                    self.assertAlmostEqual(norm_friction, friction_coefficient*pressure, delta = 1.0e-6*pressure)
+                    # The friction is opposed to the movement of the slave
+                    norm_slip = math.sqrt(sum(v*v for v in weighted_slip))
+                    self.assertAlmostEqual(sum(a*b for a, b in zip(friction, weighted_slip))/(norm_friction*norm_slip), 1.0, delta = 1.0e-6)
+                    self.assertAlmostEqual(abs(sum(a*b for a, b in zip(friction, direction)))/norm_friction, 1.0, delta = 1.0e-2)
+                else:
+                    self.assertLess(max(abs(v) for v in weighted_slip), 1.0e-12)
+
+        # Global equilibrium
+        reactions = [[sum(node.GetSolutionStepValue(KM.REACTION)[i] for node in nodes) for i in range(3)] for nodes in (self.slave_exterior, self.master_exterior)]
+        for a, b in zip(*reactions):
+            self.assertAlmostEqual(a, -b, delta = 1.0e-9)
+        if slip:
+            total_friction = [reactions[0][i] for i in range(dimension - 1)]
+            self.assertAlmostEqual(math.sqrt(sum(v*v for v in total_friction)), friction_coefficient*abs(reactions[0][dimension - 1]), delta = 1.0e-4*abs(reactions[0][dimension - 1]))
+            self.assertGreater(sum(a*b for a, b in zip(total_friction, direction)), 0.0)
+        else:
+            self.assertLess(max(abs(a - b) for a, b in zip(solutions[-1], solutions[2])), 1.0e-12)
+
     def _newton_test(self, slave_element, master_element, slave_divisions, master_divisions, formulation):
         """ Two curved surfaces in contact with large displacements. The iterations must converge quadratically once the active set is fixed """
         dimension = len(slave_divisions)
@@ -111,7 +177,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             slave_height = 0.25*x[0]**2 + (0.15*x[1]**2 + 0.1*x[0]*x[1] if dimension == 3 else 0.0)
             master_height = -0.1*x[0]**2 + 0.05*x[0] - (0.05*x[1]**2 if dimension == 3 else 0.0)
             return x + [slave_height + xi[-1]*(1.0 - slave_height) if is_slave else -1.0 + xi[-1]*(1.0 + master_height)]
-        analysis = self._create_analysis(dimension, formulation, solver_parameters = """{"max_iteration" : 1}""")
+        analysis = self._create_analysis(dimension, formulation, solver_parameters = """{"max_iteration" : 1}""", friction_coefficient = 0.1)
         self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: mapping(xi, True), lambda xi: mapping(xi, False),
             element_name = "TotalLagrangianElement", straight_sides = False)
         def displacement(node):
@@ -130,9 +196,9 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         for _ in range(12):
             solver.SolveSolutionStep()
             solutions.append([v for node in self.main_model_part.Nodes for v in node.GetSolutionStepValue(KM.DISPLACEMENT)])
-            active_sets.append([node.Is(KM.ACTIVE) for node in self.slave_interface])
-        self.assertTrue(any(active_sets[-1]))
-        self.assertFalse(all(active_sets[-1]))
+            active_sets.append([(node.Is(KM.ACTIVE), node.Is(KM.SLIP)) for node in self.slave_interface])
+        self.assertTrue(any(active for active, _ in active_sets[-1]))
+        self.assertFalse(all(active for active, _ in active_sets[-1]))
 
         # The last iterations before the round off, with the final active set
         errors = [math.sqrt(sum((a - b)**2 for a, b in zip(solution, solutions[-1]))) for solution in solutions]
@@ -149,6 +215,9 @@ class TestQuadraticContact(KratosUnittest.TestCase):
 
     def test_newton_components_line3(self):
         self._newton_test("2D6N", "2D6N", (5,2), (4,2), "Components")
+
+    def test_newton_frictional_line3(self):
+        self._newton_test("2D8N", "2D8N", (5,2), (4,2), "Frictional")
 
     def test_newton_alm_tri6(self):
         self._newton_test("3D10N", "3D10N", (3,3,1), (2,2,1), "ALM")
@@ -236,6 +305,54 @@ class TestQuadraticContact(KratosUnittest.TestCase):
 
     def test_patch_penalty_quad9_quad9(self):
         self._patch_test("3D27N", "3D27N", (2,2,1), (3,2,1), "Penalty")
+
+    def test_stick_line3_line3(self):
+        self._friction_test("2D8N", "2D9N", (4,2), (6,2), 10.0, False)
+
+    def test_stick_line3_line2(self):
+        self._friction_test("2D6N", "2D3N", (4,2), (6,2), 10.0, False)
+
+    def test_stick_tri6_tri6(self):
+        self._friction_test("3D10N", "3D10N", (2,2,1), (3,3,1), 10.0, False)
+
+    def test_stick_tri6_tri3(self):
+        self._friction_test("3D10N", "3D4N", (2,2,1), (3,3,1), 10.0, False)
+
+    def test_stick_quad8_quad8(self):
+        self._friction_test("3D20N", "3D20N", (2,2,1), (3,3,1), 10.0, False)
+
+    def test_stick_quad8_quad4(self):
+        self._friction_test("3D20N", "3D8N", (2,2,1), (3,3,1), 10.0, False)
+
+    def test_stick_quad9_quad9(self):
+        self._friction_test("3D27N", "3D27N", (2,2,1), (3,3,1), 10.0, False)
+
+    def test_stick_quad9_quad4(self):
+        self._friction_test("3D27N", "3D8N", (2,2,1), (3,3,1), 10.0, False)
+
+    def test_slip_line3_line3(self):
+        self._friction_test("2D8N", "2D9N", (4,2), (6,2), 0.1, True)
+
+    def test_slip_line3_line2(self):
+        self._friction_test("2D6N", "2D3N", (4,2), (6,2), 0.1, True)
+
+    def test_slip_tri6_tri6(self):
+        self._friction_test("3D10N", "3D10N", (2,2,1), (3,3,1), 0.1, True)
+
+    def test_slip_tri6_tri3(self):
+        self._friction_test("3D10N", "3D4N", (2,2,1), (3,3,1), 0.1, True)
+
+    def test_slip_quad8_quad8(self):
+        self._friction_test("3D20N", "3D20N", (2,2,1), (3,3,1), 0.1, True)
+
+    def test_slip_quad8_quad4(self):
+        self._friction_test("3D20N", "3D8N", (2,2,1), (3,3,1), 0.1, True)
+
+    def test_slip_quad9_quad9(self):
+        self._friction_test("3D27N", "3D27N", (2,2,1), (3,3,1), 0.1, True)
+
+    def test_slip_quad9_quad4(self):
+        self._friction_test("3D27N", "3D8N", (2,2,1), (3,3,1), 0.1, True)
 
 if __name__ == "__main__":
     KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)

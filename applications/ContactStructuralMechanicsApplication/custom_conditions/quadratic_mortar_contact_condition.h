@@ -13,12 +13,15 @@
 #pragma once
 
 // System includes
+#include <type_traits>
+#include <variant>
 
 // External includes
 
 // Project includes
 #include "custom_conditions/paired_condition.h"
 #include "custom_utilities/mortar_contact_kernels.h"
+#include "includes/mortar_classes.h"
 #include "utilities/mortar_line_integration_utility.h"
 #include "utilities/mortar_surface_integration_utility.h"
 
@@ -31,7 +34,7 @@ namespace Kratos
 /**
  * @class QuadraticMortarContactCondition
  * @ingroup ContactStructuralMechanicsApplication
- * @brief Frictionless mortar contact between a quadratic slave geometry and a master geometry
+ * @brief Mortar contact between a quadratic slave geometry and a master geometry
  * @details The formulations are the same as in the conditions for the linear geometries, see MortarContactKernels. The integration,
  * with consistent linearization, is done by MortarLineIntegrationUtility and MortarSurfaceIntegrationUtility, always with order 5.
  *
@@ -43,10 +46,13 @@ namespace Kratos
  * If CONSIDER_NORMAL_VARIATION is ELEMENTAL_DERIVATIVES or NODAL_ELEMENTAL_DERIVATIVES the derivatives of the nodal normals are considered. They are averaged
  * between the facets of each node, so they depend on the displacements of all of them. If the nodes have NEIGHBOUR_CONDITIONS
  * these DoF are added to the condition, after its own DoF. Otherwise only the derivative of the own facet is considered
+ *
+ * With friction the slip is computed with the mortar operators of the previous step, or with the increment of the positions if the
+ * variation of the operators is below OPERATOR_THRESHOLD. The direction of the slip, TANGENT_XI, is constant in the linearization
  * @tparam TDim The dimension of work
  * @tparam TNumNodes The number of nodes of the slave
  * @tparam TNumNodesMaster The number of nodes of the master
- * @tparam TFormulation The formulation: FRICTIONLESS, FRICTIONLESS_COMPONENTS or FRICTIONLESS_PENALTY
+ * @tparam TFormulation The formulation: FRICTIONLESS, FRICTIONLESS_COMPONENTS, FRICTIONLESS_PENALTY or FRICTIONAL
  */
 template<std::size_t TDim, std::size_t TNumNodes, std::size_t TNumNodesMaster, FrictionalCase TFormulation>
 class KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) QuadraticMortarContactCondition
@@ -63,6 +69,9 @@ public:
     using IndexType = std::size_t;
 
     using KernelsType = MortarContactKernels<TDim, TNumNodes, TNumNodesMaster, TFormulation>;
+
+    /// The mortar operators of the previous step, only with friction
+    using PreviousOperatorsType = std::conditional_t<KernelsType::IsFrictional, MortarOperator<TNumNodes, TNumNodesMaster>, std::monostate>;
 
     /// The integration utility
     using IntegrationUtility = typename std::conditional<TDim == 2, MortarLineIntegrationUtility<TNumNodes, TNumNodesMaster>, MortarSurfaceIntegrationUtility<TNumNodes, TNumNodesMaster>>::type;
@@ -125,9 +134,19 @@ public:
         ) const override;
 
     /**
-     * @brief Resets the flag ISOLATED
+     * @brief Resets the flag ISOLATED and the operators of the previous step
      */
     void Initialize(const ProcessInfo& rCurrentProcessInfo) override;
+
+    /**
+     * @brief With friction computes the operators of the previous step, as the nodes have not been moved yet
+     */
+    void InitializeSolutionStep(const ProcessInfo& rCurrentProcessInfo) override;
+
+    /**
+     * @brief The operators of the previous step must be computed again
+     */
+    void FinalizeSolutionStep(const ProcessInfo& rCurrentProcessInfo) override;
 
     void CalculateLocalSystem(
         MatrixType& rLeftHandSideMatrix,
@@ -162,7 +181,7 @@ public:
         ) override;
 
     /**
-     * @brief Adds the contribution of the pair to the WEIGHTED_GAP of the slave nodes, and updates the flag ISOLATED
+     * @brief Adds the contribution of the pair to the WEIGHTED_GAP, and WEIGHTED_SLIP, of the slave nodes, and updates the flag ISOLATED
      */
     void AddExplicitContribution(const ProcessInfo& rCurrentProcessInfo) override;
 
@@ -212,6 +231,14 @@ public:
     ///@}
 
 private:
+    ///@name Member Variables
+    ///@{
+
+    PreviousOperatorsType mPreviousOperators;   /// The mortar operators of the previous step, only with friction
+
+    bool mPreviousOperatorsInitialized = false; /// If the operators of the previous step have been computed in this step
+
+    ///@}
     ///@name Private Operations
     ///@{
 
@@ -226,6 +253,15 @@ private:
         const DeltaNormalsType& rDeltaNormals,
         const bool ComputeDerivatives,
         OperatorData& rOperators
+        ) const;
+
+    /**
+     * @brief Sets the values of the previous step, needed by the slip
+     */
+    void SetPreviousState(
+        typename KernelsType::NodalData& rData,
+        const OperatorData& rOperators,
+        const ProcessInfo& rCurrentProcessInfo
         ) const;
 
     /**
@@ -274,11 +310,19 @@ private:
     void save(Serializer& rSerializer) const override
     {
         KRATOS_SERIALIZE_SAVE_BASE_CLASS( rSerializer, PairedCondition );
+        if constexpr (KernelsType::IsFrictional) {
+            rSerializer.save("PreviousOperators", mPreviousOperators);
+            rSerializer.save("PreviousOperatorsInitialized", mPreviousOperatorsInitialized);
+        }
     }
 
     void load(Serializer& rSerializer) override
     {
         KRATOS_SERIALIZE_LOAD_BASE_CLASS( rSerializer, PairedCondition );
+        if constexpr (KernelsType::IsFrictional) {
+            rSerializer.load("PreviousOperators", mPreviousOperators);
+            rSerializer.load("PreviousOperatorsInitialized", mPreviousOperatorsInitialized);
+        }
     }
 
     ///@}

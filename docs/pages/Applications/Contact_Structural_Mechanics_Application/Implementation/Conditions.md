@@ -300,14 +300,15 @@ There is no axisymmetric `FrictionlessComponents` condition, no axisymmetric 3D 
 
 ### Quadratic geometries
 
-The pairs `2D3N`, `2D3N2N`, `3D6N`, `3D6N3N`, `3D8N`, `3D8N4N`, `3D9N` and `3D9N4N` (first the slave) are registered for `MeshTyingMortarCondition`, `ALMFrictionlessMortarContactCondition`, `ALMFrictionlessComponentsMortarContactCondition` and `PenaltyFrictionlessMortarContactCondition`. The search creates them only if the process has `consider_quadratic_geometry`; otherwise the quadratic faces are coerced to linear ones, as before.
+The pairs `2D3N`, `2D3N2N`, `3D6N`, `3D6N3N`, `3D8N`, `3D8N4N`, `3D9N` and `3D9N4N` (first the slave) are registered for `MeshTyingMortarCondition`, `ALMFrictionlessMortarContactCondition`, `ALMFrictionlessComponentsMortarContactCondition`, `ALMFrictionalMortarContactCondition` and `PenaltyFrictionlessMortarContactCondition`. The search creates them only if the process has `consider_quadratic_geometry`; otherwise the quadratic faces are coerced to linear ones, as before.
 
-The three contact names are `QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulation>` (`quadratic_mortar_contact_condition.h`), which does not derive from `MortarContactCondition`:
+The four contact names are `QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulation>` (`quadratic_mortar_contact_condition.h`), which does not derive from `MortarContactCondition`:
 
 - **Local systems.** The functionals are the same, evaluated with the loops of `MortarContactKernels` instead of generated code. `test_quadratic_mortar_contact_condition.cpp` compares both on the linear pairs.
 - **Operators.** `MortarLineIntegrationUtility` and `MortarSurfaceIntegrationUtility` (core) integrate $$\mathbf{D}$$, $$\mathbf{M}$$ and their derivatives on the curved faces, with order 5.
 - **Dual shape functions.** The integral of the shape functions of the corners is not positive with six and eight nodes. `MortarDualBasisUtility` applies the basis transformation of Popp (2012, eqs. 3.70-3.76), with $$\alpha = 1/5$$ for mesh tying and $$\alpha = 3/8$$ for contact (`3D6N`, `3D8N`), and $$\alpha = 1/4$$ for contact with `2D3N`. $$\mathbf{D}$$ is then not diagonal: the multipliers of the mid nodes are coupled with the displacements of the adjacent corners.
 - **Normals.** There are no `NV` names. With `elemental_derivatives` or `nodal_elemental_derivatives` the tangent includes the derivatives of the averaged nodal normals, and the displacements of the neighbour faces are added to the DoFs of the condition.
+- **Friction.** The direction of the slip is constant in the linearization, as in the generated conditions.
 
 ## MeshTyingMortarCondition
 

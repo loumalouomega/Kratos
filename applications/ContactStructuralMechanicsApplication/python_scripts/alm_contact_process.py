@@ -148,8 +148,8 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
 
         # The formulations available for quadratic geometries
         if self.contact_settings["consider_quadratic_geometry"].GetBool():
-            if self.contact_settings["contact_type"].GetString() not in ("Frictionless", "FrictionlessComponents") or self.contact_settings["alternative_formulations"]["axisymmetric"].GetBool():
-                raise Exception("\"consider_quadratic_geometry\" is only available for the \"Frictionless\" and \"FrictionlessComponents\" contact types, without axisymmetry")
+            if self.contact_settings["alternative_formulations"]["axisymmetric"].GetBool():
+                raise Exception("\"consider_quadratic_geometry\" is not available for the axisymmetric formulations")
 
         # Getting the normal variation flag
         self.normal_variation = super()._get_enum_flag(self.contact_settings, "normal_variation", self.__normal_computation)
@@ -327,7 +327,7 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
 
         # The conditions for quadratic geometries always have the same name, with or without the derivatives of the normal
         if self.settings["consider_quadratic_geometry"].GetBool():
-            return "ALM" + self.contact_settings["contact_type"].GetString() + "MortarContact"
+            return "ALM" + ("Frictional" if self.is_frictional else self.contact_settings["contact_type"].GetString()) + "MortarContact"
 
         # We define the condition name to be used
         if self.contact_settings["contact_type"].GetString() == "Frictionless":
