@@ -153,9 +153,6 @@ public:
     /// The zero tolerance considerered
     static constexpr double ZeroTolerance = std::numeric_limits<double>::epsilon();
 
-    /// The relative tolerance for the terms neglected in the inverse of D when it couples different nodes
-    static constexpr double ChainTolerance = 1.0e-12;
-
     ///@}
     ///@name Life Cycle
     ///@{
@@ -2552,7 +2549,7 @@ private:
             }
             return chain;
         });
-        if (maximum_chain > ChainTolerance) return false;
+        if (maximum_chain > mDualLMOffNodeTolerance) return false; // The dual shape functions of small overlaps have round-off errors
 
         // Assemble the inverse
         std::vector<IndexType> ptr(size_A + 1, 0);
