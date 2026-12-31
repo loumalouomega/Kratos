@@ -88,7 +88,9 @@ def create_analysis(model, dimension, mortar_type, process_name, process_paramet
             "analysis_type"                   : "non_linear",
             "model_import_settings"           : {"input_type" : "use_input_model_part"},
             "material_import_settings"        : {"materials_filename" : ""},
-            "contact_settings"                : {"mortar_type" : "", "contact_residual_relative_tolerance" : 1.0e-20, "contact_residual_absolute_tolerance" : 1.0e-20},
+            "contact_settings"                : {"mortar_type" : "", "contact_residual_relative_tolerance" : 1.0e-20, "contact_residual_absolute_tolerance" : 1.0e-20,
+                "frictional_stick_contact_residual_relative_tolerance" : 1.0e-20, "frictional_stick_contact_residual_absolute_tolerance" : 1.0e-20,
+                "frictional_slip_contact_residual_relative_tolerance"  : 1.0e-20, "frictional_slip_contact_residual_absolute_tolerance"  : 1.0e-20},
             "time_stepping"                   : {"time_step" : 1.0},
             "convergence_criterion"           : "contact_residual_criterion",
             "displacement_relative_tolerance" : 1.0e-12,
@@ -101,7 +103,9 @@ def create_analysis(model, dimension, mortar_type, process_name, process_paramet
     }""")
     parameters["solver_settings"]["domain_size"].SetInt(dimension)
     parameters["solver_settings"]["contact_settings"]["mortar_type"].SetString(mortar_type)
-    parameters["solver_settings"].RecursivelyAddMissingParameters(KM.Parameters(solver_parameters))
+    solver_settings = KM.Parameters(solver_parameters) # These have priority
+    solver_settings.RecursivelyAddMissingParameters(parameters["solver_settings"])
+    parameters["solver_settings"] = solver_settings
     parameters["processes"]["contact_process_list"].Append(process)
     return StructuralMechanicsAnalysis(model, parameters)
 
