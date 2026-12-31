@@ -1,0 +1,128 @@
+{
+    "properties" : [
+    {
+        "model_part_name" : "Structure.Parts_Surface_T3_thin",
+        "properties_id"   : 1,
+        "Material"        : {
+            "constitutive_law" : {
+                "name" : "LinearElasticOrthotropic2DLaw"
+            },
+            "Variables"        : {
+                "SHELL_ORTHOTROPIC_LAYERS" : [
+                    [6.35, 0.0,  7850.0, 3300.0, 1100.0, 0.25, 660.0, 660.0, 660.0],
+                    [6.35, 90.0, 7850.0, 3300.0, 1100.0, 0.25, 660.0, 660.0, 660.0]
+                ]
+            },
+            "Tables"           : {}
+        }
+    },
+    {
+        "model_part_name" : "Structure.Parts_Surface_Q4_thin",
+        "properties_id"   : 2,
+        "Material"        : {
+            "constitutive_law" : {
+                "name" : "LinearElasticOrthotropic2DLaw"
+            },
+            "Variables"        : {
+                "SHELL_ORTHOTROPIC_LAYERS" : [
+                    [6.35, 0.0,  7850.0, 3300.0, 1100.0, 0.25, 660.0, 660.0, 660.0],
+                    [6.35, 90.0, 7850.0, 3300.0, 1100.0, 0.25, 660.0, 660.0, 660.0]
+                ]
+            },
+            "Tables"           : {}
+        }
+    },
+    {
+        "model_part_name" : "Structure.Parts_Surface_T3_thick",
+        "properties_id"   : 3,
+        "Material"        : {
+            "constitutive_law" : {
+                "name" : "LinearElasticOrthotropic2DLaw"
+            },
+            "Variables"        : {
+                "SHELL_ORTHOTROPIC_LAYERS" : [
+                    [6.35, 0.0,  7850.0, 3300.0, 1100.0, 0.25, 660.0, 660.0, 660.0],
+                    [6.35, 90.0, 7850.0, 3300.0, 1100.0, 0.25, 660.0, 660.0, 660.0]
+                ]
+            },
+            "Tables"           : {}
+        }
+    },
+    {
+        "model_part_name" : "Structure.Parts_Surface_Q4_thick",
+        "properties_id"   : 4,
+        "Material"        : {
+            "constitutive_law" : {
+                "name" : "ThicknessIntegratedCompositeConstitutiveLaw",
+                "z_layer_coordinate_vector" : [-3.175, 3.175],
+                "Euler_angle_layer_vector"  : [90.0, 0.0],
+                "thickness_layer_vector"    : [6.35, 6.35]
+            },
+            "Variables"        : {
+                "THICKNESS"     : 12.7,
+                "DENSITY"       : 7850.0
+            }
+        },
+        "sub_properties" : [
+            {
+                "properties_id"   : 11,
+                "Material"        : {
+                    "constitutive_law" : {
+                        "name" : "GenericAnisotropicPlaneStress2DLaw"
+                    },
+                    "Variables"        : {
+                        "ORTHOTROPIC_ELASTIC_CONSTANTS" : [3300.0, 1100.0, 1100.0, 0.25, 0.25, 0.25],
+                        "SHEAR_MODULUS_XY" : 660.0,
+                        "SHEAR_MODULUS_YZ" : 660.0,
+                        "SHEAR_MODULUS_XZ" : 660.0,
+                        "EULER_ANGLES"     : [0.0, 0.0, 0.0],
+                        "ISOTROPIC_ANISOTROPIC_YIELD_RATIO" : [1, 1, 1, 1, 1, 1]
+                    }
+                },
+                "sub_properties" : [{
+                    "properties_id"   : 111,
+                    "Material"        : {
+                        "constitutive_law" : {
+                            "name" : "LinearElasticPlaneStress2DLaw"
+                        },
+                        "Variables"        : {
+                            "DENSITY"         : 7850.0,
+                            "YOUNG_MODULUS"   : 1100.0,
+                            "POISSON_RATIO"   : 0.25
+                        }
+                    }
+                }]
+            },
+            {
+                "properties_id"   : 12,
+                "Material"        : {
+                    "constitutive_law" : {
+                        "name" : "GenericAnisotropicPlaneStress2DLaw"
+                    },
+                    "Variables"        : {
+                        "ORTHOTROPIC_ELASTIC_CONSTANTS" : [3300.0, 1100.0, 1100.0, 0.25, 0.25, 0.25],
+                        "SHEAR_MODULUS_XY" : 660.0,
+                        "SHEAR_MODULUS_YZ" : 660.0,
+                        "SHEAR_MODULUS_XZ" : 660.0,
+                        "EULER_ANGLES"     : [0.0, 0.0, 0.0],
+                        "ISOTROPIC_ANISOTROPIC_YIELD_RATIO" : [1, 1, 1, 1, 1, 1]
+                    }
+                },
+                "sub_properties" : [{
+                    "properties_id"   : 121,
+                    "Material"        : {
+                        "constitutive_law" : {
+                            "name" : "LinearElasticPlaneStress2DLaw"
+                        },
+                        "Variables"        : {
+                            "DENSITY"         : 7850.0,
+                            "YOUNG_MODULUS"   : 1100.0,
+                            "POISSON_RATIO"   : 0.25
+                        }
+                    }
+                }]
+            }
+        ]
+    }
+    ]
+}
