@@ -174,7 +174,7 @@ KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawIntegrateStressDamageLinear, KratosCons
     RankineCL.CalculateMaterialResponseCauchy(cl_parameters);
     TestR = cl_parameters.GetStressVector();
 
-    material_properties.SetValue(FRACTURE_ENERGY, 1.0e5);
+    material_properties.SetValue(FRACTURE_ENERGY, 1.0e5 / 210e9);
     cl_parameters.SetMaterialProperties(material_properties);
     SimoJuCL.CalculateMaterialResponseCauchy(cl_parameters);
     TestSJ = cl_parameters.GetStressVector();
@@ -283,7 +283,7 @@ KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawIntegrateStressDamageExponential, Krato
     RankineCL.CalculateMaterialResponseCauchy(cl_parameters);
     TestR = cl_parameters.GetStressVector();
 
-    material_properties.SetValue(FRACTURE_ENERGY, 1.0e15);
+    material_properties.SetValue(FRACTURE_ENERGY, 1.0e15 / 210e9);
     cl_parameters.SetMaterialProperties(material_properties);
     SimoJuCL.CalculateMaterialResponseCauchy(cl_parameters);
     TestSJ = cl_parameters.GetStressVector();

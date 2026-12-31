@@ -227,6 +227,7 @@ KRATOS_TEST_CASE_IN_SUITE(YieldSurfacesIDamageParameterLinear, KratosConstitutiv
     DP::CalculateDamageParameter(aux_param, TestDP, characteristic_length);
     R::CalculateDamageParameter(aux_param, TestR, characteristic_length);
     T::CalculateDamageParameter(aux_param, TestT, characteristic_length);
+    material_properties.SetValue(FRACTURE_ENERGY, 1.0e3 / 210e9);
     SJ::CalculateDamageParameter(aux_param, TestSJ, characteristic_length);
 
     // Check the results!

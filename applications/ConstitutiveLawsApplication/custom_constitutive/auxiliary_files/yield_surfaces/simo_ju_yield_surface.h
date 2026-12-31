@@ -129,10 +129,14 @@ class SimoJuYieldSurface
         const double n = std::abs(yield_compression / yield_tension);
 
         double SumA = 0.0, SumB = 0.0, SumC = 0.0, ere0, ere1;
-        for (std::size_t cont = 0; cont < 2; ++cont) {
+        for (std::size_t cont = 0; cont < Dimension; ++cont) {
             SumA += std::abs(principal_stress_vector[cont]);
             SumB += 0.5 * (principal_stress_vector[cont] + std::abs(principal_stress_vector[cont]));
             SumC += 0.5 * (-principal_stress_vector[cont] + std::abs(principal_stress_vector[cont]));
+        }
+        if (SumA == 0.0) { // Without stress
+            rEquivalentStress = 0.0;
+            return;
         }
         ere0 = SumB / SumA;
         ere1 = SumC / SumA;
@@ -141,7 +145,7 @@ class SimoJuYieldSurface
         for (std::size_t cont = 0; cont < VoigtSize; ++cont) {
             auxf += rStrainVector[cont] * rPredictiveStressVector[cont]; // E:S
         }
-        rEquivalentStress = std::sqrt(auxf);
+        rEquivalentStress = std::sqrt(std::max(auxf, 0.0)); // The round-off error can give a negative energy
         rEquivalentStress *= (ere0 * n + ere1);
     }
 
@@ -176,16 +180,17 @@ class SimoJuYieldSurface
         const Properties& r_material_properties = rValues.GetMaterialProperties();
 
         const double fracture_energy = r_material_properties[FRACTURE_ENERGY];
+        const double young_modulus = r_material_properties[YOUNG_MODULUS];
         const bool has_symmetric_yield_stress = r_material_properties.Has(YIELD_STRESS);
         const double yield_compression = has_symmetric_yield_stress ? r_material_properties[YIELD_STRESS] : r_material_properties[YIELD_STRESS_COMPRESSION];
         const double yield_tension = has_symmetric_yield_stress ? r_material_properties[YIELD_STRESS] : r_material_properties[YIELD_STRESS_TENSION];
         const double n = yield_compression / yield_tension;
 
         if (r_material_properties[SOFTENING_TYPE] == static_cast<int>(SofteningType::Exponential)) {
-            rAParameter = 1.0 / (fracture_energy * n * n / (CharacteristicLength * std::pow(yield_compression, 2)) - 0.5);
+            rAParameter = 1.0 / (fracture_energy * young_modulus * n * n / (CharacteristicLength * std::pow(yield_compression, 2)) - 0.5);
             KRATOS_ERROR_IF(rAParameter < 0.0) << "Fracture energy is too low, increase FRACTURE_ENERGY..." << std::endl;
         } else { // linear
-            rAParameter = -std::pow(yield_compression, 2) / (2.0 * fracture_energy * n * n / CharacteristicLength);
+            rAParameter = -std::pow(yield_compression, 2) / (2.0 * fracture_energy * young_modulus * n * n / CharacteristicLength);
         }
     }
 

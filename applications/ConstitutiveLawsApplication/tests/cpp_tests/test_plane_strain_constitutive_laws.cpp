@@ -132,12 +132,12 @@ public:
     double mUniaxialStress = 0.0;
 };
 
-/// Loading, unloading and loading in other direction, with shear. There is always tension and compression, since the Simo-Ju equivalent stress of the d+/d- laws is not defined without them
+/// Loading, unloading and loading in other direction, with shear
 std::vector<array_1d<double, 3>> CreateStrainPath()
 {
     std::vector<array_1d<double, 3>> path;
     array_1d<double, 3> strain = ZeroVector(3);
-    for (const auto& r_increment : {array_1d<double, 3>{3.0e-4, -1.5e-4, 2.0e-4}, array_1d<double, 3>{-1.0e-4, 0.0, -1.0e-4}, array_1d<double, 3>{-3.0e-4, 3.0e-4, 1.0e-4}}) {
+    for (const auto& r_increment : {array_1d<double, 3>{3.0e-4, -0.5e-4, 2.0e-4}, array_1d<double, 3>{-1.0e-4, 0.0, -1.0e-4}, array_1d<double, 3>{0.5e-4, 3.0e-4, -2.0e-4}}) {
         for (std::size_t step = 0; step < 8; ++step) {
             strain += r_increment;
             path.push_back(strain);
