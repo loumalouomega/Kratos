@@ -1816,15 +1816,16 @@ void SolidShellElementSprism3D6N::CalculateElementalSystem(
         }
     }
 
+    // NOTE: The LHS goes first, as the RHS updates the EAS parameter used by both
+    if ( rLocalSystem.CalculationFlags.Is(SolidShellElementSprism3D6N::COMPUTE_LHS_MATRIX) ) { // Calculation of the matrix is required
+        /* Contribution to the tangent stiffness matrix */
+        this->CalculateAndAddLHS( rLocalSystem, general_variables, cl_values, rIntegratedStress, common_components, this_cartesian_derivatives, EAS, r_alpha_eas );
+    }
+
     /* Calculate the RHS */
     if ( rLocalSystem.CalculationFlags.Is(SolidShellElementSprism3D6N::COMPUTE_RHS_VECTOR) ) { // Calculation of the vector is required
         /* Contribution to external and internal forces */
         this->CalculateAndAddRHS ( rLocalSystem, general_variables, volume_force, rIntegratedStress, common_components, EAS, r_alpha_eas );
-    }
-
-    if ( rLocalSystem.CalculationFlags.Is(SolidShellElementSprism3D6N::COMPUTE_LHS_MATRIX) ) { // Calculation of the matrix is required
-        /* Contribution to the tangent stiffness matrix */
-        this->CalculateAndAddLHS( rLocalSystem, general_variables, cl_values, rIntegratedStress, common_components, this_cartesian_derivatives, EAS, r_alpha_eas );
     }
 
     KRATOS_CATCH("");

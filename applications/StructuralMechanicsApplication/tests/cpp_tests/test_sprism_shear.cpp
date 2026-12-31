@@ -361,6 +361,27 @@ KRATOS_TEST_CASE_IN_SUITE(SprismShear_TangentConsistency, KratosStructuralMechan
     KRATOS_EXPECT_LT(RelativeError(k, k_numerical), 1.0e-5);
 }
 
+// The local system must use the same EAS parameter for the stiffness and for the residual, also when it is not converged
+KRATOS_TEST_CASE_IN_SUITE(SprismShear_LocalSystemUsesOneEASParameter, KratosStructuralMechanicsFastSuite)
+{
+    SprismPatch patch;
+    patch.Deform(GeneralState);
+    auto& r_element = patch.GetElement();
+    const auto& r_process_info = patch.GetModelPart().GetProcessInfo();
+
+    const double alpha = 0.05;
+    Matrix k, k_system;
+    Vector r, r_system;
+    r_element.SetValue(ALPHA_EAS, alpha);
+    r_element.CalculateLeftHandSide(k, r_process_info);
+    r_element.CalculateRightHandSide(r, r_process_info);
+    r_element.SetValue(ALPHA_EAS, alpha);
+    r_element.CalculateLocalSystem(k_system, r_system, r_process_info);
+
+    KRATOS_EXPECT_LT(RelativeError(k_system, k), 1.0e-12);
+    KRATOS_EXPECT_LT(RelativeError(r_system, r), 1.0e-12);
+}
+
 // T3: a rigid rotation does not change the strains and rotates the forces
 KRATOS_TEST_CASE_IN_SUITE(SprismShear_RigidRotation, KratosStructuralMechanicsFastSuite)
 {
