@@ -71,6 +71,10 @@ Hydrostatic equilibrium: the spurious velocity is 0.11% of the free-fall velocit
 - The convection term includes `(T - T_ref)·div(u)`, not `T·div(u)`: it conserves the energy too, without adding heat in
   proportion to the absolute temperature.
 - With the thermal problem a retry reduces all the time step limits, not only the CFL one.
+- The check of the temperature bounds rejects the substep if T exceeds the initial and boundary values by more than 10%
+  (`temperature_bounds.tolerance`). An overshoot caused by a coarse mesh does not depend on the time step, so the retries
+  cannot remove it and the run aborts. It happens in the start of the cube with Ra = 1e6 and n = 16 or 20 (13% and more):
+  refine the mesh or increase the tolerance.
 - The default `max_fourier_number` of the momentum (0.5) is above the limit of these meshes. The tests use 0.2.
 
 ## Regression

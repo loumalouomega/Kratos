@@ -54,3 +54,21 @@ on CPU. Scratch memory comes from `BufferPool`, which raises if a buffer in use 
   Kuhn tetrahedra it is 0.23 and 0.32. The CFD default (0.5) is above them; it is unchanged.
 - From rest and without startup phase, any motion exceeds the velocity check (the reference is 1e-15).
 - `VectorizedFluidDynamicsAnalysisTestOpenMP` runs on CPU but is skipped if CuPy is not installed.
+- The pressure stabilization of `SolveStep2` has the wrong sign in its projection term. Pure CFD runs keep it so that
+  their results do not change; runs with any optional model use the correct one. See `PHASE_3.md`.
+
+## Optional models
+
+All of them are off by default. `VectorizedCFDStage.has_optional_models` is true if any is active, and then:
+
+- the pressure stabilization uses the correct sign and includes the forces in its residual;
+- a rejection reduces all the time step limits, not only the CFL.
+
+| File | Contents | Note |
+|---|---|---|
+| `vectorized_thermal_solver.py` | temperature equation: OSS, crosswind dissipation, FCT | `PHASE_1.md`, `PHASE_2.md` |
+| `vectorized_thermal_stage.py` | standalone thermal stage | `PHASE_1.md` |
+| `vectorized_thermal_coupling.py` | coupling with the CFD stage, solid regions, subcycling | `PHASE_3.md`, `PHASE_4.md` |
+| `vectorized_material_laws.py` | temperature laws, rheology, LES, porous drag | `PHASE_4.md`, `PHASE_5.md` |
+| `vectorized_scalar_transport.py` | batch of passive scalars | `PHASE_5.md` |
+| `vectorized_low_mach_gas.py` | state of the gas and divergence source | `PHASE_6.md` |

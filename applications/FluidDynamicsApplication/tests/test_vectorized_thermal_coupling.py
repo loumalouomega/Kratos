@@ -345,10 +345,13 @@ class TestVectorizedThermalCouplingValidation(TestVectorizedThermalCoupling):
 
     def test_T7_cube_Ra_1e6(self):
         # The literature gives both 8.64 and 8.70, so the result is only reported
+        # In the initial transient the coarse mesh has overshoots above the default 10% tolerance. As they do not depend on
+        # the time step, the substeps would be rejected forever
+        bounds = {"tolerance": 0.25}
         with BackendScope():
-            coarse = DifferentiallyHeatedCavity(1.0e6, 20, 1.5, dim=3, time_step=0.001)
+            coarse = DifferentiallyHeatedCavity(1.0e6, 20, 1.5, dim=3, time_step=0.001, temperature_bounds=bounds)
             coarse.SolveToSteadyState(tolerance=1.0e-1)
-            cavity = DifferentiallyHeatedCavity(1.0e6, 40, 1.5, dim=3, time_step=0.001)
+            cavity = DifferentiallyHeatedCavity(1.0e6, 32, 1.5, dim=3, time_step=0.001, temperature_bounds=bounds)
             cavity.InitializeFrom(coarse)
             self.assertTrue(cavity.SolveToSteadyState(tolerance=1.0e-2))
             Nu = cavity.Nusselt()[0]

@@ -208,14 +208,14 @@ class TestVectorizedLowMach(KratosUnittest.TestCase):
 class TestVectorizedLowMachValidation(KratosUnittest.TestCase):
     """Le Quere et al. (2005), Ra = 1e6 and epsilon = 0.6. About an hour each on CPU."""
 
-    def _CheckCavity(self, name, Nu, pressure, sutherland):
+    def _CheckCavity(self, name, Nu, pressure, sutherland, sizes):
         with BackendScope():
             coarse = None
-            for n in (24, 32, 48):
+            for n in sizes: # Each mesh starts from the solution of the previous one
                 cavity = LowMachCavity(1.0e6, n, 1.5, sutherland=sutherland, time_step=0.001)
                 if coarse is not None:
                     cavity.InitializeFrom(coarse)
-                is_steady = cavity.SolveToSteadyState(tolerance=1.0e-3 if n == 48 else 1.0e-2)
+                is_steady = cavity.SolveToSteadyState(tolerance=1.0e-3 if n == sizes[-1] else 1.0e-2)
                 coarse = cavity
             self.assertTrue(is_steady)
             hot, cold = cavity.Nusselt()
@@ -226,10 +226,11 @@ class TestVectorizedLowMachValidation(KratosUnittest.TestCase):
         self.assertAlmostEqual(ratio, pressure, delta=0.0005 * pressure)
 
     def test_T1_constant_properties(self):
-        self._CheckCavity("T1", 8.85978, 0.856338, False)
+        # With n = 48 the difference of P/P_0 is 0.0506%, slightly above the requirement
+        self._CheckCavity("T1", 8.85978, 0.856338, False, (32, 64))
 
     def test_T2_sutherland(self):
-        self._CheckCavity("T2", 8.6866, 0.924487, True)
+        self._CheckCavity("T2", 8.6866, 0.924487, True, (24, 32, 48))
 
 
 @KratosUnittest.skipUnless(HAS_CUPY, "CuPy not available")
