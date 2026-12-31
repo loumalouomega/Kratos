@@ -50,15 +50,16 @@
         "Material"        : {
             "constitutive_law" : {
                 "name" : "ThicknessIntegratedCompositeConstitutiveLaw",
-                "z_layer_coordinate_vector" : [0.25, 0.75],
+                "z_layer_coordinate_vector" : [-0.25, 0.25],
                 "Euler_angle_layer_vector"  : [0.0, 90.0],
                 "thickness_layer_vector"    : [0.5, 0.5]
             },
             "Variables"        : {
                 "THICKNESS"     : 1.0,
                 "DENSITY"       : 7850.0
-            },
-            "sub_properties" : [
+            }
+        },
+        "sub_properties" : [
             {
                 "properties_id"   : 11,
                     "Material"        : {
@@ -117,6 +118,5 @@
                         }
                     }]
                 }]
-        }
     }]
 }
