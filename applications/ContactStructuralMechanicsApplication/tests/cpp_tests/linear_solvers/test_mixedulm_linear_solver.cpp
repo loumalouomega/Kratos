@@ -271,6 +271,108 @@ KRATOS_TEST_CASE_IN_SUITE(MixedULMLinearSolverSimplestWithInactiveSystem, Kratos
 }
 
 /**
+* Checks that the LM components of an inactive node are solved together when they are coupled.
+* The frictional conditions write the inactive block in the normal/tangent basis, so it is full as soon as the normal is not aligned with the axes
+*/
+KRATOS_TEST_CASE_IN_SUITE(MixedULMLinearSolverCoupledInactiveNode, KratosContactStructuralMechanicsFastSuite)
+{
+    constexpr double tolerance = 1e-12;
+
+    Model this_model;
+    ModelPart& r_model_part = this_model.CreateModelPart("Main", 3);
+
+    LinearSolverType::Pointer psolver = LinearSolverType::Pointer( new SkylineLUFactorizationSolverType() );
+    MixedULMLinearSolverType::Pointer pmixed_solver = Kratos::make_shared<MixedULMLinearSolverType>(psolver);
+
+    r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+    r_model_part.AddNodalSolutionStepVariable(VECTOR_LAGRANGE_MULTIPLIER);
+
+    Node::Pointer pnode1 = r_model_part.CreateNewNode(1, 0.0, 0.0, 0.0);
+    Node::Pointer pnode2 = r_model_part.CreateNewNode(2, 0.0, 0.0, 0.0);
+    pnode2->Set(INTERFACE, true);
+    pnode2->Set(MASTER, true);
+    pnode2->Set(SLAVE, false);
+    Node::Pointer pnode3 = r_model_part.CreateNewNode(3, 0.0, 0.0, 0.0);
+    pnode3->Set(INTERFACE, true);
+    pnode3->Set(ACTIVE, false);
+    pnode3->Set(MASTER, false);
+    pnode3->Set(SLAVE, true);
+    Node::Pointer pnode4 = r_model_part.CreateNewNode(4, 0.0, 0.0, 0.0);
+    pnode4->Set(INTERFACE, true);
+    pnode4->Set(ACTIVE, true);
+    pnode4->Set(MASTER, false);
+    pnode4->Set(SLAVE, true);
+
+    pnode1->AddDof(DISPLACEMENT_X);
+    pnode2->AddDof(DISPLACEMENT_X);
+    pnode3->AddDof(DISPLACEMENT_X);
+    pnode3->AddDof(DISPLACEMENT_Y);
+    pnode3->AddDof(VECTOR_LAGRANGE_MULTIPLIER_X);
+    pnode3->AddDof(VECTOR_LAGRANGE_MULTIPLIER_Y);
+    pnode4->AddDof(DISPLACEMENT_X);
+    pnode4->AddDof(VECTOR_LAGRANGE_MULTIPLIER_X);
+
+    DofsArrayType Doftemp;
+    Doftemp.push_back(pnode1->pGetDof(DISPLACEMENT_X));
+    Doftemp.push_back(pnode2->pGetDof(DISPLACEMENT_X));
+    Doftemp.push_back(pnode3->pGetDof(DISPLACEMENT_X));
+    Doftemp.push_back(pnode3->pGetDof(DISPLACEMENT_Y));
+    Doftemp.push_back(pnode3->pGetDof(VECTOR_LAGRANGE_MULTIPLIER_X));
+    Doftemp.push_back(pnode3->pGetDof(VECTOR_LAGRANGE_MULTIPLIER_Y));
+    Doftemp.push_back(pnode4->pGetDof(DISPLACEMENT_X));
+    Doftemp.push_back(pnode4->pGetDof(VECTOR_LAGRANGE_MULTIPLIER_X));
+
+    const std::size_t system_size = 8;
+    Matrix dense_A = ZeroMatrix(system_size, system_size);
+
+    // The displacement block
+    for (const std::size_t i : {0, 1, 2, 3, 6}) {
+        for (const std::size_t j : {0, 1, 2, 3, 6}) {
+            dense_A(i, j) = (i == j) ? 6.0 : -1.0;
+        }
+    }
+
+    // The inactive LM block: n x n + (1/TANGENT_FACTOR) t x t, with TANGENT_FACTOR = 0.025
+    const double angle = 0.02;
+    const array_1d<double, 2> normal{std::sin(angle), -std::cos(angle)};
+    const array_1d<double, 2> tangent{std::cos(angle), std::sin(angle)};
+    for (std::size_t i = 0; i < 2; ++i) {
+        for (std::size_t j = 0; j < 2; ++j) {
+            dense_A(4 + i, 4 + j) = normal[i] * normal[j] + 40.0 * tangent[i] * tangent[j];
+        }
+    }
+
+    // The active LM blocks
+    dense_A(6, 7) = 1.0;
+    dense_A(1, 7) = -1.0;
+    dense_A(7, 6) = 1.0;
+    dense_A(7, 1) = -1.0;
+    dense_A(7, 7) = -0.1;
+
+    SparseSpaceType::MatrixType A(system_size, system_size);
+    SparseSpaceType::VectorType ref_Dx(system_size);
+        ref_Dx.clear();
+    SparseSpaceType::VectorType Dx(system_size);
+        Dx.clear();
+    SparseSpaceType::VectorType b(system_size);
+    for (std::size_t i = 0; i < system_size; ++i) {
+        b[i] = i + 1.0;
+        for (std::size_t j = 0; j < system_size; ++j) {
+            if (dense_A(i, j) != 0.0) A.push_back(i, j, dense_A(i, j));
+        }
+    }
+
+    // We solve the reference system
+    psolver->Solve(A, ref_Dx, b);
+
+    // We solve the block system
+    pmixed_solver->ProvideAdditionalData(A, Dx, b, Doftemp, r_model_part);
+    pmixed_solver->Solve(A, Dx, b);
+
+    KRATOS_EXPECT_VECTOR_NEAR(Dx, ref_Dx, tolerance);
+}
+
+/**
 * Checks if the MixedULMLinear solver performs correctly the resolution of the system. Unordered case
 */
 KRATOS_TEST_CASE_IN_SUITE(MixedULMLinearSolverSimplestUnorderedSystem, KratosContactStructuralMechanicsFastSuite)

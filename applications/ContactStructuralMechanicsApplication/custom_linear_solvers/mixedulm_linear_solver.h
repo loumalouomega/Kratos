@@ -12,11 +12,14 @@
 
 #pragma once
 
-// System includes
-#include <string>
-#include <iostream>
-#include <sstream>
+#include <algorithm>
 #include <cstddef>
+#include <iostream>
+#include <limits>
+#include <sstream>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 // External includes
 
@@ -25,6 +28,7 @@
 #include "includes/model_part.h"
 #include "linear_solvers/reorderer.h"
 #include "linear_solvers/iterative_solver.h"
+#include "utilities/math_utils.h"
 #include "utilities/parallel_utilities.h"
 #include "utilities/reduction_utilities.h"
 #include "contact_structural_mechanics_application_variables.h"
@@ -1218,12 +1222,13 @@ protected:
         }
 
         // We compute directly the inverse of the KLMILMI matrix
-        // KLMILMI it is supposed to be a diagonal matrix (in fact it is the key point of this formulation)
+        // KLMILMI it is supposed to be a block diagonal matrix, coupling only the LM components of the same node
         // (NOTE: technically it is not a stiffness matrix, we give that name)
         if (lm_inactive_size > 0) {
             double max_off_node_ratio = 0.0;
             const SizeType offending_rows = ComputeDiagonalByLumping(KLMILMI, mKLMIModified, mLMInactiveNodeIds, mLMInactiveNodeIds, max_off_node_ratio);
             CheckDualLMCondensation("KLMILMI (inactive LM)", offending_rows, lm_inactive_size, max_off_node_ratio);
+            InvertCoupledNodalBlocks(KLMILMI, mKLMIModified, mLMInactiveNodeIds);
         }
 
         // Compute the P and C operators
@@ -1456,7 +1461,7 @@ private:
 
     SparseMatrixType mKDispModified; /// The modified displacement block
     SparseMatrixType mKLMAModified;  /// The modified active LM block (inverted diagonal)
-    SparseMatrixType mKLMIModified;  /// The modified inactive LM block (inverted diagonal)
+    SparseMatrixType mKLMIModified;  /// The modified inactive LM block (inverted by node)
 
     SparseMatrixType mKSAN;    /// The slave active-displacement block
     SparseMatrixType mKSAM;    /// The active slave-master block
@@ -2194,6 +2199,95 @@ private:
 
         rMaxOffNodeRatio = max_off_node_ratio;
         return number_of_offending_rows;
+    }
+
+    /**
+     * @brief This method replaces the inverted diagonal by the inverse of the nodal blocks where the components of a node are coupled
+     * @details The frictional conditions write the inactive block in the normal/tangent basis with a different weight for each
+     * direction, so it couples the LM components of the node unless the normal is aligned with the axes. Inverting only its
+     * diagonal leaves a spurious LM in the nodes that become inactive, which can activate them again.
+     * Matrices without this coupling are left untouched.
+     * @param rA The matrix to be inverted
+     * @param rInverseA The inverse, which already contains the inverted diagonal computed by ComputeDiagonalByLumping
+     * @param rNodeIds The id of the node each row and column of rA belongs to
+     */
+    void InvertCoupledNodalBlocks(
+        const SparseMatrixType& rA,
+        SparseMatrixType& rInverseA,
+        const IndexVectorType& rNodeIds
+        )
+    {
+        // Get access to A data
+        using MatrixIndexType = typename SparseMatrixType::index_array_type::value_type;
+        const std::size_t size_A = rA.size1();
+        const MatrixIndexType* index1 = rA.index1_data().begin();
+        const MatrixIndexType* index2 = rA.index2_data().begin();
+        const double* values = rA.value_data().begin();
+
+        // Group the rows by node, and check if there is any coupling between the components of a node
+        bool is_coupled = false;
+        std::unordered_map<IndexType, std::vector<IndexType>> node_rows;
+        for (std::size_t i = 0; i < size_A; ++i) {
+            node_rows[rNodeIds[i]].push_back(i);
+            for (std::size_t j = index1[i]; j < static_cast<std::size_t>(index1[i + 1]); ++j) {
+                const std::size_t column = index2[j];
+                if (column != i && rNodeIds[column] == rNodeIds[i] && values[j] != 0.0) is_coupled = true;
+            }
+        }
+        if (!is_coupled) return;
+
+        // Invert the blocks. The inverted diagonal is kept in the uncoupled and in the singular ones
+        const double* inverted_diagonal = rInverseA.value_data().begin();
+        std::vector<std::vector<std::pair<IndexType, double>>> inverse_rows(size_A);
+        for (const auto& [node_id, r_rows] : node_rows) {
+            const std::size_t block_size = r_rows.size();
+            Matrix block = ZeroMatrix(block_size, block_size);
+            double block_scale = 0.0;
+            bool is_block_coupled = false;
+            for (std::size_t i = 0; i < block_size; ++i) {
+                for (std::size_t j = index1[r_rows[i]]; j < static_cast<std::size_t>(index1[r_rows[i] + 1]); ++j) {
+                    const auto it_column = std::find(r_rows.begin(), r_rows.end(), static_cast<IndexType>(index2[j]));
+                    if (it_column == r_rows.end()) continue;
+                    const std::size_t block_column = std::distance(r_rows.begin(), it_column);
+                    block(i, block_column) = values[j];
+                    block_scale = std::max(block_scale, std::abs(values[j]));
+                    if (block_column != i && values[j] != 0.0) is_block_coupled = true;
+                }
+            }
+
+            double determinant = 0.0;
+            if (is_block_coupled) {
+                block /= block_scale;
+                determinant = MathUtils<double>::Det(block);
+            }
+
+            if (std::abs(determinant) > ZeroTolerance) {
+                Matrix inverse(block_size, block_size);
+                MathUtils<double>::InvertMatrix(block, inverse, determinant, -1.0);
+                for (std::size_t i = 0; i < block_size; ++i) {
+                    for (std::size_t j = 0; j < block_size; ++j) {
+                        inverse_rows[r_rows[i]].emplace_back(r_rows[j], inverse(i, j)/block_scale);
+                    }
+                }
+            } else {
+                for (const IndexType row : r_rows) {
+                    inverse_rows[row].emplace_back(row, inverted_diagonal[row]);
+                }
+            }
+        }
+
+        // Assemble the inverse
+        std::vector<IndexType> ptr(size_A + 1, 0);
+        std::vector<IndexType> aux_index2;
+        std::vector<double> aux_val;
+        for (std::size_t i = 0; i < size_A; ++i) {
+            for (const auto& [column, value] : inverse_rows[i]) {
+                aux_index2.push_back(column);
+                aux_val.push_back(value);
+            }
+            ptr[i + 1] = aux_index2.size();
+        }
+        SparseMatrixMultiplicationUtility::CreateSolutionMatrix(rInverseA, size_A, size_A, ptr.data(), aux_index2.data(), aux_val.data());
     }
 
     /**
