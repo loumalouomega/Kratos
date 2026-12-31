@@ -356,7 +356,7 @@ The `[NV]` infix appears when `normal_variation` is `"elemental_derivatives"` (`
 
 ### `PenaltyContactProcess`
 
-Same settings as `ALMContactProcess` except `tangent_factor: 1.0e-3` and, in `advance_ALM_parameters`, `penalty: 1.0e16` and `max_gap_factor: 5.0e-4`. It overrides `_get_condition_name` (the `Penalty*MortarContact` names) and `_initialize_problem_parameters`: unless `manual_ALM`, it recomputes `NODAL_H`, runs `ALMVariablesCalculationProcess` and multiplies the resulting `INITIAL_PENALTY` by $$10^4$$ ("the process is designed for the ALM formulation"); the minimum penalty is `1.0e16` instead of `1.0`. No scale factor is used by the penalty conditions.
+Same settings as `ALMContactProcess` except `tangent_factor: 1.0e-3` and, in `advance_ALM_parameters`, `penalty: 1.0e16` and `max_gap_factor: 5.0e-4`. It overrides `_get_condition_name` (the `Penalty*MortarContact` names) and `_initialize_problem_parameters`: unless `manual_ALM`, it recomputes `NODAL_H`, runs `ALMVariablesCalculationProcess` and multiplies the resulting `INITIAL_PENALTY` by $$10^4$$ ("the process is designed for the ALM formulation"), or by $$10^2$$ if the [Uzawa outer loop](../Usage/Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop) is active; the minimum penalty is `1.0e16` instead of `1.0`. No scale factor is used by the penalty conditions.
 
 ### `ExplicitPenaltyContactProcess`
 

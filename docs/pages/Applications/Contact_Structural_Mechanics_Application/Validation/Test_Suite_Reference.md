@@ -96,14 +96,16 @@ The mapping between the thesis benchmarks and these classes is given in [Benchma
 
 ## C++ tests (gtest)
 
-91 cases in `KratosContactStructuralMechanicsFastSuite`, registered by `kratos_add_gtests` in the `CMakeLists.txt` and run with `run_cpp_tests.py`.
+102 cases in `KratosContactStructuralMechanicsFastSuite`, registered by `kratos_add_gtests` in the `CMakeLists.txt` and run with `run_cpp_tests.py`.
 
 | File | Cases | Names |
 |---|---|---|
 | `utilities/test_derivatives_utilities.cpp` | 49 | `JacobianDerivatives{Line1-3,Triangle1-6,Quadrilateral1-3}`, `ShapeFunctionDerivatives{Line1-4,Triangle1-6,Quadrilateral1-3}`, `DualShapeFunctionDerivatives{Line1-3,Triangle1-6,Quadrilateral1-3}`, `NormalDerivatives{Line1-3,Triangle1-6,Quadrilateral1-3}` — the numerical counterpart of the convergence studies of thesis §4.6 |
 | `processes/test_weighted_gap.cpp` | 11 | `WeightedGap1` … `WeightedGap9` (+ `3b`, `4b`): weighted gap of pairs of lines, triangles and quadrilaterals |
-| `linear_solvers/test_mixedulm_linear_solver.cpp` | 8 | `MixedULMLinearSolver{SimplestSystem, SimplestWithInactiveSystem, SimplestUnorderedSystem, TwoDoFSystem, TwoDoFUnorderedSystem, ThreeDoFSystem, ThreeDoFUnorderedSystem, RealSystem}` |
-| `utilities/test_active_set_utilities.cpp` | 5 | `ComputePenaltyFrictionlessActiveSet`, `ComputePenaltyFrictionalActiveSet`, `ComputeALMFrictionlessActiveSet`, `ComputeALMFrictionlessComponentsActiveSet`, `ComputeALMFrictionalActiveSet` |
+| `linear_solvers/test_mixedulm_linear_solver.cpp` | 12 | `MixedULMLinearSolver{SimplestSystem, SimplestWithInactiveSystem, SimplestUnorderedSystem, TwoDoFSystem, TwoDoFUnorderedSystem, ThreeDoFSystem, ThreeDoFUnorderedSystem, RealSystem, ValidDualLM, DetectsBrokenDualLM, BrokenDualLMCheckDisabled, Fallback}` |
+| `utilities/test_active_set_utilities.cpp` | 6 | `ComputePenaltyFrictionlessActiveSet`, `ComputePenaltyFrictionlessActiveSetUzawa`, `ComputePenaltyFrictionalActiveSet`, `ComputeALMFrictionlessActiveSet`, `ComputeALMFrictionlessComponentsActiveSet`, `ComputeALMFrictionalActiveSet` |
+| `utilities/test_uzawa_utilities.cpp` | 2 | `UzawaUpdateNormalMultiplier`, `UzawaPairGapOffset`: update and extrapolation of the stored multiplier, convergence measures and gap offsets of a node shared by two pairs |
+| `conditions/test_uzawa_penalty_condition.cpp` | 4 | `UzawaPenaltyConditionMatchesALM` (with the same penalty and multiplier, same displacement residual and tangent as the ALM condition), `UzawaPenaltyConditionZeroMultiplier`, `UzawaPenaltyConditionGapOffset`, `UzawaPenaltyConditionAxisymmetricError` |
 | `utilities/test_integration_utilities.cpp` | 4 | `MassMatrixIntegrationTriangle`, `MassMatrixIntegrationQuadrilateral`, `MassMatrixIntegrationQuadrilateralDeformed`, `TestCheckRotation` |
 | `processes/test_search_process.cpp` | 3 | `SearchProcessKDTree`, `SearchProcessKDTreeWithOBB`, `SearchProcessOctree` |
 | `utilities/test_selfcontact_utilities.cpp` | 3 | `SelfContactUtilities1-3` (planes and tubular cases of thesis Figs. 4.37–4.39) |

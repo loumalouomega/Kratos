@@ -30,7 +30,7 @@ The application root `applications/ContactStructuralMechanicsApplication/` conta
 | Folder / file | Purpose | Documented in |
 |---|---|---|
 | `contact_structural_mechanics_application.{h,cpp}` | The `KratosApplication` subclass: builds the 68 condition prototypes (with `Line2D2`, `Triangle3D3` and `Quadrilateral3D4` geometries) in the constructor and registers conditions, the `ContactMasterSlaveConstraint` and all variables in `Register()` | [Conditions](Conditions.html) |
-| `contact_structural_mechanics_application_variables.{h,cpp}` | Declaration/creation of the 34 application variables and the `FrictionalCase` and `NormalDerivativesComputation` enums | [Variables and flags reference](Variables_And_Flags_Reference.html) |
+| `contact_structural_mechanics_application_variables.{h,cpp}` | Declaration/creation of the 39 application variables and the `FrictionalCase` and `NormalDerivativesComputation` enums | [Variables and flags reference](Variables_And_Flags_Reference.html) |
 | `ContactStructuralMechanicsApplication.py` | Python bootstrap: imports `StructuralMechanicsApplication` first, then `_ImportApplication(KratosContactStructuralMechanicsApplication(), "KratosContactStructuralMechanicsApplication")` | this page |
 | `CMakeLists.txt`, `pyproject.toml`, `ContactStructuralMechanicsApplication.json` | Build and packaging (see below) | this page |
 | `custom_conditions/` | `PairedCondition`, `MortarContactCondition` and the ALM / penalty / components / frictional / axisymmetric families (the large `.cpp` files are generated), `MeshTyingMortarCondition`, `MPCMortarContactCondition` | [Conditions](Conditions.html) |
@@ -248,7 +248,7 @@ OutputProcess.PrintOutput()
 
 At import time `ContactStructuralMechanicsApplication.py` imports `KratosMultiphysics.StructuralMechanicsApplication` first (so that the structural variables and elements exist), then calls `_ImportApplication` on a `KratosContactStructuralMechanicsApplication()` instance. Its `Register()` (`contact_structural_mechanics_application.cpp`) performs, in order:
 
-1. `KRATOS_REGISTER_VARIABLE` / `KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS` for the 34 application variables (35 registration lines including the constraint).
+1. `KRATOS_REGISTER_VARIABLE` / `KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS` for the 39 application variables (40 registration lines including the constraint).
 2. `KRATOS_REGISTER_CONDITION` for the 68 condition names built from the member prototypes (`mMeshTyingMortarCondition2D2N`, `mALMFrictionlessMortarContactCondition2D2N`, …). The prototypes are constructed in the application constructor with a `CouplingGeometry`-compatible signature `(Id, pSlaveGeometry, pProperties, pMasterGeometry)`; see the [Conditions](Conditions.html#registered-names) page for the decoder.
 3. `KRATOS_REGISTER_CONSTRAINT("ContactMasterSlaveConstraint", ...)`.
 

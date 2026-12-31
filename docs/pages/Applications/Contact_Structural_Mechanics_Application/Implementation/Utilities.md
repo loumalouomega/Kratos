@@ -16,6 +16,7 @@ The utilities are the stateless helpers shared by the [conditions](Conditions.ht
 |---|---|---|---|---|
 | `ContactUtilities` | `custom_utilities/contact_utilities.{h,cpp}` | static class | `CSMA.ContactUtilities` (8 of 14 functions) | search processes, criteria, strategies, Python processes |
 | `ActiveSetUtilities` | `custom_utilities/active_set_utilities.{h,cpp}` | namespace | submodule `CSMA.ActiveSetUtilities` (2 of 5 functions) | mortar convergence criteria, `ExplicitPenaltyContactProcess` |
+| `UzawaUtilities` | `custom_utilities/uzawa_utilities.{h,cpp}` | namespace | submodule `CSMA.UzawaUtilities` (3 of 3 functions) | `ResidualBasedNewtonRaphsonUzawaContactStrategy` |
 | `SelfContactUtilities` | `custom_utilities/self_contact_utilities.{h,cpp}` | namespace | submodule `CSMA.SelfContactUtilities` (3 of 3) | `BaseContactSearchProcess` |
 | `DerivativesUtilities<TDim,TNumNodes,TFrictional,TNormalVariation,TNumNodesMaster>` | `custom_utilities/derivatives_utilities.{h,cpp}` | static template class | none | mortar contact conditions |
 | `MortarExplicitContributionUtilities<TDim,TNumNodes,TFrictional,TNormalVariation,TNumNodesMaster>`, `AuxiliaryOperationsUtilities` | `custom_utilities/mortar_explicit_contribution_utilities.{h,cpp}` | static template class + namespace | none | `MortarContactCondition::AddExplicitContribution`, penalty conditions |
@@ -61,7 +62,7 @@ Test: `tests/cpp_tests/utilities/test_contact_utilities.cpp` (`CheckModelPartHas
 
 | Function | Signature | Python | Augmented normal pressure $$\bar{\lambda}_n$$ | Activation test | Return |
 |---|---|---|---|---|---|
-| `ComputePenaltyFrictionlessActiveSet` | `std::size_t (ModelPart&)` | yes | $$\varepsilon_i \tilde{g}_{n,i}$$ | $$\bar{\lambda}_n \lt 0$$ → `ACTIVE` | number of `ACTIVE` changes |
+| `ComputePenaltyFrictionlessActiveSet` | `std::size_t (ModelPart&)` | yes | $$\varepsilon_i \tilde{g}_{n,i}$$ (plus `UZAWA_NORMAL_MULTIPLIER` if it is in the nodal database) | $$\bar{\lambda}_n \lt 0$$ → `ACTIVE` | number of `ACTIVE` changes |
 | `ComputePenaltyFrictionalActiveSet` | `array_1d<std::size_t,2> (ModelPart&, const bool PureSlip = false, const SizeType EchoLevel = 0)` | yes | $$\varepsilon_i \tilde{g}_{n,i}$$ | as above; stick if $$\Vert \bar{\boldsymbol{\lambda}}_t \Vert \le -\mu \bar{\lambda}_n$$ with $$\bar{\boldsymbol{\lambda}}_t = \tau \varepsilon_i \tilde{\mathbf{g}}_{t,i}$$ | `[0]` `ACTIVE` changes, `[1]` `SLIP` changes |
 | `ComputeALMFrictionlessActiveSet` | `std::size_t (ModelPart&)` | no | $$k \lambda_{n,i} + \varepsilon_i \tilde{g}_{n,i}$$ with $$\lambda_{n,i}$$ = `LAGRANGE_MULTIPLIER_CONTACT_PRESSURE` | $$\bar{\lambda}_n \lt 0$$ → `ACTIVE`, and on activation $$\lambda_{n,i} \leftarrow \bar{\lambda}_n / k$$ | number of `ACTIVE` changes |
 | `ComputeALMFrictionlessComponentsActiveSet` | `std::size_t (ModelPart&)` | no | $$k\, \boldsymbol{\lambda}_i \cdot \mathbf{n}_i + \varepsilon_i \tilde{g}_{n,i}$$ with $$\boldsymbol{\lambda}_i$$ = `VECTOR_LAGRANGE_MULTIPLIER` | as above; on activation $$\boldsymbol{\lambda}_i \leftarrow \mathbf{n}_i \bar{\lambda}_n / k$$ | number of `ACTIVE` changes |
@@ -77,7 +78,19 @@ The stick/slip threshold is $$\theta = 1 - \text{SLIP\_THRESHOLD}$$ for a node c
 
 **Callers.** `ALMFrictionlessMortarConvergenceCriteria`, `ALMFrictionlessComponentsMortarConvergenceCriteria`, `ALMFrictionalMortarConvergenceCriteria`, `PenaltyFrictionlessMortarConvergenceCriteria` and `PenaltyFrictionalMortarConvergenceCriteria` call the matching function in `PostCriteria`; `ExplicitPenaltyContactProcess.ExecuteInitializeSolutionStep` calls the two penalty functions from Python, which is why only those two are exposed.
 
-Tests: `tests/cpp_tests/utilities/test_active_set_utilities.cpp` — `ComputePenaltyFrictionlessActiveSet`, `ComputePenaltyFrictionalActiveSet`, `ComputeALMFrictionlessActiveSet`, `ComputeALMFrictionlessComponentsActiveSet`, `ComputeALMFrictionalActiveSet` (three-node model parts with prescribed gaps and multipliers; the expected return value and the resulting `ACTIVE`/`SLIP` flags are checked).
+Tests: `tests/cpp_tests/utilities/test_active_set_utilities.cpp` — `ComputePenaltyFrictionlessActiveSet`, `ComputePenaltyFrictionlessActiveSetUzawa`, `ComputePenaltyFrictionalActiveSet`, `ComputeALMFrictionlessActiveSet`, `ComputeALMFrictionlessComponentsActiveSet`, `ComputeALMFrictionalActiveSet` (three-node model parts with prescribed gaps and multipliers; the expected return value and the resulting `ACTIVE`/`SLIP` flags are checked).
+
+## `UzawaUtilities`
+
+[`uzawa_utilities.h`](https://github.com/KratosMultiphysics/Kratos/blob/master/applications/ContactStructuralMechanicsApplication/custom_utilities/uzawa_utilities.h) contains the operations between the outer iterations of the [Uzawa loop](../Theory/Constrained_Optimisation_Methods.html#uzawa-loop-of-the-application).
+
+| Function | Signature | Purpose |
+|---|---|---|
+| `UpdateNormalMultiplier` | `UpdateMeasures (ModelPart&)` | Updates `UZAWA_NORMAL_MULTIPLIER` in the slave nodes and `UZAWA_PAIR_GAP_OFFSET` in the conditions of `ComputingContact`. It recomputes `NODAL_AREA`, and sets to zero the multiplier of the nodes without any pair. `WEIGHTED_GAP` must correspond to the current configuration. |
+| `ExtrapolateNormalMultiplier` | `void (ModelPart&, const double Momentum)` | Nesterov extrapolation. The multiplier before the extrapolation is saved as the non-historical value of `UZAWA_NORMAL_MULTIPLIER`, for the next call. |
+| `CalculateMeanSlaveSize` | `double (ModelPart&)` | Mean length of the slave conditions, the reference of the penetration tolerance. |
+
+`UpdateMeasures` contains `MultiplierChange`, `MultiplierRelativeChange`, `MaximumPenetration`, `MeanPenetration`, `MaximumPressure` and `NumberOfActiveNodes`.
 
 ## `SelfContactUtilities`
 
@@ -210,7 +223,8 @@ All C++ tests belong to the suite `KratosContactStructuralMechanicsFastSuite` (`
 
 | Utility | Test file (`tests/cpp_tests/utilities/`) | Cases |
 |---|---|---|
-| `ActiveSetUtilities` | `test_active_set_utilities.cpp` | `ComputePenaltyFrictionlessActiveSet`, `ComputePenaltyFrictionalActiveSet`, `ComputeALMFrictionlessActiveSet`, `ComputeALMFrictionlessComponentsActiveSet`, `ComputeALMFrictionalActiveSet` |
+| `ActiveSetUtilities` | `test_active_set_utilities.cpp` | `ComputePenaltyFrictionlessActiveSet`, `ComputePenaltyFrictionlessActiveSetUzawa`, `ComputePenaltyFrictionalActiveSet`, `ComputeALMFrictionlessActiveSet`, `ComputeALMFrictionlessComponentsActiveSet`, `ComputeALMFrictionalActiveSet` |
+| `UzawaUtilities` | `test_uzawa_utilities.cpp` | `UzawaUpdateNormalMultiplier`, `UzawaPairGapOffset` |
 | `ContactUtilities` | `test_contact_utilities.cpp` | `CheckModelPartHasRotationDoF` |
 | `DerivativesUtilities` | `test_derivatives_utilities.cpp` | 49 cases: `DualShapeFunctionDerivativesLine1-3`, `JacobianDerivativesLine1-3`, `NormalDerivativesLine1-3`, `ShapeFunctionDerivativesLine1-4`, `JacobianDerivativesTriangle1-6`, `ShapeFunctionDerivativesTriangle1-6`, `DualShapeFunctionDerivativesTriangle1-6`, `NormalDerivativesTriangle1-6`, `JacobianDerivativesQuadrilateral1-3`, `ShapeFunctionDerivativesQuadrilateral1-3`, `DualShapeFunctionDerivativesQuadrilateral1-3`, `NormalDerivativesQuadrilateral1-3` |
 | `ExactMortarIntegrationUtility`, `MortarUtilities::RotatePoint` (core) | `test_integration_utilities.cpp` | `MassMatrixIntegrationTriangle`, `MassMatrixIntegrationQuadrilateral`, `MassMatrixIntegrationQuadrilateralDeformed`, `TestCheckRotation` |

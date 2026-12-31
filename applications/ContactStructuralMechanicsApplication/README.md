@@ -23,7 +23,7 @@ The application implements **mortar (segment-to-segment) contact and mesh tying 
     * *Frictional formulation* (Coulomb law, objective slip increment, pure-slip option)
     * *Axisymmetric* 2D variants
     * *Normal variation* (`NV`) variants with the derivatives of the normals in the tangent
-- **Penalty contact conditions based on the mortar formulation**
+- **Penalty contact conditions based on the mortar formulation**, with an optional Uzawa (augmented Lagrangian) outer loop for the frictionless case
     * *Frictionless* and *frictional* formulations, implicit and **explicit** dynamics
 - **Simplified MPC conditions based on the mortar formulation**: the mortar weights build multipoint constraints, giving a simplified *NTN* / *NTS* behaviour
     * *Frictionless* and *frictional* formulations
@@ -34,7 +34,7 @@ The application implements **mortar (segment-to-segment) contact and mesh tying 
 - **Strategies, processes, builder-and-solvers, convergence criteria and a mixed U–LM linear solver** (static condensation of the dual multipliers) used by the contact formulation
 - **Adaptive remeshing** strategies for contact (Hessian and SPR-error metrics with MMG, requires the `MeshingApplication`)
 - **Frictional laws** (**WIP**: Coulomb wired, Tresca available as a class)
-- **+120 Python tests** (small / nightly / validation, including validation benchmarks) **and 91 C++ tests**
+- **+120 Python tests** (small / nightly / validation, including validation benchmarks) **and 102 C++ tests**
 
 ## 🧭 Formulations at a glance
 

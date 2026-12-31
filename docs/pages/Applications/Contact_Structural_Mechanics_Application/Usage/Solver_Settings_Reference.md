@@ -75,6 +75,19 @@ Defaults returned by `AuxiliaryContactSettings()` and merged into the structural
         "simplified_semi_smooth_newton"                           : false,
         "rescale_linear_solver"                                   : false,
         "use_mixed_ulm_solver"                                    : true,
+        "uzawa_settings" :
+        {
+            "active"                         : false,
+            "max_outer_iterations"           : 25,
+            "multiplier_relative_tolerance"  : 1.0e-4,
+            "penetration_relative_tolerance" : 1.0e-3,
+            "inexact_inner_solve"            : false,
+            "adaptive_penalty"               : false,
+            "penalty_growth_factor"          : 10.0,
+            "max_penalty_factor"             : 1.0e3,
+            "acceleration"                   : "none",
+            "echo_level"                     : 1
+        },
         "mixed_ulm_solver_parameters" :
         {
             "solver_type"          : "mixed_ulm_linear_solver",
@@ -111,7 +124,52 @@ Defaults returned by `AuxiliaryContactSettings()` and merged into the structural
 | `simplified_semi_smooth_newton` | bool, `false` | `false`: the computing model part gets the `INTERACTION` flag and displacements, multipliers and active sets converge in one Newton loop (full semi-smooth Newton, thesis Algorithms 2–3). `true`: the sets are frozen during an inner Newton loop and re-checked up to `inner_loop_iterations` times. | `Initialize`, `ResidualBasedNewtonRaphsonContactStrategy` |
 | `rescale_linear_solver` | bool, `false` | Wraps the linear solver in a `ScalingSolver`. | `AuxiliaryCreateLinearSolver` |
 | `use_mixed_ulm_solver` | bool, `true` | Wraps the user linear solver in a `MixedULMLinearSolver` that condenses the dual multipliers. Applied only to vector-multiplier formulations (`ALMContactFrictional*`, `ALMContactFrictionlessComponents`). | `AuxiliaryCreateLinearSolver` |
+| `uzawa_settings` | object | Uzawa outer loop of the frictionless penalty formulation, see [below](#uzawa_settings-uzawa-outer-loop). | `AuxiliaryNewton`, `ResidualBasedNewtonRaphsonUzawaContactStrategy` |
 | `mixed_ulm_solver_parameters` | object | Settings of the mixed solver (`tolerance`, `max_iteration_number`, `echo_level`). | `MixedULMLinearSolver` |
+
+### `uzawa_settings` (Uzawa outer loop)
+
+Adds an augmentation loop to the frictionless penalty formulation, so the penetration is corrected without Lagrange multiplier DoFs. The method is described in [Uzawa loop of the application](../Theory/Constrained_Optimisation_Methods.html#uzawa-loop-of-the-application).
+
+| Key | Type, default | Meaning |
+|---|---|---|
+| `active` | bool, `false` | Enables the loop. |
+| `max_outer_iterations` | int, `25` | Maximum number of outer iterations (updates of the multiplier) of each step. |
+| `multiplier_relative_tolerance` | double, `1.0e-4` | Tolerance of the norm of the change of the multiplier, relative to the norm of the multiplier. |
+| `penetration_relative_tolerance` | double, `1.0e-3` | Tolerance of the maximum nodal penetration, relative to the mean length of the slave conditions. |
+| `acceleration` | string, `"none"` | `"none"` or `"nesterov"`. Useful if the convergence is slow. |
+| `echo_level` | int, `1` | `0` prints only the warnings, `1` one line for each outer iteration, `2` also the mean penetration, the maximum pressure and the number of active nodes. |
+| `inexact_inner_solve`, `adaptive_penalty` | bool, `false` | **Not implemented**, an error is raised if they are `true`. |
+| `penalty_growth_factor`, `max_penalty_factor` | double, `10.0`, `1.0e3` | Reserved for `adaptive_penalty`, without any effect. |
+
+Minimal configuration, in the solver settings:
+
+```json
+"contact_settings" : {
+    "mortar_type"    : "PenaltyContactFrictionless",
+    "uzawa_settings" : {
+        "active" : true
+    }
+}
+```
+
+and `penalty_contact_process` as contact process. With the loop active this process considers a penalty of $$100\,E/h$$ instead of $$10^4 E/h$$. A different value can be set in the parameters of the process. It is an absolute value (stress divided by length), so it must be chosen for each model, taking $$E/h$$ as reference:
+
+```json
+"advanced_ALM_parameters" : {
+    "manual_ALM" : true,
+    "penalty"    : 1.0e12
+}
+```
+
+Requirements, an error is raised otherwise:
+
+- `mortar_type` must be `PenaltyContactFrictionless`, and the conditions not axisymmetric.
+- `analysis_type` must be `non_linear` and the strategy type `newton_raphson`.
+- `convergence_criterion` must be one of the `contact_*` criteria, the other ones do not update the active set of the penalty formulation.
+- `simplified_semi_smooth_newton` and `adapt_penalty` must be `false`.
+
+If the loop, or any of its inner problems, does not converge a `NOT CONVERGED` warning is printed and the strategy returns `false`. **The analysis goes on with the next step**, unless `adaptative_strategy` is enabled, which splits the time step. See also the [troubleshooting](Tips_Troubleshooting_And_Limitations.html#convergence-troubleshooting).
 
 ### Forced settings and side effects
 
@@ -155,7 +213,7 @@ The tolerances come from the structural keys (`displacement_relative_tolerance`,
 
 | Structural key | Contact behaviour |
 |---|---|
-| `solving_strategy_settings.type` | `newton_raphson` → `ResidualBasedNewtonRaphsonContactStrategy`; `line_search` → `LineSearchContactStrategy`; `arc_length` → the structural arc-length strategy (no contact-specific version). The MPC solvers always use `ResidualBasedNewtonRaphsonMPCContactStrategy`. |
+| `solving_strategy_settings.type` | `newton_raphson` → `ResidualBasedNewtonRaphsonContactStrategy` (`ResidualBasedNewtonRaphsonUzawaContactStrategy` if `uzawa_settings.active`); `line_search` → `LineSearchContactStrategy`; `arc_length` → the structural arc-length strategy (no contact-specific version). The MPC solvers always use `ResidualBasedNewtonRaphsonMPCContactStrategy`. |
 | `builder_and_solver_settings.type` | `block` → `ContactResidualBasedBlockBuilderAndSolver` (fixes the multipliers of `ISOLATED` nodes); anything else → `ContactResidualBasedEliminationBuilderAndSolver`, or `…WithConstraints` when `multi_point_constraints_used` is `true`. |
 | `linear_solver_settings` | Any Kratos linear solver. For vector-multiplier formulations it becomes the *inner* solver of the `MixedULMLinearSolver` (`use_mixed_ulm_solver`). When the user solver is AMGCL, the wrapper rebuilds it with `block_size = DOMAIN_SIZE` and the fallback below. |
 | `time_stepping` | `time_step`, `time_step_table` or the legacy `time_step_intervals`; `inner_loop_adaptive` may reduce the step. |

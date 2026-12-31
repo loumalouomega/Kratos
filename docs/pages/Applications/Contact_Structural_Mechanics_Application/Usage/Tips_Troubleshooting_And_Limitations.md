@@ -16,6 +16,7 @@ summary: Practical guidance for setting up and debugging contact simulations —
 | Iterative linear solvers / many contact DoFs | `FrictionlessComponents` with the default `use_mixed_ulm_solver` | The dual multipliers are condensed and the displacement block can be solved with AMGCL (block size = dimension). |
 | Friction | `Frictional` (or `FrictionalPureSlip` when stick states do not matter) | Coulomb law with consistent slip linearisation; `PureSlip` avoids stick/slip chattering. |
 | Impact, explicit dynamics | `explicit_penalty_contact_process` | No Newton loop; the penalty limits the penetration, `delta_time_factor_for_contact` keeps the step stable. |
+| Frictionless problems with displacement DoFs only and small penetration | `penalty_contact_process` with [`uzawa_settings`](Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop) | The outer loop corrects the penetration of the penalty. It needs more Newton iterations than the ALM, so prefer the ALM unless the multiplier DoFs are a problem. |
 | Displacement-only system, no multipliers, legacy MPC solvers | `mpc_contact_process` | Constraints instead of multipliers; less accurate on non-matching meshes (thesis Fig. D.5). |
 | Gluing non-matching meshes | `mesh_tying_process` | Equality constraint, no active set. |
 
@@ -44,6 +45,11 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 - Check the condition number with `condn_convergence_criterion` (thesis §4.3.3.3) and tune $$k$$.
 
 **Nothing comes into contact / everything is active from the start.** Inspect the flags `ACTIVE`, `SLAVE`, `MASTER` and `WEIGHTED_GAP` in the output of the first step; `ensure_contact: true` turns "no active node" into an error; `debug_mode` prints the total contact force against the applied load.
+
+**The Uzawa loop does not converge** (`uzawa_settings`). The warning tells what failed:
+- *The inner problem did not converge*: change the penalty with `manual_ALM` and `penalty`. If the active set alternates, or the residual stagnates, use a smaller one ($$10\,E/h$$). If the residual grows because a body supported only by the contact is lost, use a larger one.
+- *Outer iterations reached*: use `"acceleration": "nesterov"`, a larger penalty or more `max_outer_iterations`.
+- The change of the multiplier is also small if the convergence is slow, so the loop can finish too early. If it needs many outer iterations, repeat the analysis with a smaller `multiplier_relative_tolerance` or a larger penalty and compare the pressures.
 
 ## Search troubleshooting
 
@@ -76,6 +82,7 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 
 ## Known limitations
 
+- Uzawa outer loop (`uzawa_settings`): only frictionless, not axisymmetric, and with the Newton–Raphson strategy. In the frictionless ALM cases of the test suite with contact, run with the penalty formulation and the default penalty, 11 of 16 converge (12 with `nesterov`), with about 2 to 4 times the Newton iterations of the ALM, and up to 9 in the worst one. The ones that do not converge are `hyper_simple_patch_triangles_test` and `3D_contact_simplest_patch_matching_triquad_test` (they do with $$10\,E/h$$), `simple_patch_notmatching_a_test` (it does with `nesterov`), `hertz_complete_test` (with any of the penalties tested, from $$E/h$$ to $$10^4 E/h$$) and `3D_contact_simplest_patch_matching_test` (neither does the ALM with the settings of the test).
 - No MPI / distributed memory support; no higher-order (quadratic) contact geometries; 2D axisymmetry only for the scalar and frictional ALM and the penalty families.
 - Frictional laws: only Coulomb is wired into the conditions; the `frictional_law` key and the `TrescaFrictionalLaw` class exist but are not used by the conditions (`FRICTIONAL_LAW` variable registered, never read).
 - Contact with beams/shells relies on their skin conditions and displacement DoFs only; rotations are not coupled.
@@ -95,6 +102,6 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 | `automatic_differentiation/ALM_frictional_mortar_condition/alm_frictional_mortar_contact_condition.tex` | Unfilled template stub; the components `.tex` is byte-identical to the frictionless one. | Documentation only. |
 | `tests/test_ContactStructuralMechanicsApplication.py` | `TALMHertzSphereTestContact` / `TComponentsALMHertzSphereTestContact` (axisymmetric, memory), `TALMIroningTestContact`, `TALMIroningDieTestContact`, `TMultiLayerContactTest` are commented out; one Components elimination test is skipped on Windows. | Reduced coverage of the validation suite. |
 | `automatic_differentiation/*` | The generators need sympy 1.2 (symbol-to-function conversion removed in 1.3). | Regeneration requires a dedicated environment. |
-| `README.md` of the application | Advertised test counts are outdated (the runner registers 122 active tests, 91 gtests). | Documentation only. |
+| `README.md` of the application | Advertised test counts are outdated (the runner registers 122 active tests). | Documentation only. |
 
 Please report new issues on the [Kratos issue tracker](https://github.com/KratosMultiphysics/Kratos/issues) with the label of the application.

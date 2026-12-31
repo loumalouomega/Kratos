@@ -178,7 +178,41 @@ The standard LMM still has the zero diagonal terms and the non-positivity of the
 
 Convergence of this method is **linear** for the Lagrange multiplier ($$O(\lambda_i)$$), as the second order part has been removed. Besides, the Lagrangian is smooth, so a standard Newton–Raphson is applicable to the displacement sub-problem, with no additional DoFs.
 
-For the present work the **standard approach** (displacements and multipliers solved together, no Uzawa loop) is used; the reason is precisely the linear convergence of the multiplier with Uzawa, discussed in the [state of the art page](Contact_Problem_And_State_Of_The_Art.html#augmented-lagrangian-method-alm).
+The **standard approach** (displacements and multipliers solved together, no Uzawa loop) is the one of the thesis and of all the ALM families of the application; the reason is precisely the linear convergence of the multiplier with Uzawa, discussed in the [state of the art page](Contact_Problem_And_State_Of_The_Art.html#augmented-lagrangian-method-alm). An Uzawa loop is available as an **option of the frictionless penalty formulation**, described next.
+
+#### Uzawa loop of the application
+
+This option is not part of the thesis. It is enabled with [`uzawa_settings`](../Usage/Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop) and is implemented by [`ResidualBasedNewtonRaphsonUzawaContactStrategy`](../Implementation/Strategies_And_Convergence_Criteria.html#residualbasednewtonraphsonuzawacontactstrategy). The multiplier $$\bar{\lambda}_j$$ of each slave node $$j$$ is stored in `UZAWA_NORMAL_MULTIPLIER`, which is **not** a DoF. The signs are the ones of the application: the pressure is negative in compression and the weighted gap $$\tilde{g}$$ is negative in penetration.
+
+The mortar conditions evaluate the pressure in each slave/master pair $$p$$, from the weighted gap $$\tilde{g}_{j,p}$$ of that pair only. With $$D_{j,p}$$ the area that the pair contributes to the node, $$D_j = \sum_p D_{j,p}$$ and $$\tilde{g}_j = \sum_p \tilde{g}_{j,p}$$, each outer iteration $$k$$ consists of:
+
+1. **Inner problem.** The penalty problem is solved with Newton-Raphson, active set included, with $$\bar{\lambda}_j$$ and the offsets $$s_{j,p}$$ constant. The pressure of the pair is
+
+   <p align="center">$$ \lambda_{j,p} = \bar{\lambda}_j^k + \varepsilon \left( \tilde{g}_{j,p} - s_{j,p}^k \right) $$</p>
+
+2. **Update of the multiplier**, the mean of the pressures of the pairs weighted with their areas:
+
+   <p align="center">$$ \hat{\lambda}_j = \min \left( 0, \; \bar{\lambda}_j^k + \frac{\varepsilon}{D_j} \sum_p D_{j,p} \left( \tilde{g}_{j,p} - s_{j,p}^k \right) \right) $$</p>
+
+3. **Update of the offsets**, the part of the gap of a pair that is compensated by the other pairs of the node (zero in the nodes without pressure):
+
+   <p align="center">$$ s_{j,p}^{k+1} = \tilde{g}_{j,p} - \frac{D_{j,p}}{D_j} \tilde{g}_j $$</p>
+
+4. **Check.** The loop finishes if both conditions are fulfilled, with $$\bar{h}$$ the mean length of the slave conditions:
+
+   <p align="center">$$ \frac{\Vert \hat{\boldsymbol{\lambda}} - \bar{\boldsymbol{\lambda}}^k \Vert}{\Vert \hat{\boldsymbol{\lambda}} \Vert} \le \text{tol}_\lambda, \qquad \max_j \frac{\langle -\tilde{g}_j \rangle}{D_j} \le \text{tol}_g \, \bar{h} $$</p>
+
+5. **Next multiplier.** $$\bar{\lambda}_j^{k+1} = \hat{\lambda}_j$$, or its Nesterov extrapolation if the acceleration is enabled:
+
+   <p align="center">$$ \bar{\lambda}_j^{k+1} = \min \left( 0, \; \hat{\lambda}_j^{k} + \frac{t_k - 1}{t_{k+1}} \left( \hat{\lambda}_j^{k} - \hat{\lambda}_j^{k-1} \right) \right), \qquad t_{k+1} = \frac{1 + \sqrt{1 + 4 t_k^2}}{2} $$</p>
+
+   with $$t = 1$$ at the beginning, and again each time that $$\Vert \hat{\boldsymbol{\lambda}} - \bar{\boldsymbol{\lambda}}^k \Vert$$ increases.
+
+The loop starts from the multiplier of the previous time step.
+
+**Why the offsets are needed.** The condition of the mortar method is a zero *nodal* gap $$\tilde{g}_j$$, but in a non-matching mesh the gaps of the pairs of the node are not zero one by one: they compensate each other. Without the offsets the penalty acts on each one of them, and the converged solution depends on $$\varepsilon$$. With them, at convergence $$\tilde{g}_j = 0$$ and the pressure of all the pairs of the node is $$\bar{\lambda}_j$$.
+
+**The penalty.** The multiplier is a constant load for the inner problem, so only the penalty provides contact stiffness, and with a small $$\varepsilon$$ a body supported only by the contact can be lost. If $$\varepsilon$$ is too large the inner problem is the one which may not converge. The default is $$100\,E/h$$, between the values of the ALM ($$E/h$$) and of the penalty formulation ($$10^4 E/h$$).
 
 ### Applicability to contact problems
 

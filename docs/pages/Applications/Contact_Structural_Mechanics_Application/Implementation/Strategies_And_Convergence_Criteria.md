@@ -23,6 +23,7 @@ All of them are templates on `TSparseSpace, TDenseSpace[, TLinearSolver]` instan
 | Class | File | `Name()` | Python name | Base class | Created by |
 |---|---|---|---|---|---|
 | `ResidualBasedNewtonRaphsonContactStrategy` | `residualbased_newton_raphson_contact_strategy.h` | `newton_raphson_contact_strategy` | `ResidualBasedNewtonRaphsonContactStrategy` | `ResidualBasedNewtonRaphsonStrategy` | `auxiliary_methods_solvers.AuxiliaryNewton` when `solving_strategy_settings.type` is `newton_raphson` and `contact_settings.mortar_type` is not empty |
+| `ResidualBasedNewtonRaphsonUzawaContactStrategy` | `residualbased_newton_raphson_uzawa_contact_strategy.h` | `newton_raphson_contact_strategy` (inherited) | `ResidualBasedNewtonRaphsonUzawaContactStrategy` | `ResidualBasedNewtonRaphsonContactStrategy` | `auxiliary_methods_solvers.AuxiliaryNewton` when `contact_settings.uzawa_settings.active` is `true` |
 | `LineSearchContactStrategy` | `line_search_contact_strategy.h` | `line_search_contact_strategy` | `LineSearchContactStrategy` | `LineSearchStrategy` | `auxiliary_methods_solvers.AuxiliaryLineSearch` when `solving_strategy_settings.type` is `line_search` |
 | `ResidualBasedNewtonRaphsonMPCContactStrategy` | `residualbased_newton_raphson_mpc_contact_strategy.h` | `newton_raphson_mpc_contact_strategy` | `ResidualBasedNewtonRaphsonMPCContactStrategy` | `ResidualBasedNewtonRaphsonStrategy` | `auxiliary_methods_solvers.AuxiliaryMPCNewton` from the `MPCContactStaticSolver` / `MPCContactImplicitMechanicalSolver` |
 
@@ -66,6 +67,26 @@ No prediction of the Lagrange multipliers is made here (the corresponding block 
 **Inverted-element guard** (`CheckGeometryInverted()`, lines 928-964). Also only with `adaptative_strategy`. Before the first solve of the step and after every `UpdateDatabase`, the strategy loops over the elements (serially) and returns `true` if any `DeterminantOfJacobian(0)` is negative or if any `DEFORMATION_GRADIENT` computed on the integration points has a negative determinant. In that case `STEP` is decremented, a `KRATOS_WARNING("Element inverted")` is issued and `BaseSolveSolutionStep` returns `false`, so the adaptive splitting kicks in.
 
 **Extra Python methods.** Besides the usual `Initialize`, `Solve`, `Predict`, `SolveSolutionStep`, … inherited from `SolvingStrategy`, the binding exposes `SetMaxIterationNumber`, `GetMaxIterationNumber`, `SetKeepSystemConstantDuringIterations` and `GetKeepSystemConstantDuringIterations` (the latter controls whether `BuildAndSolve` or `BuildRHSAndSolve` is called in the iterations).
+
+### `ResidualBasedNewtonRaphsonUzawaContactStrategy`
+
+[Source](https://github.com/KratosMultiphysics/Kratos/blob/master/applications/ContactStructuralMechanicsApplication/custom_strategies/custom_strategies/residualbased_newton_raphson_uzawa_contact_strategy.h). Uzawa outer loop around the Newton loop of the previous strategy, for the frictionless penalty conditions. The algorithm is in [Uzawa loop of the application](../Theory/Constrained_Optimisation_Methods.html#uzawa-loop-of-the-application) and the settings in the [solver settings reference](../Usage/Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop). The constructor receives them as an additional `Parameters` after the ones of the base strategy; `GetDefaultUzawaParameters()` returns the defaults.
+
+```
+SolveUzawaLoop
+  for UZAWA_OUTER_ITERATION = 1 ... max_outer_iterations
+      BaseSolveSolutionStep()                             inner problem, UZAWA_NORMAL_MULTIPLIER is constant
+      not converged -> warning, return false
+      UzawaUtilities::UpdateNormalMultiplier()            multiplier, pair offsets and convergence measures
+      converged -> return true
+      UzawaUtilities::ExtrapolateNormalMultiplier()       only with "nesterov"
+  warning, return false
+```
+
+- **Conditions.** `MortarContactCondition` calls the virtual method `AddAdditionalLocalContributions` after the AD-generated system. It does nothing by default. `PenaltyMethodFrictionlessMortarContactCondition` overrides it to add the residual and the tangent of the stored multiplier, only if `UZAWA_NORMAL_MULTIPLIER` is in the nodal database (scaled by `DYNAMIC_FACTOR`, as the penalty terms). `ActiveSetUtilities::ComputePenaltyFrictionlessActiveSet` follows the same rule.
+- **Reference residual.** `DisplacementResidualContactCriteria` keeps the reference residual of the first outer iteration during the whole loop (`UZAWA_OUTER_ITERATION` greater than 1). Otherwise the relative tolerance would be more demanding in each outer iteration, until reaching the round-off error.
+- **Time-step splitting.** With `adaptative_strategy` the sub-steps are solved with the outer loop too, through the virtual method `SolveSplitSolutionStep`.
+- **Extra Python methods.** `GetNumberOfOuterIterations` and `GetNumberOfInnerIterations` (Newton iterations accumulated in all the outer iterations) of the last solve.
 
 ### `LineSearchContactStrategy`
 
@@ -492,6 +513,7 @@ The theory behind the thresholds (augmented pressure, NCP functions, Figs. 4.19 
 | `convergence_criterion`, `displacement_*`, `residual_*`, `rotation_dofs`, `echo_level` | `ContactConvergenceCriteriaFactory` |
 | `contact_settings.simplified_semi_smooth_newton` | `INTERACTION` flag of the computing model part (contact solvers) or of its `ProcessInfo` (MPC solvers) |
 | `contact_settings.adaptative_strategy`, `split_factor`, `max_number_splits`, `inner_loop_iterations` | `ResidualBasedNewtonRaphsonContactStrategy` |
+| `contact_settings.uzawa_settings` | `ResidualBasedNewtonRaphsonUzawaContactStrategy` |
 | `contact_settings.fancy_convergence_criterion` | Creates the `TABLE_UTILITY` (`TableStreamUtility`) read by every criterion |
 | `contact_settings.condn_convergence_criterion` | `ConditionNumberUtility` passed to `MortarAndConvergenceCriteria` |
 | `contact_settings.print_convergence_criterion`, `ensure_contact`, `frictional_decomposed`, `compute_dynamic_factor`, `gidio_debug`, `contact_*` / `frictional_*` tolerances, `ratio_normal_tangent_threshold` | The mechanical and mortar criteria through the factory |
