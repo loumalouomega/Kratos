@@ -26,7 +26,7 @@
 
 // Application includes
 #include "constitutive_laws_application_variables.h"
-#include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_law_3d.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_law_plane_stress_2d.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_potentials.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_factory.h"
 #include "custom_utilities/hyperelastic_invariants_utilities.h"
@@ -44,6 +44,8 @@ using Utilities = HyperElasticInvariantsUtilities;
 const std::vector<ConstitutiveLaw::StressMeasure> StressMeasures{
     ConstitutiveLaw::StressMeasure_PK1, ConstitutiveLaw::StressMeasure_PK2,
     ConstitutiveLaw::StressMeasure_Kirchhoff, ConstitutiveLaw::StressMeasure_Cauchy};
+
+const std::vector<std::string> LawTypes{"3D", "PlaneStrain2D", "PlaneStress2D", "Axisymmetric2D"};
 
 /// The output of a constitutive law
 struct Response
@@ -143,6 +145,21 @@ public:
             const double det_f = MathUtils<double>::Det(f);
             if (det_f >= 0.5 && det_f <= 2.0) return f;
         }
+    }
+
+    /// The deformation gradient that the elements give to the law, which is 3x3 for the axisymmetric ones
+    Matrix DeformationGradient(ConstitutiveLaw& rLaw)
+    {
+        const Matrix f = DeformationGradient(rLaw.WorkingSpaceDimension());
+        if (rLaw.GetStrainSize() != 4) return f;
+        Matrix axisymmetric_f = IdentityMatrix(3);
+        for (std::size_t i = 0; i < 2; ++i) {
+            for (std::size_t j = 0; j < 2; ++j) {
+                axisymmetric_f(i, j) = f(i, j);
+            }
+        }
+        axisymmetric_f(2, 2) = Number(0.8, 1.25);
+        return axisymmetric_f;
     }
 
     Matrix Rotation()
@@ -256,6 +273,15 @@ struct PotentialData
     double BulkModulus;
 };
 
+array_1d<double, 3> Direction(const double X, const double Y, const double Z)
+{
+    array_1d<double, 3> direction;
+    direction[0] = X;
+    direction[1] = Y;
+    direction[2] = Z;
+    return direction;
+}
+
 /// Properties with the parameters of all the potentials
 Properties AllProperties()
 {
@@ -268,6 +294,10 @@ Properties AllProperties()
     properties.SetValue(GENT_JM, 20.0);
     properties.SetValue(ARRUDA_BOYCE_LOCKING_STRETCH, 2.0);
     properties.SetValue(BULK_MODULUS, 400.0);
+    properties.SetValue(HGO_K1, 25.0);
+    properties.SetValue(HGO_K2, 0.6);
+    properties.SetValue(FIBER_DIRECTION_1, Direction(std::cos(0.7), std::sin(0.7), 0.0));
+    properties.SetValue(FIBER_DIRECTION_2, Direction(std::cos(0.7), -std::sin(0.7), 0.0));
     return properties;
 }
 
@@ -330,6 +360,60 @@ Matrix NumericalTangent(ConstitutiveLaw& rLaw, const Properties& rProperties, co
         }
     }
     return tangent;
+}
+
+/// Gives access to the 3D state computed by the plane stress law
+template<class TPotential>
+class PlaneStressState : public GenericHyperElasticLawPlaneStress2D<TPotential>
+{
+public:
+    /// Returns the stretch of the thickness and the residual S33 computed by the 3D law
+    std::pair<double, double> Calculate(const Properties& rProperties, const Matrix& rF)
+    {
+        using BaseType = GenericHyperElasticLaw3D<TPotential>;
+        typename BaseType::KinematicVariables kinematics;
+        typename BaseType::VoigtVectorType stress;
+        typename BaseType::VoigtMatrixType constitutive_matrix;
+        Response response;
+        CallLaw(*this, rProperties, rF, false, response, [&](ConstitutiveLaw::Parameters& rValues) {
+            this->CalculateKinematics(rValues, false, true, kinematics);
+        });
+        BaseType::CalculatePK2Response(kinematics, rProperties, true, false, stress, constitutive_matrix);
+        return {kinematics.F(2, 2), stress[2]};
+    }
+};
+
+/// Compares the plane stress law with the 3D one evaluated with the stretch of the thickness
+void CheckPlaneStressResponse(
+    ConstitutiveLaw& rLaw,
+    ConstitutiveLaw& r3DLaw,
+    const Properties& rProperties,
+    const Matrix& rF,
+    const double ThicknessStretch,
+    const double ShearModulus
+    )
+{
+    Matrix f_3d = IdentityMatrix(3);
+    for (std::size_t i = 0; i < 2; ++i) {
+        for (std::size_t j = 0; j < 2; ++j) {
+            f_3d(i, j) = rF(i, j);
+        }
+    }
+    f_3d(2, 2) = ThicknessStretch;
+
+    // The tolerance considers that the stress is very sensitive to the stretch when the material is almost incompressible
+    const double tolerance = 1.0e-9 * ShearModulus;
+    for (const auto measure : StressMeasures) {
+        const auto response = CalculateResponse(rLaw, rProperties, rF, measure);
+        const auto reference = CalculateResponse(r3DLaw, rProperties, f_3d, measure);
+        // The Cauchy stress refers to the undeformed thickness
+        const double factor = measure == ConstitutiveLaw::StressMeasure_Cauchy ? ThicknessStretch : 1.0;
+        for (std::size_t i = 0; i < 3; ++i) {
+            const std::size_t k = i < 2 ? i : 3;
+            KRATOS_EXPECT_NEAR(response.Strain[i], reference.Strain[k], 1.0e-14);
+            KRATOS_EXPECT_NEAR(response.Stress[i], factor * reference.Stress[k], tolerance);
+        }
+    }
 }
 
 } // namespace
@@ -436,6 +520,7 @@ KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticSaintVenantKirchhoffMatchesExisting
     // The existing laws return the Green-Lagrange strain in the Kirchhoff and Cauchy responses if the stress is requested
     CompareWithExistingLaw("GenericHyperElasticSaintVenantKirchhoff3DLaw", "KirchhoffSaintVenant3DLaw", false);
     CompareWithExistingLaw("GenericHyperElasticSaintVenantKirchhoffPlaneStrain2DLaw", "KirchhoffSaintVenantPlaneStrain2DLaw", false);
+    CompareWithExistingLaw("GenericHyperElasticSaintVenantKirchhoffPlaneStress2DLaw", "KirchhoffSaintVenantPlaneStress2DLaw", false);
 }
 
 /***********************************************************************************/
@@ -446,8 +531,8 @@ KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticStrainMeasures, KratosConstitutiveL
     const auto properties = YoungPoissonProperties();
     RandomDeformation random;
     for (const std::string name : {"GenericHyperElasticSaintVenantKirchhoff", "GenericHyperElasticNeoHookean"}) {
-        for (const std::string law_type : {"3DLaw", "PlaneStrain2DLaw"}) {
-            const auto p_law = CreateLaw(name + law_type);
+        for (const std::string r_law_type : {"3DLaw", "PlaneStrain2DLaw"}) {
+            const auto p_law = CreateLaw(name + r_law_type);
             const std::size_t dimension = p_law->WorkingSpaceDimension();
             const std::size_t strain_size = p_law->GetStrainSize();
             const Matrix f = random.DeformationGradient(dimension);
@@ -522,16 +607,20 @@ KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticInterface, KratosConstitutiveLawsFa
 #undef KRATOS_REGISTERED_NAME
 
     for (const auto& r_potential : potentials) {
-        for (const std::string law_type : {"3D", "PlaneStrain2D"}) {
-            const std::string name = "GenericHyperElastic" + r_potential + law_type + "Law";
+        for (const auto& r_law_type : LawTypes) {
+            const std::string name = "GenericHyperElastic" + r_potential + r_law_type + "Law";
             const auto p_law = CreateLaw(name);
 
             // Features
             ConstitutiveLaw::Features features;
             p_law->GetLawFeatures(features);
             KRATOS_EXPECT_TRUE(features.mOptions.Is(ConstitutiveLaw::FINITE_STRAINS));
-            KRATOS_EXPECT_EQ(features.mOptions.Is(ConstitutiveLaw::THREE_DIMENSIONAL_LAW), law_type == "3D");
-            KRATOS_EXPECT_EQ(features.mOptions.Is(ConstitutiveLaw::PLANE_STRAIN_LAW), law_type == "PlaneStrain2D");
+            KRATOS_EXPECT_EQ(features.mOptions.Is(ConstitutiveLaw::THREE_DIMENSIONAL_LAW), r_law_type == "3D");
+            KRATOS_EXPECT_EQ(features.mOptions.Is(ConstitutiveLaw::PLANE_STRAIN_LAW), r_law_type == "PlaneStrain2D");
+            KRATOS_EXPECT_EQ(features.mOptions.Is(ConstitutiveLaw::PLANE_STRESS_LAW), r_law_type == "PlaneStress2D");
+            KRATOS_EXPECT_EQ(features.mOptions.Is(ConstitutiveLaw::AXISYMMETRIC_LAW), r_law_type == "Axisymmetric2D");
+            KRATOS_EXPECT_EQ(features.mOptions.Is(ConstitutiveLaw::ANISOTROPIC), r_potential == "HGO");
+            KRATOS_EXPECT_EQ(features.mOptions.Is(ConstitutiveLaw::ISOTROPIC), r_potential != "HGO");
             KRATOS_EXPECT_EQ(features.mStrainSize, p_law->GetStrainSize());
             KRATOS_EXPECT_EQ(features.mSpaceDimension, p_law->WorkingSpaceDimension());
             KRATOS_EXPECT_EQ(features.mStrainMeasures.size(), 2);
@@ -541,7 +630,7 @@ KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticInterface, KratosConstitutiveLawsFa
             KRATOS_EXPECT_TRUE(typeid(*p_clone) == typeid(*p_law));
             Kratos::Parameters factory_parameters(R"({"name" : "HyperElasticFactory"})");
             factory_parameters.AddString("potential", r_potential);
-            if (law_type != "3D") factory_parameters.AddString("law_type", law_type);
+            if (r_law_type != "3D") factory_parameters.AddString("law_type", r_law_type);
             const auto p_from_factory = KratosComponents<ConstitutiveLaw>::Get("HyperElasticFactory").Create(factory_parameters);
             KRATOS_EXPECT_TRUE(typeid(*p_from_factory) == typeid(*p_law));
 
@@ -581,11 +670,11 @@ KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticStressIsTheGradientOfTheStrainEnerg
 {
     const auto properties = AllProperties();
     for (const auto& r_potential : AllPotentials()) {
-        for (const std::string law_type : {"3D", "PlaneStrain2D"}) {
+        for (const auto& r_law_type : LawTypes) {
             RandomDeformation random;
-            const auto p_law = CreateLaw("GenericHyperElastic" + r_potential.Name + law_type + "Law");
+            const auto p_law = CreateLaw("GenericHyperElastic" + r_potential.Name + r_law_type + "Law");
             for (std::size_t sample = 0; sample < 10; ++sample) {
-                const Matrix f = random.DeformationGradient(p_law->WorkingSpaceDimension());
+                const Matrix f = random.DeformationGradient(*p_law);
                 ExpectNear(CalculateResponse(*p_law, properties, f).Stress, NumericalStress(*p_law, properties, f), 1.0e-8, r_potential.ShearModulus);
             }
         }
@@ -599,11 +688,11 @@ KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticTangentIsTheGradientOfTheStress, Kr
 {
     const auto properties = AllProperties();
     for (const auto& r_potential : AllPotentials()) {
-        for (const std::string law_type : {"3D", "PlaneStrain2D"}) {
+        for (const auto& r_law_type : LawTypes) {
             RandomDeformation random;
-            const auto p_law = CreateLaw("GenericHyperElastic" + r_potential.Name + law_type + "Law");
+            const auto p_law = CreateLaw("GenericHyperElastic" + r_potential.Name + r_law_type + "Law");
             for (std::size_t sample = 0; sample < 10; ++sample) {
-                const Matrix f = random.DeformationGradient(p_law->WorkingSpaceDimension());
+                const Matrix f = random.DeformationGradient(*p_law);
                 auto response = CalculateResponse(*p_law, properties, f);
                 const Matrix tangent = response.Tangent;
                 ExpectNear(tangent, NumericalTangent(*p_law, properties, response.Strain), 1.0e-8, r_potential.ShearModulus);
@@ -632,9 +721,9 @@ KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticSpatialTangent, KratosConstitutiveL
     const auto properties = AllProperties();
     RandomDeformation random;
     for (const auto& r_potential : AllPotentials()) {
-        for (const std::string law_type : {"3D", "PlaneStrain2D"}) {
-            const auto p_law = CreateLaw("GenericHyperElastic" + r_potential.Name + law_type + "Law");
-            const Matrix f = random.DeformationGradient(p_law->WorkingSpaceDimension());
+        for (const auto& r_law_type : LawTypes) {
+            const auto p_law = CreateLaw("GenericHyperElastic" + r_potential.Name + r_law_type + "Law");
+            const Matrix f = random.DeformationGradient(*p_law);
             Matrix reference = CalculateResponse(*p_law, properties, f).Tangent;
             p_law->PushForwardConstitutiveMatrix(reference, f);
             ExpectNear(CalculateResponse(*p_law, properties, f, ConstitutiveLaw::StressMeasure_Kirchhoff).Tangent, reference, 1.0e-12, r_potential.BulkModulus);
@@ -795,6 +884,125 @@ KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticGentLockingLimit, KratosConstitutiv
     KRATOS_EXPECT_GT(CalculateValue(*p_law, properties, uniaxial(1.5), STRAIN_ENERGY), 0.0);
     KRATOS_EXPECT_EXCEPTION_IS_THROWN(CalculateValue(*p_law, properties, uniaxial(2.0), STRAIN_ENERGY), "beyond the locking limit of the Gent potential");
     KRATOS_EXPECT_EXCEPTION_IS_THROWN(CalculateResponse(*p_law, properties, uniaxial(2.0)), "beyond the locking limit of the Gent potential");
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticPlaneStressState, KratosConstitutiveLawsFastSuite)
+{
+    // The consistency with the strain energy is checked in the tests for all the laws
+    auto properties = AllProperties();
+    for (const double bulk_modulus : {400.0, 1.0e5}) { // The second one is almost incompressible
+        properties.SetValue(BULK_MODULUS, bulk_modulus);
+
+#define KRATOS_CHECK_PLANE_STRESS(TPotentialName) {                                                                              \
+            RandomDeformation random;                                                                                            \
+            const double shear_modulus = TPotentialName##Potential::InitialShearModulus(TPotentialName##Potential::GetParameters(properties)); \
+            const auto p_law = CreateLaw("GenericHyperElastic" #TPotentialName "PlaneStress2DLaw");                              \
+            const auto p_3d_law = CreateLaw("GenericHyperElastic" #TPotentialName "3DLaw");                                      \
+            for (std::size_t sample = 0; sample < 20; ++sample) {                                                                \
+                const Matrix f = random.DeformationGradient(2, 0.25);                                                            \
+                const auto [thickness_stretch, normal_stress] = PlaneStressState<TPotentialName##Potential>().Calculate(properties, f); \
+                KRATOS_EXPECT_NEAR(normal_stress, 0.0, 1.0e-10 * shear_modulus);                                                 \
+                CheckPlaneStressResponse(*p_law, *p_3d_law, properties, f, thickness_stretch, shear_modulus);                    \
+            }                                                                                                                    \
+        }
+        KRATOS_FOR_EACH_GENERIC_HYPERELASTIC_POTENTIAL(KRATOS_CHECK_PLANE_STRESS)
+#undef KRATOS_CHECK_PLANE_STRESS
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticAxisymmetricMatches3D, KratosConstitutiveLawsFastSuite)
+{
+    // Also with fibres that are not in the plane
+    auto properties = AllProperties();
+    properties.SetValue(FIBER_DIRECTION_1, Direction(0.2, std::cos(0.7), std::sin(0.7)));
+    properties.SetValue(FIBER_DIRECTION_2, Direction(0.2, std::cos(0.7), -std::sin(0.7)));
+    RandomDeformation random;
+    for (const auto& r_potential : AllPotentials()) {
+        const auto p_law = CreateLaw("GenericHyperElastic" + r_potential.Name + "Axisymmetric2DLaw");
+        const auto p_3d_law = CreateLaw("GenericHyperElastic" + r_potential.Name + "3DLaw");
+        for (std::size_t sample = 0; sample < 10; ++sample) {
+            const Matrix f = random.DeformationGradient(*p_law);
+            for (const auto measure : StressMeasures) {
+                const auto response = CalculateResponse(*p_law, properties, f, measure);
+                const auto reference = CalculateResponse(*p_3d_law, properties, f, measure);
+                for (std::size_t i = 0; i < 4; ++i) {
+                    KRATOS_EXPECT_NEAR(response.Strain[i], reference.Strain[i], 1.0e-15);
+                    KRATOS_EXPECT_NEAR(response.Stress[i], reference.Stress[i], 1.0e-12 * r_potential.BulkModulus);
+                    for (std::size_t j = 0; j < 4; ++j) {
+                        KRATOS_EXPECT_NEAR(response.Tangent(i, j), reference.Tangent(i, j), 1.0e-12 * r_potential.BulkModulus);
+                    }
+                }
+            }
+            KRATOS_EXPECT_NEAR(CalculateValue(*p_law, properties, f, STRAIN_ENERGY), CalculateValue(*p_3d_law, properties, f, STRAIN_ENERGY), 1.0e-12 * r_potential.BulkModulus);
+        }
+        KRATOS_EXPECT_EXCEPTION_IS_THROWN(CalculateResponse(*p_law, properties, IdentityMatrix(2)), "The axisymmetric law requires a 3x3 deformation gradient");
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticHGOFibres, KratosConstitutiveLawsFastSuite)
+{
+    // The two families have the same direction, which is not unitary
+    auto properties = AllProperties();
+    properties.SetValue(FIBER_DIRECTION_1, Direction(2.0, 0.0, 0.0));
+    properties.SetValue(FIBER_DIRECTION_2, Direction(-3.0, 0.0, 0.0));
+    const double k1 = properties[HGO_K1];
+    const double k2 = properties[HGO_K2];
+    const auto p_law = CreateLaw("GenericHyperElasticHGO3DLaw");
+    const auto p_matrix_law = CreateLaw("GenericHyperElasticNeoHookeanDecoupled3DLaw"); // Without fibres
+
+    // At both sides of I4 = 1 and exactly there
+    for (const double stretch : {0.7, 0.99, 1.0 - 1.0e-6, 1.0, 1.0 + 1.0e-6, 1.01, 1.4}) {
+        Matrix f = IdentityMatrix(3);
+        f(0, 0) = stretch;
+        f(0, 1) = 0.2;
+        f(1, 2) = -0.1;
+        f(2, 2) = 1.1;
+        const double fibre_strain = stretch * stretch - 1.0; // I4 - 1
+        const bool is_active = fibre_strain > 0.0;
+        const double exponential = std::exp(k2 * fibre_strain * fibre_strain);
+
+        auto reference = CalculateResponse(*p_matrix_law, properties, f);
+        double energy = CalculateValue(*p_matrix_law, properties, f, STRAIN_ENERGY);
+        if (is_active) {
+            energy += k1 / k2 * (exponential - 1.0);
+            reference.Stress[0] += 4.0 * k1 * fibre_strain * exponential;
+            reference.Tangent(0, 0) += 8.0 * k1 * exponential * (1.0 + 2.0 * k2 * fibre_strain * fibre_strain);
+        }
+
+        const auto response = CalculateResponse(*p_law, properties, f);
+        ExpectNear(response.Stress, reference.Stress, 1.0e-12, 400.0);
+        ExpectNear(response.Tangent, reference.Tangent, 1.0e-12, 400.0);
+        KRATOS_EXPECT_NEAR(CalculateValue(*p_law, properties, f, STRAIN_ENERGY), energy, 1.0e-12 * 400.0);
+
+        // The numerical derivatives are only valid if the perturbation does not cross the switch
+        if (std::abs(fibre_strain) > 1.0e-2) {
+            ExpectNear(response.Stress, NumericalStress(*p_law, properties, f), 1.0e-8, 60.0);
+            ExpectNear(response.Tangent, NumericalTangent(*p_law, properties, response.Strain), 1.0e-8, 60.0);
+        }
+    }
+
+    // Check
+    const Geometry<Node> geometry;
+    const ProcessInfo process_info;
+    KRATOS_EXPECT_EQ(p_law->Check(properties, geometry, process_info), 0);
+    const auto p_plane_stress_law = CreateLaw("GenericHyperElasticHGOPlaneStress2DLaw");
+    KRATOS_EXPECT_EQ(p_plane_stress_law->Check(properties, geometry, process_info), 0);
+    properties.SetValue(FIBER_DIRECTION_1, Direction(1.0, 0.0, 1.0));
+    KRATOS_EXPECT_EQ(p_law->Check(properties, geometry, process_info), 0);
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(p_plane_stress_law->Check(properties, geometry, process_info), "FIBER_DIRECTION_1 must be in the plane or normal to it in plane stress");
+    properties.SetValue(FIBER_DIRECTION_1, Direction(0.0, 0.0, 0.0));
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(p_law->Check(properties, geometry, process_info), "FIBER_DIRECTION_1 is null");
+    properties.Erase(FIBER_DIRECTION_1);
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(p_law->Check(properties, geometry, process_info), "FIBER_DIRECTION_1 is not defined for the HGO potential");
 }
 
 } // namespace Kratos::Testing

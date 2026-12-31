@@ -17,6 +17,7 @@
 // Project includes
 #include "custom_constitutive/finite_strains/hyperelasticity/generated/arruda_boyce_potential.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/generated/gent_potential.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/generated/hgo_potential.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/generated/mooney_rivlin_potential.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/generated/neo_hookean_potential.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/generated/neo_hookean_decoupled_potential.h"

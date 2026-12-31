@@ -31,7 +31,9 @@
 #include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_isotropic_q_incomp_isoch_neo_hook_3d.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_isotropic_neo_hookean_plane_strain_2d.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_law_3d.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_law_axisymmetric_2d.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_law_plane_strain_2d.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_law_plane_stress_2d.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_potentials.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_factory.h"
 #include "custom_constitutive/small_strains/linear/linear_elastic_orthotropic_2D_law.h"
@@ -200,7 +202,9 @@ void AddCustomConstitutiveLawsToPython(pybind11::module& m)
         .def(py::init<>());
 #define KRATOS_ADD_GENERIC_HYPERELASTIC_LAWS_TO_PYTHON(TPotentialName) \
     KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TO_PYTHON(GenericHyperElasticLaw3D, TPotentialName, "3D") \
-    KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TO_PYTHON(GenericHyperElasticLawPlaneStrain2D, TPotentialName, "PlaneStrain2D")
+    KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TO_PYTHON(GenericHyperElasticLawPlaneStrain2D, TPotentialName, "PlaneStrain2D") \
+    KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TO_PYTHON(GenericHyperElasticLawPlaneStress2D, TPotentialName, "PlaneStress2D") \
+    KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TO_PYTHON(GenericHyperElasticLawAxisymmetric2D, TPotentialName, "Axisymmetric2D")
     KRATOS_FOR_EACH_GENERIC_HYPERELASTIC_POTENTIAL(KRATOS_ADD_GENERIC_HYPERELASTIC_LAWS_TO_PYTHON)
 #undef KRATOS_ADD_GENERIC_HYPERELASTIC_LAWS_TO_PYTHON
 #undef KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TO_PYTHON

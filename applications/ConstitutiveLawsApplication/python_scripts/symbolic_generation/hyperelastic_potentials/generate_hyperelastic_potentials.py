@@ -31,11 +31,13 @@ LIST_HEADER = "generated_hyper_elastic_potentials.h"
 I1, I2, J = sympy.symbols("I1 I2 J", positive=True)     # Invariants of C = F^T F and J = det(F)
 Ibar1 = J**sympy.Rational(-2, 3) * I1                   # Isochoric invariants
 Ibar2 = J**sympy.Rational(-4, 3) * I2
+I_FIBRE = sympy.Symbol("I_fibre", positive=True)        # Any of I4 = a0 C a0 and I6 = g0 C g0
 
 E, nu, K = sympy.symbols("young_modulus poisson_ratio bulk_modulus", positive=True)
 mu, lmbda = sympy.symbols("lame_mu lame_lambda", positive=True)
 C10, C01, C20, C30 = sympy.symbols("c10 c01 c20 c30", real=True)
 shear_modulus, Jm, lm = sympy.symbols("shear_modulus jm locking_stretch", positive=True)
+k1, k2 = sympy.symbols("k1 k2", positive=True)
 
 # Volumetric energies U(J). The potential selects one of them, "simo_taylor" is the usual choice
 VOLUMETRIC_ENERGIES = {
@@ -58,6 +60,8 @@ YOUNG_POISSON = {
 # custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_potentials.h
 #   brief       One line description
 #   energy      Strain energy as a function of I1, I2 and J
+#   fibres      Optional, strain energy of each one of the two fibre families as a function of I_FIBRE. It is only
+#               added when the fibre is stretched (I_FIBRE > 1)
 #   volumetric  Optional, key of VOLUMETRIC_ENERGIES to be added to the energy. It adds the BULK_MODULUS parameter
 #   variables   Parameter symbol -> Kratos variable (type double)
 #   derived     Optional, auxiliary parameter -> expression of the previous ones
@@ -126,6 +130,15 @@ POTENTIALS = {
         # SHEAR_MODULUS is a parameter of the model, it is the initial shear modulus only when lm tends to infinity
         "shear": 2 * shear_modulus * sympy.diff(arruda_boyce(I1), I1).subs(I1, 3),
     },
+    "HGO": {
+        "brief": "Holzapfel-Gasser-Ogden potential, with two families of fibres in a Neo-Hookean matrix",
+        "energy": C10 * (Ibar1 - 3),
+        "fibres": k1 / (2 * k2) * (sympy.exp(k2 * (I_FIBRE - 1)**2) - 1),
+        "volumetric": "simo_taylor",
+        "variables": {C10: "C10", k1: "HGO_K1", k2: "HGO_K2"},
+        "checks": [(k1, ">", 0.0), (k2, ">", 0.0)],
+        "shear": 2 * C10,
+    },
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -187,6 +200,14 @@ def check_potential(name, energy, invariants, shear, bulk):
                 raise RuntimeError(f"{name}: the linearised tangent does not match the initial moduli "
                                    f"(component {s}, {t}): {sympy.simplify(tangent)} instead of {expected}")
 
+
+def check_fibres(name, fibres):
+    """Checks that the energy and the stress of the fibres are zero, and therefore continuous, when they start to work"""
+    if not is_zero(fibres.subs(I_FIBRE, 1)):
+        raise RuntimeError(f"{name}: the strain energy of the fibres is not zero in the undeformed configuration")
+    if not is_zero(sympy.diff(fibres, I_FIBRE).subs(I_FIBRE, 1)):
+        raise RuntimeError(f"{name}: the undeformed configuration is not stress free (fibres)")
+
 # ---------------------------------------------------------------------------------------------------------------------
 # C++ output
 # ---------------------------------------------------------------------------------------------------------------------
@@ -203,12 +224,13 @@ class Printer(CXX17CodePrinter):
 
 
 # Quantities computed before the generated expressions, only when they are needed
-I1_M3, I2_M3, J_M1 = sympy.symbols("i1_minus_3 i2_minus_3 j_minus_1", real=True)
+I1_M3, I2_M3, J_M1, FIBRE_M1 = sympy.symbols("i1_minus_3 i2_minus_3 j_minus_1 fibre_minus_1", real=True)
 J_VALUE, INV_J, LOG_J, J_M23 = sympy.symbols("j inv_j log_j j_pow_minus_2_3", positive=True)
 PRELUDE = [
     (I1_M3, "rInvariants[0]", []),
     (I2_M3, "rInvariants[1]", []),
     (J_M1, "rInvariants[2]", []),
+    (FIBRE_M1, "rInvariants[i]", []),
     (J_VALUE, "1.0 + j_minus_1", [J_M1]),
     (INV_J, "1.0 / j", [J_VALUE]),
     (LOG_J, "std::log1p(j_minus_1)", [J_M1]),
@@ -218,7 +240,7 @@ PRELUDE = [
 
 def to_shifted_invariants(expression):
     """Writes the expression in terms of the quantities of PRELUDE"""
-    expression = expression.subs({I1: I1_M3 + 3, I2: I2_M3 + 3})
+    expression = expression.subs({I1: I1_M3 + 3, I2: I2_M3 + 3, I_FIBRE: FIBRE_M1 + 1})
     expression = expression.replace(sympy.log(J), LOG_J)
 
     def replace_power(_, exponent):
@@ -234,7 +256,7 @@ def to_shifted_invariants(expression):
     return expression.subs(J, J_VALUE)
 
 
-def generate_code(outputs, parameters, admissible=(), indentation=" " * 8):
+def generate_code(outputs, parameters, admissible=(), indentation=" " * 8, prefix="c"):
     """Writes the C++ code of a list of (left hand side, expression in terms of the invariants). The admissible
     expressions are checked before the outputs, but after the subexpressions"""
     outputs = [("KRATOS_ERROR_IF_NOT(", expression, f' > 0.0) << "{message}" << std::endl;') for expression, message in admissible] + \
@@ -243,7 +265,7 @@ def generate_code(outputs, parameters, admissible=(), indentation=" " * 8):
 
     # The expanded version is better for the polynomials, the original one for everything else
     def eliminate(candidates):
-        subexpressions, reduced = sympy.cse(candidates, symbols=sympy.numbered_symbols("c"), order="canonical")
+        subexpressions, reduced = sympy.cse(candidates, symbols=sympy.numbered_symbols(prefix), order="canonical")
         return subexpressions, reduced, sympy.count_ops([e for _, e in subexpressions] + reduced)
 
     subexpressions, reduced, _ = min((eliminate(expressions), eliminate([sympy.expand(e) for e in expressions])), key=lambda r: r[2])
@@ -260,6 +282,21 @@ def generate_code(outputs, parameters, admissible=(), indentation=" " * 8):
     lines += [f"const double {symbol} = {printer.doprint(e.subs(as_members))};" for symbol, e in subexpressions]
     lines += [f"{before}{printer.doprint(e.subs(as_members))}{after}" for (before, _, after), e in zip(outputs, reduced)]
     return "\n".join(indentation + line for line in lines)
+
+
+# The contribution of the fibres, which do not work in compression
+FIBRES_LOOP = """
+        for (std::size_t i = 3; i < NumberOfInvariants; ++i) {{{before}
+            if (rInvariants[i] > 0.0) {{
+{active}
+            }}
+        }}"""
+FIBRES_INITIALIZATION = """
+            rdW[i] = 0.0;
+            for (std::size_t k = 0; k < NumberOfInvariants; ++k) {
+                rd2W(i, k) = 0.0;
+                rd2W(k, i) = 0.0;
+            }"""
 
 
 def member_name(symbol):
@@ -282,14 +319,16 @@ def generate_potential(name, data, template):
         variables[K] = "BULK_MODULUS"
     derived = data.get("derived", {})
     invariants = [I1, I2, J]
-    unknown = energy.free_symbols - set(invariants) - set(variables) - set(derived)
+    fibres = data.get("fibres", sympy.S.Zero)
+    unknown = (energy.free_symbols | fibres.free_symbols) - {*invariants, I_FIBRE, *variables, *derived}
     if unknown:
         raise RuntimeError(f"{name}: symbols without a Kratos variable: {sorted(map(str, unknown))}")
 
     check_potential(name, energy, invariants, data["shear"], bulk)
+    check_fibres(name, fibres)
 
     # Only the parameters that appear in the strain energy or in the moduli are stored
-    expressions = (energy, data["shear"], bulk)
+    expressions = (energy, fibres, data["shear"], bulk)
     parameters = [p for p in [*variables, *derived] if any(p in e.free_symbols for e in expressions)]
     printer = Printer()
 
@@ -317,6 +356,13 @@ def generate_potential(name, data, template):
     derivatives = generate_code(outputs, parameters, admissible)
     derivatives += "".join(f"\n{' ' * 8}rd2W({b}, {a}) = rd2W({a}, {b});" for a in range(n) for b in range(a + 1, n))
 
+    strain_energy = generate_code([("return", energy)], parameters, admissible)
+    if fibres != 0:
+        strain_energy = strain_energy.replace("return ", "double strain_energy = ") + FIBRES_LOOP.format(
+            before="", active=generate_code([("strain_energy +=", fibres)], parameters, indentation=" " * 16, prefix="f")) + "\n        return strain_energy;"
+        fibre_outputs = [("rdW[i] =", sympy.diff(fibres, I_FIBRE)), ("rd2W(i, i) =", sympy.diff(fibres, I_FIBRE, 2))]
+        derivatives += FIBRES_LOOP.format(before=FIBRES_INITIALIZATION, active=generate_code(fibre_outputs, parameters, indentation=" " * 16, prefix="f"))
+
     def indent(lines, spaces=8):
         return "\n".join(" " * spaces + line for line in lines)
 
@@ -324,16 +370,16 @@ def generate_potential(name, data, template):
         "SYMPY_VERSION": sympy.__version__,
         "NAME": name,
         "BRIEF": data["brief"],
-        "FORMULA": f"W = {energy}",
-        "INVARIANTS": "I1 - 3, I2 - 3 and J - 1",
-        "N": str(n),
-        "REQUIRES_FIBRES": "false",
+        "FORMULA": f"W = {energy}" + (f" + {fibres}, the last term for each one of the stretched fibres" if fibres != 0 else ""),
+        "INVARIANTS": "I1 - 3, I2 - 3, J - 1, I4 - 1 and I6 - 1" if fibres != 0 else "I1 - 3, I2 - 3 and J - 1",
+        "N": str(n + 2 if fibres != 0 else n),
+        "REQUIRES_FIBRES": "true" if fibres != 0 else "false",
         "PARAMETERS_STRUCT": indent([f"double {member_name(p)} = 0.0;" for p in parameters]),
         "GET_PARAMETERS": indent(get_parameters),
         "CHECK": indent(check),
         "INITIAL_SHEAR_MODULUS": generate_code([("return", data["shear"])], parameters),
         "INITIAL_BULK_MODULUS": generate_code([("return", bulk)], parameters),
-        "STRAIN_ENERGY": generate_code([("return", energy)], parameters, admissible),
+        "STRAIN_ENERGY": strain_energy,
         "DERIVATIVES": derivatives,
     }
     return re.sub(r"@([A-Z0-9_]+)@", lambda match: replacements[match.group(1)], template)

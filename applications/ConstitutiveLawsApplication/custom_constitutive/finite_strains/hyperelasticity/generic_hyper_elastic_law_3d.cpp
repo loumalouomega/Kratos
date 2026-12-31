@@ -28,6 +28,33 @@
 namespace Kratos
 {
 
+namespace
+{
+
+/// The structural tensors a0 x a0 of the fibre families, empty for the isotropic potentials
+template<class TPotential>
+auto CalculateStructuralTensors(const Properties& rMaterialProperties)
+{
+    HyperElasticInvariantsUtilities::StructuralTensorsType<TPotential::NumberOfInvariants> structural_tensors;
+    if constexpr (TPotential::RequiresFibres) {
+        const std::array<const array_1d<double, 3>*, 2> directions{&rMaterialProperties[FIBER_DIRECTION_1], &rMaterialProperties[FIBER_DIRECTION_2]};
+        for (std::size_t fibre = 0; fibre < directions.size(); ++fibre) {
+            const auto& r_direction = *directions[fibre];
+            const double square_norm = inner_prod(r_direction, r_direction);
+            for (std::size_t k = 0; k < 6; ++k) {
+                const auto& r_index = HyperElasticInvariantsUtilities::VoigtIndexes[k];
+                structural_tensors[fibre][k] = r_direction[r_index[0]] * r_direction[r_index[1]] / square_norm;
+            }
+        }
+    }
+    return structural_tensors;
+}
+
+} // namespace
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 template<class TPotential>
 ConstitutiveLaw::Pointer GenericHyperElasticLaw3D<TPotential>::Clone() const
 {
@@ -201,6 +228,13 @@ int GenericHyperElasticLaw3D<TPotential>::Check(
 {
     KRATOS_ERROR_IF(rMaterialProperties.Has(DENSITY) && rMaterialProperties[DENSITY] < 0.0) << "DENSITY is negative." << std::endl;
 
+    if constexpr (TPotential::RequiresFibres) {
+        for (const auto* p_variable : {&FIBER_DIRECTION_1, &FIBER_DIRECTION_2}) {
+            KRATOS_ERROR_IF_NOT(rMaterialProperties.Has(*p_variable)) << p_variable->Name() << " is not defined for the " << TPotential::Name << " potential" << std::endl;
+            KRATOS_ERROR_IF_NOT(norm_2(rMaterialProperties[*p_variable]) > std::numeric_limits<double>::epsilon()) << p_variable->Name() << " is null" << std::endl;
+        }
+    }
+
     return TPotential::Check(rMaterialProperties);
 }
 
@@ -248,7 +282,7 @@ double GenericHyperElasticLaw3D<TPotential>::CalculateStrainEnergy(
     ) const
 {
     constexpr SizeType N = TPotential::NumberOfInvariants;
-    const Utilities::StructuralTensorsType<N> structural_tensors{};
+    const auto structural_tensors = CalculateStructuralTensors<TPotential>(rMaterialProperties);
     Utilities::InvariantsType<N> invariants;
     Utilities::CalculateInvariants<N>(rKinematics, structural_tensors, invariants);
 
@@ -269,7 +303,7 @@ void GenericHyperElasticLaw3D<TPotential>::CalculatePK2Response(
     ) const
 {
     constexpr SizeType N = TPotential::NumberOfInvariants;
-    const Utilities::StructuralTensorsType<N> structural_tensors{};
+    const auto structural_tensors = CalculateStructuralTensors<TPotential>(rMaterialProperties);
     Utilities::InvariantsType<N> invariants, gradient;
     Utilities::HessianType<N> hessian;
     Utilities::CalculateInvariants<N>(rKinematics, structural_tensors, invariants);
@@ -347,10 +381,10 @@ void GenericHyperElasticLaw3D<TPotential>::CalculateStressResponse(
         Utilities::PushForward(rKinematics.F, ComputeStress, ComputeConstitutiveMatrix, rStress, rConstitutiveMatrix);
         if (RequestedMeasure == StressMeasure_Cauchy) {
             if (ComputeStress) {
-                rStress /= rKinematics.J;
+                rStress /= GetVolumeRatio(rKinematics);
             }
             if (ComputeConstitutiveMatrix) {
-                rConstitutiveMatrix /= rKinematics.J;
+                rConstitutiveMatrix /= GetVolumeRatio(rKinematics);
             }
         }
     } else if (RequestedMeasure == StressMeasure_PK1 && ComputeStress) {

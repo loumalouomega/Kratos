@@ -29,4 +29,5 @@
     MACRO(MooneyRivlin)                                       \
     MACRO(Yeoh)                                               \
     MACRO(Gent)                                               \
-    MACRO(ArrudaBoyce)
+    MACRO(ArrudaBoyce)                                        \
+    MACRO(HGO)

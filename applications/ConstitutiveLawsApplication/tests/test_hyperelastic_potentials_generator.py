@@ -50,6 +50,8 @@ class TestHyperelasticPotentialsGenerator(KratosUnittest.TestCase):
             generator.generate_potential("Wrong", {**neo_hookean, "shear": 2 * generator.mu}, template)
         with self.assertRaisesRegex(RuntimeError, "is not zero in the undeformed"):
             generator.generate_potential("Wrong", {**neo_hookean, "energy": neo_hookean["energy"] + generator.mu}, template)
+        with self.assertRaisesRegex(RuntimeError, "not stress free"):
+            generator.generate_potential("Wrong", {**neo_hookean, "fibres": generator.mu * (generator.I_FIBRE - 1)}, template)
         with self.assertRaisesRegex(RuntimeError, "without a Kratos variable"):
             generator.generate_potential("Wrong", {**neo_hookean, "energy": neo_hookean["energy"] * sympy.Symbol("unknown")}, template)
 
@@ -75,18 +77,19 @@ class TestHyperelasticPotentialsGenerator(KratosUnittest.TestCase):
         results = {}
         for sample, invariants in enumerate(([0.2, 0.3, 0.05], [0.4, 0.5, -0.1])):
             for function, body in re.findall(r"static \w+ (StrainEnergy|Derivatives)\(.*?\)\n    \{\n(.*?)\n    \}", code, re.DOTALL):
-                variables = {"math": math, "rInvariants": invariants + [0.1, -0.1]}
+                variables = {"math": math, "rInvariants": invariants + [0.1, -0.1], "i": 3}
                 variables.update({f"p_{member}": 1.5 + 0.1 * i for i, member in enumerate(members)})
                 for statement in body.splitlines():
                     statement = statement.strip().rstrip(";")
-                    if not statement or statement.startswith("KRATOS_ERROR"):
+                    # The loops over the fibres are evaluated for the first one, which is stretched
+                    if not statement or statement.startswith(("KRATOS_ERROR", "for ", "if ", "}", "rd2W(i, k)", "rd2W(k, i)")):
                         continue
-                    statement = statement.replace("rParameters.", "p_").replace("std::", "math.").replace("const double ", "")
+                    statement = statement.replace("rParameters.", "p_").replace("std::", "math.").replace("const double ", "").replace("double ", "")
                     if statement.startswith("return "):
                         statement = "energy = " + statement[len("return "):]
                     elif statement.startswith("rd"):
                         # rd2W(0, 1) = ... and rdW[0] = ... are stored in independent variables
-                        statement = re.sub(r"rd2W\((\d), (\d)\)", r"d2w_\1\2", re.sub(r"rdW\[(\d)\]", r"dw_\1", statement))
+                        statement = re.sub(r"rd2W\((\w), (\w)\)", r"d2w_\1\2", re.sub(r"rdW\[(\w)\]", r"dw_\1", statement))
                     exec(statement, variables)
                 results.update({(sample, function, k): v for k, v in variables.items() if re.match(r"energy|dw_|d2w_", k)})
         return results

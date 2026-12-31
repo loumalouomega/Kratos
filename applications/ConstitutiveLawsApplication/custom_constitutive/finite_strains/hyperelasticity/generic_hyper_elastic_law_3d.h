@@ -43,6 +43,9 @@ namespace Kratos
  *  - The constitutive matrix of the PK1 response is the PK2 one, and the PK1 stress vector only has the upper triangle
  *    of the (non symmetric) tensor.
  *
+ * The anisotropic potentials need the fibre directions in the undeformed configuration, FIBER_DIRECTION_1 and
+ * FIBER_DIRECTION_2. As the rest of the input, they refer to the axes in which the element gives the deformation gradient.
+ *
  * All the calculations are done in 3D. The derived 2D laws only choose which components are read and written.
  * @tparam TPotential The strain energy potential
  * @author Vicente Mataix Ferrandiz
@@ -272,6 +275,14 @@ protected:
         const KinematicVariables& rKinematics,
         const Properties& rMaterialProperties
         ) const;
+
+    /**
+     * @brief The ratio between the Kirchhoff and the Cauchy stresses, that is, the determinant of the deformation gradient
+     */
+    virtual double GetVolumeRatio(const KinematicVariables& rKinematics) const
+    {
+        return rKinematics.J;
+    }
 
     /**
      * @brief Computes the PK2 stress and the material constitutive matrix
