@@ -40,6 +40,7 @@
 
 // The most extended criteria (residual criteria)
 #include "solving_strategies/convergencecriterias/residual_criteria.h"
+#include "solving_strategies/convergencecriterias/displacement_criteria.h"
 
 // The most builder and solver (the block builder and solver)
 #include "solving_strategies/builder_and_solvers/residualbased_block_builder_and_solver.h"
@@ -395,6 +396,108 @@ namespace Kratos
                 for (auto it= Doftemp.begin(); it!= Doftemp.end(); it++) {
                     KRATOS_EXPECT_LE(std::abs(it->GetSolutionStepValue() - 1.25), tolerance);
                 }
+            }
+        }
+
+        /**
+         * @brief Element with one DoF and the internal force u^3 - 3 u^2 + 2 u, as a shallow truss
+         * @details The load has a maximum at u = 1 - 1/sqrt(3) and a minimum at u = 1 + 1/sqrt(3)
+         */
+        class SnapThroughTestElement
+            : public Element
+        {
+        public:
+            SnapThroughTestElement(IndexType NewId, GeometryType::Pointer pGeometry) : Element(NewId, pGeometry) {}
+
+            static double InternalForce(const double U)
+            {
+                return U * (U - 1.0) * (U - 2.0);
+            }
+
+            void EquationIdVector(EquationIdVectorType& rResult, const ProcessInfo& rCurrentProcessInfo) const override
+            {
+                rResult.assign(1, GetGeometry()[0].GetDof(DISPLACEMENT_X).EquationId());
+            }
+
+            void GetDofList(DofsVectorType& rElementalDofList, const ProcessInfo& rCurrentProcessInfo) const override
+            {
+                rElementalDofList.assign(1, GetGeometry()[0].pGetDof(DISPLACEMENT_X));
+            }
+
+            void CalculateLocalSystem(MatrixType& rLeftHandSideMatrix, VectorType& rRightHandSideVector, const ProcessInfo& rCurrentProcessInfo) override
+            {
+                CalculateLeftHandSide(rLeftHandSideMatrix, rCurrentProcessInfo);
+                CalculateRightHandSide(rRightHandSideVector, rCurrentProcessInfo);
+            }
+
+            void CalculateLeftHandSide(MatrixType& rLeftHandSideMatrix, const ProcessInfo& rCurrentProcessInfo) override
+            {
+                const double u = GetGeometry()[0].FastGetSolutionStepValue(DISPLACEMENT_X);
+                rLeftHandSideMatrix.resize(1, 1, false);
+                rLeftHandSideMatrix(0, 0) = 3.0 * u * u - 6.0 * u + 2.0;
+            }
+
+            void CalculateRightHandSide(VectorType& rRightHandSideVector, const ProcessInfo& rCurrentProcessInfo) override
+            {
+                const auto& r_node = GetGeometry()[0];
+                rRightHandSideVector.resize(1, false);
+                rRightHandSideVector[0] = r_node.FastGetSolutionStepValue(PRESSURE) - InternalForce(r_node.FastGetSolutionStepValue(DISPLACEMENT_X));
+            }
+        };
+
+        /**
+         * Checks that the arc-length strategy follows the path through the limit points
+         */
+        KRATOS_TEST_CASE_IN_SUITE(ArcLengthStrategyLimitPoints, KratosCoreFastSuite)
+        {
+            Model current_model;
+            ModelPart& r_model_part = current_model.CreateModelPart("Main", 2);
+            r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+            r_model_part.AddNodalSolutionStepVariable(REACTION);
+            r_model_part.AddNodalSolutionStepVariable(PRESSURE); // The load
+
+            auto p_node = r_model_part.CreateNewNode(1, 0.0, 0.0, 0.0);
+            p_node->AddDof(DISPLACEMENT_X, REACTION_X);
+            auto p_geometry = Kratos::make_shared<GeometryType>(PointerVector<NodeType>{std::vector<NodeType::Pointer>{p_node}});
+            r_model_part.AddElement(Kratos::make_intrusive<SnapThroughTestElement>(1, p_geometry));
+            r_model_part.CreateSubModelPart("Load").AddNode(p_node);
+
+            // The initial stiffness is 2, so the first increment of displacement is 0.06
+            p_node->FastGetSolutionStepValue(PRESSURE) = 0.12;
+
+            Parameters settings(R"({
+                "max_iteration"            : 10,
+                "compute_reactions"        : false,
+                "reform_dofs_at_each_step" : false,
+                "move_mesh_flag"           : false,
+                "desired_iterations"       : 4,
+                "max_radius_factor"        : 1.0,
+                "min_radius_factor"        : 1.0,
+                "loads_sub_model_part_list": ["Load"],
+                "loads_variable_list"      : ["PRESSURE"]
+            })");
+
+            auto p_solver = Kratos::make_shared<SkylineLUFactorizationSolverType>();
+            auto p_scheme = Kratos::make_shared<ResidualBasedIncrementalUpdateStaticSchemeType>();
+            auto p_criteria = Kratos::make_shared<DisplacementCriteria<SparseSpaceType, LocalSpaceType>>(1.0e-10, 1.0e-10);
+            auto p_builder_and_solver = Kratos::make_shared<ResidualBasedBlockBuilderAndSolverType>(p_solver);
+            ArcLengthStrategyType strategy(r_model_part, p_scheme, p_criteria, p_builder_and_solver, settings);
+            p_criteria->SetEchoLevel(0);
+            strategy.SetEchoLevel(0);
+            strategy.Initialize();
+
+            // The radius is constant, so the displacement advances 0.06 in each step
+            const std::size_t number_of_steps = 40;
+            for (std::size_t step = 1; step <= number_of_steps; ++step) {
+                r_model_part.CloneTimeStep(static_cast<double>(step));
+                strategy.InitializeSolutionStep();
+                strategy.Predict();
+                KRATOS_EXPECT_TRUE(strategy.SolveSolutionStep());
+                strategy.FinalizeSolutionStep();
+
+                const double expected_displacement = 0.06 * step;
+                KRATOS_EXPECT_NEAR(p_node->FastGetSolutionStepValue(DISPLACEMENT_X), expected_displacement, 1.0e-8);
+                KRATOS_EXPECT_NEAR(p_node->FastGetSolutionStepValue(PRESSURE), SnapThroughTestElement::InternalForce(expected_displacement), 1.0e-8);
             }
         }
 

@@ -238,7 +238,7 @@ class ArcLengthStrategy
         InitializeSystemVector(mpDxf);
         InitializeSystemVector(mpDxb);
         InitializeSystemVector(mpDxPred);
-        InitializeSystemVector(mpDxStep);
+        SaveInitializeSystemVector(mpDxStep); // The previous step is needed in the prediction, zero in the first step
 
         KRATOS_CATCH("");
     }
@@ -311,6 +311,10 @@ class ArcLengthStrategy
         TSparseSpace::Assign(r_b, 1.0, r_f);
         this->mpBuilderAndSolver->SystemSolve(r_A, r_Dxf, r_b);
         double lambda_increment = mRadius / TSparseSpace::TwoNorm(r_Dxf);
+        // The path must advance in the direction of the previous step, so the load decreases after a limit point
+        if (TSparseSpace::Dot(r_DxStep, r_Dxf) < 0.0) {
+            lambda_increment = -lambda_increment;
+        }
         mDLambdaStep = lambda_increment;
         mLambda += lambda_increment;
 
