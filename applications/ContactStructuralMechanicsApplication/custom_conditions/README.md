@@ -40,6 +40,8 @@ with `<geometry>` one of `2D2N` (line–line), `3D3N` (triangle–triangle), `3D
 - The dual shape functions are defined on the overlap of the whole slave facet, not of each pair. Each pair adds its integrals to `SLAVE_OVERLAP_MASS_MATRIX` of the slave geometry in `Initialize`, and withdraws them when it is destroyed. The operators are computed in `InitializeSolutionStep`, once all the pairs are available.
 - For `3D6N` and `3D8N` slaves the basis transformation of Popp's thesis (eqs. 3.70-3.76) is applied with $\alpha = 1/5$, so $\mathbf{D}$ is not diagonal: the multipliers of the mid nodes are coupled with the displacements of the adjacent corners (`MortarDualBasisUtility`).
 - The slave facets with an overlap too small to compute the dual shape functions are deactivated, with a warning.
+- With the basis transformation the multipliers only reproduce constant tractions exactly. So with `3D6N` and `3D8N` slaves the expected order of convergence is $h^{3/2}$ in the energy norm (Popp's thesis, section 3.3), instead of the $h^2$ of the elements, and that is what the tests on regular meshes show. `2D3N` and `3D9N` slaves reproduce linear tractions and keep the order $h^2$ ($h^3$ in the displacements).
+- The perimeter of the slave interface is tied too. If a Dirichlet condition is imposed there the multipliers are redundant, and the loads applied on these nodes are transferred by the multipliers.
 
 ## What a contact condition does
 

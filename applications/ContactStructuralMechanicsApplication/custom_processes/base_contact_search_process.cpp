@@ -32,6 +32,20 @@
 
 namespace Kratos
 {
+
+namespace
+{
+
+/**
+ * @brief The OBB of the lines, if built from the bounding box, does not contain the descending ones. The linear lines are kept as they are
+ */
+bool IsQuadraticLine(const Geometry<Node>& rGeometry)
+{
+    return rGeometry.LocalSpaceDimension() == 1 && rGeometry.PointsNumber() > 2;
+}
+
+} // namespace
+
 /// Local Flags
 template<SizeType TDim, SizeType TNumNodes, SizeType TNumNodesMaster>
 const Kratos::Flags BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::INVERTED_SEARCH(Kratos::Flags::Create(0));
@@ -613,7 +627,7 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::SearchUsingKDTr
 
                 // Getting geometry
                 GeometryType& r_geometry = it_cond->GetGeometry();
-                OrientedBoundingBox<TDim> slave_obb(r_geometry, bounding_box_factor, build_from_bounding_box);
+                OrientedBoundingBox<TDim> slave_obb(r_geometry, bounding_box_factor, build_from_bounding_box && !IsQuadraticLine(r_geometry));
 
                 // Perform search
                 const IndexType number_points_found = PerformKDTreeSearch(tree_points, points_found, r_geometry, type_search, search_factor, allocation_size, dynamic);
@@ -638,7 +652,7 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::SearchUsingKDTr
 
                             // Checking with OBB
                             if (with_obb) {
-                                OrientedBoundingBox<TDim> master_obb(p_cond_master->GetGeometry(), bounding_box_factor, build_from_bounding_box);
+                                OrientedBoundingBox<TDim> master_obb(p_cond_master->GetGeometry(), bounding_box_factor, build_from_bounding_box && !IsQuadraticLine(p_cond_master->GetGeometry()));
                                 if (!slave_obb.HasIntersection(master_obb)) {
                                     continue;
                                 }
@@ -664,7 +678,7 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::SearchUsingKDTr
 
                             // Checking with OBB
                             if (with_obb) {
-                                OrientedBoundingBox<TDim> master_obb(p_cond_master->GetGeometry(), bounding_box_factor);
+                                OrientedBoundingBox<TDim> master_obb(p_cond_master->GetGeometry(), bounding_box_factor, !IsQuadraticLine(p_cond_master->GetGeometry()));
                                 if (!slave_obb.HasIntersection(master_obb)) {
                                     continue;
                                 }
@@ -1150,7 +1164,7 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::ClearDestinatio
 
         // Getting geometry
         GeometryType& r_geometry = it_cond->GetGeometry();
-        OrientedBoundingBox<TDim> slave_obb(r_geometry, bounding_box_factor, build_from_bounding_box);
+        OrientedBoundingBox<TDim> slave_obb(r_geometry, bounding_box_factor, build_from_bounding_box && !IsQuadraticLine(r_geometry));
 
         // Perform search
         const IndexType number_points_found = PerformKDTreeSearch(tree_points, points_found, r_geometry, type_search, search_factor, allocation_size, dynamic);
@@ -1165,7 +1179,7 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::ClearDestinatio
 
                 // Checking with OBB
                 if (with_obb) {
-                    OrientedBoundingBox<TDim> master_obb(p_cond_master->GetGeometry(), bounding_box_factor, build_from_bounding_box);
+                    OrientedBoundingBox<TDim> master_obb(p_cond_master->GetGeometry(), bounding_box_factor, build_from_bounding_box && !IsQuadraticLine(p_cond_master->GetGeometry()));
                     if (!slave_obb.HasIntersection(master_obb)) {
                         continue;
                     }

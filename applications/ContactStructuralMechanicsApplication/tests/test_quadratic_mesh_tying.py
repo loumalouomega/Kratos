@@ -1,9 +1,19 @@
 import KratosMultiphysics as KM
+import KratosMultiphysics.StructuralMechanicsApplication as SMA
 import KratosMultiphysics.ContactStructuralMechanicsApplication as CSMA
 import KratosMultiphysics.KratosUnittest as KratosUnittest
 
 import math
 import quadratic_mortar_test_utilities as test_utilities
+
+def _invert(matrix, dimension):
+    """ The inverse of a small matrix """
+    if dimension == 2:
+        det = matrix[0][0]*matrix[1][1] - matrix[0][1]*matrix[1][0]
+        return [[matrix[1][1]/det, -matrix[0][1]/det], [-matrix[1][0]/det, matrix[0][0]/det]]
+    cofactors = [[matrix[(i + 1)%3][(j + 1)%3]*matrix[(i + 2)%3][(j + 2)%3] - matrix[(i + 1)%3][(j + 2)%3]*matrix[(i + 2)%3][(j + 1)%3] for j in range(3)] for i in range(3)]
+    det = sum(matrix[0][j]*cofactors[0][j] for j in range(3))
+    return [[cofactors[j][i]/det for j in range(3)] for i in range(3)]
 
 class TestQuadraticMeshTying(KratosUnittest.TestCase):
     """ Two blocks with non matching meshes, tied with quadratic mortar conditions. The slave block is the top one """
@@ -197,6 +207,154 @@ class TestQuadraticMeshTying(KratosUnittest.TestCase):
 
     def test_condensation_quad9(self):
         self._condensation_test("3D27N", "3D27N", (3, 2, 1), (2, 3, 1))
+
+    def _apply_lateral_traction(self, divisions, stress):
+        """ The slave nodes on the perimeter of the interface are tied, so they cannot be fixed and need the forces of the lateral faces """
+        dimension = len(divisions)
+        load_variable, name = (SMA.LINE_LOAD, "LineLoadCondition2D") if dimension == 2 else (SMA.SURFACE_LOAD, "SurfaceLoadCondition3D")
+        keys = {node.Id: key for key, node in self.slave_nodes.items()}
+        properties = self.main_model_part.GetProperties(1)
+        lateral_model_part = self.model.CreateModelPart("Lateral")
+        for node in self.slave_nodes.values():
+            lateral_model_part.AddNode(node)
+        forces = {}
+        for element in self.main_model_part.Elements:
+            nodes = list(element.GetNodes())
+            if nodes[0].Id not in keys:
+                continue
+            for direction in range(dimension - 1):
+                for side, sign in ((0, -1.0), (2*divisions[direction], 1.0)):
+                    face = {keys[node.Id]: node for node in nodes if keys[node.Id][direction] == side}
+                    corners = [key for key in face if all(k%2 == 0 for k in key)]
+                    if len(corners) < dimension:
+                        continue
+                    if len(corners) == 4: # In order around the face
+                        center = [sum(k)/4.0 for k in zip(*corners)]
+                        i, j = [i for i in range(3) if i != direction]
+                        corners.sort(key = lambda key: math.atan2(key[j] - center[j], key[i] - center[i]))
+                    ordered = corners[:]
+                    for i in range(len(corners) if dimension == 3 else 1):
+                        ordered.append(tuple((a + b)//2 for a, b in zip(corners[i], corners[(i + 1)%len(corners)])))
+                    if len(face) == 9:
+                        ordered.append(tuple(sum(k)//4 for k in zip(*corners)))
+                    for key in ordered:
+                        node = face[key]
+                        node.SetSolutionStepValue(load_variable, [sign*v for v in stress([node.X0, node.Y0, node.Z0][:dimension])[direction]] + [0.0]*(3 - dimension))
+                    condition = lateral_model_part.CreateNewCondition(name + str(len(face)) + "N", lateral_model_part.NumberOfConditions() + 1, [face[key].Id for key in ordered], properties)
+                    rhs = KM.Vector()
+                    condition.CalculateRightHandSide(rhs, self.main_model_part.ProcessInfo)
+                    for i, key in enumerate(ordered):
+                        force = forces.setdefault(key, [0.0]*3)
+                        for k in range(dimension):
+                            force[k] += rhs[dimension*i + k]
+        for i, (key, force) in enumerate(forces.items()):
+            self.slave_nodes[key].SetSolutionStepValue(SMA.POINT_LOAD, force)
+            self.main_model_part.CreateNewCondition("PointLoadCondition" + str(dimension) + "D1N", i + 1, [self.slave_nodes[key].Id], properties)
+
+    def _calculate_error_norms(self, displacement, gradient):
+        """ The norms L2 and H1 (seminorm) of the error of the displacements """
+        dimension = self.main_model_part.ProcessInfo[KM.DOMAIN_SIZE]
+        l2, h1 = 0.0, 0.0
+        for element in self.main_model_part.Elements:
+            geometry = element.GetGeometry()
+            x = [[node.X0, node.Y0, node.Z0][:dimension] for node in geometry]
+            u = [list(node.GetSolutionStepValue(KM.DISPLACEMENT))[:dimension] for node in geometry]
+            values = geometry.ShapeFunctionsValues()
+            weights = element.CalculateOnIntegrationPoints(KM.INTEGRATION_WEIGHT, self.main_model_part.ProcessInfo)
+            self.assertEqual(len(weights), geometry.IntegrationPointsNumber())
+            for g, weight in enumerate(weights):
+                DN = geometry.ShapeFunctionDerivatives(1, g)
+                local_gradient = [[sum(u[n][i]*DN[n, j] for n in range(len(u))) for j in range(dimension)] for i in range(dimension)]
+                jacobian = [[sum(x[n][i]*DN[n, j] for n in range(len(x))) for j in range(dimension)] for i in range(dimension)]
+                inverse = _invert(jacobian, dimension)
+                position = [sum(values[g, n]*x[n][i] for n in range(len(x))) for i in range(dimension)]
+                exact, exact_gradient = displacement(position), gradient(position)
+                for i in range(dimension):
+                    l2 += weight*(sum(values[g, n]*u[n][i] for n in range(len(u))) - exact[i])**2
+                    for j in range(dimension):
+                        h1 += weight*(sum(local_gradient[i][k]*inverse[k][j] for k in range(dimension)) - exact_gradient[i][j])**2
+        return math.sqrt(l2), math.sqrt(h1)
+
+    def _calculate_errors(self, slave_element, master_element, slave_divisions, master_divisions, curved, refinements, derivative):
+        """ Returns the errors for several meshes. The exact displacement is the gradient of an harmonic function, so it does not need
+        body forces and the stress is twice the shear modulus times the gradient of the displacement
+
+        Keyword arguments:
+        derivative -- The derivatives of the harmonic function, the arguments are the coordinates and the order in each direction
+        """
+        dimension = len(slave_divisions)
+        def displacement(x):
+            return [derivative(x, [int(k == i) for k in range(dimension)]) for i in range(dimension)]
+        def gradient(x):
+            return [[derivative(x, [int(k == i) + int(k == j) for k in range(dimension)]) for j in range(dimension)] for i in range(dimension)]
+        def mapping(xi, is_slave):
+            interface = 0.5 + (0.06*math.sin(2.5*xi[0]) + (0.04*math.cos(2.0*xi[1] + xi[0]) if dimension == 3 else 0.0) if curved else 0.0)
+            x = xi[:]
+            x[-1] = interface + xi[-1]*(1.0 - interface) if is_slave else xi[-1]*interface
+            return x
+
+        errors = []
+        for n in refinements:
+            analysis = self._create_analysis(dimension, False, "DISPLACEMENT", """{"contact_settings" : {"fallback_if_dual_lm_not_valid" : false, "condense_mesh_tying" : true}}""")
+            self._create_blocks(slave_element, master_element, [n*v for v in slave_divisions], [n*v for v in master_divisions], lambda xi: mapping(xi, True), lambda xi: mapping(xi, False), straight_sides = not curved)
+            # All the boundary is fixed, except the slave nodes of the interface, which are tied
+            for nodes, divisions in ((self.slave_nodes, slave_divisions), (self.master_nodes, master_divisions)):
+                for key, node in nodes.items():
+                    is_boundary = any(k in (0, 2*n*d) for k, d in zip(key[:-1], divisions)) or key[-1] == (2*n*divisions[-1] if nodes is self.slave_nodes else 0)
+                    if is_boundary and not (nodes is self.slave_nodes and key[-1] == 0):
+                        node.SetSolutionStepValue(KM.DISPLACEMENT, displacement([node.X0, node.Y0, node.Z0][:dimension]) + [0.0]*(3 - dimension))
+                        for variable in (KM.DISPLACEMENT_X, KM.DISPLACEMENT_Y, KM.DISPLACEMENT_Z):
+                            node.Fix(variable)
+            shear_modulus = 1.0e3/(2.0*(1.0 + 0.3))
+            self._apply_lateral_traction([n*v for v in slave_divisions], lambda x: [[2.0*shear_modulus*v for v in row] for row in gradient(x)])
+            analysis.Run()
+            errors.append(self._calculate_error_norms(displacement, gradient))
+        return errors
+
+    @staticmethod
+    def _smooth_function(x, orders):
+        """ The derivatives of cos(a0 x0 + 0.3) cos(a1 x1 + 0.2) exp(b x2). In 2D the second factor is not considered """
+        a = [0.9, 0.6][:len(x) - 1]
+        b = math.sqrt(sum(v*v for v in a))
+        value = 1.0e-3*b**orders[-1]*math.exp(b*x[-1])
+        for v, y, order, phase in zip(a, x, orders, (0.3, 0.2)):
+            value *= v**order*math.cos(v*y + phase + 0.5*math.pi*order)
+        return value
+
+    @staticmethod
+    def _cubic_function(x, orders):
+        """ The derivatives of x^3 - 3 x z^2 + 2 z^3 - 6 y^2 z + 3 x y z. In 2D only the first two terms are considered """
+        terms = [(1.0, (3, 0)), (-3.0, (1, 2))] if len(x) == 2 else [(1.0, (3, 0, 0)), (-3.0, (1, 0, 2)), (2.0, (0, 0, 3)), (-6.0, (0, 2, 1)), (3.0, (1, 1, 1))]
+        value = 0.0
+        for coefficient, exponents in terms:
+            for y, exponent, order in zip(x, exponents, orders):
+                coefficient *= math.perm(exponent, order)*(y**(exponent - order) if exponent >= order else 0.0)
+            value += 1.0e-3*coefficient
+        return value
+
+    def _linear_traction_test(self, slave_element, master_element, slave_divisions, master_divisions):
+        """ The exact solution is quadratic with a linear stress, only reproduced if the multipliers reproduce a linear traction """
+        for error in self._calculate_errors(slave_element, master_element, slave_divisions, master_divisions, False, (1,), self._cubic_function)[0]:
+            self.assertLess(error, 1.0e-12)
+
+    def _convergence_test(self, slave_element, master_element, slave_divisions, master_divisions, refinements):
+        """ Optimal order of convergence with a curved interface, h^3 in the norm L2 and h^2 in the norm H1 """
+        coarse, fine = self._calculate_errors(slave_element, master_element, slave_divisions, master_divisions, True, refinements, self._smooth_function)
+        for error_coarse, error_fine, order in zip(coarse, fine, (3.0, 2.0)):
+            self.assertGreater(math.log(error_coarse/error_fine)/math.log(refinements[1]/refinements[0]), 0.95*order)
+
+    # NOTE: The dual basis of tri6 and quad8, transformed, only reproduces constant tractions, so these tests are not possible with them
+    def test_linear_traction_line3(self):
+        self._linear_traction_test("2D8N", "2D8N", (2, 1), (5, 1))
+
+    def test_linear_traction_quad9(self):
+        self._linear_traction_test("3D27N", "3D27N", (3, 2, 1), (2, 3, 1))
+
+    def test_convergence_line3(self):
+        self._convergence_test("2D8N", "2D8N", (3, 2), (2, 1), (4, 8))
+
+    def test_convergence_quad9(self):
+        self._convergence_test("3D27N", "3D27N", (2, 1, 1), (1, 2, 1), (1, 2))
 
     def test_translation_line3(self):
         self._rigid_motion_test("2D6N", "2D9N", (3, 1), (2, 1), 0.0)
