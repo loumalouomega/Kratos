@@ -54,7 +54,7 @@ namespace Kratos
  * Input: the Generalized strain vector of 8 components (3 membrane + 3 bending + 2 shear)
  * Output: the Generalized stress vector of 8 components (3 membrane + 3 bending + 2 shear) and 8x8 generalized
  * constitutive matrix.
- * The number of integration points can be defined by the user, by default 5 points are used.
+ * Each layer has two integration points (Gauss-Legendre) through its thickness, which are exact for elastic layers.
  * @author Alejandro Cornejo
  */
 class KRATOS_API(CONSTITUTIVE_LAWS_APPLICATION) ThicknessIntegratedCompositeConstitutiveLaw
@@ -208,10 +208,10 @@ public:
 
         TDataType ip_value;
 
-            for (IndexType i = 1; i < mConstitutiveLaws.size(); ++i) {
+            for (IndexType i = 0; i < mConstitutiveLaws.size(); ++i) {
                 if (mConstitutiveLaws[i]->Has(rThisVariable)) {
                     mConstitutiveLaws[i]->GetValue(rThisVariable, ip_value);
-                    rValue += ip_value * mThicknesses[i]; // We integrate the value through the thickness, multiplying by the layer thickness
+                    rValue += ip_value * mThicknesses[i / PointsPerLayer] / PointsPerLayer; // We integrate the value through the thickness, multiplying by the layer thickness
                 }
             }
 
@@ -284,7 +284,8 @@ public:
             TDataType ip_value;
 
             // We perform the integration through the thickness
-            for (IndexType i_layer = 0; i_layer < number_of_laws; ++i_layer) {
+            for (IndexType i_point = 0; i_point < number_of_laws; ++i_point) {
+                const IndexType i_layer = i_point / PointsPerLayer;
                 // Assign subprops of the layer
                 Properties &r_subprop = *(it_prop_begin + i_layer);
                 rValues.SetMaterialProperties(r_subprop);
@@ -292,7 +293,7 @@ public:
                 CalculateShearModulus(Gyz, Gxz, rValues);
 
                 // We retrieve the layer information
-                z_coord = mZCoordinates[i_layer];
+                z_coord = GetPointCoordinate(i_point);
                 Euler_angle = mEulerAngles[i_layer];
 
                 r_strain_vector[0] = generalized_strain_vector[0] + z_coord * generalized_strain_vector[3]; // xx
@@ -310,8 +311,8 @@ public:
                 rValues.SetDeterminantF(detF);
                 rValues.SetDeformationGradientF(F);
 
-                mConstitutiveLaws[i_layer]->CalculateValue(rValues, rThisVariable, ip_value);
-                rValue += ip_value * mThicknesses[i_layer]; // We integrate the value through the thickness, multiplying by the layer thickness
+                mConstitutiveLaws[i_point]->CalculateValue(rValues, rThisVariable, ip_value);
+                rValue += ip_value * mThicknesses[i_layer] / PointsPerLayer; // We integrate the value through the thickness, multiplying by the layer thickness
             }
 
             r_strain_vector.resize(VoigtSize, false);
@@ -633,11 +634,13 @@ private:
     ///@name Static Member Variables
     ///@{
 
+    static constexpr IndexType PointsPerLayer = 2; /// Integration points through the thickness of each layer
+
     ///@}
     ///@name Member Variables
     ///@{
 
-    std::vector<ConstitutiveLaw::Pointer> mConstitutiveLaws; /// The vector containing the constitutive laws (must be cloned, the ones contained on the properties can conflict between them)
+    std::vector<ConstitutiveLaw::Pointer> mConstitutiveLaws; /// The vector containing the constitutive laws, PointsPerLayer for each layer (must be cloned, the ones contained on the properties can conflict between them)
     std::vector<double> mZCoordinates; /// The vector containing the z-coordinate of the centroid of each layer in the thickness of the shell
     std::vector<double> mEulerAngles; /// The Euler angle of rotation of each layer w.r.t the local axes of the shell
     std::vector<double> mThicknesses; /// The thickness of each layer
@@ -650,6 +653,17 @@ private:
     ///@}
     ///@name Private Operations
     ///@{
+
+    /**
+     * @brief This returns the z-coordinate of an integration point, numbered in the same way as the constitutive laws
+     */
+    double GetPointCoordinate(const IndexType PointIndex) const
+    {
+        const IndexType i_layer = PointIndex / PointsPerLayer;
+        const double distance = 0.5 * mThicknesses[i_layer] / std::sqrt(3.0);
+        return mZCoordinates[i_layer] + (PointIndex % PointsPerLayer == 0 ? -distance : distance);
+    }
+
     ///@}
 
     ///@}

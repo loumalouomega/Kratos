@@ -148,4 +148,24 @@ KRATOS_TEST_CASE_IN_SUITE(ThicknessIntegratedCompositeConstitutiveLawShearModuli
     }
 }
 
+KRATOS_TEST_CASE_IN_SUITE(ThicknessIntegratedCompositeConstitutiveLawBending, KratosConstitutiveLawsWithStructuralElementsSuite)
+{
+    // The bending of each layer around its own middle surface is considered in the stresses, not only in the constitutive matrix
+    const double young = 5.0;
+    const std::vector<std::vector<double>> thicknesses{{1.0}, {0.5, 0.5}, {0.2, 0.8}};
+    const std::vector<std::vector<double>> z_coordinates{{0.0}, {-0.25, 0.25}, {-0.4, 0.1}};
+    for (std::size_t i = 0; i < thicknesses.size(); ++i) {
+        const std::size_t number_of_layers = thicknesses[i].size();
+        for (std::size_t j = 0; j < 6; ++j) {
+            Vector strain = ZeroVector(8), stress(8);
+            strain[j] = 1.0e-7;
+            const auto D = CalculateSectionResponse(z_coordinates[i], std::vector<double>(number_of_layers, 0.0), thicknesses[i], std::vector<double>(number_of_layers, young), strain, stress);
+            const double modulus = (j % 3 == 2) ? 0.5 * young : young;
+            const double reference = (j < 3) ? modulus : modulus / 12.0;
+            KRATOS_EXPECT_NEAR(D(j, j), reference, 1.0e-10);
+            KRATOS_EXPECT_NEAR(stress[j] / strain[j], reference, 1.0e-5);
+        }
+    }
+}
+
 } // namespace Kratos::Testing

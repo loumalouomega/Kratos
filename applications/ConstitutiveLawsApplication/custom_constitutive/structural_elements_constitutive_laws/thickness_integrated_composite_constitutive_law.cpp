@@ -305,16 +305,17 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeMaterial(
     KRATOS_ERROR_IF(rMaterialProperties.GetSubProperties().size() < mZCoordinates.size()) << "ThicknessIntegratedCompositeConstitutiveLaw: The number of subproperties (" << rMaterialProperties.GetSubProperties().size() << ") is lower than the number of layers (" << mZCoordinates.size() << ")" << std::endl;
 
     // Resizing first
-    mConstitutiveLaws.resize(mZCoordinates.size());
+    mConstitutiveLaws.resize(PointsPerLayer * mZCoordinates.size());
 
     // We create the inner constitutive laws
     const auto it_cl_begin = rMaterialProperties.GetSubProperties().begin();
 
-    for (IndexType i_layer = 0; i_layer < mConstitutiveLaws.size(); ++i_layer) {
+    for (IndexType i_point = 0; i_point < mConstitutiveLaws.size(); ++i_point) {
+        const IndexType i_layer = i_point / PointsPerLayer;
         auto& r_sub_prop = *(it_cl_begin + i_layer);
         KRATOS_ERROR_IF_NOT(r_sub_prop.Has(CONSTITUTIVE_LAW)) << "No constitutive law set in layer: " << i_layer << std::endl;
-        mConstitutiveLaws[i_layer] = r_sub_prop[CONSTITUTIVE_LAW]->Clone();
-        mConstitutiveLaws[i_layer]->InitializeMaterial(r_sub_prop, rElementGeometry, rShapeFunctionsValues);
+        mConstitutiveLaws[i_point] = r_sub_prop[CONSTITUTIVE_LAW]->Clone();
+        mConstitutiveLaws[i_point]->InitializeMaterial(r_sub_prop, rElementGeometry, rShapeFunctionsValues);
     }
 
     InitializeShearReductionFactors(rMaterialProperties);
@@ -329,12 +330,12 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeShearReductionFactor
     const Properties &rMaterialProperties)
 {
 
-    const IndexType number_of_laws = mConstitutiveLaws.size();
+    const IndexType number_of_layers = mThicknesses.size();
     const auto subprop_strain_size = mConstitutiveLaws[0]->GetStrainSize(); // 3
     const auto subprop_dimension = mConstitutiveLaws[0]->WorkingSpaceDimension(); // 2
 
-    Vector Dp1 = ZeroVector(number_of_laws);
-    Vector Dp2 = ZeroVector(number_of_laws);
+    Vector Dp1 = ZeroVector(number_of_layers);
+    Vector Dp2 = ZeroVector(number_of_layers);
 
     ConstitutiveLaw::Parameters parameters;
     parameters.SetMaterialProperties(rMaterialProperties);
@@ -366,7 +367,7 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeShearReductionFactor
     double G_coupling = 0.0;
 
     // Shear moduli of each layer in the axes of the shell
-    Vector layer_Gyz(number_of_laws), layer_Gxz(number_of_laws);
+    Vector layer_Gyz(number_of_layers), layer_Gxz(number_of_layers);
 
     // Rotation and strain-rotation matrices
     BoundedMatrix<double, 2, 2> T;
@@ -381,7 +382,7 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeShearReductionFactor
     const auto it_prop_begin = rMaterialProperties.GetSubProperties().begin();
 
     // We perform the integration through the thickness
-    for (IndexType i_layer = 0; i_layer < number_of_laws; ++i_layer) {
+    for (IndexType i_layer = 0; i_layer < number_of_layers; ++i_layer) {
 
         const double half_thickness = 0.5 * mThicknesses[i_layer];
 
@@ -411,8 +412,8 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeShearReductionFactor
         parameters.SetDeterminantF(detF);
         parameters.SetDeformationGradientF(F);
 
-        // This fills stress and D in local axes of the layer
-        mConstitutiveLaws[i_layer]->CalculateMaterialResponseCauchy(parameters);
+        // This fills stress and D in local axes of the layer. Without strains it is the same in all the points of the layer
+        mConstitutiveLaws[PointsPerLayer * i_layer]->CalculateMaterialResponseCauchy(parameters);
 
         // We rotate the constitutive matrix to the local axes of the shell
         constitutive_matrix = prod(trans(Tvoigt), Matrix(prod(constitutive_matrix, Tvoigt)));
@@ -454,7 +455,7 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeShearReductionFactor
     const double bending_stiffness_2 = generalized_constitutive_matrix(4, 4) - z_neutral_2 * generalized_constitutive_matrix(1, 4);
 
     // Let's compute the shear reduction factor required integrals
-    for (IndexType i_layer = 0; i_layer < number_of_laws; ++i_layer) {
+    for (IndexType i_layer = 0; i_layer < number_of_layers; ++i_layer) {
 
         double Q_bottom_1 = 0.0;
         double Q_bottom_2 = 0.0;
@@ -639,10 +640,8 @@ void ThicknessIntegratedCompositeConstitutiveLaw::CalculateMaterialResponseCauch
         BoundedMatrix<double, 3, 3> Tvoigt;
 
         // We perform the integration through the thickness
-        for (IndexType i_layer = 0; i_layer < number_of_laws; ++i_layer) {
-
-            const double z_inf_layer = mZCoordinates[i_layer] - 0.5 * mThicknesses[i_layer];
-            const double z_sup_layer = mZCoordinates[i_layer] + 0.5 * mThicknesses[i_layer];
+        for (IndexType i_point = 0; i_point < number_of_laws; ++i_point) {
+            const IndexType i_layer = i_point / PointsPerLayer;
 
             // Assign subprops of the layer
             Properties &r_subprop = *(it_prop_begin + i_layer);
@@ -651,8 +650,8 @@ void ThicknessIntegratedCompositeConstitutiveLaw::CalculateMaterialResponseCauch
             CalculateShearModulus(Gyz, Gxz, rValues);
 
             // We retrieve the layer info
-            weight = mThicknesses[i_layer];
-            z_coord = mZCoordinates[i_layer];
+            weight = mThicknesses[i_layer] / PointsPerLayer;
+            z_coord = GetPointCoordinate(i_point);
             Euler_angle = mEulerAngles[i_layer];
 
             aux_weight = weight * z_coord;
@@ -674,7 +673,7 @@ void ThicknessIntegratedCompositeConstitutiveLaw::CalculateMaterialResponseCauch
             rValues.SetDeformationGradientF(F);
 
             // This fills stress and D in local axes of the layer
-            mConstitutiveLaws[i_layer]->CalculateMaterialResponseCauchy(rValues);
+            mConstitutiveLaws[i_point]->CalculateMaterialResponseCauchy(rValues);
 
             if (flag_compute_stress) {
                 // We rotate the stress to the local axes of the shell
@@ -701,7 +700,7 @@ void ThicknessIntegratedCompositeConstitutiveLaw::CalculateMaterialResponseCauch
                 noalias(project(generalized_constitutive_matrix, range(0, 3), range(0, 3))) += weight * r_constitutive_matrix;
     
                 // bending part
-                noalias(project(generalized_constitutive_matrix, range(3, 6), range(3, 6))) += (std::pow(z_sup_layer, 3) - std::pow(z_inf_layer, 3)) / 3.0 * r_constitutive_matrix;
+                noalias(project(generalized_constitutive_matrix, range(3, 6), range(3, 6))) += aux_weight * z_coord * r_constitutive_matrix;
     
                 // membrane-bending part
                 noalias(project(generalized_constitutive_matrix, range(0, 3), range(3, 6))) += aux_weight * r_constitutive_matrix;
@@ -817,14 +816,15 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeMaterialResponseCauc
         BoundedMatrix<double, 3, 3> Tvoigt;
 
         // We perform the integration through the thickness
-        for (IndexType i_layer = 0; i_layer < number_of_laws; ++i_layer) {
+        for (IndexType i_point = 0; i_point < number_of_laws; ++i_point) {
+            const IndexType i_layer = i_point / PointsPerLayer;
 
             // Assign subprops of the layer
             Properties &r_subprop = *(it_prop_begin + i_layer);
             rValues.SetMaterialProperties(r_subprop);
 
             // We retrieve the layer info
-            z_coord = mZCoordinates[i_layer];
+            z_coord = GetPointCoordinate(i_point);
             Euler_angle = mEulerAngles[i_layer];
 
             r_strain_vector[0] = generalized_strain_vector[0] + z_coord * generalized_strain_vector[3]; // xx
@@ -842,7 +842,7 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeMaterialResponseCauc
             rValues.SetDeterminantF(detF);
             rValues.SetDeformationGradientF(F);
 
-            mConstitutiveLaws[i_layer]->InitializeMaterialResponseCauchy(rValues);
+            mConstitutiveLaws[i_point]->InitializeMaterialResponseCauchy(rValues);
 
         } // layer loop
 
@@ -931,14 +931,15 @@ void ThicknessIntegratedCompositeConstitutiveLaw::FinalizeMaterialResponseCauchy
         BoundedMatrix<double, 3, 3> Tvoigt;
 
         // We perform the integration through the thickness
-        for (IndexType i_layer = 0; i_layer < number_of_laws; ++i_layer) {
+        for (IndexType i_point = 0; i_point < number_of_laws; ++i_point) {
+            const IndexType i_layer = i_point / PointsPerLayer;
 
             // Assign subprops of the layer
             Properties &r_subprop = *(it_prop_begin + i_layer);
             rValues.SetMaterialProperties(r_subprop);
 
             // We retrieve the layer info
-            z_coord = mZCoordinates[i_layer];
+            z_coord = GetPointCoordinate(i_point);
             Euler_angle = mEulerAngles[i_layer];
 
             r_strain_vector[0] = generalized_strain_vector[0] + z_coord * generalized_strain_vector[3]; // xx
@@ -956,7 +957,7 @@ void ThicknessIntegratedCompositeConstitutiveLaw::FinalizeMaterialResponseCauchy
             rValues.SetDeterminantF(detF);
             rValues.SetDeformationGradientF(F);
 
-            mConstitutiveLaws[i_layer]->FinalizeMaterialResponseCauchy(rValues);
+            mConstitutiveLaws[i_point]->FinalizeMaterialResponseCauchy(rValues);
 
         } // layer loop
 
@@ -983,9 +984,9 @@ void ThicknessIntegratedCompositeConstitutiveLaw::ResetMaterial(
 
     // We perform the reset in each layer
     const auto it_cl_begin = rMaterialProperties.GetSubProperties().begin();
-    for (IndexType i_layer = 0; i_layer < mConstitutiveLaws.size(); ++i_layer) {
-        auto& r_subprop = *(it_cl_begin + i_layer);
-        mConstitutiveLaws[i_layer]->ResetMaterial(r_subprop, rElementGeometry, rShapeFunctionsValues);
+    for (IndexType i_point = 0; i_point < mConstitutiveLaws.size(); ++i_point) {
+        auto& r_subprop = *(it_cl_begin + i_point / PointsPerLayer);
+        mConstitutiveLaws[i_point]->ResetMaterial(r_subprop, rElementGeometry, rShapeFunctionsValues);
     }
 
     KRATOS_CATCH("ResetMaterial")
@@ -1018,18 +1019,19 @@ int ThicknessIntegratedCompositeConstitutiveLaw::Check(
     int aux_out = 0;
 
     KRATOS_ERROR_IF(mConstitutiveLaws.size() == 0) << "ThicknessIntegratedCompositeConstitutiveLaw: No constitutive laws defined" << std::endl;
+    KRATOS_ERROR_IF_NOT(mConstitutiveLaws.size() == PointsPerLayer * mThicknesses.size()) << "ThicknessIntegratedCompositeConstitutiveLaw: There must be " << PointsPerLayer << " constitutive laws per layer. Restart files saved with a single one are not compatible" << std::endl;
     KRATOS_ERROR_IF_NOT(rMaterialProperties.Has(THICKNESS)) << "The THICKNESS is not defined in the Material Properties..." << std::endl;
 
     const auto it_cl_begin = rMaterialProperties.GetSubProperties().begin();
     double thickness_sum = 0.0;
     // We perform the check in each layer
-    for (IndexType i_layer = 0; i_layer < mConstitutiveLaws.size(); ++i_layer) {
+    for (IndexType i_layer = 0; i_layer < mThicknesses.size(); ++i_layer) {
         thickness_sum += mThicknesses[i_layer];
         auto& r_subprop = *(it_cl_begin + i_layer);
-        aux_out += mConstitutiveLaws[i_layer]->Check(r_subprop, rElementGeometry, rCurrentProcessInfo);
+        aux_out += mConstitutiveLaws[PointsPerLayer * i_layer]->Check(r_subprop, rElementGeometry, rCurrentProcessInfo);
 
-        KRATOS_ERROR_IF(mConstitutiveLaws[i_layer]->GetStrainSize() != 3) << "The constitutive laws must have a strain size of 3..." << std::endl;
-        KRATOS_ERROR_IF(mConstitutiveLaws[i_layer]->WorkingSpaceDimension() != 2) << "The constitutive laws must have a Dimension of 2.." << std::endl;
+        KRATOS_ERROR_IF(mConstitutiveLaws[PointsPerLayer * i_layer]->GetStrainSize() != 3) << "The constitutive laws must have a strain size of 3..." << std::endl;
+        KRATOS_ERROR_IF(mConstitutiveLaws[PointsPerLayer * i_layer]->WorkingSpaceDimension() != 2) << "The constitutive laws must have a Dimension of 2.." << std::endl;
     }
     KRATOS_ERROR_IF(std::abs(thickness_sum - rMaterialProperties[THICKNESS]) > 1.0e-8) << "The sum of the layer thicknesses must be equal to the total thickness defined in the material properties..." << std::endl;
 
