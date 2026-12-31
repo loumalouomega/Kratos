@@ -314,8 +314,6 @@ private:
                                Matrix& rB_Deriv);
 
 
-    bool IsAxissymmetric() const;
-
     ///@}
     ///@name Private  Access
     ///@{

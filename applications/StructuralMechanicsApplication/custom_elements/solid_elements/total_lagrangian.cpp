@@ -261,7 +261,7 @@ void TotalLagrangian::CalculateKinematicVariables(
 
     Matrix J;
     J = this->GetGeometry().Jacobian(J, PointNumber, rIntegrationMethod);
-    if (IsAxissymmetric()) {
+    if (IsAxisymmetric()) {
         CalculateAxisymmetricF(J, rThisKinematicVariables.InvJ0,
                                rThisKinematicVariables.N,
                                rThisKinematicVariables.F);
@@ -299,6 +299,8 @@ void TotalLagrangian::Calculate2DB(Matrix& rB, const Matrix& rF, const Matrix& r
 
     const SizeType number_of_nodes = this->GetGeometry().PointsNumber();
     const SizeType dimension = this->GetGeometry().WorkingSpaceDimension();
+    const bool has_zz_component = rB.size1() == 4; // Plane strain laws with components xx, yy, zz and xy
+    const IndexType shear_index = has_zz_component ? 3 : 2;
 
     for (IndexType i = 0; i < number_of_nodes; ++i)
     {
@@ -307,8 +309,12 @@ void TotalLagrangian::Calculate2DB(Matrix& rB, const Matrix& rF, const Matrix& r
         rB(0, index + 1) = rF(1, 0) * rDN_DX(i, 0);
         rB(1, index + 0) = rF(0, 1) * rDN_DX(i, 1);
         rB(1, index + 1) = rF(1, 1) * rDN_DX(i, 1);
-        rB(2, index + 0) = rF(0, 0) * rDN_DX(i, 1) + rF(0, 1) * rDN_DX(i, 0);
-        rB(2, index + 1) = rF(1, 0) * rDN_DX(i, 1) + rF(1, 1) * rDN_DX(i, 0);
+        if (has_zz_component) {
+            rB(2, index + 0) = 0.0;
+            rB(2, index + 1) = 0.0;
+        }
+        rB(shear_index, index + 0) = rF(0, 0) * rDN_DX(i, 1) + rF(0, 1) * rDN_DX(i, 0);
+        rB(shear_index, index + 1) = rF(1, 0) * rDN_DX(i, 1) + rF(1, 1) * rDN_DX(i, 0);
     }
 
     KRATOS_CATCH( "" )
@@ -500,14 +506,6 @@ std::size_t TotalLagrangian::GetStrainSize() const
     return GetProperties().GetValue(CONSTITUTIVE_LAW)->GetStrainSize();
 }
 
-/***********************************************************************************/
-/***********************************************************************************/
-
-
-bool TotalLagrangian::IsAxissymmetric() const
-{
-    return (GetStrainSize() == 4);
-}
 /***********************************************************************************/
 /***********************************************************************************/
 

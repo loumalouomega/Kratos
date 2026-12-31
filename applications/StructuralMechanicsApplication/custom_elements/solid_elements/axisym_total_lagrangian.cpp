@@ -97,6 +97,14 @@ double AxisymTotalLagrangian::GetIntegrationWeight(
 //************************************************************************************
 //************************************************************************************
 
+bool AxisymTotalLagrangian::IsAxisymmetric() const
+{
+    return GetProperties().GetValue(CONSTITUTIVE_LAW)->GetStrainSize() == 4;
+}
+
+//************************************************************************************
+//************************************************************************************
+
 void AxisymTotalLagrangian::save( Serializer& rSerializer ) const
 {
     KRATOS_SERIALIZE_SAVE_BASE_CLASS( rSerializer, TotalLagrangian );

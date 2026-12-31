@@ -193,6 +193,12 @@ private:
         const double detJ
         ) const override;
 
+    /**
+     * @brief This method checks if the finite strain kinematics must include the hoop strain
+     * @return True for any law with 4 strain components
+     */
+    bool IsAxisymmetric() const override;
+
     ///@}
     ///@name Private  Access
     ///@{

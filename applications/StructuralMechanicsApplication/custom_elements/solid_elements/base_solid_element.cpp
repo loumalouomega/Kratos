@@ -1824,7 +1824,11 @@ void BaseSolidElement::CalculateAndAddKg(
     KRATOS_TRY
 
     const SizeType dimension = GetGeometry().WorkingSpaceDimension();
-    const Matrix stress_tensor_x_weigth = IntegrationWeight * MathUtils<double>::StressVectorToTensor( StressVector );
+    Matrix stress_tensor_x_weigth = IntegrationWeight * MathUtils<double>::StressVectorToTensor( StressVector );
+    // The laws with 4 strain components give a 3x3 tensor, but the gradients have only the in-plane components
+    if (stress_tensor_x_weigth.size1() > dimension) {
+        stress_tensor_x_weigth.resize(dimension, dimension, true);
+    }
     Matrix reduced_Kg(DN_DX.size1(), DN_DX.size1());
     MathUtils<double>::BDBtProductOperation(reduced_Kg, stress_tensor_x_weigth, DN_DX);
     MathUtils<double>::ExpandAndAddReducedMatrix( rLeftHandSideMatrix, reduced_Kg, dimension );
@@ -2021,6 +2025,21 @@ const Parameters BaseSolidElement::GetSpecifications() const
     }
 
     return specifications;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+bool BaseSolidElement::IsAxisymmetric() const
+{
+    const auto p_constitutive_law = GetProperties().GetValue(CONSTITUTIVE_LAW);
+    if (p_constitutive_law->GetStrainSize() != 4) {
+        return false;
+    }
+
+    ConstitutiveLaw::Features law_features;
+    p_constitutive_law->GetLawFeatures(law_features);
+    return law_features.mOptions.IsNot(ConstitutiveLaw::PLANE_STRAIN_LAW);
 }
 
 /***********************************************************************************/

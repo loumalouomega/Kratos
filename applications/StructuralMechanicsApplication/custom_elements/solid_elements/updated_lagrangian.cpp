@@ -81,11 +81,12 @@ void UpdatedLagrangian::Initialize(const ProcessInfo& rCurrentProcessInfo)
         if ( mF0.size() !=  integration_points_number)
             mF0.resize( integration_points_number );
 
-        const SizeType dimension = GetGeometry().WorkingSpaceDimension();
+        // The deformation gradient includes the hoop component in the axisymmetric case
+        const SizeType deformation_gradient_size = IsAxisymmetric() ? 3 : GetGeometry().WorkingSpaceDimension();
 
         for (IndexType point_number = 0; point_number < integration_points.size(); ++point_number) {
             mDetF0[point_number] = 1.0;
-            mF0[point_number] = IdentityMatrix(dimension);
+            mF0[point_number] = IdentityMatrix(deformation_gradient_size);
         }
 
         mF0Computed = false;
@@ -315,7 +316,7 @@ void UpdatedLagrangian::CalculateKinematicVariables(
     Matrix DF = prod( J, rThisKinematicVariables.InvJ0 );
 
     // Axisymmetric case
-    if (strain_size == 4) {
+    if (IsAxisymmetric()) {
         BoundedMatrix<double, 2, 2> DF2x2 = DF;
         DF.resize(3, 3, false);
         for (unsigned i = 0; i < 2; ++i) {
@@ -331,11 +332,11 @@ void UpdatedLagrangian::CalculateKinematicVariables(
     if (mF0Computed) {
         // The step has been finalized, so the historical database already holds the total deformation gradient
         rThisKinematicVariables.detF = mDetF0[PointNumber];
-        noalias(rThisKinematicVariables.F) = mF0[PointNumber];
+        rThisKinematicVariables.F = mF0[PointNumber];
     } else {
         const double detDF = MathUtils<double>::Det(DF);
         rThisKinematicVariables.detF = detDF * this->ReferenceConfigurationDeformationGradientDeterminant(PointNumber);
-        noalias(rThisKinematicVariables.F) = prod(DF, this->ReferenceConfigurationDeformationGradient(PointNumber));
+        rThisKinematicVariables.F = prod(DF, this->ReferenceConfigurationDeformationGradient(PointNumber));
     }
 
     // Calculating operator B
@@ -390,7 +391,8 @@ void UpdatedLagrangian::CalculateB(
     Vector N;
     double Radius = 0.0;
 
-    if ( StrainSize == 4 ) {
+    const bool is_axisymmetric = IsAxisymmetric();
+    if ( is_axisymmetric ) {
         N = row(GetGeometry().ShapeFunctionsValues(), PointNumber);
         Radius = StructuralMechanicsMathUtilities::CalculateRadius(N, GetGeometry());
     }
@@ -406,7 +408,8 @@ void UpdatedLagrangian::CalculateB(
         } else if ( StrainSize == 4 ) {
             rB( 0, index + 0 ) = rDN_DX( i, 0 );
             rB( 1, index + 1 ) = rDN_DX( i, 1 );
-            rB( 2, index + 0 ) = N[i]/Radius;
+            rB( 2, index + 0 ) = is_axisymmetric ? N[i]/Radius : 0.0;
+            rB( 2, index + 1 ) = 0.0;
             rB( 3, index + 0 ) = rDN_DX( i, 1 );
             rB( 3, index + 1 ) = rDN_DX( i, 0 );
         } else {

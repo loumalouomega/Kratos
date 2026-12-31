@@ -209,6 +209,66 @@ KRATOS_TEST_CASE_IN_SUITE(TotalLagrangianQ1P0Mixed_2DAndAxisym, KratosStructural
     }
 }
 
+// The stiffness matrix must be the derivative of the internal forces
+KRATOS_TEST_CASE_IN_SUITE(AxisymLagrangianElementsStiffnessMatrix, KratosStructuralMechanicsFastSuite)
+{
+    for (const std::string element_name : {"AxisymTotalLagrangianElement2D4N", "AxisymUpdatedLagrangianElement2D4N"}) {
+        Model current_model;
+        auto& r_model_part = current_model.CreateModelPart("ModelPart", 2);
+        r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+        r_model_part.AddNodalSolutionStepVariable(VOLUME_ACCELERATION);
+
+        auto p_prop = r_model_part.CreateNewProperties(0);
+        p_prop->SetValue(YOUNG_MODULUS, 1.0e6);
+        p_prop->SetValue(POISSON_RATIO, 0.3);
+        p_prop->SetValue(CONSTITUTIVE_LAW, KratosComponents<ConstitutiveLaw>::Get("LinearElasticAxisym2DLaw").Clone());
+
+        r_model_part.CreateNewNode(1, 1.0, 0.0, 0.0);
+        r_model_part.CreateNewNode(2, 2.1, 0.1, 0.0);
+        r_model_part.CreateNewNode(3, 2.0, 1.0, 0.0);
+        r_model_part.CreateNewNode(4, 0.9, 1.2, 0.0);
+
+        const auto& r_pi = r_model_part.GetProcessInfo();
+        auto p_elem = r_model_part.CreateNewElement(element_name, 1, {1, 2, 3, 4}, p_prop);
+        p_elem->Initialize(r_pi);
+
+        Vector displacements(8);
+        const std::vector<double> values{0.01, 0.02, -0.013, 0.017, 0.021, -0.008, -0.004, 0.012};
+        std::copy(values.begin(), values.end(), displacements.begin());
+
+        auto set_displacements = [&r_model_part](const Vector& rDisplacements) {
+            for (auto& r_node : r_model_part.Nodes()) {
+                auto& r_displacement = r_node.FastGetSolutionStepValue(DISPLACEMENT);
+                r_displacement[0] = rDisplacements[2 * (r_node.Id() - 1)];
+                r_displacement[1] = rDisplacements[2 * (r_node.Id() - 1) + 1];
+                noalias(r_node.Coordinates()) = r_node.GetInitialPosition() + r_displacement;
+            }
+        };
+
+        Matrix lhs;
+        Vector rhs;
+        set_displacements(displacements);
+        p_elem->CalculateLocalSystem(lhs, rhs, r_pi);
+
+        const double perturbation = 1.0e-6;
+        Matrix numerical_lhs(8, 8);
+        for (std::size_t j = 0; j < 8; ++j) {
+            Vector rhs_plus, rhs_minus;
+            Vector perturbed_displacements = displacements;
+            perturbed_displacements[j] += perturbation;
+            set_displacements(perturbed_displacements);
+            p_elem->CalculateRightHandSide(rhs_plus, r_pi);
+            perturbed_displacements[j] -= 2.0 * perturbation;
+            set_displacements(perturbed_displacements);
+            p_elem->CalculateRightHandSide(rhs_minus, r_pi);
+            noalias(column(numerical_lhs, j)) = (rhs_minus - rhs_plus) / (2.0 * perturbation);
+        }
+
+        // The geometric stiffness does not include all the terms, so the matrix is not the exact derivative
+        KRATOS_EXPECT_LT(norm_frobenius(lhs - numerical_lhs), 0.05 * norm_frobenius(numerical_lhs));
+    }
+}
+
 KRATOS_TEST_CASE_IN_SUITE(MVSE_And_OSS_SubscaleOutputsAndCopy, KratosStructuralMechanicsFastSuite)
 {
     for (const char* const elem_name : {

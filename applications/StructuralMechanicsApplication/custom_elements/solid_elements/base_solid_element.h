@@ -923,6 +923,13 @@ protected:
     void CalculateShapeGradientOfMassMatrix(MatrixType& rMassMatrix, ShapeParameter Deriv) const;
 
     /**
+     * @brief This method checks if the finite strain kinematics must include the hoop strain
+     * @details A law with 4 strain components (xx, yy, zz and xy) can be either axisymmetric or plane strain
+     * @return True if the problem is axisymmetric, false otherwise
+     */
+    virtual bool IsAxisymmetric() const;
+
+    /**
      * @brief This method checks is an element has to be rotated
      * according to a set of local axes
      */

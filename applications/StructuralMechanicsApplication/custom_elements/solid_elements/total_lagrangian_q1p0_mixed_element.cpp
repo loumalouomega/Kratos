@@ -184,6 +184,10 @@ void TotalLagrangianQ1P0MixedElement::CalculateAll(
 
         const Matrix& r_C = prod(trans(this_kinematic_variables.F), this_kinematic_variables.F);
         MathUtils<double>::InvertMatrix(r_C, inv_C, det);
+        if (strain_size == 4 && inv_C.size1() == 2) { // Plane strain laws with the zz component
+            inv_C.resize(3, 3, true);
+            inv_C(2, 2) = 1.0;
+        }
         noalias(inv_c_voigt) = MathUtils<double>::StrainTensorToVector(inv_C, strain_size);
         if (strain_size == 3) {
             inv_c_voigt[2] /= 2.0;
@@ -271,6 +275,10 @@ void TotalLagrangianQ1P0MixedElement::FinalizeNonLinearIteration(
 
         const Matrix& r_C = prod(trans(this_kinematic_variables.F), this_kinematic_variables.F);
         MathUtils<double>::InvertMatrix(r_C, inv_C, det);
+        if (strain_size == 4 && inv_C.size1() == 2) { // Plane strain laws with the zz component
+            inv_C.resize(3, 3, true);
+            inv_C(2, 2) = 1.0;
+        }
         noalias(inv_c_voigt) = MathUtils<double>::StrainTensorToVector(inv_C, strain_size);
         if (strain_size == 3) {
             inv_c_voigt[2] /= 2.0;
