@@ -489,12 +489,12 @@ public:
 
             rResult[0] += delta_xi;
 
-            if ( delta_xi > MaxNormPointLocalCoordinates ) {
+            if ( std::abs(delta_xi) > MaxNormPointLocalCoordinates ) {
                 KRATOS_WARNING_IF("Line2D3", k > 0) << "detJ =\t" << J( 0, 0 ) << " DeltaX =\t" << delta_xi << " stopping calculation. Iteration:\t" << k << std::endl;
                 break;
             }
 
-            if ( delta_xi < MaxTolerancePointLocalCoordinates )
+            if ( std::abs(delta_xi) < MaxTolerancePointLocalCoordinates )
                 break;
         }
 

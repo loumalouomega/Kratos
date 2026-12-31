@@ -362,6 +362,24 @@ namespace {
         CrossCheckShapeFunctionsValues(*p_p_geom_nodes);
     }
 
+    /** Checks that the points of a curved line are recovered, with steps of the iterations on both directions
+     */
+    KRATOS_TEST_CASE_IN_SUITE(Line2D3PointLocalCoordinatesCurved, KratosCoreGeometriesFastSuite) {
+        auto p_geometry = Kratos::make_shared<Line2D3<Point>>(
+            Kratos::make_shared<Point>(0.0, 0.0, 0.0),
+            Kratos::make_shared<Point>(1.0, 0.2, 0.0),
+            Kratos::make_shared<Point>(0.45, 0.3, 0.0)
+        );
+
+        array_1d<double, 3> reference = ZeroVector(3), point, result;
+        for (const double xi : {-1.0, -0.7, -0.2, 0.0, 0.4, 0.9, 1.0}) {
+            reference[0] = xi;
+            p_geometry->GlobalCoordinates(point, reference);
+            p_geometry->PointLocalCoordinates(result, point);
+            KRATOS_EXPECT_VECTOR_NEAR(result, reference, 1.0e-12);
+        }
+    }
+
     KRATOS_TEST_CASE_IN_SUITE(Line2D3ShapeFunctionsValuesMatrix, KratosCoreGeometriesFastSuite) {
 
         Geometry<Point>::Pointer p_geom = GeneratePointsDiagonalLine2D3();
