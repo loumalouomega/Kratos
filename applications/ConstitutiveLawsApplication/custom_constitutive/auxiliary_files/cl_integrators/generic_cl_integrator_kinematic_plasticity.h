@@ -201,6 +201,24 @@ class GenericConstitutiveLawIntegratorKinematicPlasticity
         BoundedArrayType kin_hard_stress_vector;
         const bool analytic_tangent = (r_material_properties.Has(TANGENT_OPERATOR_ESTIMATION) && r_material_properties[TANGENT_OPERATOR_ESTIMATION] == 0) ? true : false;
 
+        // The back stress of Araujo-Voyiadjis also depends on the stress increment, so it is computed with the increments of the whole step
+        const bool is_araujo_voyiadjis = r_material_properties[KINEMATIC_HARDENING_TYPE] == static_cast<int>(KinematicHardeningType::AraujoVoyiadjisKinematicHardening);
+        const BoundedArrayType initial_back_stress_vector = rBackStressVector;
+        BoundedArrayType stress_increment = rPredictiveStressVector - rPreviousStressVector;
+        BoundedArrayType plastic_strain_increment = ZeroVector(VoigtSize);
+        if (is_araujo_voyiadjis) {
+            double previous_uniaxial_stress;
+            noalias(kin_hard_stress_vector) = rPreviousStressVector - rBackStressVector;
+            YieldSurfaceType::CalculateEquivalentStress(kin_hard_stress_vector, rStrainVector, previous_uniaxial_stress, rValues);
+            if (previous_uniaxial_stress < rThreshold) { // There is hardening only from the yield point
+                stress_increment *= (rUniaxialStress - rThreshold) / (rUniaxialStress - previous_uniaxial_stress);
+            }
+            CalculateBackStress(stress_increment, rValues, plastic_strain_increment, rBackStressVector);
+            noalias(kin_hard_stress_vector) = rPredictiveStressVector - rBackStressVector;
+            noalias(rPlasticStrainIncrement) = ZeroVector(VoigtSize);
+            CalculatePlasticParameters(kin_hard_stress_vector, rStrainVector, rUniaxialStress, rThreshold, rPlasticDenominator, rYieldSurfaceDerivative, rDerivativePlasticPotential, rPlasticDissipation, rPlasticStrainIncrement, rConstitutiveMatrix, rValues, CharacteristicLength, rPlasticStrain, rBackStressVector);
+        }
+
         // Backward Euler
         while (!is_converged && iteration <= max_iter) {
             threshold_indicator = rUniaxialStress - rThreshold;
@@ -212,7 +230,14 @@ class GenericConstitutiveLawIntegratorKinematicPlasticity
             noalias(rPlasticStrain) += rPlasticStrainIncrement;
             noalias(delta_sigma) = prod(rConstitutiveMatrix, rPlasticStrainIncrement);
             noalias(rPredictiveStressVector) -= delta_sigma;
-            CalculateBackStress(rPredictiveStressVector, rValues, rPreviousStressVector, rPlasticStrainIncrement, rBackStressVector);
+            if (is_araujo_voyiadjis) {
+                noalias(stress_increment) -= delta_sigma;
+                noalias(plastic_strain_increment) += rPlasticStrainIncrement;
+                noalias(rBackStressVector) = initial_back_stress_vector;
+                CalculateBackStress(stress_increment, rValues, plastic_strain_increment, rBackStressVector);
+            } else {
+                CalculateBackStress(-delta_sigma, rValues, rPlasticStrainIncrement, rBackStressVector);
+            }
             noalias(kin_hard_stress_vector) = rPredictiveStressVector - rBackStressVector;
             threshold_indicator = CalculatePlasticParameters(kin_hard_stress_vector, rStrainVector, rUniaxialStress, rThreshold, rPlasticDenominator, rYieldSurfaceDerivative, rDerivativePlasticPotential, rPlasticDissipation, rPlasticStrainIncrement,rConstitutiveMatrix, rValues, CharacteristicLength, rPlasticStrain, rBackStressVector);
 
@@ -349,16 +374,14 @@ class GenericConstitutiveLawIntegratorKinematicPlasticity
      * This method has 3 different ways of computing this back-stress:
      * Linear hardening, Armstrong-Frederick  and Araujo-Voyiadjis.
      * In plane stress, the component through the thickness is subtracted from the ones in the plane (see CalculateBackStressDirection).
-     * @param rPredictiveStressVector The predictive stress vector S = C:(E-Ep)
+     * @param rStressIncrement The stress increment (only needed by Araujo-Voyiadjis)
      * @param rKinematicParameters The parameters required for the models
-     * @param rPreviousStressVector The previous stress vector
-     * @param rPlasticStrainIncrement The plastic strain increment of this iteration
+     * @param rPlasticStrainIncrement The plastic strain increment
      * @param rBackStressVector The back-stress vector for the kinematic plasticity
      */
     static void CalculateBackStress(
-        BoundedArrayType& rPredictiveStressVector,
+        const BoundedArrayType& rStressIncrement,
         ConstitutiveLaw::Parameters& rValues,
-        const Vector& rPreviousStressVector,
         const Vector& rPlasticStrainIncrement,
         Vector& rBackStressVector
         )
@@ -394,13 +417,8 @@ class GenericConstitutiveLawIntegratorKinematicPlasticity
                 }
                 pDot = std::sqrt(2.0 / 3.0 * dot_product_dp);
                 denominator = 1.0 + (r_kinematic_parameters[1] * pDot);
-                if (pDot > tolerance) {
-                    rBackStressVector = (rBackStressVector + ((2.0 / 3.0 * r_kinematic_parameters[0]) * back_stress_direction)) / denominator;
-                } else {
-                    const Vector& r_delta_stress = rPredictiveStressVector - rPreviousStressVector;
-                    rBackStressVector = (rBackStressVector + ((2.0 / 3.0 * r_kinematic_parameters[0]) * back_stress_direction) +
-                                         r_kinematic_parameters[2] * r_delta_stress) / denominator;
-                }
+                rBackStressVector = (rBackStressVector + ((2.0 / 3.0 * r_kinematic_parameters[0]) * back_stress_direction) +
+                                     r_kinematic_parameters[2] * rStressIncrement) / denominator;
                 break;
             default:
                 KRATOS_ERROR << " The Kinematic hardening type of plasticity is not set or wrong..." << kinematic_hardening_type << std::endl;

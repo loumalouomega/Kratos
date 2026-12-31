@@ -51,7 +51,7 @@ namespace
 class KinematicPlasticityTester
 {
 public:
-    KinematicPlasticityTester(const std::string& rLawName, const int HardeningType)
+    KinematicPlasticityTester(const std::string& rLawName, const int HardeningType, const double StressCoefficient = 0.1)
         : mIsFiniteStrain(rLawName.find("Finite") != std::string::npos),
           mpLaw(KratosComponents<ConstitutiveLaw>::Get(rLawName).Clone())
     {
@@ -70,7 +70,7 @@ public:
         Vector parameters(HardeningType + 1);
         parameters[0] = 100.0;
         if (HardeningType > 0) parameters[1] = 50.0;
-        if (HardeningType > 1) parameters[2] = 0.1;
+        if (HardeningType > 1) parameters[2] = StressCoefficient;
         mProperties.SetValue(KINEMATIC_PLASTICITY_PARAMETERS, parameters);
         mpLaw->InitializeMaterial(mProperties, *mpGeometry, Vector(mpGeometry->size()));
     }
@@ -420,6 +420,46 @@ KRATOS_TEST_CASE_IN_SUITE(KinematicPlasticityPlaneStressAs3D, KratosConstitutive
         const double small_steps_difference = calculate_difference(160);
         KRATOS_EXPECT_LT(small_steps_difference, 0.01);
         KRATOS_EXPECT_LT(small_steps_difference, 0.3 * difference);
+    }
+}
+
+/**
+* Check the Araujo-Voyiadjis hardening with pure shear, where the back stress is obtained by integrating its equation
+*/
+KRATOS_TEST_CASE_IN_SUITE(KinematicPlasticityAraujoVoyiadjis, KratosConstitutiveLawsFastSuite)
+{
+    const double shear_modulus = 1000.0 / 2.6, maximum_strain = 5.0e-3;
+    const double yield_shear = 1.0 / std::sqrt(3.0), yield_strain = 0.5 * yield_shear / shear_modulus;
+
+    auto calculate_shear = [&](const std::string& rLawName, const int HardeningType, const double StressCoefficient, const std::size_t NumberOfSteps) {
+        KinematicPlasticityTester law(rLawName, HardeningType, StressCoefficient);
+        Matrix strain = ZeroMatrix(3, 3), stress;
+        for (std::size_t step = 1; step <= NumberOfSteps; ++step) {
+            strain(0, 1) = strain(1, 0) = maximum_strain * step / NumberOfSteps;
+            stress = law.CalculateStress(strain, true);
+        }
+        return stress(0, 1);
+    };
+
+    const std::string law_name = "SmallStrainKinematicPlasticity3DVonMisesVonMises";
+    for (const double stress_coefficient : {0.0, 0.1, 0.5}) {
+        // The stress minus the back stress is constant, so both have the same increment
+        double back_stress = 0.0;
+        const std::size_t number_of_increments = 100000;
+        const double strain_increment = (maximum_strain - yield_strain) / number_of_increments;
+        for (std::size_t i = 0; i < number_of_increments; ++i) {
+            // d(back_stress) = 2/3 k1 dep - k2 back_stress dp + k3 d(stress), with dp = 2/sqrt(3) dep and d(stress) = 2 G (de - dep)
+            const double hardening = (2.0 / 3.0 * 100.0 - 50.0 * 2.0 / std::sqrt(3.0) * back_stress) / (1.0 - stress_coefficient);
+            back_stress += hardening * 2.0 * shear_modulus / (2.0 * shear_modulus + hardening) * strain_increment;
+        }
+        const double reference = yield_shear + back_stress;
+
+        KRATOS_EXPECT_RELATIVE_NEAR(calculate_shear(law_name, 2, stress_coefficient, 1), reference, 0.1);
+        KRATOS_EXPECT_RELATIVE_NEAR(calculate_shear(law_name, 2, stress_coefficient, 20), reference, 0.005);
+        KRATOS_EXPECT_RELATIVE_NEAR(calculate_shear(law_name, 2, stress_coefficient, 1000), reference, 5.0e-4);
+        if (stress_coefficient == 0.0) { // Armstrong-Frederick
+            KRATOS_EXPECT_NEAR(calculate_shear(law_name, 2, 0.0, 20), calculate_shear(law_name, 1, 0.0, 20), 1.0e-4);
+        }
     }
 }
 
