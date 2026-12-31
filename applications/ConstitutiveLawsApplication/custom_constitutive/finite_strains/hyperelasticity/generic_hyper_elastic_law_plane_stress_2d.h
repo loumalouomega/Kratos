@@ -39,7 +39,7 @@ namespace Kratos
  * element, which integrates over the current area with the undeformed thickness. The true Cauchy stress is obtained
  * dividing it by the stretch of the thickness.
  * @tparam TPotential The strain energy potential
- * @tparam TBaseLaw The 3D law, GenericHyperElasticLaw3D or GenericHyperElasticSpectralLaw3D
+ * @tparam TBaseLaw The 3D law, GenericHyperElasticLaw3D, GenericHyperElasticSpectralLaw3D or their thermal version
  * @author Vicente Mataix Ferrandiz
  */
 template<class TPotential, class TBaseLaw = GenericHyperElasticLaw3D<TPotential>>

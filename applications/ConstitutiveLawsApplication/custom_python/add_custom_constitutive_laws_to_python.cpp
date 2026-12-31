@@ -123,6 +123,7 @@
 #include "custom_constitutive/small_strains/plastic_damage/associative_plastic_damage_model.h"
 
 // Thermal CL's
+#include "custom_constitutive/thermal/finite_strains/hyperelasticity/generic_thermal_hyper_elastic_law_3d.h"
 #include "custom_constitutive/thermal/small_strains/elastic/thermal_elastic_isotropic_3d.h"
 #include "custom_constitutive/thermal/small_strains/elastic/thermal_linear_plane_strain.h"
 #include "custom_constitutive/thermal/small_strains/elastic/thermal_linear_plane_stress.h"
@@ -198,17 +199,22 @@ void AddCustomConstitutiveLawsToPython(pybind11::module& m)
     ;
 
     // Generic hyperelastic laws
-#define KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TO_PYTHON(TPotentialName, TDimension, ...) \
-    py::class_<__VA_ARGS__, typename __VA_ARGS__::Pointer, ConstitutiveLaw> \
-        (m, "GenericHyperElastic" #TPotentialName TDimension "Law", "Hyperelastic law with the " #TPotentialName " strain energy potential (" TDimension ")") \
+#define KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TO_PYTHON(TLawName, TDescription, ...) \
+    py::class_<__VA_ARGS__, typename __VA_ARGS__::Pointer, ConstitutiveLaw>(m, TLawName "Law", TDescription) \
         .def(py::init<>());
+#define KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TYPES_TO_PYTHON(TLawName, TDescription, TPotential, ...) \
+    KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TO_PYTHON(TLawName "3D", TDescription " (3D)", __VA_ARGS__) \
+    KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TO_PYTHON(TLawName "PlaneStrain2D", TDescription " (PlaneStrain2D)", GenericHyperElasticLawPlaneStrain2D<TPotential, __VA_ARGS__>) \
+    KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TO_PYTHON(TLawName "PlaneStress2D", TDescription " (PlaneStress2D)", GenericHyperElasticLawPlaneStress2D<TPotential, __VA_ARGS__>) \
+    KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TO_PYTHON(TLawName "Axisymmetric2D", TDescription " (Axisymmetric2D)", GenericHyperElasticLawAxisymmetric2D<TPotential, __VA_ARGS__>)
 #define KRATOS_ADD_GENERIC_HYPERELASTIC_LAWS_TO_PYTHON(TPotentialName, TBaseLaw) \
-    KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TO_PYTHON(TPotentialName, "3D", TBaseLaw<TPotentialName##Potential>) \
-    KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TO_PYTHON(TPotentialName, "PlaneStrain2D", GenericHyperElasticLawPlaneStrain2D<TPotentialName##Potential, TBaseLaw<TPotentialName##Potential>>) \
-    KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TO_PYTHON(TPotentialName, "PlaneStress2D", GenericHyperElasticLawPlaneStress2D<TPotentialName##Potential, TBaseLaw<TPotentialName##Potential>>) \
-    KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TO_PYTHON(TPotentialName, "Axisymmetric2D", GenericHyperElasticLawAxisymmetric2D<TPotentialName##Potential, TBaseLaw<TPotentialName##Potential>>)
+    KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TYPES_TO_PYTHON("GenericHyperElastic" #TPotentialName, "Hyperelastic law with the " #TPotentialName " strain energy potential", \
+        TPotentialName##Potential, TBaseLaw<TPotentialName##Potential>) \
+    KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TYPES_TO_PYTHON("GenericThermalHyperElastic" #TPotentialName, "Thermal hyperelastic law with the " #TPotentialName " strain energy potential", \
+        TPotentialName##Potential, GenericThermalHyperElasticLaw3D<TBaseLaw<TPotentialName##Potential>>)
     KRATOS_FOR_EACH_GENERIC_HYPERELASTIC_POTENTIAL(KRATOS_ADD_GENERIC_HYPERELASTIC_LAWS_TO_PYTHON)
 #undef KRATOS_ADD_GENERIC_HYPERELASTIC_LAWS_TO_PYTHON
+#undef KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TYPES_TO_PYTHON
 #undef KRATOS_ADD_GENERIC_HYPERELASTIC_LAW_TO_PYTHON
 
     py::class_<HyperElasticFactory, typename HyperElasticFactory::Pointer, ConstitutiveLaw>

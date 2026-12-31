@@ -33,7 +33,7 @@ namespace Kratos
  * @brief Axisymmetric version of GenericHyperElasticLaw3D, with the components 11, 22, 33 and 12
  * @details The direction 3 is the circumferential one, so the deformation gradient must be a 3x3 matrix with F33 = r/R
  * @tparam TPotential The strain energy potential
- * @tparam TBaseLaw The 3D law, GenericHyperElasticLaw3D or GenericHyperElasticSpectralLaw3D
+ * @tparam TBaseLaw The 3D law, GenericHyperElasticLaw3D, GenericHyperElasticSpectralLaw3D or their thermal version
  * @author Vicente Mataix Ferrandiz
  */
 template<class TPotential, class TBaseLaw = GenericHyperElasticLaw3D<TPotential>>

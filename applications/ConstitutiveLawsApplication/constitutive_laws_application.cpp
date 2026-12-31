@@ -45,13 +45,17 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticPlaneStrain2DLaw", mHyperElasticIsotropicNeoHookeanPlaneStrain2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticSimoTaylorNeoHookean3DLaw", mHyperElasticSimoTaylorNeoHookean3D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticSimoTaylorNeoHookeanPlaneStrain2DLaw", mHyperElasticSimoTaylorNeoHookeanPlaneStrain2D);
+#define KRATOS_REGISTER_GENERIC_HYPERELASTIC_LAW_TYPES(TLawName) \
+    KRATOS_REGISTER_CONSTITUTIVE_LAW(#TLawName "3DLaw", m##TLawName##3D); \
+    KRATOS_REGISTER_CONSTITUTIVE_LAW(#TLawName "PlaneStrain2DLaw", m##TLawName##PlaneStrain2D); \
+    KRATOS_REGISTER_CONSTITUTIVE_LAW(#TLawName "PlaneStress2DLaw", m##TLawName##PlaneStress2D); \
+    KRATOS_REGISTER_CONSTITUTIVE_LAW(#TLawName "Axisymmetric2DLaw", m##TLawName##Axisymmetric2D);
 #define KRATOS_REGISTER_GENERIC_HYPERELASTIC_LAWS(TPotentialName, TBaseLaw) \
-    KRATOS_REGISTER_CONSTITUTIVE_LAW("GenericHyperElastic" #TPotentialName "3DLaw", mGenericHyperElastic##TPotentialName##3D); \
-    KRATOS_REGISTER_CONSTITUTIVE_LAW("GenericHyperElastic" #TPotentialName "PlaneStrain2DLaw", mGenericHyperElastic##TPotentialName##PlaneStrain2D); \
-    KRATOS_REGISTER_CONSTITUTIVE_LAW("GenericHyperElastic" #TPotentialName "PlaneStress2DLaw", mGenericHyperElastic##TPotentialName##PlaneStress2D); \
-    KRATOS_REGISTER_CONSTITUTIVE_LAW("GenericHyperElastic" #TPotentialName "Axisymmetric2DLaw", mGenericHyperElastic##TPotentialName##Axisymmetric2D);
+    KRATOS_REGISTER_GENERIC_HYPERELASTIC_LAW_TYPES(GenericHyperElastic##TPotentialName) \
+    KRATOS_REGISTER_GENERIC_HYPERELASTIC_LAW_TYPES(GenericThermalHyperElastic##TPotentialName)
     KRATOS_FOR_EACH_GENERIC_HYPERELASTIC_POTENTIAL(KRATOS_REGISTER_GENERIC_HYPERELASTIC_LAWS)
 #undef KRATOS_REGISTER_GENERIC_HYPERELASTIC_LAWS
+#undef KRATOS_REGISTER_GENERIC_HYPERELASTIC_LAW_TYPES
     KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticFactory", mHyperElasticFactory);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainJ2PlasticityPlaneStrain2DLaw", mSmallStrainJ2PlasticityPlaneStrain2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainJ2Plasticity3DLaw", mSmallStrainJ2Plasticity3D);

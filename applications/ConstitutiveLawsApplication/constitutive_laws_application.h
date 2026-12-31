@@ -130,6 +130,7 @@
 #include "custom_constitutive/small_strains/plastic_damage/associative_plastic_damage_model.h"
 
 // Thermal CL
+#include "custom_constitutive/thermal/finite_strains/hyperelasticity/generic_thermal_hyper_elastic_law_3d.h"
 #include "custom_constitutive/thermal/small_strains/elastic/thermal_elastic_isotropic_3d.h"
 #include "custom_constitutive/thermal/small_strains/elastic/thermal_linear_plane_strain.h"
 #include "custom_constitutive/thermal/small_strains/elastic/thermal_linear_plane_stress.h"
@@ -302,13 +303,17 @@ private:
     const HyperElasticIsotropicNeoHookeanPlaneStrain2D  mHyperElasticIsotropicNeoHookeanPlaneStrain2D;
     const HyperElasticSimoTaylorNeoHookean3D mHyperElasticSimoTaylorNeoHookean3D;
     const HyperElasticSimoTaylorNeoHookeanPlaneStrain2D mHyperElasticSimoTaylorNeoHookeanPlaneStrain2D;
+#define KRATOS_DECLARE_GENERIC_HYPERELASTIC_LAW_TYPES(TLawName, TPotential, ...) \
+    const __VA_ARGS__ m##TLawName##3D; \
+    const GenericHyperElasticLawPlaneStrain2D<TPotential, __VA_ARGS__> m##TLawName##PlaneStrain2D; \
+    const GenericHyperElasticLawPlaneStress2D<TPotential, __VA_ARGS__> m##TLawName##PlaneStress2D; \
+    const GenericHyperElasticLawAxisymmetric2D<TPotential, __VA_ARGS__> m##TLawName##Axisymmetric2D;
 #define KRATOS_DECLARE_GENERIC_HYPERELASTIC_LAWS(TPotentialName, TBaseLaw) \
-    const TBaseLaw<TPotentialName##Potential> mGenericHyperElastic##TPotentialName##3D; \
-    const GenericHyperElasticLawPlaneStrain2D<TPotentialName##Potential, TBaseLaw<TPotentialName##Potential>> mGenericHyperElastic##TPotentialName##PlaneStrain2D; \
-    const GenericHyperElasticLawPlaneStress2D<TPotentialName##Potential, TBaseLaw<TPotentialName##Potential>> mGenericHyperElastic##TPotentialName##PlaneStress2D; \
-    const GenericHyperElasticLawAxisymmetric2D<TPotentialName##Potential, TBaseLaw<TPotentialName##Potential>> mGenericHyperElastic##TPotentialName##Axisymmetric2D;
+    KRATOS_DECLARE_GENERIC_HYPERELASTIC_LAW_TYPES(GenericHyperElastic##TPotentialName, TPotentialName##Potential, TBaseLaw<TPotentialName##Potential>) \
+    KRATOS_DECLARE_GENERIC_HYPERELASTIC_LAW_TYPES(GenericThermalHyperElastic##TPotentialName, TPotentialName##Potential, GenericThermalHyperElasticLaw3D<TBaseLaw<TPotentialName##Potential>>)
     KRATOS_FOR_EACH_GENERIC_HYPERELASTIC_POTENTIAL(KRATOS_DECLARE_GENERIC_HYPERELASTIC_LAWS)
 #undef KRATOS_DECLARE_GENERIC_HYPERELASTIC_LAWS
+#undef KRATOS_DECLARE_GENERIC_HYPERELASTIC_LAW_TYPES
     const HyperElasticFactory mHyperElasticFactory;
     const LinearElasticOrthotropic2DLaw mLinearElasticOrthotropic2DLaw;
 

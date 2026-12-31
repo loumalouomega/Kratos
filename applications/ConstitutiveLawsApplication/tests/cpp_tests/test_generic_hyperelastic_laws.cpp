@@ -18,10 +18,12 @@
 // External includes
 
 // Project includes
+#include "containers/model.h"
 #include "geometries/triangle_2d_3.h"
 #include "includes/kratos_components.h"
 #include "includes/process_info.h"
 #include "includes/stream_serializer.h"
+#include "includes/table_accessor.h"
 #include "utilities/math_utils.h"
 
 // Application includes
@@ -30,6 +32,7 @@
 #include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_potentials.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_spectral_law_3d.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_factory.h"
+#include "custom_constitutive/thermal/finite_strains/hyperelasticity/generic_thermal_hyper_elastic_law_3d.h"
 #include "custom_utilities/hyperelastic_invariants_utilities.h"
 #include "custom_utilities/tangent_operator_calculator_utility.h"
 #include "tests/cpp_tests/constitutive_laws_fast_suite.h"
@@ -54,6 +57,69 @@ struct Response
     Vector Strain;
     Vector Stress;
     Matrix Tangent;
+};
+
+/// The temperature given to the thermal laws in the calls to the constitutive law, while the object exists
+class ThermalState
+{
+public:
+    explicit ThermalState(const double Temperature)
+    {
+        auto& r_model_part = mModel.CreateModelPart("Main");
+        r_model_part.AddNodalSolutionStepVariable(TEMPERATURE);
+        const auto p_node_1 = r_model_part.CreateNewNode(1, 0.0, 0.0, 0.0);
+        const auto p_node_2 = r_model_part.CreateNewNode(2, 1.0, 0.0, 0.0);
+        const auto p_node_3 = r_model_part.CreateNewNode(3, 0.0, 1.0, 0.0);
+        mpGeometry = Kratos::make_shared<Triangle2D3<Node>>(p_node_1, p_node_2, p_node_3);
+        mShapeFunctions[0] = 0.5;
+        mShapeFunctions[1] = 0.3;
+        mShapeFunctions[2] = 0.2;
+        SetTemperature(Temperature);
+        mpCurrent = this;
+    }
+
+    ThermalState(const ThermalState& rOther) = delete;
+
+    ~ThermalState()
+    {
+        mpCurrent = nullptr;
+    }
+
+    /// The nodal values are different, but they give the temperature in the integration point
+    void SetTemperature(const double Temperature)
+    {
+        (*mpGeometry)[0].FastGetSolutionStepValue(TEMPERATURE) = Temperature + 4.0;
+        (*mpGeometry)[1].FastGetSolutionStepValue(TEMPERATURE) = Temperature - 2.0;
+        (*mpGeometry)[2].FastGetSolutionStepValue(TEMPERATURE) = Temperature - 7.0;
+    }
+
+    Geometry<Node>& GetGeometry()
+    {
+        return *mpGeometry;
+    }
+
+    ConstitutiveLaw::Pointer CreateLaw(const std::string& rName, const Properties& rProperties) const
+    {
+        const auto p_law = KratosComponents<ConstitutiveLaw>::Get(rName).Clone();
+        p_law->InitializeMaterial(rProperties, *mpGeometry, mShapeFunctions);
+        return p_law;
+    }
+
+    static void SetValues(ConstitutiveLaw::Parameters& rValues)
+    {
+        if (mpCurrent) {
+            rValues.SetElementGeometry(*mpCurrent->mpGeometry);
+            rValues.SetShapeFunctionsValues(mpCurrent->mShapeFunctions);
+            rValues.SetProcessInfo(mpCurrent->mProcessInfo);
+        }
+    }
+
+private:
+    inline static const ThermalState* mpCurrent = nullptr;
+    Model mModel;
+    Geometry<Node>::Pointer mpGeometry;
+    Vector mShapeFunctions = Vector(3);
+    ProcessInfo mProcessInfo;
 };
 
 /// Calls a function with the input of the constitutive law ready
@@ -82,6 +148,7 @@ void CallLaw(
     values.SetStrainVector(rResponse.Strain);
     values.SetStressVector(rResponse.Stress);
     values.SetConstitutiveMatrix(rResponse.Tangent);
+    ThermalState::SetValues(values);
     rFunction(values);
 }
 
@@ -612,8 +679,10 @@ KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticInterface, KratosConstitutiveLawsFa
 #undef KRATOS_REGISTERED_NAME
 
     for (const auto& r_potential : potentials) {
-        for (const auto& r_law_type : LawTypes) {
-            const std::string name = "GenericHyperElastic" + r_potential + r_law_type + "Law";
+        for (std::size_t i = 0; i < 2 * LawTypes.size(); ++i) {
+            const auto& r_law_type = LawTypes[i / 2];
+            const bool is_thermal = i % 2 == 1;
+            const std::string name = (is_thermal ? "GenericThermalHyperElastic" : "GenericHyperElastic") + r_potential + r_law_type + "Law";
             const auto p_law = CreateLaw(name);
 
             // Features
@@ -636,6 +705,7 @@ KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticInterface, KratosConstitutiveLawsFa
             Kratos::Parameters factory_parameters(R"({"name" : "HyperElasticFactory"})");
             factory_parameters.AddString("potential", r_potential);
             if (r_law_type != "3D") factory_parameters.AddString("law_type", r_law_type);
+            if (is_thermal) factory_parameters.AddBool("thermal", true);
             const auto p_from_factory = KratosComponents<ConstitutiveLaw>::Get("HyperElasticFactory").Create(factory_parameters);
             KRATOS_EXPECT_TRUE(typeid(*p_from_factory) == typeid(*p_law));
 
@@ -1101,6 +1171,284 @@ KRATOS_TEST_CASE_IN_SUITE(HyperElasticLawsWithProvidedStrain, KratosConstitutive
             ExpectNear(response.Tangent, reference.Tangent, 1.0e-12, ReferenceModulus);
         }
     }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+namespace
+{
+
+constexpr double ReferenceTemperature = 20.0;
+constexpr double ExpansionCoefficient = 2.0e-4;
+
+Properties ThermalProperties()
+{
+    auto properties = AllProperties();
+    properties.SetValue(THERMAL_EXPANSION_COEFFICIENT, ExpansionCoefficient);
+    properties.SetValue(REFERENCE_TEMPERATURE, ReferenceTemperature);
+    return properties;
+}
+
+/// The property changes linearly with the temperature, from its value at 0 to the one multiplied by the factor at 1000
+void SetTemperatureTable(Properties& rProperties, const Variable<double>& rVariable, const double Factor)
+{
+    Table<double> table;
+    table.insert(0.0, rProperties[rVariable]);
+    table.insert(1000.0, Factor * rProperties[rVariable]);
+    rProperties.SetTable(TEMPERATURE, rVariable, table);
+    const TableAccessor accessor(TEMPERATURE, "node_historical");
+    rProperties.SetAccessor(rVariable, accessor.Clone());
+}
+
+} // namespace
+
+KRATOS_TEST_CASE_IN_SUITE(GenericThermalHyperElasticReferenceTemperature, KratosConstitutiveLawsFastSuite)
+{
+    // Without a change of temperature the laws are the ones without temperature
+    const auto properties = ThermalProperties();
+    const ThermalState state(ReferenceTemperature);
+    RandomDeformation random;
+    for (const auto& r_potential : AllPotentials()) {
+        for (const auto& r_law_type : LawTypes) {
+            const auto p_law = state.CreateLaw("GenericThermalHyperElastic" + r_potential.Name + r_law_type + "Law", properties);
+            const auto p_reference_law = CreateLaw("GenericHyperElastic" + r_potential.Name + r_law_type + "Law");
+            for (std::size_t sample = 0; sample < 5; ++sample) {
+                const Matrix f = random.DeformationGradient(*p_law);
+                for (const auto measure : StressMeasures) {
+                    const auto response = CalculateResponse(*p_law, properties, f, measure);
+                    const auto reference = CalculateResponse(*p_reference_law, properties, f, measure);
+                    ExpectNear(response.Strain, reference.Strain, 1.0e-12, 1.0);
+                    ExpectNear(response.Stress, reference.Stress, 1.0e-11, r_potential.BulkModulus);
+                    ExpectNear(response.Tangent, reference.Tangent, 1.0e-11, r_potential.BulkModulus);
+                }
+                KRATOS_EXPECT_NEAR(CalculateValue(*p_law, properties, f, STRAIN_ENERGY), CalculateValue(*p_reference_law, properties, f, STRAIN_ENERGY), 1.0e-11 * r_potential.BulkModulus);
+            }
+        }
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+KRATOS_TEST_CASE_IN_SUITE(GenericThermalHyperElasticFreeExpansion, KratosConstitutiveLawsFastSuite)
+{
+    const auto properties = ThermalProperties();
+    for (const double temperature : {-480.0, 25.0, 520.0}) {
+        const double thermal_stretch = std::exp(ExpansionCoefficient * (temperature - ReferenceTemperature));
+        const ThermalState state(temperature);
+        for (const auto& r_potential : AllPotentials()) {
+            for (const std::string law_type : {"3D", "PlaneStress2D", "Axisymmetric2D"}) {
+                const auto p_law = state.CreateLaw("GenericThermalHyperElastic" + r_potential.Name + law_type + "Law", properties);
+                const Matrix identity = IdentityMatrix(law_type == "PlaneStress2D" ? 2 : 3);
+                const Matrix f = thermal_stretch * identity;
+                const auto response = CalculateResponse(*p_law, properties, f);
+                KRATOS_EXPECT_NEAR(norm_inf(response.Stress), 0.0, 1.0e-12 * r_potential.BulkModulus);
+                KRATOS_EXPECT_NEAR(CalculateValue(*p_law, properties, f, STRAIN_ENERGY), 0.0, 1.0e-12 * r_potential.BulkModulus);
+
+                // The strain is the total one
+                KRATOS_EXPECT_NEAR(response.Strain[0], 0.5 * (thermal_stretch * thermal_stretch - 1.0), 1.0e-14);
+
+                // The elastic part of the deformation is null. The fibres only work in tension, so the tangent of HGO is not continuous there
+                if (r_potential.Name == "HGO") continue;
+                const auto p_reference_law = CreateLaw("GenericHyperElastic" + r_potential.Name + law_type + "Law");
+                const Matrix reference = CalculateResponse(*p_reference_law, properties, identity).Tangent / thermal_stretch;
+                ExpectNear(response.Tangent, reference, 1.0e-11, r_potential.BulkModulus);
+            }
+
+            // In plane strain the expansion is prevented in the normal direction
+            const auto p_law = state.CreateLaw("GenericThermalHyperElastic" + r_potential.Name + "PlaneStrain2DLaw", properties);
+            const auto p_3d_law = state.CreateLaw("GenericThermalHyperElastic" + r_potential.Name + "3DLaw", properties);
+            Matrix f = thermal_stretch * IdentityMatrix(3);
+            f(2, 2) = 1.0;
+            const Matrix in_plane_f = thermal_stretch * IdentityMatrix(2);
+            const Vector stress = CalculateResponse(*p_law, properties, in_plane_f).Stress;
+            const Vector reference = CalculateResponse(*p_3d_law, properties, f).Stress;
+            KRATOS_EXPECT_GT(std::abs(reference[0]), 1.0e-5 * r_potential.BulkModulus);
+            KRATOS_EXPECT_NEAR(stress[0], reference[0], 1.0e-12 * r_potential.BulkModulus);
+            KRATOS_EXPECT_NEAR(stress[1], reference[1], 1.0e-12 * r_potential.BulkModulus);
+            KRATOS_EXPECT_NEAR(stress[2], reference[3], 1.0e-12 * r_potential.BulkModulus);
+        }
+
+        // The thickness of the plane stress laws
+#define KRATOS_CHECK_THICKNESS(TPotentialName, TBaseLaw) {                                                                        \
+            PlaneStressState<GenericThermalHyperElasticLaw3D<TBaseLaw<TPotentialName##Potential>>> law;                           \
+            law.InitializeMaterial(properties, Geometry<Node>(), Vector());                                                       \
+            const Matrix f = thermal_stretch * IdentityMatrix(2);                                                                 \
+            const double thickness_stretch = law.Calculate(properties, f).first;                                                  \
+            KRATOS_EXPECT_NEAR(thickness_stretch, thermal_stretch, 1.0e-12);                                                      \
+        }
+        KRATOS_FOR_EACH_GENERIC_HYPERELASTIC_POTENTIAL(KRATOS_CHECK_THICKNESS)
+#undef KRATOS_CHECK_THICKNESS
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+KRATOS_TEST_CASE_IN_SUITE(GenericThermalHyperElasticConsistency, KratosConstitutiveLawsFastSuite)
+{
+    // The stress and the tangent are the derivatives of the strain energy and the stress at constant temperature
+    auto properties = ThermalProperties();
+    for (const auto* p_variable : {&YOUNG_MODULUS, &C10, &SHEAR_MODULUS, &BULK_MODULUS}) {
+        SetTemperatureTable(properties, *p_variable, 0.5);
+    }
+    const ThermalState state(520.0);
+    for (const auto& r_potential : AllPotentials()) {
+        for (const auto& r_law_type : LawTypes) {
+            RandomDeformation random;
+            const auto p_law = state.CreateLaw("GenericThermalHyperElastic" + r_potential.Name + r_law_type + "Law", properties);
+            for (std::size_t sample = 0; sample < 5; ++sample) {
+                const Matrix f = random.DeformationGradient(*p_law);
+                const auto response = CalculateResponse(*p_law, properties, f);
+                ExpectNear(response.Stress, NumericalStress(*p_law, properties, f), 1.0e-8, r_potential.ShearModulus);
+                ExpectNear(response.Tangent, NumericalTangent(*p_law, properties, response.Strain), 1.0e-8, r_potential.ShearModulus);
+
+                Matrix spatial_tangent = response.Tangent;
+                p_law->PushForwardConstitutiveMatrix(spatial_tangent, f);
+                ExpectNear(CalculateResponse(*p_law, properties, f, ConstitutiveLaw::StressMeasure_Kirchhoff).Tangent, spatial_tangent, 1.0e-12, r_potential.BulkModulus);
+            }
+        }
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+KRATOS_TEST_CASE_IN_SUITE(GenericThermalHyperElasticSaintVenantKirchhoffClosedForm, KratosConstitutiveLawsFastSuite)
+{
+    // Equation 2.21 of Lubarda (2004)
+    const auto properties = ThermalProperties();
+    const double mu = 210.0 / 2.6;
+    const double lambda = 210.0 * 0.3 / (1.3 * 0.4);
+    const double bulk_modulus = lambda + 2.0 * mu / 3.0;
+    RandomDeformation random;
+    for (const double temperature : {-480.0, 520.0}) {
+        const ThermalState state(temperature);
+        const auto p_law = state.CreateLaw("GenericThermalHyperElasticSaintVenantKirchhoff3DLaw", properties);
+        const double stretch = std::exp(ExpansionCoefficient * (temperature - ReferenceTemperature));
+        for (std::size_t sample = 0; sample < 20; ++sample) {
+            const Matrix f = random.DeformationGradient(3);
+            const Matrix strain = 0.5 * (prod(trans(f), f) - IdentityMatrix(3));
+            const double trace = strain(0, 0) + strain(1, 1) + strain(2, 2);
+            const Matrix stress = (lambda * trace * IdentityMatrix(3) + 2.0 * mu * strain) / stretch - 1.5 * (stretch - 1.0 / stretch) * bulk_modulus * IdentityMatrix(3);
+            ExpectNear(CalculateResponse(*p_law, properties, f).Stress, MathUtils<double>::StressTensorToVector(stress, 6), 1.0e-12, ReferenceModulus);
+        }
+    }
+
+    // With small strains all the potentials that depend on the same moduli are the linear thermoelastic law
+    const ThermalState state(ReferenceTemperature + 0.01);
+    const auto p_linear_law = state.CreateLaw("ThermalElasticIsotropic3D", properties);
+    Vector strain(6);
+    for (std::size_t i = 0; i < 6; ++i) {
+        strain[i] = random.Number(-1.0e-6, 1.0e-6);
+    }
+    const Vector reference = CalculateResponseFromStrain(*p_linear_law, properties, strain).Stress;
+    for (const std::string potential : {"SaintVenantKirchhoff", "NeoHookean"}) {
+        const auto p_law = state.CreateLaw("GenericThermalHyperElastic" + potential + "3DLaw", properties);
+        ExpectNear(CalculateResponseFromStrain(*p_law, properties, strain).Stress, reference, 2.0e-5, 0.0);
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+KRATOS_TEST_CASE_IN_SUITE(GenericThermalHyperElasticTemperatureDependentMaterial, KratosConstitutiveLawsFastSuite)
+{
+    // Moduli: S(F) = t S0(F / t), where S0 is the stress without temperature calculated with the moduli at the current temperature
+    ThermalState state(520.0);
+    const double stretch = std::exp(ExpansionCoefficient * 500.0);
+    const std::vector<const Variable<double>*> variables{&YOUNG_MODULUS, &C10, &C01, &C20, &C30, &SHEAR_MODULUS, &GENT_JM, &ARRUDA_BOYCE_LOCKING_STRETCH, &HGO_K1, &HGO_K2, &BULK_MODULUS};
+    auto properties = ThermalProperties();
+    auto current_properties = AllProperties();
+    for (const auto* p_variable : variables) {
+        SetTemperatureTable(properties, *p_variable, 1.2);
+        current_properties.SetValue(*p_variable, 1.104 * current_properties[*p_variable]);
+    }
+    RandomDeformation random;
+    for (const auto& r_potential : AllPotentials()) {
+        for (const std::string law_type : {"3D", "PlaneStress2D", "Axisymmetric2D"}) {
+            const auto p_law = state.CreateLaw("GenericThermalHyperElastic" + r_potential.Name + law_type + "Law", properties);
+            const auto p_reference_law = CreateLaw("GenericHyperElastic" + r_potential.Name + law_type + "Law");
+            for (std::size_t sample = 0; sample < 5; ++sample) {
+                const Matrix f = random.DeformationGradient(*p_law);
+                const Matrix elastic_f = f / stretch;
+                const auto response = CalculateResponse(*p_law, properties, f);
+                const auto reference = CalculateResponse(*p_reference_law, current_properties, elastic_f);
+                ExpectNear(response.Stress, stretch * reference.Stress, 1.0e-10, r_potential.BulkModulus);
+                ExpectNear(response.Tangent, Matrix(reference.Tangent / stretch), 1.0e-10, r_potential.BulkModulus);
+                const double reference_energy = std::pow(stretch, 3) * CalculateValue(*p_reference_law, current_properties, elastic_f, STRAIN_ENERGY);
+                KRATOS_EXPECT_NEAR(CalculateValue(*p_law, properties, f, STRAIN_ENERGY), reference_energy, 1.0e-10 * r_potential.BulkModulus);
+            }
+        }
+    }
+
+    // Expansion coefficient. The stretch is the exponential of the area under the table
+    auto expansion_properties = ThermalProperties();
+    Table<double> table;
+    table.insert(0.0, 1.0e-4);
+    table.insert(100.0, 3.0e-4);
+    table.insert(200.0, 1.0e-4);
+    expansion_properties.SetTable(TEMPERATURE, THERMAL_EXPANSION_COEFFICIENT, table);
+    const auto check_expansion = [&](const double Reference, const double Temperature, const double LogarithmicStretch) {
+        expansion_properties.SetValue(REFERENCE_TEMPERATURE, Reference);
+        state.SetTemperature(Temperature);
+        const auto p_law = state.CreateLaw("GenericThermalHyperElasticNeoHookean3DLaw", expansion_properties);
+        const Matrix f = std::exp(LogarithmicStretch) * IdentityMatrix(3);
+        KRATOS_EXPECT_NEAR(norm_inf(CalculateResponse(*p_law, expansion_properties, f).Stress), 0.0, 1.0e-12 * ReferenceModulus);
+    };
+    check_expansion(50.0, 150.0, 0.025);    // Through the maximum
+    check_expansion(150.0, 50.0, -0.025);   // Cooling
+    check_expansion(0.0, 50.0, 0.0075);     // From the first point
+    check_expansion(50.0, 50.0, 0.0);
+    check_expansion(200.0, 0.0, -0.04);     // The whole table
+    check_expansion(50.0, -50.0, -0.01);    // Extrapolation, as the tables do
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+KRATOS_TEST_CASE_IN_SUITE(GenericThermalHyperElasticInput, KratosConstitutiveLawsFastSuite)
+{
+    ThermalState state(520.0);
+    auto& r_geometry = state.GetGeometry();
+    const ProcessInfo process_info;
+    const auto properties = ThermalProperties();
+    const auto p_law = state.CreateLaw("GenericThermalHyperElasticYeoh3DLaw", properties);
+    KRATOS_EXPECT_EQ(p_law->Check(properties, r_geometry, process_info), 0);
+
+    // The reference temperature is saved and cloned
+    RandomDeformation random;
+    const Matrix f = random.DeformationGradient(3);
+    const Vector stress = CalculateResponse(*p_law, properties, f).Stress;
+    KRATOS_EXPECT_GT(norm_2(stress - CalculateResponse(*CreateLaw("GenericThermalHyperElasticYeoh3DLaw"), properties, f).Stress), 0.1);
+    StreamSerializer serializer;
+    serializer.save("Law", p_law);
+    ConstitutiveLaw::Pointer p_loaded;
+    serializer.load("Law", p_loaded);
+    KRATOS_EXPECT_VECTOR_NEAR(CalculateResponse(*p_loaded, properties, f).Stress, stress, 0.0);
+    KRATOS_EXPECT_VECTOR_NEAR(CalculateResponse(*p_law->Clone(), properties, f).Stress, stress, 0.0);
+
+    // Wrong input
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(p_law->Check(AllProperties(), r_geometry, process_info), "REFERENCE_TEMPERATURE is not defined");
+    auto wrong_properties = AllProperties();
+    wrong_properties.SetValue(REFERENCE_TEMPERATURE, 20.0);
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(p_law->Check(wrong_properties, r_geometry, process_info), "THERMAL_EXPANSION_COEFFICIENT is not defined");
+    auto expansion_properties = ThermalProperties();
+    const TableAccessor accessor(TEMPERATURE, "node_historical");
+    expansion_properties.SetAccessor(THERMAL_EXPANSION_COEFFICIENT, accessor.Clone());
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(p_law->Check(expansion_properties, r_geometry, process_info), "The accessor of THERMAL_EXPANSION_COEFFICIENT requires a table for TEMPERATURE");
+    auto ogden_properties = ThermalProperties();
+    ogden_properties.SetAccessor(OGDEN_MU, accessor.Clone());
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(p_law->Check(ogden_properties, r_geometry, process_info), "OGDEN_MU cannot depend on the temperature");
+    const Triangle2D3<Node> geometry_without_temperature(Kratos::make_intrusive<Node>(1, 0.0, 0.0, 0.0), Kratos::make_intrusive<Node>(2, 1.0, 0.0, 0.0), Kratos::make_intrusive<Node>(3, 0.0, 1.0, 0.0));
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(p_law->Check(properties, geometry_without_temperature, process_info), "The TEMPERATURE variable is not available at the nodes");
+
+    // The reference temperature of the geometry has priority
+    r_geometry.SetValue(REFERENCE_TEMPERATURE, 520.0);
+    const auto p_initial_law = state.CreateLaw("GenericThermalHyperElasticYeoh3DLaw", properties);
+    const Vector reference = CalculateResponse(*CreateLaw("GenericHyperElasticYeoh3DLaw"), properties, f).Stress;
+    ExpectNear(CalculateResponse(*p_initial_law, properties, f).Stress, reference, 1.0e-11, 400.0);
 }
 
 } // namespace Kratos::Testing

@@ -33,9 +33,11 @@ namespace Kratos
  *      "constitutive_law" : {
  *          "name"      : "HyperElasticFactory",
  *          "potential" : "NeoHookean",
- *          "law_type"  : "3D"
+ *          "law_type"  : "3D",
+ *          "thermal"   : false
  *      }
- * which is equivalent to the name "GenericHyperElasticNeoHookean3DLaw". The default "law_type" is "3D"
+ * which is equivalent to the name "GenericHyperElasticNeoHookean3DLaw", or to "GenericThermalHyperElasticNeoHookean3DLaw"
+ * if "thermal" is true. The default "law_type" is "3D" and the default "thermal" is false
  * @author Vicente Mataix Ferrandiz
  */
 class KRATOS_API(CONSTITUTIVE_LAWS_APPLICATION) HyperElasticFactory

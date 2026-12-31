@@ -28,8 +28,9 @@ ConstitutiveLaw::Pointer HyperElasticFactory::Create(Kratos::Parameters NewParam
 {
     const std::string law_type = NewParameters.Has("law_type") ? NewParameters["law_type"].GetString() : "3D";
     const std::string potential = NewParameters["potential"].GetString();
+    const bool is_thermal = NewParameters.Has("thermal") && NewParameters["thermal"].GetBool();
 
-    const std::string name = "GenericHyperElastic" + potential + law_type + "Law";
+    const std::string name = (is_thermal ? "GenericThermalHyperElastic" : "GenericHyperElastic") + potential + law_type + "Law";
     return KratosComponents<ConstitutiveLaw>::Get(name).Clone();
 }
 

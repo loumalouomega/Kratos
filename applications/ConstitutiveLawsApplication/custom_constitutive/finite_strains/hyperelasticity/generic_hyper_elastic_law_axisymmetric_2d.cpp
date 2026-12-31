@@ -21,6 +21,7 @@
 #include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_law_axisymmetric_2d.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_potentials.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_spectral_law_3d.h"
+#include "custom_constitutive/thermal/finite_strains/hyperelasticity/generic_thermal_hyper_elastic_law_3d.h"
 
 namespace Kratos
 {
@@ -62,7 +63,9 @@ void GenericHyperElasticLawAxisymmetric2D<TPotential, TBaseLaw>::CalculateKinema
 /***********************************************************************************/
 /***********************************************************************************/
 
-#define KRATOS_INSTANTIATE_LAW(TPotentialName, TBaseLaw) template class GenericHyperElasticLawAxisymmetric2D<TPotentialName##Potential, TBaseLaw<TPotentialName##Potential>>;
+#define KRATOS_INSTANTIATE_LAW(TPotentialName, TBaseLaw) \
+    template class GenericHyperElasticLawAxisymmetric2D<TPotentialName##Potential, TBaseLaw<TPotentialName##Potential>>; \
+    template class GenericHyperElasticLawAxisymmetric2D<TPotentialName##Potential, GenericThermalHyperElasticLaw3D<TBaseLaw<TPotentialName##Potential>>>;
 KRATOS_FOR_EACH_GENERIC_HYPERELASTIC_POTENTIAL(KRATOS_INSTANTIATE_LAW)
 #undef KRATOS_INSTANTIATE_LAW
 
