@@ -463,12 +463,14 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeShearReductionFactor
         const double half_thickness = 0.5 * mThicknesses[i_layer];
         const double z_inf_layer = mZCoordinates[i_layer] - half_thickness;
 
-        for (IndexType i = 0; i < i_layer; ++i) { // We integrate the contribution of the layers below the current one
-            const double z_inf_i = mZCoordinates[i] - 0.5 * mThicknesses[i];
-            const double z_sup_i = mZCoordinates[i] + 0.5 * mThicknesses[i];
-            const double factor = 0.5 * (std::pow(z_sup_i, 2) - std::pow(z_inf_i, 2));
-            Q_bottom_1 += (factor - z_neutral_1 * mThicknesses[i]) * Dp1[i]; // x
-            Q_bottom_2 += (factor - z_neutral_2 * mThicknesses[i]) * Dp2[i]; // y
+        for (IndexType i = 0; i < number_of_layers; ++i) { // We integrate the contribution of the layers below the current one
+            if (mZCoordinates[i] < mZCoordinates[i_layer]) { // The layers can be defined in any order
+                const double z_inf_i = mZCoordinates[i] - 0.5 * mThicknesses[i];
+                const double z_sup_i = mZCoordinates[i] + 0.5 * mThicknesses[i];
+                const double factor = 0.5 * (std::pow(z_sup_i, 2) - std::pow(z_inf_i, 2));
+                Q_bottom_1 += (factor - z_neutral_1 * mThicknesses[i]) * Dp1[i]; // x
+                Q_bottom_2 += (factor - z_neutral_2 * mThicknesses[i]) * Dp2[i]; // y
+            }
         }
 
         double layer_int_11 = 0.0;

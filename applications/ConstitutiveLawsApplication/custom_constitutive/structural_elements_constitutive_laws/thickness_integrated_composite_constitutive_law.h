@@ -51,6 +51,9 @@ namespace Kratos
  * sub-properties, each one with its own subproperty and constitutive model (isotropic plane stress).
  * For each layer, the user needs to provide: thickness, z coordinate of the layer w.r.t the bending axis and the Euler angle of rotation
  * w.r.t the local axes of the shell.
+ * The layers can be defined in any order, because their position is given by the z coordinate (positive in the direction of the normal
+ * of the shell). In the i-th position of the three vectors must be the data of the layer which uses the i-th sub-property, sorted by Id.
+ * To use the data of SHELL_ORTHOTROPIC_LAYERS consider that its first row is the top layer, that is, the one with the largest z.
  * Input: the Generalized strain vector of 8 components (3 membrane + 3 bending + 2 shear)
  * Output: the Generalized stress vector of 8 components (3 membrane + 3 bending + 2 shear) and 8x8 generalized
  * constitutive matrix.

@@ -168,4 +168,17 @@ KRATOS_TEST_CASE_IN_SUITE(ThicknessIntegratedCompositeConstitutiveLawBending, Kr
     }
 }
 
+KRATOS_TEST_CASE_IN_SUITE(ThicknessIntegratedCompositeConstitutiveLawLayerOrder, KratosConstitutiveLawsWithStructuralElementsSuite)
+{
+    // The position of each layer is given by its z-coordinate, so the layers can be defined from the bottom or from the top
+    Vector strain(8), stress(8), reference_stress(8);
+    for (std::size_t i = 0; i < 8; ++i) {
+        strain[i] = 1.0e-7 * (i + 1.0);
+    }
+    const auto reference = CalculateSectionResponse({-0.4, -0.05, 0.3}, {0.0, 90.0, 0.0}, {0.2, 0.5, 0.3}, {1.0, 7.0, 3.0}, strain, reference_stress);
+    const auto reversed = CalculateSectionResponse({0.3, -0.05, -0.4}, {0.0, 90.0, 0.0}, {0.3, 0.5, 0.2}, {3.0, 7.0, 1.0}, strain, stress);
+    KRATOS_EXPECT_MATRIX_NEAR(reversed, reference, 1.0e-10);
+    KRATOS_EXPECT_VECTOR_NEAR(stress, reference_stress, 1.0e-16);
+}
+
 } // namespace Kratos::Testing
