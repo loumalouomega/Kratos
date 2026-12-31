@@ -45,6 +45,7 @@ class ContactStaticMechanicalSolver(structural_mechanics_static_solver.StaticMec
 
         # Setting default configurations true by default
         auxiliary_methods_solvers.AuxiliarySetSettings(self.settings, self.contact_settings)
+        auxiliary_methods_solvers.AuxiliaryCheckUzawaSettings(self.settings, self.contact_settings)
 
         # Setting echo level
         self.echo_level =  self.settings["echo_level"].GetInt()
@@ -68,6 +69,7 @@ class ContactStaticMechanicalSolver(structural_mechanics_static_solver.StaticMec
 
         mortar_type = self.contact_settings["mortar_type"].GetString()
         auxiliary_methods_solvers.AuxiliaryAddVariables(self.main_model_part, mortar_type)
+        auxiliary_methods_solvers.AuxiliaryAddUzawaVariables(self.main_model_part, self.contact_settings)
 
         KM.Logger.PrintInfo("::[Contact Mechanical Static Solver]:: ", "Variables ADDED")
 

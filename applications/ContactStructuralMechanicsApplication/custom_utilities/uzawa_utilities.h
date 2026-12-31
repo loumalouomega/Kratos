@@ -1,0 +1,65 @@
+// KRATOS    ______            __             __  _____ __                  __                   __
+//          / ____/___  ____  / /_____ ______/ /_/ ___// /________  _______/ /___  ___________ _/ /
+//         / /   / __ \/ __ \/ __/ __ `/ ___/ __/\__ \/ __/ ___/ / / / ___/ __/ / / / ___/ __ `/ / 
+//        / /___/ /_/ / / / / /_/ /_/ / /__/ /_ ___/ / /_/ /  / /_/ / /__/ /_/ /_/ / /  / /_/ / /  
+//        \____/\____/_/ /_/\__/\__,_/\___/\__//____/\__/_/   \__,_/\___/\__/\__,_/_/   \__,_/_/  MECHANICS
+//
+//  License:         BSD License
+//                   license: ContactStructuralMechanicsApplication/license.txt
+//
+
+#pragma once
+
+// System includes
+
+// External includes
+
+// Project includes
+#include "includes/model_part.h"
+
+namespace Kratos
+{
+///@name Kratos Classes
+///@{
+
+/**
+ * @namespace UzawaUtilities
+ * @ingroup ContactStructuralMechanicsApplication
+ * @brief Utilities of the Uzawa augmented Lagrangian outer loop built on top of the penalty mortar conditions
+ * @details Kratos sign convention: WEIGHTED_GAP is negative if there is penetration and the pressures, UZAWA_NORMAL_MULTIPLIER included, are negative in compression
+ */
+namespace UzawaUtilities
+{
+    /**
+     * @brief The measures computed during the update of the multiplier
+     */
+    struct UpdateMeasures
+    {
+        double MultiplierRelativeChange = 0.0; /// Norm of the increment of the multiplier over the norm of the updated multiplier
+        double MaximumPenetration = 0.0;       /// Maximum nodal penetration (weighted gap over nodal area, therefore a length)
+        double MeanPenetration = 0.0;          /// Mean penetration of the nodes in contact
+        double MaximumPressure = 0.0;          /// Maximum contact pressure (positive)
+        std::size_t NumberOfActiveNodes = 0;   /// Number of nodes with a non zero updated multiplier
+    };
+
+    /**
+     * @brief Updates the stored multiplier of the slave nodes, multiplier = min(0, multiplier + pair_factor * penalty * weighted gap)
+     * @details The penalty conditions apply in each pair p the pressure given by the gap of that pair only, penalty * gap_p. The resultant pressure of a node which is shared by several pairs is then the average of them, and not penalty * weighted gap (which is the sum). Considering an uniform penetration the relation is pair_factor = sum(D_p^2)/(sum(D_p))^2, with D_p the area contributed by each pair (1/n for n equal pairs). Without this factor the update is over-relaxed n times, and it does not converge for n >= 2 if the penalty is large
+     * WEIGHTED_GAP must correspond to the current configuration. NODAL_AREA is recomputed here, as during the solution of the penalty formulation it is accumulated in each evaluation of the gap. The nodes that are not slave, or that are not integrated by any pair, are set to zero
+     * @param rModelPart The model part, which must contain the Contact and ComputingContact submodelparts
+     * @return The measures needed to check the convergence of the outer loop
+     */
+    UpdateMeasures KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) UpdateNormalMultiplier(ModelPart& rModelPart);
+
+    /**
+     * @brief Computes the mean size of the slave conditions
+     * @param rModelPart The model part, which must contain the Contact submodelpart
+     * @return The mean length of the slave conditions (zero if there are not any)
+     */
+    double KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) CalculateMeanSlaveSize(ModelPart& rModelPart);
+
+} // namespace UzawaUtilities
+
+///@}
+
+} // namespace Kratos

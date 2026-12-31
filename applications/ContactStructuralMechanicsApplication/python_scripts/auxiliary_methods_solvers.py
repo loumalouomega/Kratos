@@ -46,6 +46,19 @@ def  AuxiliaryContactSettings():
             "rescale_linear_solver"                                   : false,
             "use_mixed_ulm_solver"                                    : true,
             "fallback_if_dual_lm_not_valid"                           : true,
+            "uzawa_settings" :
+            {
+                "active"                         : false,
+                "max_outer_iterations"           : 25,
+                "multiplier_relative_tolerance"  : 1.0e-4,
+                "penetration_relative_tolerance" : 1.0e-3,
+                "inexact_inner_solve"            : false,
+                "adaptive_penalty"               : false,
+                "penalty_growth_factor"          : 10.0,
+                "max_penalty_factor"             : 1.0e3,
+                "acceleration"                   : "none",
+                "echo_level"                     : 1
+            },
             "mixed_ulm_solver_parameters" :
             {
                 "solver_type"                    : "mixed_ulm_linear_solver",
@@ -100,6 +113,25 @@ def  AuxiliarySetSettings(settings, contact_settings):
     # now taken directly from buffer position 1, so the default buffer size of 2 is enough for every mortar_type
     return settings
 
+def  AuxiliaryCheckUzawaSettings(settings, contact_settings):
+    """Checks that the Uzawa outer loop, if active, is used with a compatible configuration"""
+    if not contact_settings["uzawa_settings"]["active"].GetBool():
+        return
+
+    mortar_type = contact_settings["mortar_type"].GetString()
+    if mortar_type != "PenaltyContactFrictionless":
+        raise ValueError(f'"uzawa_settings" is only available for "mortar_type": "PenaltyContactFrictionless". Current: "{mortar_type}"')
+    if settings["analysis_type"].GetString() != "non_linear":
+        raise ValueError('"uzawa_settings" requires "analysis_type": "non_linear"')
+    strategy_type = settings["solving_strategy_settings"]["type"].GetString()
+    if strategy_type != "newton_raphson":
+        raise ValueError(f'"uzawa_settings" is only available for the "newton_raphson" solving strategy. Current: "{strategy_type}"')
+    convergence_criterion = settings["convergence_criterion"].GetString()
+    if not convergence_criterion.startswith("contact_"): # The other criteria do not update the active set
+        raise ValueError(f'"uzawa_settings" requires one of the "contact_*" convergence criteria. Current: "{convergence_criterion}"')
+    if contact_settings["simplified_semi_smooth_newton"].GetBool():
+        raise ValueError('"uzawa_settings" is not compatible with "simplified_semi_smooth_newton"')
+
 def  AuxiliaryMPCSetSettings(settings, contact_settings):
     # Setting the parameters
     if not settings["compute_reactions"].GetBool():
@@ -120,6 +152,11 @@ def  AuxiliaryValidateSettings(solver):
     if not solver.settings["reform_dofs_at_each_step"].GetBool():
         KM.Logger.PrintInfo("Reform DoFs", "DoF must be reformed each time step. Switching to True")
         solver.settings["reform_dofs_at_each_step"].SetBool(True)
+
+def  AuxiliaryAddUzawaVariables(main_model_part, contact_settings):
+    # The variable is only added if required, as its presence is what activates the additional terms of the conditions
+    if contact_settings["uzawa_settings"]["active"].GetBool():
+        main_model_part.AddNodalSolutionStepVariable(CSMA.UZAWA_NORMAL_MULTIPLIER) # Add stored normal multiplier
 
 def  AuxiliaryAddVariables(main_model_part, mortar_type = ""):
     if mortar_type != "":
@@ -326,6 +363,20 @@ def  AuxiliaryNewton(computing_model_part, mechanical_scheme, mechanical_converg
     newton_parameters = KM.Parameters("""{}""")
     parameter_list = ["adaptative_strategy", "split_factor", "max_number_splits", "inner_loop_iterations"]
     newton_parameters.CopyValuesFromExistingParameters(contact_settings, parameter_list)
+    if contact_settings["uzawa_settings"]["active"].GetBool():
+        return CSMA.ResidualBasedNewtonRaphsonUzawaContactStrategy(computing_model_part,
+                                                                    mechanical_scheme,
+                                                                    mechanical_convergence_criterion,
+                                                                    builder_and_solver,
+                                                                    settings["max_iteration"].GetInt(),
+                                                                    settings["compute_reactions"].GetBool(),
+                                                                    settings["reform_dofs_at_each_step"].GetBool(),
+                                                                    settings["move_mesh_flag"].GetBool(),
+                                                                    newton_parameters,
+                                                                    contact_settings["uzawa_settings"],
+                                                                    processes_list,
+                                                                    post_process
+                                                                    )
     return CSMA.ResidualBasedNewtonRaphsonContactStrategy(computing_model_part,
                                                             mechanical_scheme,
                                                             mechanical_convergence_criterion,

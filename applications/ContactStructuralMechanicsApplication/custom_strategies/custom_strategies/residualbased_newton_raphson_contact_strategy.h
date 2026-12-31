@@ -738,6 +738,15 @@ protected:
     }
 
     /**
+     * @brief Solves each one of the substeps considered in the adaptative step
+     * @return True if a solution has been found, false otherwise
+     */
+    virtual bool SolveSplitSolutionStep()
+    {
+        return BaseType::SolveSolutionStep();
+    }
+
+    /**
      * @brief This method performs the adaptative step
      */
     bool AdaptativeStep()
@@ -811,7 +820,7 @@ protected:
                 this->Initialize();
                 this->InitializeSolutionStep();
                 this->Predict();
-                inside_the_split_is_converged = BaseType::SolveSolutionStep();
+                inside_the_split_is_converged = this->SolveSplitSolutionStep();
                 this->FinalizeSolutionStep();
 
                 // We execute the processes after the non-linear iteration

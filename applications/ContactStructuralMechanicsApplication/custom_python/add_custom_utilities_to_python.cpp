@@ -27,6 +27,7 @@
 #include "custom_utilities/active_set_utilities.h"
 #include "custom_utilities/interface_preprocess.h"
 #include "custom_utilities/self_contact_utilities.h"
+#include "custom_utilities/uzawa_utilities.h"
 
 namespace Kratos::Python
 {
@@ -71,6 +72,18 @@ void  AddCustomUtilitiesToPython(pybind11::module& m)
     auto active_set_utilities = m.def_submodule("ActiveSetUtilities");
     active_set_utilities.def("ComputePenaltyFrictionlessActiveSet",&ActiveSetUtilities::ComputePenaltyFrictionlessActiveSet);
     active_set_utilities.def("ComputePenaltyFrictionalActiveSet",&ActiveSetUtilities::ComputePenaltyFrictionalActiveSet);
+
+    // Uzawa utilities
+    auto uzawa_utilities = m.def_submodule("UzawaUtilities");
+    py::class_<UzawaUtilities::UpdateMeasures>(uzawa_utilities, "UpdateMeasures")
+    .def_readonly("MultiplierRelativeChange", &UzawaUtilities::UpdateMeasures::MultiplierRelativeChange)
+    .def_readonly("MaximumPenetration", &UzawaUtilities::UpdateMeasures::MaximumPenetration)
+    .def_readonly("MeanPenetration", &UzawaUtilities::UpdateMeasures::MeanPenetration)
+    .def_readonly("MaximumPressure", &UzawaUtilities::UpdateMeasures::MaximumPressure)
+    .def_readonly("NumberOfActiveNodes", &UzawaUtilities::UpdateMeasures::NumberOfActiveNodes)
+    ;
+    uzawa_utilities.def("UpdateNormalMultiplier", &UzawaUtilities::UpdateNormalMultiplier, "Updates the stored normal multiplier and returns the convergence measures.");
+    uzawa_utilities.def("CalculateMeanSlaveSize", &UzawaUtilities::CalculateMeanSlaveSize, "Returns the mean size of the slave conditions.");
 
     // Self-contact utilities
     auto self_contact_utilities = m.def_submodule("SelfContactUtilities");

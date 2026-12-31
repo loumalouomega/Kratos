@@ -25,6 +25,7 @@
 #include "solving_strategies/strategies/implicit_solving_strategy.h"
 #include "custom_strategies/custom_strategies/line_search_contact_strategy.h"
 #include "custom_strategies/custom_strategies/residualbased_newton_raphson_contact_strategy.h"
+#include "custom_strategies/custom_strategies/residualbased_newton_raphson_uzawa_contact_strategy.h"
 #include "custom_strategies/custom_strategies/residualbased_newton_raphson_mpc_contact_strategy.h"
 
 /* Schemes */
@@ -136,6 +137,19 @@ void  AddCustomStrategiesToPython(pybind11::module& m)
         .def("GetMaxIterationNumber", &ResidualBasedNewtonRaphsonContactStrategy< SparseSpaceType, LocalSpaceType, LinearSolverType >::GetMaxIterationNumber)
         .def("SetKeepSystemConstantDuringIterations", &ResidualBasedNewtonRaphsonContactStrategy< SparseSpaceType, LocalSpaceType, LinearSolverType >::SetKeepSystemConstantDuringIterations)
         .def("GetKeepSystemConstantDuringIterations", &ResidualBasedNewtonRaphsonContactStrategy< SparseSpaceType, LocalSpaceType, LinearSolverType >::GetKeepSystemConstantDuringIterations)
+        ;
+
+    // Residual Based Newton Raphson Uzawa Contact Strategy
+    using ResidualBasedNewtonRaphsonUzawaContactStrategyType = ResidualBasedNewtonRaphsonUzawaContactStrategy<SparseSpaceType, LocalSpaceType, LinearSolverType>;
+    py::class_< ResidualBasedNewtonRaphsonUzawaContactStrategyType,
+        typename ResidualBasedNewtonRaphsonUzawaContactStrategyType::Pointer,
+        ResidualBasedNewtonRaphsonContactStrategyType  >  (m, "ResidualBasedNewtonRaphsonUzawaContactStrategy")
+        .def(py::init < ModelPart&, BaseSchemeType::Pointer, ConvergenceCriteriaType::Pointer, BuilderAndSolverType::Pointer, unsigned int, bool, bool, bool, Parameters, Parameters, ProcessesListType, ProcessesListType>(),
+            py::arg("model_part"), py::arg("scheme"), py::arg("convergence_criterion"), py::arg("builder_and_solver"), py::arg("max_iterations"), py::arg("compute_reactions"), py::arg("reform_dofs_at_each_step"), py::arg("move_mesh_flag"), py::arg("strategy_parameters"), py::arg("uzawa_parameters"), py::arg("processes_list") = nullptr, py::arg("post_process") = nullptr,
+            "Uzawa augmented Lagrangian outer loop around the contact Newton-Raphson strategy, for the penalty frictionless mortar conditions.")
+        .def_static("GetDefaultUzawaParameters", &ResidualBasedNewtonRaphsonUzawaContactStrategyType::GetDefaultUzawaParameters, "Returns the default settings of the outer loop.")
+        .def("GetNumberOfOuterIterations", &ResidualBasedNewtonRaphsonUzawaContactStrategyType::GetNumberOfOuterIterations, "Returns the number of outer iterations of the last solve.")
+        .def("GetNumberOfInnerIterations", &ResidualBasedNewtonRaphsonUzawaContactStrategyType::GetNumberOfInnerIterations, "Returns the number of Newton iterations accumulated in all the outer iterations of the last solve.")
         ;
 
     // Line search Contact Strategy
