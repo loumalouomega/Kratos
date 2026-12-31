@@ -2714,17 +2714,23 @@ void SolidShellElementSprism3D6N::CalculateCartesianDerOnCenterTrans(
          Xdeta[1]  = Jinv(1, 1);
          Xdeta[2]  = Jinv(1, 2);
 
+         /* Compute orthonormal vectors of the face, with the third one normal to it */
+         const array_1d<double, 3> tangent_xi = column(J, 0);
+         const array_1d<double, 3> tangent_eta = column(J, 1);
+         array_1d<double, 3 > t1g, t2g, t3g;
+         StructuralMechanicsMathUtilities::Comp_Orthonor_Base(t1g, t2g, t3g, rOrthogonalBase.Vxi, tangent_xi, tangent_eta);
+
          /* Compute inverse of the Jaccobian (just in plane components)*/
          if (Part == GeometricLevel::LOWER) {
-             rCartesianDerivatives.JInvPlaneLower(0, 0) = inner_prod(Xdxi,  rOrthogonalBase.Vxi);
-             rCartesianDerivatives.JInvPlaneLower(0, 1) = inner_prod(Xdeta, rOrthogonalBase.Vxi);
-             rCartesianDerivatives.JInvPlaneLower(1, 0) = inner_prod(Xdxi,  rOrthogonalBase.Veta);
-             rCartesianDerivatives.JInvPlaneLower(1, 1) = inner_prod(Xdeta, rOrthogonalBase.Veta);
+             rCartesianDerivatives.JInvPlaneLower(0, 0) = inner_prod(Xdxi,  t1g);
+             rCartesianDerivatives.JInvPlaneLower(0, 1) = inner_prod(Xdeta, t1g);
+             rCartesianDerivatives.JInvPlaneLower(1, 0) = inner_prod(Xdxi,  t2g);
+             rCartesianDerivatives.JInvPlaneLower(1, 1) = inner_prod(Xdeta, t2g);
          } else if (Part == GeometricLevel::UPPER) {
-             rCartesianDerivatives.JInvPlaneUpper(0, 0) = inner_prod(Xdxi,  rOrthogonalBase.Vxi);
-             rCartesianDerivatives.JInvPlaneUpper(0, 1) = inner_prod(Xdeta, rOrthogonalBase.Vxi);
-             rCartesianDerivatives.JInvPlaneUpper(1, 0) = inner_prod(Xdxi,  rOrthogonalBase.Veta);
-             rCartesianDerivatives.JInvPlaneUpper(1, 1) = inner_prod(Xdeta, rOrthogonalBase.Veta);
+             rCartesianDerivatives.JInvPlaneUpper(0, 0) = inner_prod(Xdxi,  t1g);
+             rCartesianDerivatives.JInvPlaneUpper(0, 1) = inner_prod(Xdeta, t1g);
+             rCartesianDerivatives.JInvPlaneUpper(1, 0) = inner_prod(Xdxi,  t2g);
+             rCartesianDerivatives.JInvPlaneUpper(1, 1) = inner_prod(Xdeta, t2g);
          }
      }
 }

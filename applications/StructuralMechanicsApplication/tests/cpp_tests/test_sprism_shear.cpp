@@ -155,7 +155,8 @@ class SprismPatch
 public:
     explicit SprismPatch(
         const std::size_t CyclicShift = 0,
-        const double ReferenceAngle = 0.0
+        const double ReferenceAngle = 0.0,
+        const bool IsTapered = false
         )
         : mrModelPart(mModel.CreateModelPart("Patch", 2))
     {
@@ -169,7 +170,8 @@ public:
         const double plane[6][2] = {{0.0, 0.0}, {1.0, 0.1}, {0.2, 0.9}, {1.1, 1.0}, {-0.8, 0.7}, {0.5, -0.8}};
         const Matrix rotation = RotationMatrix(MakePoint(0.0, 0.0, 1.0), ReferenceAngle);
         for (std::size_t i = 0; i < 12; ++i) {
-            const array_1d<double, 3> x = prod(rotation, MakePoint(plane[i % 6][0], plane[i % 6][1], i < 6 ? 0.0 : Thickness));
+            const double slope = IsTapered ? 0.04 * plane[i % 6][0] - 0.02 * plane[i % 6][1] : 0.0;
+            const array_1d<double, 3> x = prod(rotation, MakePoint(plane[i % 6][0], plane[i % 6][1], i < 6 ? -0.5 * slope : Thickness + slope));
             mrModelPart.CreateNewNode(i + 1, x[0], x[1], x[2]);
         }
 
@@ -471,6 +473,52 @@ KRATOS_TEST_CASE_IN_SUITE(SprismShear_ConstantShearPatch, KratosStructuralMechan
             const Vector shear = patch.GetElement(id).ShearC(face);
             KRATOS_EXPECT_NEAR(shear[0], c(0, 2), 1.0e-13);
             KRATOS_EXPECT_NEAR(shear[1], c(1, 2), 1.0e-13);
+        }
+    }
+}
+
+// T5 with faces that are not parallel: the shear of each face is the one in the axes of the face, with t3 normal to it
+KRATOS_TEST_CASE_IN_SUITE(SprismShear_ConstantShearTaperedPatch, KratosStructuralMechanicsFastSuite)
+{
+    SprismPatch patch(0, 0.0, true);
+    Matrix f = IdentityMatrix(3);
+    f(0, 0) = 1.3;
+    f(0, 1) = 0.1;
+    f(0, 2) = 0.20;
+    f(1, 2) = -0.12;
+    f(2, 0) = 0.03;
+    patch.Deform([&f](const array_1d<double, 3>& rX) {
+        const array_1d<double, 3> x = prod(f, rX);
+        return x;
+    });
+    const Matrix c = prod(trans(f), f);
+    for (std::size_t id = 1; id < 5; ++id) {
+        auto& r_element = patch.GetElement(id);
+        const auto& r_geometry = r_element.GetGeometry();
+        const auto face_normal = [&r_geometry](const std::size_t First, const std::size_t Second) {
+            // Average of the two layers of nodes that are given
+            array_1d<double, 3> a = ZeroVector(3), b = ZeroVector(3), normal;
+            for (const std::size_t layer : {First, Second}) {
+                a += r_geometry[layer + 1].GetInitialPosition().Coordinates() - r_geometry[layer].GetInitialPosition().Coordinates();
+                b += r_geometry[layer + 2].GetInitialPosition().Coordinates() - r_geometry[layer].GetInitialPosition().Coordinates();
+            }
+            MathUtils<double>::CrossProduct(normal, a, b);
+            normal /= norm_2(normal);
+            return normal;
+        };
+        const array_1d<double, 3> n = face_normal(0, 3);
+        array_1d<double, 3> center_axis = MakePoint(-n[1], n[0], 0.0);
+
+        for (std::size_t face = 0; face < 2; ++face) {
+            const array_1d<double, 3> t3 = face_normal(3 * face, 3 * face);
+            array_1d<double, 3> t1, t2;
+            MathUtils<double>::CrossProduct(t2, t3, center_axis);
+            t2 /= norm_2(t2);
+            MathUtils<double>::CrossProduct(t1, t2, t3);
+            const array_1d<double, 3> c_t3 = prod(c, t3);
+            const Vector shear = r_element.ShearC(face);
+            KRATOS_EXPECT_NEAR(shear[0], inner_prod(t1, c_t3), 1.0e-13);
+            KRATOS_EXPECT_NEAR(shear[1], inner_prod(t2, c_t3), 1.0e-13);
         }
     }
 }
