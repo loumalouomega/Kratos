@@ -101,6 +101,30 @@ void  HyperElasticSimoTaylorNeoHookean3D::CalculateMaterialResponsePK2(Constitut
 /***********************************************************************************/
 /***********************************************************************************/
 
+void HyperElasticSimoTaylorNeoHookean3D::CalculateMaterialResponseKirchhoff(ConstitutiveLaw::Parameters& rValues)
+{
+    // Calculate the PK2 material response
+    CalculateMaterialResponsePK2(rValues);
+
+    // The PK2 response provides the Green-Lagrange strain, while the Kirchhoff one must provide the Almansi strain
+    const auto& r_flags = rValues.GetOptions();
+    if (r_flags.IsNot(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN)) {
+        this->CalculateAlmansiStrain(rValues, rValues.GetStrainVector());
+    }
+
+    // Push forward the constitutive matrix and the stress
+    const Matrix& r_F = rValues.GetDeformationGradientF();
+    if (r_flags.Is(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR)) {
+        PushForwardConstitutiveMatrix(rValues.GetConstitutiveMatrix(), r_F);
+    }
+    if (r_flags.Is(ConstitutiveLaw::COMPUTE_STRESS)) {
+        TransformStresses(rValues.GetStressVector(), r_F, rValues.GetDeterminantF(), StressMeasure_PK2, StressMeasure_Kirchhoff);
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 double& HyperElasticSimoTaylorNeoHookean3D::CalculateValue(
     ConstitutiveLaw::Parameters& rParameterValues,
     const Variable<double>& rThisVariable,
@@ -123,8 +147,8 @@ double& HyperElasticSimoTaylorNeoHookean3D::CalculateValue(
         // Calculate the deviatoric part of the Cauchy-Green tensor (C):
         const Matrix devC = (1.0/std::pow(det_F,2.0/3.0)) * prod(trans(r_F),r_F);
 
-        // Get the trace of the deviatoric part of C
-        double devC_trace = 0.0;
+        // Get the trace of the deviatoric part of C. The components out of the plane are the identity in plane strain
+        double devC_trace = (3.0 - static_cast<double>(devC.size1())) / std::pow(det_F,2.0/3.0);
         for (IndexType i = 0; i < devC.size1();++i) {
             devC_trace += devC(i,i);
         }

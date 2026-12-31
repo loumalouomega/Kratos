@@ -266,7 +266,8 @@ double& HyperElasticIsotropicNeoHookean3D::CalculateValue(
     if (rThisVariable == STRAIN_ENERGY) {
         const double log_j = std::log(determinant_f);
 
-        double first_invariant = 0.0;
+        // The components out of the plane are the identity in plane strain
+        double first_invariant = 3.0 - static_cast<double>(C_tensor.size1());
 
         for (IndexType i = 0; i < C_tensor.size1();++i) {
             first_invariant += C_tensor(i,i);
@@ -308,11 +309,11 @@ Vector& HyperElasticIsotropicNeoHookean3D::CalculateValue(
 
         // We compute the strain
         if (rThisVariable == STRAIN) {
-            HyperElasticIsotropicNeoHookean3D::CalculateMaterialResponse(rParameterValues, this->GetStressMeasure());
+            this->CalculateMaterialResponse(rParameterValues, this->GetStressMeasure());
         } else if (rThisVariable == GREEN_LAGRANGE_STRAIN_VECTOR) {
-            HyperElasticIsotropicNeoHookean3D::CalculateMaterialResponsePK2(rParameterValues);
+            this->CalculateMaterialResponsePK2(rParameterValues);
         } else if (rThisVariable == ALMANSI_STRAIN_VECTOR) {
-            HyperElasticIsotropicNeoHookean3D::CalculateMaterialResponseKirchhoff(rParameterValues);
+            this->CalculateMaterialResponseKirchhoff(rParameterValues);
         } else if (rThisVariable == HENCKY_STRAIN_VECTOR) {
             const Matrix& deformation_gradient_f = rParameterValues.GetDeformationGradientF();
             const Matrix C_tensor = prod(trans( deformation_gradient_f), deformation_gradient_f);
@@ -350,13 +351,13 @@ Vector& HyperElasticIsotropicNeoHookean3D::CalculateValue(
 
         // We compute the stress
         if (rThisVariable == STRESSES) {
-            HyperElasticIsotropicNeoHookean3D::CalculateMaterialResponse(rParameterValues, this->GetStressMeasure());
+            this->CalculateMaterialResponse(rParameterValues, this->GetStressMeasure());
         } if (rThisVariable == KIRCHHOFF_STRESS_VECTOR) {
-            HyperElasticIsotropicNeoHookean3D::CalculateMaterialResponseKirchhoff(rParameterValues);
+            this->CalculateMaterialResponseKirchhoff(rParameterValues);
         } if (rThisVariable == CAUCHY_STRESS_VECTOR) {
-            HyperElasticIsotropicNeoHookean3D::CalculateMaterialResponseCauchy(rParameterValues);
+            this->CalculateMaterialResponseCauchy(rParameterValues);
         } if (rThisVariable == PK2_STRESS_VECTOR) {
-            HyperElasticIsotropicNeoHookean3D::CalculateMaterialResponsePK2(rParameterValues);
+            this->CalculateMaterialResponsePK2(rParameterValues);
         }
 
         rValue = rParameterValues.GetStressVector();
@@ -396,11 +397,11 @@ Matrix& HyperElasticIsotropicNeoHookean3D::CalculateValue(
 
         // We compute the constitutive matrix
         if (rThisVariable == CONSTITUTIVE_MATRIX) {
-            HyperElasticIsotropicNeoHookean3D::CalculateMaterialResponse(rParameterValues, this->GetStressMeasure());
+            this->CalculateMaterialResponse(rParameterValues, this->GetStressMeasure());
         } else if (rThisVariable == CONSTITUTIVE_MATRIX_PK2) {
-            HyperElasticIsotropicNeoHookean3D::CalculateMaterialResponsePK2(rParameterValues);
+            this->CalculateMaterialResponsePK2(rParameterValues);
         } else if (rThisVariable == CONSTITUTIVE_MATRIX_KIRCHHOFF) {
-            HyperElasticIsotropicNeoHookean3D::CalculateMaterialResponseKirchhoff(rParameterValues);
+            this->CalculateMaterialResponseKirchhoff(rParameterValues);
         }
 
         rValue = rParameterValues.GetConstitutiveMatrix();

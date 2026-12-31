@@ -157,6 +157,13 @@ public:
     void CalculateMaterialResponsePK2 (ConstitutiveLaw::Parameters & rValues) override;
 
     /**
+     * @brief Computes the material response: Kirchhoff stresses and algorithmic ConstitutiveMatrix
+     * @param rValues The Internalvalues of the law
+     * @see   Parameters
+     */
+    void CalculateMaterialResponseKirchhoff (ConstitutiveLaw::Parameters & rValues) override;
+
+    /**
      * @brief It calculates the value of a specified variable (double)
      * @param rParameterValues the needed parameters for the CL calculation
      * @param rThisVariable the variable to be returned

@@ -126,6 +126,10 @@ void HyperElasticIsotropicQuasiIncompressibleIshochoricNeoHookean3D::CalculateMa
     CalculateMaterialResponsePK2(rValues);
 
     const auto &r_flags = rValues.GetOptions();
+    // The PK2 response provides the Green-Lagrange strain, while the Kirchhoff one must provide the Almansi strain
+    if (r_flags.IsNot(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN)) {
+        CalculateAlmansiStrain(rValues, rValues.GetStrainVector());
+    }
     if (r_flags.Is(ConstitutiveLaw::COMPUTE_STRESS)) {
         Vector &r_integrated_stress_vector = rValues.GetStressVector();
         Matrix stress_matrix(3, 3);
