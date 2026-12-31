@@ -117,7 +117,7 @@ The theory is developed in Chapter 4 of the *PhD thesis* authored by [Vicente Ma
 
 | Folder | Content |
 |---|---|
-| `custom_conditions/` | `PairedCondition`, `MortarContactCondition` and the ALM / penalty / axisymmetric families (AD-generated), `MeshTyingMortarCondition`, `MPCMortarContactCondition` — 68 registered conditions |
+| `custom_conditions/` | `PairedCondition`, `MortarContactCondition` and the ALM / penalty / axisymmetric families (AD-generated), `MeshTyingMortarCondition`, `MPCMortarContactCondition` — 76 registered conditions |
 | `custom_strategies/` | Newton–Raphson / line-search / MPC contact strategies, 18 convergence criteria (active set, displacement/LM residuals, mesh error), 3 builder-and-solvers (header-only) |
 | `custom_linear_solvers/` | `MixedULMLinearSolver`: static condensation of the dual multipliers |
 | `custom_processes/` | Contact search (KD-tree / octree + OBB, simple / advanced activation, MPC variant), normal gap and normal check, ALM initialisation, penalty adaptation, dynamic factor, SPR error |

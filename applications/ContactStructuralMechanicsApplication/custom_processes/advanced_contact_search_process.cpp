@@ -570,5 +570,13 @@ template class AdvancedContactSearchProcess<3, 3>;
 template class AdvancedContactSearchProcess<3, 4>;
 template class AdvancedContactSearchProcess<3, 3, 4>;
 template class AdvancedContactSearchProcess<3, 4, 3>;
+template class AdvancedContactSearchProcess<2, 3>;
+template class AdvancedContactSearchProcess<2, 3, 2>;
+template class AdvancedContactSearchProcess<3, 6>;
+template class AdvancedContactSearchProcess<3, 6, 3>;
+template class AdvancedContactSearchProcess<3, 8>;
+template class AdvancedContactSearchProcess<3, 8, 4>;
+template class AdvancedContactSearchProcess<3, 9>;
+template class AdvancedContactSearchProcess<3, 9, 4>;
 
 }  // namespace Kratos.

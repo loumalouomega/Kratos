@@ -16,6 +16,8 @@
 
 // Project includes
 #include "containers/model.h"
+#include "includes/stream_serializer.h"
+#include "utilities/mortar_dual_basis_utility.h"
 #include "tests/test_utilities/test_laplacian_element.h"
 // #include "input_output/vtk_output.h"
 
@@ -28,6 +30,8 @@
 #include "geometries/line_2d_2.h"
 #include "geometries/triangle_2d_3.h"
 #include "geometries/quadrilateral_2d_4.h"
+#include "geometries/quadrilateral_3d_4.h"
+#include "geometries/quadrilateral_3d_8.h"
 
 /* Linear solvers */
 #include "spaces/default_spaces.h"
@@ -441,6 +445,135 @@ KRATOS_TEST_CASE_IN_SUITE(MeshTyingCondition2, KratosContactStructuralMechanicsF
 
     // Check solutions
     CheckSolution(r_model_part);
+}
+
+/**
+ * @brief Creates a quadrilateral on the plane z = 0
+ * @tparam TGeometry The geometry, with 4 or 8 nodes
+ * @param rModelPart The model part of the nodes
+ * @param X0, X1, Y0, Y1 The limits of the quadrilateral
+ * @param Upwards If the normal is +z
+ */
+template<class TGeometry>
+GeometryType::Pointer CreateFlatQuadrilateral(
+    ModelPart& rModelPart,
+    const double X0,
+    const double X1,
+    const double Y0,
+    const double Y1,
+    const bool Upwards
+    )
+{
+    std::vector<array_1d<double, 3>> corners(4, ZeroVector(3));
+    corners[0][0] = X0; corners[0][1] = Y0;
+    corners[1][0] = X1; corners[1][1] = Y0;
+    corners[2][0] = X1; corners[2][1] = Y1;
+    corners[3][0] = X0; corners[3][1] = Y1;
+    if (!Upwards) std::swap(corners[1], corners[3]);
+
+    PointerVector<Node> nodes;
+    const auto add_node = [&](const array_1d<double, 3>& rCoordinates) {
+        auto p_node = rModelPart.CreateNewNode(rModelPart.NumberOfNodes() + 1, rCoordinates[0], rCoordinates[1], rCoordinates[2]);
+        p_node->AddDof(TEMPERATURE, REACTION_FLUX);
+        p_node->AddDof(SCALAR_LAGRANGE_MULTIPLIER);
+        nodes.push_back(p_node);
+    };
+    for (const auto& r_corner : corners) add_node(r_corner);
+    if constexpr (std::is_same_v<TGeometry, Quadrilateral3D8<Node>>) {
+        for (std::size_t i = 0; i < 4; ++i) add_node(0.5 * (corners[i] + corners[(i + 1)%4]));
+    }
+    return Kratos::make_shared<TGeometry>(nodes);
+}
+
+/**
+* Checks the operators of the quadratic mesh tying condition, with one slave facet and two master facets, quadratic and linear
+*/
+KRATOS_TEST_CASE_IN_SUITE(MeshTyingConditionQuadraticOperators, KratosContactStructuralMechanicsFastSuite)
+{
+    Model this_model;
+    ModelPart& r_model_part = this_model.CreateModelPart("Main", 3);
+    r_model_part.AddNodalSolutionStepVariable(NORMAL);
+    r_model_part.AddNodalSolutionStepVariable(TEMPERATURE);
+    r_model_part.AddNodalSolutionStepVariable(REACTION_FLUX);
+    r_model_part.AddNodalSolutionStepVariable(SCALAR_LAGRANGE_MULTIPLIER);
+    const auto& r_process_info = r_model_part.GetProcessInfo();
+    auto p_prop = r_model_part.CreateNewProperties(1, 0);
+    p_prop->SetValue(TYING_VARIABLE, "TEMPERATURE");
+
+    // The master facets cover the slave one with borders in excess
+    auto p_slave = CreateFlatQuadrilateral<Quadrilateral3D8<Node>>(r_model_part, 0.0, 2.0, 0.0, 1.0, true);
+    auto p_master_1 = CreateFlatQuadrilateral<Quadrilateral3D8<Node>>(r_model_part, -0.1, 0.7, -0.2, 1.1, false);
+    auto p_master_2 = CreateFlatQuadrilateral<Quadrilateral3D4<Node>>(r_model_part, 0.7, 2.3, -0.2, 1.1, false);
+
+    const auto create_condition = [&](const std::string& rName, const std::size_t Id, GeometryType::Pointer pMaster) {
+        const auto& r_prototype = dynamic_cast<const PairedCondition&>(KratosComponents<Condition>::Get(rName));
+        Condition::Pointer p_condition = r_prototype.Create(Id, p_slave, p_prop, pMaster);
+        array_1d<double, 3> normal = ZeroVector(3);
+        normal[2] = 1.0;
+        p_condition->SetValue(NORMAL, normal);
+        p_condition->Set(ACTIVE, true);
+        p_condition->Initialize(r_process_info);
+        return p_condition;
+    };
+
+    // The operators in the rows of the Lagrange multipliers of the LHS, [-M, D, 0]
+    const auto calculate_operators = [&](Condition::Pointer pCondition, const std::size_t NumMaster, Matrix& rD, Matrix& rM) {
+        pCondition->InitializeSolutionStep(r_process_info);
+        KRATOS_EXPECT_TRUE(pCondition->Is(ACTIVE));
+        Matrix lhs;
+        pCondition->CalculateLeftHandSide(lhs, r_process_info);
+        KRATOS_EXPECT_EQ(lhs.size1(), NumMaster + 16);
+        rD = subrange(lhs, NumMaster + 8, NumMaster + 16, NumMaster, NumMaster + 8);
+        rM = - subrange(lhs, NumMaster + 8, NumMaster + 16, 0, NumMaster);
+    };
+
+    // The biorthogonality is only fulfilled by the sum of all the pairs. The integrals of N are -A/12 in the corners and A/3 in the middle nodes, with A = 2
+    array_1d<double, 8> integrals;
+    for (std::size_t i = 0; i < 8; ++i) integrals[i] = i < 4 ? -2.0/12.0 : 2.0/3.0;
+    BoundedMatrix<double, 8, 8> reference_D;
+    MortarDualBasisUtility<8>::CalculateDe(integrals, MortarDualBasisUtility<8>::MeshTyingAlpha, reference_D);
+
+    const auto check_operators = [&](Condition::Pointer pCondition1, Condition::Pointer pCondition2) {
+        Matrix D_1, D_2, M_1, M_2;
+        calculate_operators(pCondition1, 8, D_1, M_1);
+        calculate_operators(pCondition2, 4, D_2, M_2);
+        for (std::size_t i = 0; i < 8; ++i) {
+            for (std::size_t j = 0; j < 8; ++j) {
+                KRATOS_EXPECT_NEAR(D_1(i, j) + D_2(i, j), reference_D(i, j), 1.0e-12);
+            }
+            // Partition of unity of the master shape functions, in each pair
+            KRATOS_EXPECT_NEAR(sum(row(D_1, i)), sum(row(M_1, i)), 1.0e-12);
+            KRATOS_EXPECT_NEAR(sum(row(D_2, i)), sum(row(M_2, i)), 1.0e-12);
+        }
+        KRATOS_EXPECT_GT(norm_frobenius(D_1), 1.0e-2);
+        KRATOS_EXPECT_GT(norm_frobenius(D_2), 1.0e-2);
+    };
+
+    auto p_condition_1 = create_condition("MeshTyingMortarCondition3D8N", 1, p_master_1);
+    auto p_condition_2 = create_condition("MeshTyingMortarCondition3D8N4N", 2, p_master_2);
+    check_operators(p_condition_1, p_condition_2);
+
+    // The conditions can be initialized several times
+    p_condition_1->Initialize(r_process_info);
+    p_condition_1->Initialize(r_process_info);
+    check_operators(p_condition_1, p_condition_2);
+
+    // The pairs can be destroyed and created again
+    p_condition_1 = nullptr;
+    p_condition_1 = create_condition("MeshTyingMortarCondition3D8N", 3, p_master_1);
+    check_operators(p_condition_1, p_condition_2);
+
+    // The operators are recovered after the serialization. The strategies initialize the conditions again in the restart, and the pairs must not be added twice
+    Matrix D, M, loaded_D, loaded_M;
+    calculate_operators(p_condition_1, 8, D, M);
+    StreamSerializer serializer;
+    serializer.save("Condition", p_condition_1);
+    Condition::Pointer p_loaded_condition;
+    serializer.load("Condition", p_loaded_condition);
+    p_loaded_condition->Initialize(r_process_info);
+    calculate_operators(p_loaded_condition, 8, loaded_D, loaded_M);
+    KRATOS_EXPECT_MATRIX_NEAR(D, loaded_D, 1.0e-14);
+    KRATOS_EXPECT_MATRIX_NEAR(M, loaded_M, 1.0e-14);
 }
 
 }  // namespace Kratos::Testing.

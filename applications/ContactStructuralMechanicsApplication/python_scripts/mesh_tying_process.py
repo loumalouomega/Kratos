@@ -48,6 +48,7 @@ class MeshTyingProcess(search_base_process.SearchBaseProcess):
             "zero_tolerance_factor"        : 1.0,
             "integration_order"            : 2,
             "consider_tessellation"        : true,
+            "consider_quadratic_geometry"  : false,
             "normal_check_proportion"      : 0.1,
             "search_parameters"            : {
                 "type_search"                 : "in_radius_with_obb",
@@ -83,7 +84,7 @@ class MeshTyingProcess(search_base_process.SearchBaseProcess):
         base_process_settings = KM.Parameters("""{}""")
         base_process_settings.AddValue("search_model_part", self.mesh_tying_settings["mesh_tying_model_part"])
         base_process_settings.AddValue("search_property_ids", self.mesh_tying_settings["mesh_tying_property_ids"])
-        parameter_list = ["model_part_name", "assume_master_slave", "interval", "zero_tolerance_factor", "integration_order", "consider_tessellation", "normal_check_proportion", "search_parameters"]
+        parameter_list = ["model_part_name", "assume_master_slave", "interval", "zero_tolerance_factor", "integration_order", "consider_tessellation", "consider_quadratic_geometry", "normal_check_proportion", "search_parameters"]
         base_process_settings.CopyValuesFromExistingParameters(self.mesh_tying_settings, parameter_list)
 
         # Construct the base process.

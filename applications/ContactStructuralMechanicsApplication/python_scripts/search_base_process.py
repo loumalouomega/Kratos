@@ -46,6 +46,7 @@ class SearchBaseProcess(KM.Process):
             "zero_tolerance_factor"       : 1.0,
             "integration_order"           : 2,
             "consider_tessellation"       : false,
+            "consider_quadratic_geometry" : false,
             "normal_check_proportion"     : 0.1,
             "search_parameters" : {
                 "type_search"                         : "in_radius_with_obb",
@@ -377,6 +378,7 @@ class SearchBaseProcess(KM.Process):
 
         # It should create the conditions automatically
         interface_parameters = KM.Parameters("""{"simplify_geometry": true, "contact_property_id": 0}""")
+        interface_parameters["simplify_geometry"].SetBool(not self.settings["consider_quadratic_geometry"].GetBool())
         interface_parameters["contact_property_id"].SetInt(self.settings["search_property_ids"][key].GetInt())
         self.interface_preprocess.GenerateInterfacePart(partial_model_part, interface_parameters)
 
@@ -457,6 +459,8 @@ class SearchBaseProcess(KM.Process):
         parameter_list = ["simple_search", "type_search", "check_gap", "bucket_size", "search_factor", "dynamic_search", "static_check_movement", "consider_gap_threshold", "normal_orientation_threshold", "debug_mode"]
         search_parameters.CopyValuesFromExistingParameters(self.settings["search_parameters"], parameter_list)
 
+        if self.settings["consider_quadratic_geometry"].GetBool():
+            search_parameters.AddValue("consider_quadratic_geometry", self.settings["consider_quadratic_geometry"])
         search_parameters["condition_name"].SetString(self._get_condition_name())
         search_parameters["final_string"].SetString(self._get_final_string())
         self.__assume_master_slave(key)
@@ -594,7 +598,7 @@ class SearchBaseProcess(KM.Process):
 
     def _compute_number_nodes(self):
         # We compute the number of nodes of the geometry
-        if self.predefined_master_slave and self.dimension == 3:
+        if self.predefined_master_slave and (self.dimension == 3 or self.settings["consider_quadratic_geometry"].GetBool()):
             slave_defined = False
             master_defined = False
             for cond in self.main_model_part.Conditions:
@@ -623,6 +627,10 @@ class SearchBaseProcess(KM.Process):
         Keyword arguments:
         self -- It signifies an instance of a class.
         """
+        if self.settings["consider_quadratic_geometry"].GetBool():
+            KM.Logger.PrintWarning("TOTAL INTEGRATED AREA: ", "Not available for quadratic geometries")
+            return
+
         # We compute the total integrated area, for debugging
         total_area = 0.0
         if self.dimension == 2:

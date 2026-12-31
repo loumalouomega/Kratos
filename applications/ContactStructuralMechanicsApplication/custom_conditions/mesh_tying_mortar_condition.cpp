@@ -16,6 +16,9 @@
 
 // Project includes
 #include "utilities/geometrical_projection_utilities.h"
+#include "utilities/mortar_dual_basis_utility.h"
+#include "utilities/mortar_line_integration_utility.h"
+#include "utilities/mortar_surface_integration_utility.h"
 #include "custom_conditions/mesh_tying_mortar_condition.h"
 
 namespace Kratos
@@ -61,8 +64,19 @@ Condition::Pointer MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::Cr
 /***********************************************************************************/
 
 template< SizeType TDim, SizeType TNumNodes, SizeType TNumNodesMaster>
-MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::~MeshTyingMortarCondition( )
-= default;
+MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::~MeshTyingMortarCondition()
+{
+    // The mass matrix of the slave geometry must contain only the existing pairs. The prototypes have no nodes, and a null contribution
+    if constexpr (IsQuadratic) {
+        if (norm_frobenius(mPairIntegrals.DOperator) > 0.0) {
+            GeometryType& r_slave_geometry = this->GetParentGeometry();
+            Node& r_first_node = r_slave_geometry[0];
+            r_first_node.SetLock();
+            noalias(r_slave_geometry.GetValue(SLAVE_OVERLAP_MASS_MATRIX)) -= mPairIntegrals.DOperator;
+            r_first_node.UnSetLock();
+        }
+    }
+}
 
 //************************** STARTING - ENDING  METHODS ***************************//
 /***********************************************************************************/
@@ -99,45 +113,26 @@ void MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::Initialize(const
         KRATOS_ERROR << "Compatible variables are: double or array_1d<double, 3> " << std::endl;
     }
 
-    // We define the integration method
-    const auto& r_properties = this->GetProperties();
-    const IndexType integration_order = r_properties.Has(INTEGRATION_ORDER_CONTACT) ? r_properties.GetValue(INTEGRATION_ORDER_CONTACT) : 2;
+    if constexpr (IsQuadratic) {
+        CalculatePairIntegrals();
+    } else {
+        // We define the integration method
+        const auto& r_properties = this->GetProperties();
+        const IndexType integration_order = r_properties.Has(INTEGRATION_ORDER_CONTACT) ? r_properties.GetValue(INTEGRATION_ORDER_CONTACT) : 2;
 
-    // The slave geometry
-    GeometryType& r_slave_geometry = this->GetParentGeometry();
-    const array_1d<double, 3>& r_normal_slave = this->GetValue(NORMAL);
+        // The slave geometry
+        GeometryType& r_slave_geometry = this->GetParentGeometry();
+        const array_1d<double, 3>& r_normal_slave = this->GetValue(NORMAL);
 
-    // Create and initialize condition variables:
-    GeneralVariables rVariables;
+        // Create and initialize condition variables:
+        GeneralVariables rVariables;
 
-    // Create Ae matrix
-    MatrixDualLM Ae;
+        // Create Ae matrix
+        MatrixDualLM Ae;
 
-    // The master geometry
-    GeometryType& r_master_geometry = this->GetPairedGeometry();
-    const array_1d<double, 3>& r_normal_master = this->GetPairedNormal();
-
-    // Initialize general variables for the current master element
-    rVariables.Initialize();
-
-    // Initialize the mortar operators
-    mMortarConditionMatrices.Initialize();
-
-    // We call the exact integration utility
-    const double distance_threshold = 1.0e24;
-    const double zero_tolerance_factor = 1.0e0;
-    const bool consider_tessellation = r_properties.Has(CONSIDER_TESSELLATION) ? r_properties[CONSIDER_TESSELLATION] : false;
-    IntegrationUtility integration_utility = IntegrationUtility (integration_order, distance_threshold, 0, zero_tolerance_factor, consider_tessellation);
-
-    // Reading integration points
-    ConditionArrayListType conditions_points_slave;
-    const bool is_inside = integration_utility.GetExactIntegration(r_slave_geometry, r_normal_slave, r_master_geometry, r_normal_master, conditions_points_slave);
-
-    double integration_area;
-    integration_utility.GetTotalArea(r_slave_geometry, conditions_points_slave, integration_area);
-
-    if ((is_inside == true) && ((integration_area/r_slave_geometry.Area()) > 1.0e-3 * r_slave_geometry.Area())) {
-        IntegrationMethod this_integration_method = GetIntegrationMethod();
+        // The master geometry
+        GeometryType& r_master_geometry = this->GetPairedGeometry();
+        const array_1d<double, 3>& r_normal_master = this->GetPairedNormal();
 
         // Initialize general variables for the current master element
         rVariables.Initialize();
@@ -145,48 +140,71 @@ void MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::Initialize(const
         // Initialize the mortar operators
         mMortarConditionMatrices.Initialize();
 
-        const bool dual_LM = CalculateAe(r_normal_master, Ae, rVariables, conditions_points_slave, this_integration_method);
+        // We call the exact integration utility
+        const double distance_threshold = 1.0e24;
+        const double zero_tolerance_factor = 1.0e0;
+        const bool consider_tessellation = r_properties.Has(CONSIDER_TESSELLATION) ? r_properties[CONSIDER_TESSELLATION] : false;
+        IntegrationUtility integration_utility = IntegrationUtility (integration_order, distance_threshold, 0, zero_tolerance_factor, consider_tessellation);
 
-        for (IndexType i_geom = 0; i_geom < conditions_points_slave.size(); ++i_geom) {
-            PointerVector< PointType > points_array(TDim); // The points are stored as local coordinates, we calculate the global coordinates of this points
-            for (IndexType i_node = 0; i_node < TDim; ++i_node) {
-                PointType global_point;
-                r_slave_geometry.GlobalCoordinates(global_point, conditions_points_slave[i_geom][i_node]);
-                points_array(i_node) = Kratos::make_shared<PointType>(PointType(global_point));
-            }
+        // Reading integration points
+        ConditionArrayListType conditions_points_slave;
+        const bool is_inside = integration_utility.GetExactIntegration(r_slave_geometry, r_normal_slave, r_master_geometry, r_normal_master, conditions_points_slave);
 
-            DecompositionType decomp_geom( points_array );
+        double integration_area;
+        integration_utility.GetTotalArea(r_slave_geometry, conditions_points_slave, integration_area);
 
-            bool bad_shape;
-            if constexpr (TDim == 2) {
-                bad_shape = MortarUtilities::LengthCheck(decomp_geom, r_slave_geometry.Length() * CheckThresholdCoefficient);
-            } else { 
-                bad_shape = MortarUtilities::HeronCheck(decomp_geom);
-            }
+        if ((is_inside == true) && ((integration_area/r_slave_geometry.Area()) > 1.0e-3 * r_slave_geometry.Area())) {
+            IntegrationMethod this_integration_method = GetIntegrationMethod();
 
-            if (!bad_shape) {
-                const GeometryType::IntegrationPointsArrayType& integration_points_slave = decomp_geom.IntegrationPoints( this_integration_method );
+            // Initialize general variables for the current master element
+            rVariables.Initialize();
 
-                // Integrating the mortar operators
-                for ( IndexType point_number = 0; point_number < integration_points_slave.size(); ++point_number ) {
-                    // We compute the local coordinates
-                    const auto local_point_decomp = PointType{integration_points_slave[point_number].Coordinates()};
-                    PointType local_point_parent;
-                    PointType gp_global;
-                    decomp_geom.GlobalCoordinates(gp_global, local_point_decomp);
-                    r_slave_geometry.PointLocalCoordinates(local_point_parent, gp_global);
+            // Initialize the mortar operators
+            mMortarConditionMatrices.Initialize();
 
-                    // Calculate the kinematic variables
-                    this->CalculateKinematics( rVariables, Ae, r_normal_master, local_point_decomp, local_point_parent, decomp_geom, dual_LM);
+            const bool dual_LM = CalculateAe(r_normal_master, Ae, rVariables, conditions_points_slave, this_integration_method);
 
-                    const double integration_weight = integration_points_slave[point_number].Weight();
+            for (IndexType i_geom = 0; i_geom < conditions_points_slave.size(); ++i_geom) {
+                PointerVector< PointType > points_array(TDim); // The points are stored as local coordinates, we calculate the global coordinates of this points
+                for (IndexType i_node = 0; i_node < TDim; ++i_node) {
+                    PointType global_point;
+                    r_slave_geometry.GlobalCoordinates(global_point, conditions_points_slave[i_geom][i_node]);
+                    points_array(i_node) = Kratos::make_shared<PointType>(PointType(global_point));
+                }
 
-                    mMortarConditionMatrices.CalculateMortarOperators(rVariables, integration_weight);
+                DecompositionType decomp_geom( points_array );
+
+                bool bad_shape;
+                if constexpr (TDim == 2) {
+                    bad_shape = MortarUtilities::LengthCheck(decomp_geom, r_slave_geometry.Length() * CheckThresholdCoefficient);
+                } else { 
+                    bad_shape = MortarUtilities::HeronCheck(decomp_geom);
+                }
+
+                if (!bad_shape) {
+                    const GeometryType::IntegrationPointsArrayType& integration_points_slave = decomp_geom.IntegrationPoints( this_integration_method );
+
+                    // Integrating the mortar operators
+                    for ( IndexType point_number = 0; point_number < integration_points_slave.size(); ++point_number ) {
+                        // We compute the local coordinates
+                        const auto local_point_decomp = PointType{integration_points_slave[point_number].Coordinates()};
+                        PointType local_point_parent;
+                        PointType gp_global;
+                        decomp_geom.GlobalCoordinates(gp_global, local_point_decomp);
+                        r_slave_geometry.PointLocalCoordinates(local_point_parent, gp_global);
+
+                        // Calculate the kinematic variables
+                        this->CalculateKinematics( rVariables, Ae, r_normal_master, local_point_decomp, local_point_parent, decomp_geom, dual_LM);
+
+                        const double integration_weight = integration_points_slave[point_number].Weight();
+
+                        mMortarConditionMatrices.CalculateMortarOperators(rVariables, integration_weight);
+                    }
                 }
             }
+        } else { // We deactivate
+            this->Set(ACTIVE, false);
         }
-    } else { // We deactivate
-        this->Set(ACTIVE, false);
     }
 
     KRATOS_CATCH( "" );
@@ -201,6 +219,11 @@ void MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::InitializeSoluti
     KRATOS_TRY;
 
     BaseType::InitializeSolutionStep(rCurrentProcessInfo);
+
+    // All the pairs of the slave geometry have been integrated at this point
+    if constexpr (IsQuadratic) {
+        CalculateMortarOperators();
+    }
 
     KRATOS_CATCH( "" );
 }
@@ -388,6 +411,149 @@ void MeshTyingMortarCondition<TDim, TNumNodes, TNumNodesMaster>::CalculateCondit
     if ( ComputeRHS) {
         // Calculate the local contribution
         this->CalculateLocalRHS( rRightHandSideVector, mMortarConditionMatrices, dof_data, rCurrentProcessInfo);
+    }
+
+    KRATOS_CATCH( "" );
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template< SizeType TDim, SizeType TNumNodes, SizeType TNumNodesMaster>
+void MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::CalculatePairIntegrals()
+{
+    KRATOS_TRY;
+
+    if constexpr (IsQuadratic) {
+        GeometryType& r_slave_geometry = this->GetParentGeometry();
+        const GeometryType& r_master_geometry = this->GetPairedGeometry();
+
+        // The integrals of the products of shape functions
+        MortarConditionMatrices integrals;
+        Vector N_slave, N_master;
+        GeometryType::CoordinatesArrayType local_coordinates = ZeroVector(3);
+        const auto add_point = [&](const double Weight, const auto& rXiSlave, const auto& rXiMaster) {
+            for (IndexType i = 0; i < TDim - 1; ++i) local_coordinates[i] = rXiSlave[i];
+            r_slave_geometry.ShapeFunctionsValues(N_slave, local_coordinates);
+            for (IndexType i = 0; i < TDim - 1; ++i) local_coordinates[i] = rXiMaster[i];
+            r_master_geometry.ShapeFunctionsValues(N_master, local_coordinates);
+            noalias(integrals.DOperator) += Weight * outer_prod(N_slave, N_slave);
+            noalias(integrals.MOperator) += Weight * outer_prod(N_slave, N_master);
+        };
+
+        // The coordinates of the initial configuration
+        BoundedMatrix<double, TNumNodes, TDim> slave_coordinates;
+        for (IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
+            for (IndexType i_dim = 0; i_dim < TDim; ++i_dim) {
+                slave_coordinates(i_node, i_dim) = r_slave_geometry[i_node].GetInitialPosition()[i_dim];
+            }
+        }
+        BoundedMatrix<double, TNumNodesMaster, TDim> master_coordinates;
+        for (IndexType i_node = 0; i_node < TNumNodesMaster; ++i_node) {
+            for (IndexType i_dim = 0; i_dim < TDim; ++i_dim) {
+                master_coordinates(i_node, i_dim) = r_master_geometry[i_node].GetInitialPosition()[i_dim];
+            }
+        }
+
+        bool is_integrated = false;
+        if constexpr (TDim == 2) {
+            using LineUtility = MortarLineIntegrationUtility<TNumNodes, TNumNodesMaster>;
+
+            // The normals averaged by the search are used if they are available
+            typename LineUtility::NormalData normal_data;
+            LineUtility::CalculateElementNormals(slave_coordinates, normal_data);
+            for (IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
+                const array_1d<double, 3>& r_normal = r_slave_geometry[i_node].FastGetSolutionStepValue(NORMAL);
+                const double norm_normal = norm_2(r_normal);
+                if (norm_normal > std::numeric_limits<double>::epsilon()) {
+                    normal_data.Normals(i_node, 0) = r_normal[0]/norm_normal;
+                    normal_data.Normals(i_node, 1) = r_normal[1]/norm_normal;
+                }
+            }
+
+            typename LineUtility::SegmentData segment;
+            is_integrated = LineUtility::CalculateSegment(slave_coordinates, normal_data, master_coordinates, segment);
+            if (is_integrated) {
+                typename LineUtility::PointData point;
+                for (const auto& r_integration_point : Line2D2<Point>(Kratos::make_shared<Point>(), Kratos::make_shared<Point>()).IntegrationPoints(GeometryData::IntegrationMethod::GI_GAUSS_5)) {
+                    is_integrated = is_integrated && LineUtility::CalculatePoint(slave_coordinates, normal_data, master_coordinates, segment, r_integration_point.X(), r_integration_point.Weight(), point);
+                    if (is_integrated) {
+                        add_point(point.Weight, std::array<double, 1>{point.XiSlave}, std::array<double, 1>{point.XiMaster});
+                    }
+                }
+            }
+        } else {
+            using SurfaceUtility = MortarSurfaceIntegrationUtility<TNumNodes, TNumNodesMaster>;
+
+            typename SurfaceUtility::Settings settings;
+            settings.ComputeDerivatives = false;
+            std::vector<typename SurfaceUtility::PointData> points;
+            is_integrated = SurfaceUtility::CalculateIntegrationPoints(slave_coordinates, master_coordinates, settings, points);
+            if (is_integrated) {
+                for (const auto& r_point : points) {
+                    add_point(r_point.Weight, r_point.XiSlave, r_point.XiMaster);
+                }
+            }
+        }
+
+        // A pair without overlap does not contribute
+        if (!is_integrated) {
+            integrals.Initialize();
+            this->Set(ACTIVE, false);
+        }
+
+        // The mass matrix of the slave geometry is the sum of all the pairs. The previous contribution is replaced if the condition is initialized again
+        Node& r_first_node = r_slave_geometry[0];
+        r_first_node.SetLock();
+        if (!r_slave_geometry.Has(SLAVE_OVERLAP_MASS_MATRIX)) {
+            r_slave_geometry.SetValue(SLAVE_OVERLAP_MASS_MATRIX, ZeroMatrix(TNumNodes, TNumNodes));
+        }
+        noalias(r_slave_geometry.GetValue(SLAVE_OVERLAP_MASS_MATRIX)) += integrals.DOperator - mPairIntegrals.DOperator;
+        r_first_node.UnSetLock();
+
+        mPairIntegrals = integrals;
+    }
+
+    KRATOS_CATCH( "" );
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template< SizeType TDim, SizeType TNumNodes, SizeType TNumNodesMaster>
+void MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::CalculateMortarOperators()
+{
+    KRATOS_TRY;
+
+    if constexpr (IsQuadratic) {
+        using DualBasisUtility = MortarDualBasisUtility<TNumNodes>;
+
+        // The shape functions are a partition of unity, their integrals are the sum of the rows
+        const Matrix& r_mass_matrix = std::as_const(*this).GetParentGeometry().GetValue(SLAVE_OVERLAP_MASS_MATRIX);
+        const MatrixDualLM Me = r_mass_matrix;
+        array_1d<double, TNumNodes> shape_function_integrals = ZeroVector(TNumNodes);
+        for (IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
+            for (IndexType j_node = 0; j_node < TNumNodes; ++j_node) {
+                shape_function_integrals[i_node] += Me(i_node, j_node);
+            }
+        }
+
+        MatrixDualLM De, Ae, inverse_Me;
+        DualBasisUtility::CalculateDe(shape_function_integrals, DualBasisUtility::MeshTyingAlpha, De);
+        if (DualBasisUtility::CalculateAe(De, Me, Ae, inverse_Me, DualBasisUtility::DefaultConditionNumberLimit)) {
+            noalias(mMortarConditionMatrices.DOperator) = prod(Ae, mPairIntegrals.DOperator);
+            noalias(mMortarConditionMatrices.MOperator) = prod(Ae, mPairIntegrals.MOperator);
+
+            // The nodes are always tied, whatever the gap estimated by the search
+            for (auto& r_node : this->GetParentGeometry()) {
+                r_node.SetLock();
+                r_node.Set(ACTIVE, true);
+                r_node.UnSetLock();
+            }
+        } else {
+            KRATOS_WARNING("MeshTyingMortarCondition") << "The overlap of the slave geometry is too small to compute the dual shape functions. The condition " << this->Id() << " is deactivated" << std::endl;
+            this->Set(ACTIVE, false);
+        }
     }
 
     KRATOS_CATCH( "" );
@@ -848,6 +1014,9 @@ void MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::save(Serializer&
     rSerializer.save("MortarConditionMatrices", mMortarConditionMatrices);
     rSerializer.save("DoFVariables", mpDoFVariables);
     rSerializer.save("LMVariables", mpLMVariables);
+    if constexpr (IsQuadratic) {
+        rSerializer.save("PairIntegrals", mPairIntegrals);
+    }
 }
 
 /***********************************************************************************/
@@ -860,6 +1029,9 @@ void MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::load(Serializer&
     rSerializer.load("MortarConditionMatrices", mMortarConditionMatrices);
     rSerializer.load("DoFVariables", mpDoFVariables);
     rSerializer.load("LMVariables", mpLMVariables);
+    if constexpr (IsQuadratic) {
+        rSerializer.load("PairIntegrals", mPairIntegrals);
+    }
 }
 
 /***********************************************************************************/
@@ -870,5 +1042,13 @@ template class MeshTyingMortarCondition<3, 3, 3>; // 3D Triangle/Triangle
 template class MeshTyingMortarCondition<3, 4, 4>; // 3D Quadrilateral/Quadrilateral
 template class MeshTyingMortarCondition<3, 3, 4>; // 3D Triangle/Quadrilateral
 template class MeshTyingMortarCondition<3, 4, 3>; // 3D Quadrilateral/Triangle
+template class MeshTyingMortarCondition<2, 3, 3>; // 2D Quadratic line/Quadratic line
+template class MeshTyingMortarCondition<2, 3, 2>; // 2D Quadratic line/Line
+template class MeshTyingMortarCondition<3, 6, 6>; // 3D Quadratic triangle/Quadratic triangle
+template class MeshTyingMortarCondition<3, 6, 3>; // 3D Quadratic triangle/Triangle
+template class MeshTyingMortarCondition<3, 8, 8>; // 3D Serendipity quadrilateral/Serendipity quadrilateral
+template class MeshTyingMortarCondition<3, 8, 4>; // 3D Serendipity quadrilateral/Quadrilateral
+template class MeshTyingMortarCondition<3, 9, 9>; // 3D Biquadratic quadrilateral/Biquadratic quadrilateral
+template class MeshTyingMortarCondition<3, 9, 4>; // 3D Biquadratic quadrilateral/Quadrilateral
 
 } // Namespace Kratos

@@ -33,6 +33,15 @@ KratosContactStructuralMechanicsApplication::KratosContactStructuralMechanicsApp
     mMeshTyingMortarCondition3D4N( 0, GeometryPointerType(new QuadrilateralType(PointsArrayType(4))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
     mMeshTyingMortarCondition3D3N4N( 0, GeometryPointerType(new TriangleType(PointsArrayType(3))), nullptr, GeometryPointerType(new TriangleType(PointsArrayType(3)))),
     mMeshTyingMortarCondition3D4N3N( 0, GeometryPointerType(new QuadrilateralType(PointsArrayType(4))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
+    // Quadratic slave geometries
+    mMeshTyingMortarCondition2D3N( 0, GeometryPointerType(new QuadraticLineType(PointsArrayType(3))), nullptr, GeometryPointerType(new QuadraticLineType(PointsArrayType(3)))),
+    mMeshTyingMortarCondition2D3N2N( 0, GeometryPointerType(new QuadraticLineType(PointsArrayType(3))), nullptr, GeometryPointerType(new LineType(PointsArrayType(2)))),
+    mMeshTyingMortarCondition3D6N( 0, GeometryPointerType(new QuadraticTriangleType(PointsArrayType(6))), nullptr, GeometryPointerType(new QuadraticTriangleType(PointsArrayType(6)))),
+    mMeshTyingMortarCondition3D6N3N( 0, GeometryPointerType(new QuadraticTriangleType(PointsArrayType(6))), nullptr, GeometryPointerType(new TriangleType(PointsArrayType(3)))),
+    mMeshTyingMortarCondition3D8N( 0, GeometryPointerType(new SerendipityQuadrilateralType(PointsArrayType(8))), nullptr, GeometryPointerType(new SerendipityQuadrilateralType(PointsArrayType(8)))),
+    mMeshTyingMortarCondition3D8N4N( 0, GeometryPointerType(new SerendipityQuadrilateralType(PointsArrayType(8))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
+    mMeshTyingMortarCondition3D9N( 0, GeometryPointerType(new BiquadraticQuadrilateralType(PointsArrayType(9))), nullptr, GeometryPointerType(new BiquadraticQuadrilateralType(PointsArrayType(9)))),
+    mMeshTyingMortarCondition3D9N4N( 0, GeometryPointerType(new BiquadraticQuadrilateralType(PointsArrayType(9))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
 
     // ALM Contact mortar conditions
     // Frictionless
@@ -170,6 +179,7 @@ void KratosContactStructuralMechanicsApplication::Register()
     /* For mesh tying mortar condition */
     KRATOS_REGISTER_VARIABLE( TYING_VARIABLE )                                        // The variable name for the mesh tying
     KRATOS_REGISTER_VARIABLE( PARENT_ELEMENT )                                        // The parent element considered in the mesh tying with static condensation
+    KRATOS_REGISTER_VARIABLE( SLAVE_OVERLAP_MASS_MATRIX )                             // The mass matrix of the slave geometry on the overlap with all its pairs
 
     /* For mesh tying mortar condition */
     KRATOS_REGISTER_VARIABLE( MAX_GAP_THRESHOLD )                                     // The gap considered as threshold to rescale penalty
@@ -189,6 +199,14 @@ void KratosContactStructuralMechanicsApplication::Register()
     KRATOS_REGISTER_CONDITION( "MeshTyingMortarCondition3D4N", mMeshTyingMortarCondition3D4N );
     KRATOS_REGISTER_CONDITION( "MeshTyingMortarCondition3D3N4N", mMeshTyingMortarCondition3D3N4N );
     KRATOS_REGISTER_CONDITION( "MeshTyingMortarCondition3D4N3N", mMeshTyingMortarCondition3D4N3N );
+    KRATOS_REGISTER_CONDITION( "MeshTyingMortarCondition2D3N", mMeshTyingMortarCondition2D3N );
+    KRATOS_REGISTER_CONDITION( "MeshTyingMortarCondition2D3N2N", mMeshTyingMortarCondition2D3N2N );
+    KRATOS_REGISTER_CONDITION( "MeshTyingMortarCondition3D6N", mMeshTyingMortarCondition3D6N );
+    KRATOS_REGISTER_CONDITION( "MeshTyingMortarCondition3D6N3N", mMeshTyingMortarCondition3D6N3N );
+    KRATOS_REGISTER_CONDITION( "MeshTyingMortarCondition3D8N", mMeshTyingMortarCondition3D8N );
+    KRATOS_REGISTER_CONDITION( "MeshTyingMortarCondition3D8N4N", mMeshTyingMortarCondition3D8N4N );
+    KRATOS_REGISTER_CONDITION( "MeshTyingMortarCondition3D9N", mMeshTyingMortarCondition3D9N );
+    KRATOS_REGISTER_CONDITION( "MeshTyingMortarCondition3D9N4N", mMeshTyingMortarCondition3D9N4N );
 
     // Mortar contact condition
     // Frictionless cases

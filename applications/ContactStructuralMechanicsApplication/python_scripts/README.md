@@ -50,7 +50,7 @@ The Python layer of the application: the contact solvers (thin extensions of the
 | `penalty_contact_process.py` | `PenaltyContactProcess` | `Penalty[NV]Frictionless|Frictional[Axisym]MortarContact` | Penalty contact (same keys, penalty defaults). |
 | `explicit_penalty_contact_process.py` | `ExplicitPenaltyContactProcess` | idem | Penalty contact for the explicit solver (`octree_with_obb` search by default). |
 | `mpc_contact_process.py` | `MPCContactProcess` | `MPCMortarContact` | Multipoint-constraint contact (`reaction_check_stiffness_factor`, `update_condition_relation_step`). |
-| `mesh_tying_process.py` | `MeshTyingProcess` | `MeshTyingMortar` | Mortar mesh tying of a `variable_name` (scalar or vector), optional static condensation. |
+| `mesh_tying_process.py` | `MeshTyingProcess` | `MeshTyingMortar` | Mortar mesh tying of a `variable_name` (scalar or vector), optional static condensation. `consider_quadratic_geometry` (default `false`) keeps the quadratic faces instead of coercing them to linear ones. |
 | `contact_remesh_mmg_process.py` | `ContactRemeshMmgProcess` | – | MMG remeshing adapted to contact (metric on stress / contact pressure / strain energy; needs `MeshingApplication`). |
 | `basic_mapping_process.py` | `BasicMappingProcess` | – | Thin wrapper over `SimpleMortarMapperProcess` with interval support. |
 | `replace_properties_process.py` | `ReplacePropertiesProcess` | – | Reloads materials from a JSON at a given interval. Note: its default-settings string contains `"reinitialize_entities" : false.` (period instead of comma), which fails to parse when the defaults are used. |

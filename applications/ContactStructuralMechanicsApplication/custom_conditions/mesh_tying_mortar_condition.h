@@ -57,6 +57,8 @@ namespace Kratos
  * @details This is a mesh tying condition which employes the mortar method with dual lagrange multiplier
  * The method has been taken from the Alexander Popps thesis:
  * Popp, Alexander: Mortar Methods for Computational Contact Mechanics and General Interface Problems, Technische Universität München, jul 2012
+ * With quadratic slave geometries the dual shape functions are defined on the overlap of the slave geometry with all its pairs, and the basis
+ * is transformed for the tri6 and the quad8 (section 3.3.3). Then the operator D of the assembled slave geometry has its exact structure, eq. (3.76)
  * @author Vicente Mataix Ferrandiz
  * @tparam TDim The dimension of work
  * @tparam TNumNodes The number of nodes of the slave
@@ -132,6 +134,9 @@ public:
 
     /// Type definition for the integration utility of the mortar condition
     using IntegrationUtility = ExactMortarIntegrationUtility<TDim, TNumNodes, false, TNumNodesMaster>;
+
+    /// The slave geometry is quadratic
+    static constexpr bool IsQuadratic = (TDim == 2) ? TNumNodes > 2 : TNumNodes > 4;
 
     // The threshold coefficient considered for checking
     static constexpr double CheckThresholdCoefficient = 1.0e-12;
@@ -459,6 +464,12 @@ protected:
 
     std::vector<const Variable<double>*> mpLMVariables;  /// The list of LM variables
 
+    /// Empty type for the linear pairs
+    struct NoPairIntegrals {};
+
+    /// Integrals of the products of shape functions, slave x slave (as D) and slave x master (as M). Only for quadratic slave geometries
+    typename std::conditional<IsQuadratic, MortarConditionMatrices, NoPairIntegrals>::type mPairIntegrals;
+
     ///@}
     ///@name Protected Operators
     ///@{
@@ -538,6 +549,18 @@ protected:
             }
         }
     }
+
+    /**
+     * @brief Integrates the products of shape functions on the overlap of the pair, on the initial configuration
+     * @details Only for quadratic slave geometries. The contribution is added to the slave geometry, that is shared by all its pairs
+     */
+    void CalculatePairIntegrals();
+
+    /**
+     * @brief Computes the mortar operators from the integrals of the pair and the mass matrix of the slave geometry
+     * @details Only for quadratic slave geometries. All the pairs of the slave geometry must be initialized before
+     */
+    void CalculateMortarOperators();
 
     /**
      * @brief Calculate Ae matrix

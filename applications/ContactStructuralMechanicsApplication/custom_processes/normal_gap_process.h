@@ -65,6 +65,9 @@ public:
     /// General type definitions
     using NodesArrayType = ModelPart::NodesContainerType;
 
+    /// The slave geometry is quadratic
+    static constexpr bool IsQuadratic = (TDim == 2) ? TNumNodes > 2 : TNumNodes > 4;
+
     /// The definition of zero tolerance
     static constexpr double ZeroTolerance = std::numeric_limits<double>::epsilon();
 
@@ -184,6 +187,13 @@ protected:
             rNode.Flip(MASTER);
         });
     }
+
+    /**
+     * @brief This method computes the normal gap of quadratic slave geometries
+     * @details The mapper only considers linear geometries, so all the geometries are divided in linear ones that share the same nodes.
+     * On curved surfaces the gap is then an approximation. It only decides which nodes are initially active
+     */
+    void ExecuteOnLinearGeometries();
 
     /**
      * @brief This method computes the normal gap

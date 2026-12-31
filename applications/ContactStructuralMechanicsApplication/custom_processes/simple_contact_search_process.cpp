@@ -83,5 +83,13 @@ template class SimpleContactSearchProcess<3, 3>;
 template class SimpleContactSearchProcess<3, 4>;
 template class SimpleContactSearchProcess<3, 3, 4>;
 template class SimpleContactSearchProcess<3, 4, 3>;
+template class SimpleContactSearchProcess<2, 3>;
+template class SimpleContactSearchProcess<2, 3, 2>;
+template class SimpleContactSearchProcess<3, 6>;
+template class SimpleContactSearchProcess<3, 6, 3>;
+template class SimpleContactSearchProcess<3, 8>;
+template class SimpleContactSearchProcess<3, 8, 4>;
+template class SimpleContactSearchProcess<3, 9>;
+template class SimpleContactSearchProcess<3, 9, 4>;
 
 }  // namespace Kratos.

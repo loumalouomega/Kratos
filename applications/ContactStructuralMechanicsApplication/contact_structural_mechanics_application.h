@@ -25,6 +25,10 @@
 #include "geometries/triangle_3d_3.h"
 #include "geometries/quadrilateral_3d_4.h"
 #include "geometries/line_2d_2.h"
+#include "geometries/line_2d_3.h"
+#include "geometries/triangle_3d_6.h"
+#include "geometries/quadrilateral_3d_8.h"
+#include "geometries/quadrilateral_3d_9.h"
 
 /* CONDITIONS */
 // Mortar conditions
@@ -96,6 +100,12 @@ public:
 
     /// Quadrilateral type definition
     using QuadrilateralType = Quadrilateral3D4<Node>;
+
+    /// Quadratic geometries definition
+    using QuadraticLineType = Line2D3<Node>;
+    using QuadraticTriangleType = Triangle3D6<Node>;
+    using SerendipityQuadrilateralType = Quadrilateral3D8<Node>;
+    using BiquadraticQuadrilateralType = Quadrilateral3D9<Node>;
 
     /// Pointer definition of KratosContactStructuralMechanicsApplication
     KRATOS_CLASS_POINTER_DEFINITION(KratosContactStructuralMechanicsApplication);
@@ -212,6 +222,14 @@ private:
     const MeshTyingMortarCondition<3, 4> mMeshTyingMortarCondition3D4N;      // 3D Quadrilateral/Quadrilateral
     const MeshTyingMortarCondition<3, 3, 4> mMeshTyingMortarCondition3D3N4N; // 3D Triangle/Quadrilateral
     const MeshTyingMortarCondition<3, 4, 3> mMeshTyingMortarCondition3D4N3N; // 3D Quadrilateral/Triangle
+    const MeshTyingMortarCondition<2, 3> mMeshTyingMortarCondition2D3N;      // 2D Quadratic line/Quadratic line
+    const MeshTyingMortarCondition<2, 3, 2> mMeshTyingMortarCondition2D3N2N; // 2D Quadratic line/Line
+    const MeshTyingMortarCondition<3, 6> mMeshTyingMortarCondition3D6N;      // 3D Quadratic triangle/Quadratic triangle
+    const MeshTyingMortarCondition<3, 6, 3> mMeshTyingMortarCondition3D6N3N; // 3D Quadratic triangle/Triangle
+    const MeshTyingMortarCondition<3, 8> mMeshTyingMortarCondition3D8N;      // 3D Serendipity quadrilateral/Serendipity quadrilateral
+    const MeshTyingMortarCondition<3, 8, 4> mMeshTyingMortarCondition3D8N4N; // 3D Serendipity quadrilateral/Quadrilateral
+    const MeshTyingMortarCondition<3, 9> mMeshTyingMortarCondition3D9N;      // 3D Biquadratic quadrilateral/Biquadratic quadrilateral
+    const MeshTyingMortarCondition<3, 9, 4> mMeshTyingMortarCondition3D9N4N; // 3D Biquadratic quadrilateral/Quadrilateral
 
     // ALM Mortar contact conditions
     // Frictionless cases

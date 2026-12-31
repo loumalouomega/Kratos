@@ -62,6 +62,7 @@ KRATOS_CREATE_VARIABLE( double, MAX_GAP_FACTOR )                                
 /* For mesh tying mortar condition */
 KRATOS_CREATE_VARIABLE( std::string, TYING_VARIABLE )                             // The variable name for the mesh tying
 KRATOS_CREATE_VARIABLE( Element::Pointer, PARENT_ELEMENT )                        // The parent element considered in the mesh tying with static condensation
+KRATOS_CREATE_VARIABLE( Matrix, SLAVE_OVERLAP_MASS_MATRIX )                       // The mass matrix of the slave geometry on the overlap with all its pairs
 
 /* Explicit simulation */
 KRATOS_CREATE_VARIABLE( double, MAX_GAP_THRESHOLD )                               // The gap considered as threshold to rescale penalty

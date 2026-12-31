@@ -2003,5 +2003,13 @@ template class BaseContactSearchProcess<3, 3>;
 template class BaseContactSearchProcess<3, 4>;
 template class BaseContactSearchProcess<3, 3, 4>;
 template class BaseContactSearchProcess<3, 4, 3>;
+template class BaseContactSearchProcess<2, 3>;
+template class BaseContactSearchProcess<2, 3, 2>;
+template class BaseContactSearchProcess<3, 6>;
+template class BaseContactSearchProcess<3, 6, 3>;
+template class BaseContactSearchProcess<3, 8>;
+template class BaseContactSearchProcess<3, 8, 4>;
+template class BaseContactSearchProcess<3, 9>;
+template class BaseContactSearchProcess<3, 9, 4>;
 
 }  // namespace Kratos.

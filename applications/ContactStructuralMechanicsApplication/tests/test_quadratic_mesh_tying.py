@@ -1,0 +1,177 @@
+import KratosMultiphysics as KM
+import KratosMultiphysics.ContactStructuralMechanicsApplication as CSMA
+import KratosMultiphysics.KratosUnittest as KratosUnittest
+
+import math
+import quadratic_mortar_test_utilities as test_utilities
+
+class TestQuadraticMeshTying(KratosUnittest.TestCase):
+    """ Two blocks with non matching meshes, tied with quadratic mortar conditions. The slave block is the top one """
+
+    def setUp(self):
+        KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)
+
+    def _create_analysis(self, dimension, initial_configuration_correction = False, variable_name = "DISPLACEMENT", solver_parameters = "{}"):
+        self.model = KM.Model()
+        process_parameters = KM.Parameters("""{
+            "model_part_name"             : "Structure",
+            "mesh_tying_model_part"       : {"0" : ["Interface"]},
+            "assume_master_slave"         : {"0" : ["Slave"]},
+            "consider_quadratic_geometry" : true
+        }""")
+        if initial_configuration_correction:
+            process_parameters.AddEmptyValue("initial_configuration_correction").SetBool(True)
+        process_parameters.AddEmptyValue("variable_name").SetString(variable_name)
+        mortar_type = "ComponentsMeshTying" if variable_name == "DISPLACEMENT" else "ScalarMeshTying"
+        analysis = test_utilities.create_analysis(self.model, dimension, mortar_type, "mesh_tying_process", process_parameters, solver_parameters)
+        self.main_model_part = self.model["Structure"]
+        self.main_model_part.ProcessInfo[KM.DOMAIN_SIZE] = dimension
+        return analysis
+
+    def _create_blocks(self, slave_element, master_element, slave_divisions, master_divisions, slave_mapping, master_mapping, **block_options):
+        properties = test_utilities.create_elastic_properties(self.main_model_part, 1.0e3, 0.3)
+        self.master_nodes, last = test_utilities.create_block(self.main_model_part, master_element, master_divisions, (0, 0), master_mapping, properties, **block_options)
+        self.slave_nodes, last = test_utilities.create_block(self.main_model_part, slave_element, slave_divisions, last, slave_mapping, properties, **block_options)
+        self.slave_interface = [node for key, node in self.slave_nodes.items() if key[-1] == 0]
+        self.master_interface = [node for key, node in self.master_nodes.items() if key[-1] == 2*master_divisions[-1]]
+        self.exterior = [node for key, node in self.slave_nodes.items() if key[-1] == 2*slave_divisions[-1]]
+        self.exterior += [node for key, node in self.master_nodes.items() if key[-1] == 0]
+        self.main_model_part.CreateSubModelPart("Interface").AddNodes([node.Id for node in self.slave_interface + self.master_interface])
+        self.main_model_part.CreateSubModelPart("Slave").AddNodes([node.Id for node in self.slave_interface])
+
+    def _impose_displacement(self, displacement):
+        """ Imposes the displacement on the faces parallel to the interface """
+        for node in self.exterior:
+            node.SetSolutionStepValue(KM.DISPLACEMENT, displacement(node))
+            for variable in (KM.DISPLACEMENT_X, KM.DISPLACEMENT_Y, KM.DISPLACEMENT_Z):
+                node.Fix(variable)
+
+    def _check_displacement(self, displacement, tolerance):
+        error = 0.0
+        for node in self.main_model_part.Nodes:
+            solution = node.GetSolutionStepValue(KM.DISPLACEMENT)
+            error = max(error, max(abs(a - b) for a, b in zip(solution, displacement(node))))
+        self.assertLess(error, tolerance)
+
+    def _patch_test(self, slave_element, master_element, slave_divisions, master_divisions):
+        """ Uniaxial tension. The exact solution is linear, with constant stress """
+        dimension = len(slave_divisions)
+
+        # The interior nodes are moved, so the facets are not rectangles. The interface is at the height 1
+        def mapping(xi, amplitude, height):
+            x = xi[:]
+            for i in range(dimension - 1):
+                bubble = 1.0
+                for v in xi[:dimension - 1]:
+                    bubble *= 4.0*v*(1.0 - v)
+                x[i] += amplitude*(1.0 - 0.4*i)*bubble
+            x[-1] += height
+            return x
+        analysis = self._create_analysis(dimension)
+        self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: mapping(xi, 0.05, 1.0), lambda xi: mapping(xi, -0.07, 0.0))
+
+        strain = 1.0e-3
+        def displacement(node):
+            x = [node.X0, node.Y0, node.Z0]
+            return [strain*(x[i] if i == dimension - 1 else -0.3*x[i]) if i < dimension else 0.0 for i in range(3)]
+        self._impose_displacement(displacement)
+        analysis.Run()
+
+        self._check_displacement(displacement, 1.0e-8*strain)
+
+        # The Lagrange multiplier is the constant traction
+        scale_factor = self.main_model_part.ProcessInfo[KM.SCALE_FACTOR]
+        for node in self.slave_interface:
+            traction = scale_factor*node.GetSolutionStepValue(KM.VECTOR_LAGRANGE_MULTIPLIER)
+            for i in range(dimension):
+                self.assertAlmostEqual(abs(traction[i]), 1.0e3*strain if i == dimension - 1 else 0.0, delta=1.0e-7)
+
+    def _rigid_motion_test(self, slave_element, master_element, slave_divisions, master_divisions, angle):
+        """ Rigid motion of two blocks with a curved interface. There must be no stress. The rotation needs the correction of the initial configuration """
+        dimension = len(slave_divisions)
+        def mapping(xi, is_slave):
+            interface = 1.0 + 0.15*math.sin(2.5*xi[0]) + (0.1*math.cos(2.0*xi[1] + xi[0]) if dimension == 3 else 0.0)
+            x = xi[:]
+            x[-1] = interface + xi[-1]*(2.0 - interface) if is_slave else xi[-1]*interface
+            return x
+        analysis = self._create_analysis(dimension, angle != 0.0)
+        self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: mapping(xi, True), lambda xi: mapping(xi, False),
+            element_name = "TotalLagrangianElement", straight_sides = False)
+
+        axis = 2 if dimension == 2 else 1
+        i, j = [(1, 2), (2, 0), (0, 1)][axis]
+        c, s = math.cos(angle), math.sin(angle)
+        def displacement(node):
+            x = [node.X0, node.Y0, node.Z0]
+            # The boundary displacement is imposed in one step, and with larger values the Newton iterations of the tetrahedra do not converge
+            u = [0.02, -0.01, 0.03 if dimension == 3 else 0.0]
+            u[i] += (c - 1.0)*x[i] - s*x[j]
+            u[j] += s*x[i] + (c - 1.0)*x[j]
+            return u
+        self._impose_displacement(displacement)
+        analysis.Run()
+        self._check_displacement(displacement, 1.0e-10)
+
+        # The conditions conserve the linear and the angular momentum for any Lagrange multiplier
+        for node in self.slave_interface:
+            node.SetSolutionStepValue(KM.VECTOR_LAGRANGE_MULTIPLIER, [math.sin(3.0*node.Id), math.cos(5.0*node.Id), math.sin(7.0*node.Id) if dimension == 3 else 0.0])
+        force, moment, reference = [0.0]*3, [0.0]*3, 0.0
+        for condition in self.main_model_part.GetSubModelPart("ComputingContact").Conditions:
+            if condition.Is(KM.ACTIVE):
+                rhs, lhs = KM.Vector(), KM.Matrix()
+                condition.CalculateLocalSystem(lhs, rhs, self.main_model_part.ProcessInfo)
+                geometry = condition.GetGeometry()
+                nodes = [node for node in geometry.GetGeometryPart(1)] + [node for node in geometry.GetGeometryPart(0)]
+                for i_node, node in enumerate(nodes):
+                    f = [rhs[i_node*dimension + d] if d < dimension else 0.0 for d in range(3)]
+                    x = [node.X, node.Y, node.Z]
+                    for d in range(3):
+                        a, b = (d + 1)%3, (d + 2)%3
+                        force[d] += f[d]
+                        moment[d] += x[a]*f[b] - x[b]*f[a]
+                        reference += abs(f[d])
+        for d in range(3):
+            self.assertLess(abs(force[d]), 1.0e-10*reference)
+            if angle != 0.0:
+                self.assertLess(abs(moment[d]), 1.0e-10*reference)
+
+    def test_translation_line3(self):
+        self._rigid_motion_test("2D6N", "2D9N", (3, 1), (2, 1), 0.0)
+
+    def test_translation_quad8(self):
+        self._rigid_motion_test("3D20N", "3D20N", (3, 2, 1), (2, 3, 1), 0.0)
+
+    def test_translation_tri6(self):
+        self._rigid_motion_test("3D10N", "3D10N", (3, 2, 1), (2, 3, 1), 0.0)
+
+    def test_translation_quad9(self):
+        self._rigid_motion_test("3D27N", "3D27N", (3, 2, 1), (2, 3, 1), 0.0)
+
+    def test_patch_line3_line3(self):
+        self._patch_test("2D6N", "2D6N", (3, 2), (2, 1))
+        self._patch_test("2D8N", "2D9N", (2, 1), (3, 2))
+
+    def test_patch_line3_line2(self):
+        self._patch_test("2D8N", "2D3N", (3, 1), (2, 2))
+
+    def test_patch_tri6_tri6(self):
+        self._patch_test("3D15N", "3D15N", (3, 3, 1), (2, 2, 1))
+        self._patch_test("3D10N", "3D10N", (3, 3, 1), (2, 2, 1))
+
+    def test_patch_tri6_tri3(self):
+        self._patch_test("3D10N", "3D4N", (2, 2, 1), (3, 3, 1))
+
+    def test_patch_quad8_quad8(self):
+        self._patch_test("3D20N", "3D20N", (3, 3, 1), (2, 2, 1))
+
+    def test_patch_quad8_quad4(self):
+        self._patch_test("3D20N", "3D8N", (2, 2, 1), (3, 3, 1))
+
+    def test_patch_quad9_quad9(self):
+        self._patch_test("3D27N", "3D27N", (3, 3, 1), (2, 2, 1))
+
+    def test_patch_quad9_quad4(self):
+        self._patch_test("3D27N", "3D8N", (2, 2, 1), (3, 3, 1))
+
+if __name__ == '__main__':
+    KratosUnittest.main()

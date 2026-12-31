@@ -22,7 +22,7 @@ $d$ = dimension, $n_s$ / $n_m$ = slave / master nodes. `TFrictional` is the enum
 
 ## Registered names
 
-68 conditions are registered in `contact_structural_mechanics_application.cpp`. The name decodes as
+76 conditions are registered in `contact_structural_mechanics_application.cpp`. The name decodes as
 
 ```
 [ALM|Penalty][NV][Frictionless|FrictionlessComponents|Frictional][Axisym]MortarContactCondition<geometry>
@@ -31,6 +31,15 @@ MPCMortarContactCondition<geometry>
 ```
 
 with `<geometry>` one of `2D2N` (line–line), `3D3N` (triangle–triangle), `3D4N` (quadrilateral–quadrilateral), `3D3N4N` (slave triangle, master quadrilateral) and `3D4N3N` (slave quadrilateral, master triangle). The Python processes only provide the stem (e.g. `ALMFrictionlessMortarContact`) and the search process appends the geometry suffix of every pair it creates. Axisymmetric conditions exist only for `2D2N` and not for the components family.
+
+`MeshTyingMortarCondition` is also registered for the quadratic pairs `2D3N`, `2D3N2N`, `3D6N`, `3D6N3N`, `3D8N`, `3D8N4N`, `3D9N` and `3D9N4N` (first the slave). They are used only with `consider_quadratic_geometry`.
+
+## Quadratic mesh tying
+
+- The integration is done on the initial configuration, always with order 5 (`INTEGRATION_ORDER_CONTACT` is ignored), with `MortarLineIntegrationUtility` and `MortarSurfaceIntegrationUtility` of the core.
+- The dual shape functions are defined on the overlap of the whole slave facet, not of each pair. Each pair adds its integrals to `SLAVE_OVERLAP_MASS_MATRIX` of the slave geometry in `Initialize`, and withdraws them when it is destroyed. The operators are computed in `InitializeSolutionStep`, once all the pairs are available.
+- For `3D6N` and `3D8N` slaves the basis transformation of Popp's thesis (eqs. 3.70-3.76) is applied with $\alpha = 1/5$, so $\mathbf{D}$ is not diagonal: the multipliers of the mid nodes are coupled with the displacements of the adjacent corners (`MortarDualBasisUtility`).
+- The slave facets with an overlap too small to compute the dual shape functions are deactivated, with a warning.
 
 ## What a contact condition does
 

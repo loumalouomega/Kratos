@@ -21,6 +21,27 @@
 
 namespace Kratos
 {
+namespace
+{
+
+/// Creates the search process of a pair of geometries
+template<SizeType TDim, SizeType TNumNodes, SizeType TNumNodesMaster>
+Process::Pointer CreateSearchProcess(
+    const bool SimpleSearch,
+    ModelPart& rMainModelPart,
+    Parameters ThisParameters,
+    Properties::Pointer pPairedProperties
+    )
+{
+    if (SimpleSearch) {
+        return Kratos::make_shared<SimpleContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>>(rMainModelPart, ThisParameters, pPairedProperties);
+    } else {
+        return Kratos::make_shared<AdvancedContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>>(rMainModelPart, ThisParameters, pPairedProperties);
+    }
+}
+
+} // namespace
+
 ContactSearchWrapperProcess::ContactSearchWrapperProcess(
     ModelPart& rMainModelPart,
     Parameters ThisParameters,
@@ -56,6 +77,27 @@ ContactSearchWrapperProcess::ContactSearchWrapperProcess(
     // Simple search bool
     const bool simple_search = ThisParameters["simple_search"].GetBool();
     ThisParameters.RemoveValue("simple_search"); // Removing to avoid problems
+
+    // Quadratic geometries, only if they are explicitly requested
+    const bool consider_quadratic_geometry = ThisParameters["consider_quadratic_geometry"].GetBool();
+    ThisParameters.RemoveValue("consider_quadratic_geometry"); // Removing to avoid problems
+    if (consider_quadratic_geometry && size_2 > dimension + (dimension == 3 ? 1 : 0)) { // The slave geometry is quadratic
+        const auto is_pair = [&](const SizeType SlaveSize, const SizeType MasterSize) {return size_2 == SlaveSize && size_1 == MasterSize;};
+        if (dimension == 2) {
+            if (is_pair(3, 3)) mpContactProcess = CreateSearchProcess<2, 3, 3>(simple_search, rMainModelPart, ThisParameters, pPairedProperties);
+            else if (is_pair(3, 2)) mpContactProcess = CreateSearchProcess<2, 3, 2>(simple_search, rMainModelPart, ThisParameters, pPairedProperties);
+        } else {
+            if (is_pair(6, 6)) mpContactProcess = CreateSearchProcess<3, 6, 6>(simple_search, rMainModelPart, ThisParameters, pPairedProperties);
+            else if (is_pair(6, 3)) mpContactProcess = CreateSearchProcess<3, 6, 3>(simple_search, rMainModelPart, ThisParameters, pPairedProperties);
+            else if (is_pair(8, 8)) mpContactProcess = CreateSearchProcess<3, 8, 8>(simple_search, rMainModelPart, ThisParameters, pPairedProperties);
+            else if (is_pair(8, 4)) mpContactProcess = CreateSearchProcess<3, 8, 4>(simple_search, rMainModelPart, ThisParameters, pPairedProperties);
+            else if (is_pair(9, 9)) mpContactProcess = CreateSearchProcess<3, 9, 9>(simple_search, rMainModelPart, ThisParameters, pPairedProperties);
+            else if (is_pair(9, 4)) mpContactProcess = CreateSearchProcess<3, 9, 4>(simple_search, rMainModelPart, ThisParameters, pPairedProperties);
+        }
+        KRATOS_ERROR_IF(mpContactProcess == nullptr) << "Pair of geometries not supported in " << dimension << "D. Slave with " << size_2 << " nodes and master with " << size_1 << " nodes" << std::endl;
+        return;
+    }
+    KRATOS_ERROR_IF(consider_quadratic_geometry && size_1 > dimension + (dimension == 3 ? 1 : 0)) << "With a quadratic master geometry the slave geometry must be quadratic too" << std::endl;
 
     if (size_1 == 6) {
         KRATOS_WARNING("ContactSearchWrapperProcess") << "It seems that you are using quadratic triangular FE, enforcing size=3 for subtriangulation..." << std::endl;
@@ -113,6 +155,7 @@ const Parameters ContactSearchWrapperProcess::GetDefaultParameters() const
     const Parameters default_parameters = Parameters(R"(
     {
         "simple_search"                        : false,
+        "consider_quadratic_geometry"          : false,
         "allocation_size"                      : 1000,
         "bucket_size"                          : 4,
         "search_factor"                        : 3.5,
