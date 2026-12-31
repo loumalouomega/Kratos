@@ -162,6 +162,7 @@ void KratosContactStructuralMechanicsApplication::Register()
     KRATOS_REGISTER_VARIABLE( DYNAMIC_FACTOR )                                        // The factor considered for dynamic problems (in order to take intro account the gap evolution)
     KRATOS_REGISTER_VARIABLE( LAGRANGE_MULTIPLIER_CONTACT_PRESSURE )                  // The lagrange multiplier for normal contact pressure
     KRATOS_REGISTER_VARIABLE( UZAWA_NORMAL_MULTIPLIER )                               // The stored (not a DoF) normal multiplier of the Uzawa augmented Lagrangian outer loop
+    KRATOS_REGISTER_VARIABLE( UZAWA_OUTER_ITERATION )                                 // The current outer iteration of the Uzawa loop (zero or not defined outside of it)
     KRATOS_REGISTER_VARIABLE( PAIR_NODAL_AREA )                                       // The nodal area (lumped mortar operator D) that a slave/master pair contributes to each slave node
     KRATOS_REGISTER_VARIABLE( AUGMENTED_NORMAL_CONTACT_PRESSURE )                     // The resultant augmented pressure in the normal direction
     KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS( AUGMENTED_TANGENT_CONTACT_PRESSURE ) // The resultant augmented pressure in the tangent direction

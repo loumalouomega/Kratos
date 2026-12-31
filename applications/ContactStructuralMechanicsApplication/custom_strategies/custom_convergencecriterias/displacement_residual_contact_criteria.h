@@ -393,6 +393,10 @@ public:
         const TSystemVectorType& rb
         ) override
     {
+        // The reference residual of the first outer iteration is kept during the whole Uzawa loop
+        const ProcessInfo& r_process_info = rModelPart.GetProcessInfo();
+        if (r_process_info.Has(UZAWA_OUTER_ITERATION) && r_process_info[UZAWA_OUTER_ITERATION] > 1) return;
+
         mOptions.Set(DisplacementResidualContactCriteria::INITIAL_RESIDUAL_IS_SET, false);
     }
 

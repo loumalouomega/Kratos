@@ -111,7 +111,9 @@ public:
         // Options without implementation must not be silently ignored
         KRATOS_ERROR_IF(UzawaParameters["inexact_inner_solve"].GetBool()) << "\"inexact_inner_solve\" is not implemented yet" << std::endl;
         KRATOS_ERROR_IF(UzawaParameters["adaptive_penalty"].GetBool()) << "\"adaptive_penalty\" is not implemented yet" << std::endl;
-        KRATOS_ERROR_IF(UzawaParameters["acceleration"].GetString() != "none") << "\"acceleration\": \"" << UzawaParameters["acceleration"].GetString() << "\" is not implemented yet" << std::endl;
+        const std::string acceleration = UzawaParameters["acceleration"].GetString();
+        KRATOS_ERROR_IF(acceleration != "none" && acceleration != "nesterov") << "\"acceleration\": \"" << acceleration << "\" is not available. The options are \"none\" and \"nesterov\"" << std::endl;
+        mNesterovAcceleration = acceleration == "nesterov";
 
         mMaxOuterIterations = UzawaParameters["max_outer_iterations"].GetInt();
         mMultiplierRelativeTolerance = UzawaParameters["multiplier_relative_tolerance"].GetDouble();
@@ -216,6 +218,7 @@ private:
     int mMaxOuterIterations = 0;                /// The maximum number of outer iterations
     double mMultiplierRelativeTolerance = 0.0;  /// The tolerance of the relative change of the multiplier
     double mPenetrationRelativeTolerance = 0.0; /// The tolerance of the penetration, relative to the size of the slave conditions
+    bool mNesterovAcceleration = false;         /// If the multiplier is extrapolated between outer iterations
     int mUzawaEchoLevel = 0;                    /// The echo level of the outer loop
     IndexType mNumberOfOuterIterations = 0;     /// The outer iterations of the last solve
     IndexType mNumberOfInnerIterations = 0;     /// The Newton iterations of the last solve
@@ -245,10 +248,19 @@ private:
         mNumberOfOuterIterations = 0;
         mNumberOfInnerIterations = 0;
 
+        // Out of the loop the convergence criteria must work as usual, whatever the reason to leave it
+        struct OuterIterationGuard {
+            ProcessInfo& mrProcessInfo;
+            ~OuterIterationGuard() {mrProcessInfo[UZAWA_OUTER_ITERATION] = 0;}
+        } outer_iteration_guard{r_process_info};
+
         UzawaUtilities::UpdateMeasures measures;
+        double t = 1.0;                                                     // Nesterov sequence
+        double previous_change = std::numeric_limits<double>::max();        // Dual residual of the previous outer iteration
         double penetration_tolerance = 0.0;
         while (mNumberOfOuterIterations < static_cast<IndexType>(mMaxOuterIterations)) {
             ++mNumberOfOuterIterations;
+            r_process_info[UZAWA_OUTER_ITERATION] = mNumberOfOuterIterations;
 
             const bool inner_is_converged = BaseType::BaseSolveSolutionStep();
             mNumberOfInnerIterations += r_process_info[NL_ITERATION_NUMBER];
@@ -267,6 +279,15 @@ private:
 
             if (measures.MultiplierRelativeChange <= mMultiplierRelativeTolerance && measures.MaximumPenetration <= penetration_tolerance) {
                 return true;
+            }
+
+            // The last multiplier is not extrapolated, as it is not going to be used
+            if (mNesterovAcceleration && mNumberOfOuterIterations < static_cast<IndexType>(mMaxOuterIterations)) {
+                if (measures.MultiplierChange > previous_change) t = 1.0; // Restart
+                const double next_t = 0.5 * (1.0 + std::sqrt(1.0 + 4.0 * t * t));
+                UzawaUtilities::ExtrapolateNormalMultiplier(r_model_part, (t - 1.0)/next_t);
+                t = next_t;
+                previous_change = measures.MultiplierChange;
             }
         }
 

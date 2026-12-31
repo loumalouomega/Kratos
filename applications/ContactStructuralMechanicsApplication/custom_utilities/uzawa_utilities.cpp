@@ -83,6 +83,7 @@ UpdateMeasures UpdateNormalMultiplier(ModelPart& rModelPart)
     const auto total_active_nodes = r_data_communicator.SumAll(static_cast<unsigned long>(number_active_nodes));
 
     UpdateMeasures measures;
+    measures.MultiplierChange = increment_norm;
     measures.MultiplierRelativeChange = increment_norm > 0.0 ? increment_norm/std::max(multiplier_norm, std::numeric_limits<double>::min()) : 0.0;
     // The reductions start from the lowest representable number if there are not local nodes
     measures.MaximumPenetration = std::max(0.0, r_data_communicator.MaxAll(maximum_penetration));
@@ -91,6 +92,26 @@ UpdateMeasures UpdateNormalMultiplier(ModelPart& rModelPart)
     if (total_active_nodes > 0) measures.MeanPenetration = r_data_communicator.SumAll(sum_penetration)/static_cast<double>(total_active_nodes);
 
     return measures;
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void ExtrapolateNormalMultiplier(
+    ModelPart& rModelPart,
+    const double Momentum
+    )
+{
+    KRATOS_TRY
+
+    block_for_each(rModelPart.GetSubModelPart("Contact").Nodes(), [&Momentum](Node& rNode) {
+        double& r_multiplier = rNode.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER);
+        const double updated_multiplier = r_multiplier;
+        if (Momentum > 0.0) r_multiplier = std::min(0.0, updated_multiplier + Momentum * (updated_multiplier - rNode.GetValue(UZAWA_NORMAL_MULTIPLIER)));
+        rNode.SetValue(UZAWA_NORMAL_MULTIPLIER, updated_multiplier);
+    });
 
     KRATOS_CATCH("")
 }

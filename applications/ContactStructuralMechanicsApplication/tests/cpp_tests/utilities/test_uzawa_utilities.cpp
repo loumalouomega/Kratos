@@ -101,6 +101,18 @@ KRATOS_TEST_CASE_IN_SUITE(UzawaUpdateNormalMultiplier, KratosContactStructuralMe
     KRATOS_EXPECT_NEAR(measures.MaximumPressure, 5.0, tolerance);
     KRATOS_EXPECT_EQ(measures.NumberOfActiveNodes, 1);
 
+    KRATOS_EXPECT_NEAR(measures.MultiplierChange, std::sqrt(16.75), tolerance);
+
+    // The extrapolation, the first one only saves the multiplier
+    UzawaUtilities::ExtrapolateNormalMultiplier(r_model_part, 0.0);
+    KRATOS_EXPECT_NEAR(p_slave_1->FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER), -5.0, tolerance);
+    p_slave_1->FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) = -6.0;
+    UzawaUtilities::ExtrapolateNormalMultiplier(r_model_part, 0.5);
+    KRATOS_EXPECT_NEAR(p_slave_1->FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER), -6.5, tolerance);
+    p_slave_1->FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) = -1.0; // From -6, the extrapolated value is positive
+    UzawaUtilities::ExtrapolateNormalMultiplier(r_model_part, 0.5);
+    KRATOS_EXPECT_NEAR(p_slave_1->FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER), 0.0, tolerance);
+
     KRATOS_EXPECT_NEAR(UzawaUtilities::CalculateMeanSlaveSize(r_model_part), 2.0, tolerance);
 
     // Without any contact the outer loop must converge at once

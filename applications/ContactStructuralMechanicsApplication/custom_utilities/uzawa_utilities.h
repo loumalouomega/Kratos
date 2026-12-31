@@ -35,6 +35,7 @@ namespace UzawaUtilities
      */
     struct UpdateMeasures
     {
+        double MultiplierChange = 0.0;         /// Norm of the increment of the multiplier (the dual residual)
         double MultiplierRelativeChange = 0.0; /// Norm of the increment of the multiplier over the norm of the updated multiplier
         double MaximumPenetration = 0.0;       /// Maximum nodal penetration (weighted gap over nodal area, therefore a length)
         double MeanPenetration = 0.0;          /// Mean penetration of the nodes in contact
@@ -50,6 +51,17 @@ namespace UzawaUtilities
      * @return The measures needed to check the convergence of the outer loop
      */
     UpdateMeasures KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) UpdateNormalMultiplier(ModelPart& rModelPart);
+
+    /**
+     * @brief Extrapolates the multiplier (Nesterov), multiplier = min(0, multiplier + momentum * (multiplier - previous multiplier))
+     * @details To be called after UpdateNormalMultiplier. The previous multiplier is the one received by the last call to this method (not extrapolated), saved as the non-historical value of UZAWA_NORMAL_MULTIPLIER. With a zero momentum the multiplier is only saved
+     * @param rModelPart The model part, which must contain the Contact submodelpart
+     * @param Momentum The coefficient of the extrapolation
+     */
+    void KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) ExtrapolateNormalMultiplier(
+        ModelPart& rModelPart,
+        const double Momentum
+        );
 
     /**
      * @brief Computes the mean size of the slave conditions

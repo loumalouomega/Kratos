@@ -76,6 +76,7 @@ void  AddCustomUtilitiesToPython(pybind11::module& m)
     // Uzawa utilities
     auto uzawa_utilities = m.def_submodule("UzawaUtilities");
     py::class_<UzawaUtilities::UpdateMeasures>(uzawa_utilities, "UpdateMeasures")
+    .def_readonly("MultiplierChange", &UzawaUtilities::UpdateMeasures::MultiplierChange)
     .def_readonly("MultiplierRelativeChange", &UzawaUtilities::UpdateMeasures::MultiplierRelativeChange)
     .def_readonly("MaximumPenetration", &UzawaUtilities::UpdateMeasures::MaximumPenetration)
     .def_readonly("MeanPenetration", &UzawaUtilities::UpdateMeasures::MeanPenetration)
@@ -83,6 +84,7 @@ void  AddCustomUtilitiesToPython(pybind11::module& m)
     .def_readonly("NumberOfActiveNodes", &UzawaUtilities::UpdateMeasures::NumberOfActiveNodes)
     ;
     uzawa_utilities.def("UpdateNormalMultiplier", &UzawaUtilities::UpdateNormalMultiplier, "Updates the stored normal multiplier and returns the convergence measures.");
+    uzawa_utilities.def("ExtrapolateNormalMultiplier", &UzawaUtilities::ExtrapolateNormalMultiplier, py::arg("model_part"), py::arg("momentum"), "Extrapolates the updated multiplier (Nesterov acceleration).");
     uzawa_utilities.def("CalculateMeanSlaveSize", &UzawaUtilities::CalculateMeanSlaveSize, "Returns the mean size of the slave conditions.");
 
     // Self-contact utilities
