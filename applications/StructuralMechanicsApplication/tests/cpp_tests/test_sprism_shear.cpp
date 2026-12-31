@@ -1,0 +1,474 @@
+// KRATOS  ___|  |                   |                   |
+//       \___ \  __|  __| |   |  __| __| |   |  __| _` | |
+//             | |   |    |   | (    |   |   | |   (   | |
+//       _____/ \__|_|   \__,_|\___|\__|\__,_|_|  \__,_|_| MECHANICS
+//
+//  License:         BSD License
+//                   license: StructuralMechanicsApplication/license.txt
+//
+//  Main authors:    Vicente Mataix Ferrandiz
+//
+
+// System includes
+#include <cmath>
+#include <functional>
+
+// Project includes
+#include "containers/model.h"
+#include "geometries/prism_3d_6.h"
+#include "includes/global_pointer_variables.h"
+#include "structural_mechanics_fast_suite.h"
+#include "structural_mechanics_application_variables.h"
+#include "custom_elements/solid_elements/solid_shell_element_sprism_3D6N.h"
+#include "custom_processes/prism_neighbours_process.h"
+
+namespace Kratos::Testing
+{
+
+namespace
+{
+
+constexpr double Young = 1.0e6;
+constexpr double Poisson = 0.3;
+constexpr double Thickness = 0.1;
+
+/// Gives access to the protected shear operators of the element
+class SprismShearProbe
+    : public SolidShellElementSprism3D6N
+{
+public:
+    using Level = GeometricLevel;
+    using SolidShellElementSprism3D6N::SolidShellElementSprism3D6N;
+
+    static Level Face(const std::size_t Index)
+    {
+        return Index == 0 ? Level::LOWER : Level::UPPER;
+    }
+
+    CommonComponents Common()
+    {
+        CartesianDerivatives derivatives;
+        CalculateCartesianDerivatives(derivatives);
+        CommonComponents common;
+        common.clear();
+        CalculateCommonComponents(common, derivatives);
+        return common;
+    }
+
+    /// C13 and C23 on the requested face
+    Vector ShearC(const std::size_t FaceIndex)
+    {
+        const auto common = Common();
+        const auto& r_c = FaceIndex == 0 ? common.CShearLower : common.CShearUpper;
+        Vector c(2);
+        c[0] = r_c(0, 0);
+        c[1] = r_c(1, 0);
+        return c;
+    }
+
+    Matrix ShearB(const std::size_t FaceIndex)
+    {
+        const auto common = Common();
+        return FaceIndex == 0 ? common.BShearLower : common.BShearUpper;
+    }
+
+    Matrix ShearKg(const std::size_t FaceIndex, const array_1d<double, 2>& rS)
+    {
+        CartesianDerivatives derivatives;
+        CalculateCartesianDerivatives(derivatives);
+        BoundedMatrix<double, 36, 36> k = ZeroMatrix(36, 36);
+        CalculateAndAddShearKgeometric(k, derivatives, rS, Face(FaceIndex));
+        Matrix k_element(18, 18);
+        for (std::size_t i = 0; i < 18; ++i) {
+            for (std::size_t j = 0; j < 18; ++j) {
+                k_element(i, j) = k(i, j);
+            }
+        }
+        return k_element;
+    }
+
+    /// Saint Venant-Kirchhoff energy of the assumed strain field for the current EAS parameter
+    double StrainEnergy()
+    {
+        const auto common = Common();
+        const double z = 0.5 / std::sqrt(3.0);
+        IntegrationPointsArrayType points;
+        points.push_back(IntegrationPoint<3>(1.0/3.0, 1.0/3.0, 0.5 - z, 0.25));
+        points.push_back(IntegrationPoint<3>(1.0/3.0, 1.0/3.0, 0.5 + z, 0.25));
+
+        GeneralVariables variables;
+        InitializeGeneralVariables(variables);
+        const double mu = 0.5 * Young / (1.0 + Poisson);
+        const double lambda = Young * Poisson / ((1.0 + Poisson) * (1.0 - 2.0 * Poisson));
+        double energy = 0.0;
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            CalculateKinematics(variables, common, points, i, GetValue(ALPHA_EAS), 2.0 * points[i].Z() - 1.0);
+            const Vector& r_c = variables.C;
+            const double e0 = 0.5 * (r_c[0] - 1.0), e1 = 0.5 * (r_c[1] - 1.0), e2 = 0.5 * (r_c[2] - 1.0);
+            const double trace = e0 + e1 + e2;
+            const double shear = 0.5 * (r_c[3] * r_c[3] + r_c[4] * r_c[4] + r_c[5] * r_c[5]); // 2 * sum(E_ij^2), i<j
+            energy += points[i].Weight() * variables.detJ * (0.5 * lambda * trace * trace + mu * (e0 * e0 + e1 * e1 + e2 * e2 + shear));
+        }
+        return energy;
+    }
+};
+
+using Position = std::function<array_1d<double, 3>(const array_1d<double, 3>&)>;
+
+array_1d<double, 3> MakePoint(const double X, const double Y, const double Z)
+{
+    array_1d<double, 3> point;
+    point[0] = X;
+    point[1] = Y;
+    point[2] = Z;
+    return point;
+}
+
+/// Rotation of a given angle around a unit axis
+Matrix RotationMatrix(const array_1d<double, 3>& rAxis, const double Angle)
+{
+    const array_1d<double, 3> n = rAxis / norm_2(rAxis);
+    Matrix w = ZeroMatrix(3, 3);
+    w(0, 1) = -n[2]; w(0, 2) =  n[1];
+    w(1, 0) =  n[2]; w(1, 2) = -n[0];
+    w(2, 0) = -n[1]; w(2, 1) =  n[0];
+    return IdentityMatrix(3) + std::sin(Angle) * w + (1.0 - std::cos(Angle)) * prod(w, w);
+}
+
+/// Distorted flat patch: a triangle surrounded by three neighbours. The first element has the complete patch of nodes
+class SprismPatch
+{
+public:
+    explicit SprismPatch(
+        const std::size_t CyclicShift = 0,
+        const double ReferenceAngle = 0.0
+        )
+        : mrModelPart(mModel.CreateModelPart("Patch", 2))
+    {
+        mrModelPart.AddNodalSolutionStepVariable(DISPLACEMENT);
+        auto p_properties = mrModelPart.CreateNewProperties(0);
+        p_properties->SetValue(YOUNG_MODULUS, Young);
+        p_properties->SetValue(POISSON_RATIO, Poisson);
+        p_properties->SetValue(DENSITY, 1.0);
+        p_properties->SetValue(CONSTITUTIVE_LAW, KratosComponents<ConstitutiveLaw>::Get("LinearElastic3DLaw").Clone());
+
+        const double plane[6][2] = {{0.0, 0.0}, {1.0, 0.1}, {0.2, 0.9}, {1.1, 1.0}, {-0.8, 0.7}, {0.5, -0.8}};
+        const Matrix rotation = RotationMatrix(MakePoint(0.0, 0.0, 1.0), ReferenceAngle);
+        for (std::size_t i = 0; i < 12; ++i) {
+            const array_1d<double, 3> x = prod(rotation, MakePoint(plane[i % 6][0], plane[i % 6][1], i < 6 ? 0.0 : Thickness));
+            mrModelPart.CreateNewNode(i + 1, x[0], x[1], x[2]);
+        }
+
+        const std::size_t triangles[4][3] = {{0, 1, 2}, {1, 3, 2}, {2, 4, 0}, {0, 5, 1}};
+        for (std::size_t e = 0; e < 4; ++e) {
+            Element::NodesArrayType nodes;
+            for (std::size_t i = 0; i < 6; ++i) {
+                const std::size_t id = triangles[e][(i % 3 + CyclicShift) % 3] + (i < 3 ? 1 : 7);
+                nodes.push_back(mrModelPart.pGetNode(id));
+            }
+            auto p_element = Kratos::make_intrusive<SprismShearProbe>(e + 1, Kratos::make_shared<Prism3D6<Node>>(nodes), p_properties);
+            mrModelPart.AddElement(p_element);
+        }
+
+        PrismNeighboursProcess(mrModelPart).Execute();
+        for (auto& r_element : mrModelPart.Elements()) {
+            r_element.Initialize(mrModelPart.GetProcessInfo());
+        }
+    }
+
+    SprismShearProbe& GetElement(const std::size_t Id = 1)
+    {
+        return dynamic_cast<SprismShearProbe&>(mrModelPart.GetElement(Id));
+    }
+
+    ModelPart& GetModelPart()
+    {
+        return mrModelPart;
+    }
+
+    void Deform(const Position& rPosition)
+    {
+        for (auto& r_node : mrModelPart.Nodes()) {
+            const array_1d<double, 3> x = rPosition(r_node.GetInitialPosition().Coordinates());
+            r_node.Coordinates() = x;
+            r_node.FastGetSolutionStepValue(DISPLACEMENT) = x - r_node.GetInitialPosition().Coordinates();
+        }
+    }
+
+    /// Rigid rotation of the current configuration
+    void Rotate(const Matrix& rRotation)
+    {
+        for (auto& r_node : mrModelPart.Nodes()) {
+            const array_1d<double, 3> x = prod(rRotation, r_node.Coordinates());
+            r_node.Coordinates() = x;
+            r_node.FastGetSolutionStepValue(DISPLACEMENT) = x - r_node.GetInitialPosition().Coordinates();
+        }
+    }
+
+    /// Nodes in the order of the elemental system
+    std::vector<Node*> SystemNodes(SprismShearProbe& rElement)
+    {
+        std::vector<Node*> nodes;
+        auto& r_geometry = rElement.GetGeometry();
+        for (auto& r_node : r_geometry) {
+            nodes.push_back(&r_node);
+        }
+        auto& r_neighbours = rElement.GetValue(NEIGHBOUR_NODES);
+        for (std::size_t i = 0; i < 6; ++i) {
+            if (r_neighbours[i].Id() != r_geometry[i].Id()) {
+                nodes.push_back(&r_neighbours[i]);
+            }
+        }
+        return nodes;
+    }
+
+    /// Internal forces with the EAS parameter solved for the current nodal positions
+    Vector InternalForces(SprismShearProbe& rElement)
+    {
+        Vector rhs;
+        for (std::size_t i = 0; i < 12; ++i) { // Each call does a Newton update of the EAS parameter
+            rElement.CalculateRightHandSide(rhs, mrModelPart.GetProcessInfo());
+        }
+        return -rhs;
+    }
+
+private:
+    Model mModel;
+    ModelPart& mrModelPart;
+};
+
+/// Finite rotation (0.3 rad) of a state with strains around 1e-2 and a non homogeneous part
+array_1d<double, 3> GeneralState(const array_1d<double, 3>& rX)
+{
+    Matrix f = IdentityMatrix(3);
+    f(0, 0) += 0.010; f(0, 1) += 0.004; f(0, 2) += 0.030;
+    f(1, 0) -= 0.003; f(1, 1) -= 0.008; f(1, 2) -= 0.020;
+    f(2, 0) += 0.012; f(2, 1) += 0.009; f(2, 2) += 0.006;
+    array_1d<double, 3> x = prod(f, rX);
+    x[0] += 1.0e-3 * std::sin(3.0 * rX[0] + 5.0 * rX[1] + 40.0 * rX[2]);
+    x[1] += 1.0e-3 * std::cos(4.0 * rX[0] - 2.0 * rX[1] + 30.0 * rX[2]);
+    x[2] += 1.0e-3 * std::sin(5.0 * rX[0] * rX[1] + 20.0 * rX[2]);
+    return prod(RotationMatrix(MakePoint(0.3, 1.0, 0.4), 0.3), x);
+}
+
+double RelativeError(const Matrix& rValue, const Matrix& rReference)
+{
+    return norm_frobenius(rValue - rReference) / norm_frobenius(rReference);
+}
+
+double RelativeError(const Vector& rValue, const Vector& rReference)
+{
+    return norm_2(rValue - rReference) / norm_2(rReference);
+}
+
+} // namespace
+
+// T1: r = dW/du, for the shear operators only and for the complete element
+KRATOS_TEST_CASE_IN_SUITE(SprismShear_EnergyConsistency, KratosStructuralMechanicsFastSuite)
+{
+    SprismPatch patch;
+    patch.Deform(GeneralState);
+    auto& r_element = patch.GetElement();
+    const auto nodes = patch.SystemNodes(r_element);
+    KRATOS_EXPECT_EQ(nodes.size(), 12);
+    const double h = 1.0e-6;
+
+    for (std::size_t face = 0; face < 2; ++face) {
+        const Matrix b = r_element.ShearB(face);
+        Matrix b_numerical(2, 18);
+        for (std::size_t i = 0; i < 18; ++i) {
+            double& r_x = nodes[i / 3]->Coordinates()[i % 3];
+            const double x0 = r_x;
+            r_x = x0 + h;
+            const Vector c_plus = r_element.ShearC(face);
+            r_x = x0 - h;
+            const Vector c_minus = r_element.ShearC(face);
+            r_x = x0;
+            column(b_numerical, i) = (c_plus - c_minus) / (2.0 * h);
+        }
+        KRATOS_EXPECT_LT(RelativeError(b, b_numerical), 1.0e-6);
+    }
+
+    const Vector forces = patch.InternalForces(r_element);
+    Vector forces_numerical(36);
+    for (std::size_t i = 0; i < 36; ++i) {
+        double& r_x = nodes[i / 3]->Coordinates()[i % 3];
+        const double x0 = r_x;
+        r_x = x0 + h;
+        patch.InternalForces(r_element);
+        const double w_plus = r_element.StrainEnergy();
+        r_x = x0 - h;
+        patch.InternalForces(r_element);
+        const double w_minus = r_element.StrainEnergy();
+        r_x = x0;
+        forces_numerical[i] = (w_plus - w_minus) / (2.0 * h);
+    }
+    KRATOS_EXPECT_LT(RelativeError(forces, forces_numerical), 1.0e-6);
+}
+
+// T2: K = dr/du, for the shear geometric stiffness only
+KRATOS_TEST_CASE_IN_SUITE(SprismShear_GeometricStiffness, KratosStructuralMechanicsFastSuite)
+{
+    SprismPatch patch;
+    patch.Deform(GeneralState);
+    auto& r_element = patch.GetElement();
+    const auto nodes = patch.SystemNodes(r_element);
+    const double h = 1.0e-5;
+    array_1d<double, 2> s;
+    s[0] = 1.3;
+    s[1] = -0.7;
+
+    for (std::size_t face = 0; face < 2; ++face) {
+        Matrix k_numerical(18, 18);
+        for (std::size_t i = 0; i < 18; ++i) {
+            double& r_x = nodes[i / 3]->Coordinates()[i % 3];
+            const double x0 = r_x;
+            r_x = x0 + h;
+            const Vector r_plus = prod(trans(r_element.ShearB(face)), s);
+            r_x = x0 - h;
+            const Vector r_minus = prod(trans(r_element.ShearB(face)), s);
+            r_x = x0;
+            column(k_numerical, i) = (r_plus - r_minus) / (2.0 * h);
+        }
+        KRATOS_EXPECT_LT(RelativeError(r_element.ShearKg(face, s), k_numerical), 1.0e-6);
+    }
+}
+
+// T2: K = dr/du, for the complete element with the EAS parameter condensed
+KRATOS_TEST_CASE_IN_SUITE(SprismShear_TangentConsistency, KratosStructuralMechanicsFastSuite)
+{
+    SprismPatch patch;
+    patch.Deform(GeneralState);
+    auto& r_element = patch.GetElement();
+    const auto nodes = patch.SystemNodes(r_element);
+    const double h = 1.0e-6;
+
+    patch.InternalForces(r_element);
+    Matrix k;
+    r_element.CalculateLeftHandSide(k, patch.GetModelPart().GetProcessInfo());
+
+    Matrix k_numerical(36, 36);
+    for (std::size_t i = 0; i < 36; ++i) {
+        double& r_x = nodes[i / 3]->Coordinates()[i % 3];
+        const double x0 = r_x;
+        r_x = x0 + h;
+        const Vector r_plus = patch.InternalForces(r_element);
+        r_x = x0 - h;
+        const Vector r_minus = patch.InternalForces(r_element);
+        r_x = x0;
+        column(k_numerical, i) = (r_plus - r_minus) / (2.0 * h);
+    }
+    KRATOS_EXPECT_LT(RelativeError(k, k_numerical), 1.0e-5);
+}
+
+// T3: a rigid rotation does not change the strains and rotates the forces
+KRATOS_TEST_CASE_IN_SUITE(SprismShear_RigidRotation, KratosStructuralMechanicsFastSuite)
+{
+    SprismPatch patch;
+    patch.Deform(GeneralState);
+    auto& r_element = patch.GetElement();
+    const Vector forces = patch.InternalForces(r_element);
+    const Vector c_lower = r_element.ShearC(0);
+    const Vector c_upper = r_element.ShearC(1);
+
+    const Matrix rotation = RotationMatrix(MakePoint(1.0, -0.5, 0.7), 1.1);
+    patch.Rotate(rotation);
+
+    KRATOS_EXPECT_LT(RelativeError(r_element.ShearC(0), c_lower), 1.0e-10);
+    KRATOS_EXPECT_LT(RelativeError(r_element.ShearC(1), c_upper), 1.0e-10);
+
+    Vector rotated_forces(36);
+    for (std::size_t i = 0; i < 12; ++i) {
+        const array_1d<double, 3> node_force = MakePoint(forces[3 * i], forces[3 * i + 1], forces[3 * i + 2]);
+        const array_1d<double, 3> rotated = prod(rotation, node_force);
+        for (std::size_t j = 0; j < 3; ++j) {
+            rotated_forces[3 * i + j] = rotated[j];
+        }
+    }
+    KRATOS_EXPECT_LT(RelativeError(patch.InternalForces(r_element), rotated_forces), 1.0e-10);
+}
+
+// T4: no transverse shear in bending (exact on a cylinder) and in twist (up to higher order terms in the curvature)
+KRATOS_TEST_CASE_IN_SUITE(SprismShear_BendingAndTwist, KratosStructuralMechanicsFastSuite)
+{
+    SprismPatch patch;
+
+    const double radius = 2.0;
+    patch.Deform([radius](const array_1d<double, 3>& rX) {
+        const double angle = rX[0] / radius;
+        return MakePoint((radius + rX[2]) * std::sin(angle), rX[1], (radius + rX[2]) * std::cos(angle));
+    });
+    for (std::size_t id = 1; id < 5; ++id) {
+        for (std::size_t face = 0; face < 2; ++face) {
+            KRATOS_EXPECT_LT(norm_2(patch.GetElement(id).ShearC(face)), 1.0e-12);
+        }
+    }
+
+    const double twist = 1.0e-4;
+    patch.Deform([twist](const array_1d<double, 3>& rX) {
+        array_1d<double, 3> director = MakePoint(-twist * rX[1], -twist * rX[0], 1.0);
+        director /= norm_2(director);
+        const array_1d<double, 3> x = MakePoint(rX[0], rX[1], twist * rX[0] * rX[1]) + rX[2] * director;
+        return x;
+    });
+    for (std::size_t id = 1; id < 5; ++id) {
+        for (std::size_t face = 0; face < 2; ++face) {
+            KRATOS_EXPECT_LT(norm_2(patch.GetElement(id).ShearC(face)), 1.0e-12);
+        }
+    }
+}
+
+// T5: a constant transverse shear state is exact on a distorted mesh with parallel faces
+KRATOS_TEST_CASE_IN_SUITE(SprismShear_ConstantShearPatch, KratosStructuralMechanicsFastSuite)
+{
+    SprismPatch patch;
+    Matrix f = IdentityMatrix(3);
+    f(0, 2) = 0.20;
+    f(1, 2) = -0.12;
+    f(2, 0) = 0.03;
+    patch.Deform([&f](const array_1d<double, 3>& rX) {
+        const array_1d<double, 3> x = prod(f, rX);
+        return x;
+    });
+    const Matrix c = prod(trans(f), f); // The local axes are the global ones, as the patch is in the XY plane
+    for (std::size_t id = 1; id < 5; ++id) {
+        for (std::size_t face = 0; face < 2; ++face) {
+            const Vector shear = patch.GetElement(id).ShearC(face);
+            KRATOS_EXPECT_NEAR(shear[0], c(0, 2), 1.0e-13);
+            KRATOS_EXPECT_NEAR(shear[1], c(1, 2), 1.0e-13);
+        }
+    }
+}
+
+// T6: same nodal forces after renumbering the nodes and after rotating the mesh in its plane
+KRATOS_TEST_CASE_IN_SUITE(SprismShear_NumberingAndMeshRotation, KratosStructuralMechanicsFastSuite)
+{
+    // Forces by node, back in the axes of the original mesh
+    const auto nodal_forces = [](const std::size_t CyclicShift, const double Angle) {
+        SprismPatch patch(CyclicShift, Angle);
+        const Matrix rotation = RotationMatrix(MakePoint(0.0, 0.0, 1.0), Angle);
+        patch.Deform([&rotation](const array_1d<double, 3>& rX) {
+            const array_1d<double, 3> x_original = prod(trans(rotation), rX);
+            const array_1d<double, 3> x = prod(rotation, GeneralState(x_original));
+            return x;
+        });
+        auto& r_element = patch.GetElement();
+        const auto nodes = patch.SystemNodes(r_element);
+        const Vector forces = patch.InternalForces(r_element);
+        Vector result = ZeroVector(36);
+        for (std::size_t i = 0; i < 12; ++i) {
+            const array_1d<double, 3> force = prod(trans(rotation), MakePoint(forces[3 * i], forces[3 * i + 1], forces[3 * i + 2]));
+            for (std::size_t j = 0; j < 3; ++j) {
+                result[3 * (nodes[i]->Id() - 1) + j] = force[j];
+            }
+        }
+        return result;
+    };
+
+    const Vector reference = nodal_forces(0, 0.0);
+    KRATOS_EXPECT_LT(RelativeError(nodal_forces(1, 0.0), reference), 1.0e-10);
+    KRATOS_EXPECT_LT(RelativeError(nodal_forces(2, 0.0), reference), 1.0e-10);
+    KRATOS_EXPECT_LT(RelativeError(nodal_forces(0, 0.6), reference), 1.0e-10);
+}
+
+} // namespace Kratos::Testing

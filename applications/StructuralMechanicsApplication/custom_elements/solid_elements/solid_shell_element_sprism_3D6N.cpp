@@ -3072,8 +3072,8 @@ void SolidShellElementSprism3D6N::CalculateAndAddShearKgeometric(
 
     const BoundedMatrix<double, 2, 2 >& JInvPlane = Part == GeometricLevel::UPPER ? rCartesianDerivatives.JInvPlaneUpper : rCartesianDerivatives.JInvPlaneLower;
 
-    const double Q1 = 1.0/3.0 * (rSShear[0] * JInvPlane(0, 0) + rSShear[1] * JInvPlane(0, 1));
-    const double Q2 = 1.0/3.0 * (rSShear[0] * JInvPlane(1, 0) + rSShear[1] * JInvPlane(1, 1));
+    const double Q1 = 1.0/3.0 * (rSShear[0] * JInvPlane(0, 0) + rSShear[1] * JInvPlane(1, 0));
+    const double Q2 = 1.0/3.0 * (rSShear[0] * JInvPlane(0, 1) + rSShear[1] * JInvPlane(1, 1));
 
 //    array_1d<double, 3 > q;
 //    q[0] = -Q1 + Q2;
@@ -3698,12 +3698,12 @@ void SolidShellElementSprism3D6N::CalculateAndAddKuug(
     // Upper face
     CalculateAndAddMembraneKgeometric(K, rCartesianDerivatives, rIntegratedStress.SMembraneUpper, GeometricLevel::UPPER);
 
-//    /* SHEAR CONTRIBUTION */
-//    /* Adding the geometric shear stiffness */
-//    // Lower face
-//    CalculateAndAddShearKgeometric(K, rCartesianDerivatives, rIntegratedStress.SShearLower, GeometricLevel::LOWER);
-//    // Upper face
-//    CalculateAndAddShearKgeometric(K, rCartesianDerivatives, rIntegratedStress.SShearUpper, GeometricLevel::UPPER);
+    /* SHEAR CONTRIBUTION */
+    /* Adding the geometric shear stiffness */
+    // Lower face
+    CalculateAndAddShearKgeometric(K, rCartesianDerivatives, rIntegratedStress.SShearLower, GeometricLevel::LOWER);
+    // Upper face
+    CalculateAndAddShearKgeometric(K, rCartesianDerivatives, rIntegratedStress.SShearUpper, GeometricLevel::UPPER);
 
     /* NORMAL TRANSVERSE */
     /* Adding the geometric normal stiffness */
