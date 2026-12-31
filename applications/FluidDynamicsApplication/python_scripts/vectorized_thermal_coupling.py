@@ -37,6 +37,7 @@ class VectorizedThermalCoupling:
         gravity = settings["gravity"].GetVector()
         self.beta_g = [settings["thermal_expansion_coefficient"].GetDouble() * gravity[d] for d in range(dim)]
         self.beta_g_norm = math.sqrt(sum(c**2 for c in self.beta_g))
+        self.turbulent_prandtl = settings["turbulent_prandtl_number"].GetDouble()
         self.max_buoyancy_number = settings["max_buoyancy_number"].GetDouble()
         self.length = settings["characteristic_length"].GetDouble()
         if self.length <= 0.0 and self.beta_g_norm > 0.0: # Size of the domain in the direction of gravity
@@ -79,6 +80,7 @@ class VectorizedThermalCoupling:
             "characteristic_length" : 0.0,
             "max_buoyancy_number" : 0.3,
             "thermal_subcycling" : false,
+            "turbulent_prandtl_number" : 0.85,
             "solid_regions" : []
         }""")
 
@@ -157,6 +159,9 @@ class VectorizedThermalCoupling:
         self.dt, self.tableau = dt, tableau
         if self.scheme == "per_stage":
             self.solver.BeginSubstep(self._GetConvectionVelocity(v_el), dt, *self.factors, tableau)
+
+    def SetTurbulentViscosity(self, nu_t):
+        self.solver.alpha_turbulent = nu_t / self.turbulent_prandtl
 
     def GetElementalTemperature(self, stage=False):
         """Mean temperature of the fluid elements, at the beginning of the substep or in the current stage."""

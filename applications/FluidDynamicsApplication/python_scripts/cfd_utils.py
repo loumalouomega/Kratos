@@ -1809,6 +1809,23 @@ class CFDUtils:
 
         return out
 
+    def ComputeSymmetricGraph(self, connectivity, n_nodes):
+        """
+        Build the CSR graph used by the FCT kernels.
+
+        Returns the (indptr, indices, rows, transposed) tuple described in ComputeFCTLowOrderRate and the CSR
+        position of each entry of the elemental matrices, as a flat array.
+        """
+        conn = connectivity.astype(xp.int64)
+        keys = (conn[:, :, None] * n_nodes + conn[:, None, :]).ravel()
+        unique_keys, csr_indices = xp.unique(keys, return_inverse=True)
+        rows, columns = unique_keys // n_nodes, unique_keys % n_nodes
+        indptr = xp.zeros(n_nodes + 1, dtype=xp.int64)
+        indptr[1:] = xp.cumsum(xp.bincount(rows, minlength=n_nodes))
+        # The pattern is symmetric, so sorting the (j,i) keys gives the permutation between (i,j) and (j,i)
+        transposed = xp.argsort(columns * n_nodes + rows)
+        return tuple(a.astype(xp.int32) for a in (indptr, columns, rows, transposed)), csr_indices.ravel()
+
     def ComputeFCTLowOrderRate(self, graph, K, T):
         """
         Return K·T and (K + D)·T, with the discrete upwinding D: d_ij = max(-k_ij, 0, -k_ji), d_ii = -sum_j d_ij.

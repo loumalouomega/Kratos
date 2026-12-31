@@ -10,7 +10,8 @@ import KratosMultiphysics.FluidDynamicsApplication.cfd_utils as cfd_utils
 import KratosMultiphysics.scipy_conversion_tools as scipy_conversion_tools
 import KratosMultiphysics.python_linear_solver_factory as linear_solver_factory
 from KratosMultiphysics.FluidDynamicsApplication.vectorized_thermal_coupling import VectorizedThermalCoupling
-from KratosMultiphysics.FluidDynamicsApplication.vectorized_material_laws import ElementalViscosity
+from KratosMultiphysics.FluidDynamicsApplication.vectorized_material_laws import ElementalViscosity, PorousDrag
+from KratosMultiphysics.FluidDynamicsApplication.vectorized_scalar_transport import VectorizedScalarTransport, ScalarModelPartInterface
 from KratosMultiphysics.FluidDynamicsApplication.vectorized_thermal_solver import ThermalModelPartInterface
 
 if cfd_utils.USE_CUPY:
@@ -43,6 +44,10 @@ class JacobiPreconditioner(LinearOperator):
 class VectorizedCFDStage(analysis_stage.AnalysisStage):
     thermal = None # Coupling with the temperature equation, created in Initialize if it is enabled
     viscosity = None # Elemental viscosity model, created in Initialize if any of its models is active
+    porous_drag = None # Brinkman-Forchheimer drag, created in Initialize if there are porous regions
+    scalars = None # Passive scalars, created in Initialize if there is any
+    dynamic_subscales = False # Track in time the subscale of the convective term
+    force_balanced_stabilization = False # See _ComputeForceBalancedPressureStabilization
 
     def __init__(self, model, project_parameters):
 
@@ -114,6 +119,9 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
         # Save the thermal problem settings
         self.thermal_settings = settings["thermal_settings"]
         self.viscosity_settings = settings["viscosity_settings"]
+        self.porous_regions = settings["porous_regions"]
+        self.scalar_settings = settings["scalar_settings"]
+        self.dynamic_subscales = settings["dynamic_subscales"].GetBool()
 
         # Save materials import settings
         self.material_import_settings = settings["material_import_settings"]
@@ -318,6 +326,8 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
         self.model_part.AddNodalSolutionStepVariable(KM.EXTERNAL_PRESSURE)
         if self.thermal_settings["enabled"].GetBool():
             ThermalModelPartInterface.AddVariables(self.model_part)
+        for variable in ScalarModelPartInterface.GetVariables(self.scalar_settings):
+            self.model_part.AddNodalSolutionStepVariable(variable)
 
         self.model_part.SetBufferSize(2)
 
@@ -330,6 +340,8 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
         KM.VariableUtils.AddDofsList(dofs_and_reactions_to_add, self.model_part)
         if self.thermal_settings["enabled"].GetBool():
             ThermalModelPartInterface.AddDofs(self.model_part)
+        for variable in ScalarModelPartInterface.GetVariables(self.scalar_settings):
+            KM.VariableUtils().AddDof(variable, self.model_part)
 
         KM.Logger.PrintInfo(self.__class__.__name__, "Fluid solver DOFs added correctly.")
 
@@ -686,11 +698,28 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
             self.thermal = VectorizedThermalCoupling(self.model, self.model_part, self.thermal_settings,
                 self.DN, self.elemental_volumes, self.connectivity, self.h)
 
-        viscosity = ElementalViscosity(self.viscosity_settings, self.DN, self.dyn_visc)
+        viscosity = ElementalViscosity(self.viscosity_settings, self.DN, xp.asarray(self.elemental_volumes, dtype=cfd_utils.PRECISION), self.rho, self.dyn_visc)
         if not viscosity.law.is_constant and self.thermal is None:
             raise ValueError("The 'temperature_law' of the viscosity requires the thermal problem.")
         if not viscosity.is_constant:
             self.viscosity = viscosity
+
+        self.volumes_xp = xp.asarray(self.elemental_volumes, dtype=cfd_utils.PRECISION)
+        if self.porous_regions.size() > 0:
+            self.porous_drag = PorousDrag(self, self.porous_regions)
+
+        if self.dynamic_subscales:
+            self.subscale = xp.zeros(self.DN.shape, dtype=cfd_utils.PRECISION)
+            self.subscale_new = xp.zeros(self.DN.shape, dtype=cfd_utils.PRECISION)
+
+        if self.scalar_settings["scalars"].size() > 0:
+            if self.solid_only_nodes is not None:
+                raise ValueError("The passive scalars cannot be used together with 'solid_regions'.")
+            self.scalars = VectorizedScalarTransport(self.scalar_settings, self.DN, self.volumes_xp, self.connectivity, self.h, self.nnodes)
+            self.scalars_interface = ScalarModelPartInterface(self.model_part, self.scalar_settings, self.scalars)
+
+        self.force_balanced_stabilization = (self.thermal is not None or self.viscosity is not None
+            or self.porous_drag is not None or self.dynamic_subscales or self.scalars is not None)
 
         #self.outfile = open("refres.res", "w") #please do not remove this, it is used for testing purposes
 
@@ -932,6 +961,9 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
 
         if self.thermal is not None:
             self.thermal.BeginSubstep(vel, dt, (A, b, c))
+        if self.scalars is not None:
+            self.scalars.BeginSubstep(vel, dt, *self.substep_time_factors, (A, b, c))
+        self.substep_dt = dt
 
         for i in range(n_stages):
             # Calculate current stage velocity
@@ -944,6 +976,8 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
                     xp.multiply(aux, self.k[j], out=stage_scratch)
                     self.v_stage += stage_scratch
                     self.pool.Release(stage_scratch)
+            if self.porous_drag is not None:
+                self.v_stage *= self.porous_drag.ComputeDampingFactor(self.porous_drag.sigma, c[i] * dt)[:, None]
             self.ApplyVelocitySlipConditions(self.v_stage)
             self.ApplyOutletBackflowCorrection(self.v_stage)
             self.ApplyVelocityDirichletConditions(vold, v_dirichlet, c[i], self.v_stage)
@@ -958,6 +992,9 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
             self.k[i] *= self.Minv_rho[:, None]
             if self.thermal is not None:
                 self.thermal.EvaluateStage(i, v_stage_el)
+            if self.scalars is not None:
+                self.scalars.ComputeStage(i)
+                self.scalars.EvaluateStage(i, v_stage_el)
 
         # RK final update
         vnew = self.vfrac_buf
@@ -968,6 +1005,8 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
             xp.multiply(aux, self.k[i], out=stage_scratch)
             vnew += stage_scratch
             self.pool.Release(stage_scratch)
+        if self.porous_drag is not None:
+            vnew *= self.porous_drag.ComputeDampingFactor(self.porous_drag.sigma, dt)[:, None]
         self.ApplyVelocitySlipConditions(vnew)
         self.ApplyOutletBackflowCorrection(vnew)
         self.ApplyVelocityDirichletConditions(vold, v_dirichlet, 1.0, vnew)
@@ -982,6 +1021,11 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
         time_scheme = self.time_scheme if not self.is_startup else self.startup_time_scheme
         p_factor = self.GetPressureFactor(time_scheme)
 
+        # Coefficient of the pressure increment in the correction of the velocity
+        p_coef = p_factor * dt / self.rho
+        if self.porous_drag is not None:
+            p_coef = p_coef * self.porous_drag.ComputeDampingFactor(self.porous_drag.sigma_el, dt)
+
         # Gather data from the database
         pel = self.ElemData(p, self.connectivity , self.p_el)
         vel_frac = self.ElemData(vfrac, self.connectivity, self.v_el)
@@ -994,9 +1038,9 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
         # Calculate the Laplacian elemental contributions (including stabilization Laplacian) of the pressure LHS
         L_el = self.cfd_utils.ComputeLaplacianMatrix(self.DN, out=self.pool.Get(0,(nelem,self.n_in_el, self.n_in_el))) # elemental laplacian contributions as L_IJ := (∇N_I,∇N_J)
         if self.deactivate_pressure_stabilization:
-            coef = (p_factor * dt / self.rho) * self.elemental_volumes
+            coef = p_coef * self.elemental_volumes
         else:
-            coef = (p_factor * dt / self.rho + self.tau_1) * self.elemental_volumes
+            coef = (p_coef + self.tau_1) * self.elemental_volumes
         L_el *= coef[:, None, None] # scale LHS elemental contributions
 
         # Account for compressibility in the pressure LHS: (1/kappa*dt) * M, where M is the mass matrix and kappa is the bulk modulus
@@ -1023,7 +1067,7 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
         # Note that gamma = 1 turns true, switching on 2nd order projection and thus adds this term
         if bool(gamma): 
             aux_scalar = self.cfd_utils.ApplyLaplacian(self.DN, pel, out=self.pool.Get(0,(nelem,self.n_in_el)))
-            aux_scalar *= (p_factor * dt / self.rho)
+            aux_scalar *= p_coef if self.porous_drag is None else p_coef[:, None]
             rhs_el += aux_scalar
             self.pool.Release(aux_scalar)
 
@@ -1039,7 +1083,7 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
                 raise ValueError(f"Weak compressibility value '{self.compressibility}' is not valid.")
 
         # -tau*(∇q,Pi_pressure)
-        if self.thermal is not None and not self.deactivate_pressure_stabilization:
+        if self.force_balanced_stabilization and not self.deactivate_pressure_stabilization:
             rhs_el += self._ComputeForceBalancedPressureStabilization(pel)
         elif not self.deactivate_pressure_stabilization:
             aux_scalar = self.cfd_utils.ComputePressureStabilizationProjectionTerm(self.N, self.DN, pres_proj_el,out=self.pool.Get(0,(nelem,self.n_in_el)))
@@ -1089,12 +1133,16 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
         """
         Explicit part tau·(∇q, rho·f + Pi(∇p - rho·f)) of the pressure stabilization tau·(∇q, P_perp(∇p - rho·f)).
 
-        Used with the thermal problem only. The buoyancy balances most of the pressure gradient but it is not
-        constant, so without f in the residual the stabilization adds a spurious divergence where T varies.
+        Only used with the thermal problem and the optional momentum models. The buoyancy balances most of the pressure
+        gradient but it is not constant, so without f in the residual the stabilization adds a spurious divergence
+        where T varies.
         """
-        # Elementwise constant ∇p - rho·f at the beginning of the substep
-        rho_f = self.cfd_utils.ComputeElementalMean(self.thermal.ComputeBodyForce(self.thermal.solver.T, 0.0))
+        # Elementwise constant ∇p - rho·f. The buoyancy is evaluated at the beginning of the substep
+        b_el = self.b_el if self.thermal is None else self.thermal.ComputeBodyForce(self.thermal.solver.T, 0.0)
+        rho_f = self.cfd_utils.ComputeElementalMean(b_el)
         rho_f *= self.rho
+        if self.porous_drag is not None: # The drag also balances the pressure gradient
+            rho_f -= self.porous_drag.sigma_el[:, None] * self.porous_drag.v_mean
         residual = self.cfd_utils.ComputeElementalGradient(self.DN, p_elemental)
         residual -= rho_f
 
@@ -1153,6 +1201,8 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
         # broadcasts over dim with the same values the old tiled array stored dim times.
         coef = p_factor * dt / self.rho
         xp.multiply(coef, self.Minv, out=self.corr_scale_n)                     # (nnodes,)
+        if self.porous_drag is not None:
+            self.corr_scale_n *= self.porous_drag.ComputeDampingFactor(self.porous_drag.sigma, dt)
         xp.multiply(self.corr_scale_n[:, None], grad_dp_nodal, out=self.corr_scratch)  # (nnodes, dim)
         xp.add(vfrac, self.corr_scratch, out=v)
         self.pool.Release(grad_dp_nodal)
@@ -1212,6 +1262,8 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
 
         if self.thermal is not None:
             self.thermal.CollectStepData(b_old, b_new)
+        if self.scalars is not None:
+            self.scalars_interface.CollectStepData()
 
         # Perform substepping
         current_time = self.time - self.dt
@@ -1265,7 +1317,7 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
                 rho_conv = self.ComputeElementalConvectiveOperatorSpectralRadius(vold, out=self.pool.Get(2, (nelem,))) #self.tmp_n_elem)
 
                 if self.viscosity is not None:
-                    self.mu_el = self.viscosity.Compute(self.v_el, None if self.thermal is None else self.thermal.GetElementalTemperature()) # v_el is up to date, see rho_conv
+                    self._UpdateViscosity(self.v_el) # v_el is up to date, see rho_conv
                     self.dt_fourier = float(self.max_fourier * self.rho / xp.max(self.mu_el / self.h**2))
 
                 # Get maximum allowed time step with previous substep velocity
@@ -1291,6 +1343,10 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
                 # Compute stabilization constants
                 self.tau_1, self.tau_2 = self.ComputeTau(self.h, rho_conv, self.dyn_visc if self.viscosity is None else self.mu_el, self.rho, substep_dt)
 
+                if self.porous_drag is not None: # tau = 1/(2·rho·|u|/h + 4·mu/h^2 + sigma)
+                    self.porous_drag.Update(self.v_el, self.dyn_visc if self.viscosity is None else self.mu_el)
+                    self.tau_1 /= 1.0 + self.tau_1 * self.porous_drag.sigma_el
+
                 # rho_conv lives in pool buffer 2 and is fully consumed by _ComputeDeltaTime and
                 # ComputeTau above. Release it here (after its last read) and NOT earlier: the pool
                 # returns aliased memory on Get, so releasing before ComputeTau would let SolveStep1
@@ -1299,6 +1355,7 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
 
                 if self.thermal is not None:
                     self.thermal.SetSubstep(1.0 - (self.time - backup_current_time) / self.dt, substep_dt_factor)
+                self.substep_time_factors = (1.0 - (self.time - backup_current_time) / self.dt, substep_dt_factor)
 
                 # Perform fractional step
                 vfrac = self.SolveStep1(vold, v_dirichlet, pold, b, substep_dt, gamma=gamma)
@@ -1377,6 +1434,16 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
                     KM.Logger.PrintWarning(self.__class__.__name__,f"Temperature is not finite or out of bounds.")
                     repeat = True
 
+            if self.scalars is not None and not repeat:
+                if not self.scalars.FinalizeSubstep():
+                    KM.Logger.PrintWarning(self.__class__.__name__,f"The passive scalars are not finite.")
+                    repeat = True
+
+            if self.dynamic_subscales and not repeat: # Subscale at the end of the substep, with the projection used in it
+                v_el = self.ElemData(vnew, self.connectivity, out=self.v_el)
+                grad_v = self.cfd_utils.ComputeElementalGradient(self.DN, v_el)
+                self._ComputeSubscale(self.cfd_utils.ComputeElementalConvectiveOperator(v_el, grad_v), self.ElemData(self.pi_conv, self.connectivity, out=self.conv_proj_el))
+
             # Perform the current substep solution update
             if repeat: # Solution is not valid, reset current status and skip update
                 KM.Logger.PrintInfo(self.__class__.__name__,f"Current CFL: {self.cfl:.3e}. Repeating substep with reduced CFL: {self.cfl * self.cfl_number_decrease_factor:.3e}.")
@@ -1390,6 +1457,10 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
                 vold[:] = vnew
                 if self.thermal is not None:
                     self.thermal.Commit()
+                if self.scalars is not None:
+                    self.scalars.Commit()
+                if self.dynamic_subscales:
+                    self.subscale, self.subscale_new = self.subscale_new, self.subscale
                 self.is_startup_old = self.is_startup
                 self.cfl = min(self.cfl*self.cfl_number_increase_factor, self.max_cfl) # Increase CFL for next step if we are well below the limit
 
@@ -1401,6 +1472,22 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
         self.p_adaptor.StoreData()
         if self.thermal is not None:
             self.thermal.StoreStepData(self.ElemData(vold, self.connectivity, out=self.v_el), self.dt)
+        if self.scalars is not None:
+            self.scalars_interface.StoreStepData()
+
+    def _ComputeSubscale(self, a_grad_elemental, proj_elemental):
+        """u'^{n+1} = (rho/dt + 1/tau)^{-1}·(rho·u'^n/dt - rho·(a·∇u - Pi_conv)), stored at the nodes of each element."""
+        inertia = self.rho / self.substep_dt
+        self.subscale_new[:] = inertia * self.subscale - self.rho * (a_grad_elemental - proj_elemental)
+        self.subscale_new /= (inertia + 1.0 / self.tau_1)[:, None, None]
+
+    def _UpdateViscosity(self, v_elemental, stage=False):
+        """Compute the elemental viscosity at the beginning of the substep or in the current stage."""
+        self.mu_el = self.viscosity.Compute(v_elemental, None if self.thermal is None else self.thermal.GetElementalTemperature(stage))
+        if self.thermal is not None and self.viscosity.nu_t is not None:
+            self.thermal.SetTurbulentViscosity(self.viscosity.nu_t)
+        if self.scalars is not None:
+            self.scalars.nu_t = self.viscosity.nu_t
 
     def ComputeVelocityResidual(self, v_elemental, p_elemental, b_elemental, proj_elemental, proj_div_el, DN, gamma=1.0, out=None):
         if out is None:
@@ -1430,10 +1517,16 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
         res -= convective #assemble convective contribution
         self.pool.Release(convective)
 
-        # -(rho·a·∇w,tau_1·rho·a·∇u) + (rho·a·∇w,tau_1·rho·Pi_conv)
-        convective_stab = self.cfd_utils.ComputeMomentumStabilization(DN, v_elemental, a_grad_elemental, proj_elemental, out=self.pool.Get(1,v_elemental.shape)) #a_grad_elemental is actually still tmp_elem here
-        convective_stab *= self.rho * self.rho
-        convective_stab *= self.tau_1[:, None, None]
+        if self.dynamic_subscales:
+            # +(rho·a·∇w,u'), with u' the subscale tracked in time
+            self._ComputeSubscale(a_grad_elemental, proj_elemental)
+            convective_stab = self.cfd_utils.ComputeMomentumStabilization(DN, v_elemental, self.subscale_new, xp.zeros_like(proj_elemental), out=self.pool.Get(1,v_elemental.shape))
+            convective_stab *= -self.rho
+        else:
+            # -(rho·a·∇w,tau_1·rho·a·∇u) + (rho·a·∇w,tau_1·rho·Pi_conv)
+            convective_stab = self.cfd_utils.ComputeMomentumStabilization(DN, v_elemental, a_grad_elemental, proj_elemental, out=self.pool.Get(1,v_elemental.shape)) #a_grad_elemental is actually still tmp_elem here
+            convective_stab *= self.rho * self.rho
+            convective_stab *= self.tau_1[:, None, None]
         res -= convective_stab #assemble convective stabilization contribution
         self.pool.Release(convective_stab)
         self.pool.Release(a_grad_elemental)
@@ -1446,7 +1539,7 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
             res -= visc_lap
             self.pool.ReleaseByIndex(1)
         else: # -(∇w,mu(∇u+∇u^T)), required if the viscosity is not uniform
-            self.mu_el = self.viscosity.Compute(v_elemental, None if self.thermal is None else self.thermal.GetElementalTemperature(stage=True))
+            self._UpdateViscosity(v_elemental, stage=True)
             grad_v = self.cfd_utils.ComputeElementalGradient(DN, v_elemental)
             res -= self.cfd_utils.ComputeViscousStress(DN, grad_v, self.mu_el)
 
@@ -1549,9 +1642,12 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
             "startup_time_scheme" : "FE",
             "startup_first_order_splitting" : true,
             "weak_compressibility" : true,
-            "weak_compressibility_matrix" : "lumped"
+            "weak_compressibility_matrix" : "lumped",
+            "dynamic_subscales" : false,
+            "porous_regions" : []
         }""")
         default_settings.AddValue("viscosity_settings", ElementalViscosity.GetDefaultSettings())
+        default_settings.AddValue("scalar_settings", VectorizedScalarTransport.GetDefaultSettings())
         default_settings.AddValue("thermal_settings", VectorizedThermalCoupling.GetDefaultSettings())
         return default_settings
 
@@ -1606,10 +1702,13 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
         if self.is_startup:
             dt_cfl *= 0.5 #much larger safety factor during the startup phase
 
-        # With the thermal problem any limit can be the critical one, so a rejection (i.e., a lower CFL) reduces all of them
-        if self.thermal is not None:
+        # With the thermal problem or the scalars any limit can be the critical one, so a rejection (i.e., a lower CFL) reduces all of them
+        if self.thermal is not None or self.scalars is not None:
             user_dt = (1.0 + 1.0e-10) * self.dt # The tolerance avoids that the round-off of the time splits the step in two
-            max_dt = min(self.dt_fourier, user_dt, self.thermal.ComputeMaximumDeltaTime(self.v_el)) # v_el is up to date, see rho_conv
+            max_dt = min(self.dt_fourier, user_dt)
+            for problem in (self.thermal, self.scalars):
+                if problem is not None:
+                    max_dt = min(max_dt, problem.ComputeMaximumDeltaTime(self.v_el)) # v_el is up to date, see rho_conv
             return max_idx + 1, float(min(dt_cfl, self.cfl / self.max_cfl * max_dt))
 
         # Return the id of the element with maximum CFL and the most restrictive time step from all conditions

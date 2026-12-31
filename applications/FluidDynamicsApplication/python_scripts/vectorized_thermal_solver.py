@@ -65,7 +65,7 @@ class VectorizedThermalSolver:
         self.n_fluid_elem = self.n_elem if n_fluid_elem is None else n_fluid_elem
         self.k_law = TemperatureLaw(settings["conductivity_law"], float(k[0]))
         self.rho_cp_law = TemperatureLaw(settings["specific_heat_law"], float(rho[0] * cp[0]))
-        self.k_turbulent = None # Added to the conductivity of the fluid elements
+        self.alpha_turbulent = None # Turbulent diffusivity of the fluid elements
 
         # Lumped volume (projection) and lumped heat capacity (time derivative)
         ones = xp.ones(self.n_in_el, dtype=precision) / self.n_in_el
@@ -151,18 +151,18 @@ class VectorizedThermalSolver:
 
     def UpdateProperties(self, T):
         """Evaluate the laws of the fluid elements at their mean temperature."""
-        if self.k_law.is_constant and self.rho_cp_law.is_constant and self.k_turbulent is None:
+        if self.k_law.is_constant and self.rho_cp_law.is_constant and self.alpha_turbulent is None:
             return
         n = self.n_fluid_elem
         T_mean = xp.mean(xp.take(T, self.connectivity[:n], axis=0), axis=1)
-        self.k[:n] = self.k_law.Compute(T_mean)
-        if self.k_turbulent is not None:
-            self.k[:n] += self.k_turbulent
         if not self.rho_cp_law.is_constant:
             self.rho_cp[:n] = self.rho_cp_law.Compute(T_mean)
             self._AssembleLumpedCapacity()
             if self.fct:
                 self._AssembleFCTCapacity()
+        self.k[:n] = self.k_law.Compute(T_mean)
+        if self.alpha_turbulent is not None:
+            self.k[:n] += self.rho_cp[:n] * self.alpha_turbulent
 
     # ------------------------------------------------------------------
     # Problem data
@@ -404,19 +404,8 @@ class VectorizedThermalSolver:
     # ------------------------------------------------------------------
     def _InitializeFCT(self):
         """Build the CSR graph (with the position of the transposed entries) and the consistent capacity matrix."""
-        conn = self.connectivity.astype(xp.int64)
-        n_in_el = self.n_in_el
-        keys = (conn[:, :, None] * self.n_nodes + conn[:, None, :]).ravel()
-        unique_keys, self.fct_csr_indices = xp.unique(keys, return_inverse=True)
-        self.fct_csr_indices = self.fct_csr_indices.ravel()
-        rows, columns = unique_keys // self.n_nodes, unique_keys % self.n_nodes
-        indptr = xp.zeros(self.n_nodes + 1, dtype=xp.int64)
-        indptr[1:] = xp.cumsum(xp.bincount(rows, minlength=self.n_nodes))
-        # The pattern is symmetric, so sorting the (j,i) keys gives the permutation between (i,j) and (j,i)
-        transposed = xp.argsort(columns * self.n_nodes + rows)
-        self.fct_graph = tuple(a.astype(xp.int32) for a in (indptr, columns, rows, transposed))
-
-        self.fct_capacity = xp.empty(unique_keys.shape[0], dtype=cfd_utils.PRECISION)
+        self.fct_graph, self.fct_csr_indices = self.cfd_utils.ComputeSymmetricGraph(self.connectivity, self.n_nodes)
+        self.fct_capacity = xp.empty(self.fct_graph[1].shape[0], dtype=cfd_utils.PRECISION)
         self._AssembleFCTCapacity()
 
     def _AssembleFCTCapacity(self):

@@ -187,8 +187,10 @@ def Slopes(errors, sizes):
 class MeshCFDStage(VectorizedCFDStage):
     """VectorizedCFDStage on a SimplicialMesh. The boundary conditions are set by the caller after Initialize()."""
 
-    def __init__(self, mesh, solver_settings, rho=1.0, mu=1.0, cp=1.0, k=1.0, time_step=0.1):
+    def __init__(self, mesh, solver_settings, rho=1.0, mu=1.0, cp=1.0, k=1.0, time_step=0.1, regions=None):
+        """regions is a dictionary with the elements of each sub model part of 'Fluid'."""
         self.mesh = mesh
+        self.regions = regions or {}
         self.material = {"DENSITY": rho, "DYNAMIC_VISCOSITY": mu, "SPECIFIC_HEAT": cp, "CONDUCTIVITY": k}
         settings = {
             "model_part_name": "Fluid",
@@ -212,6 +214,8 @@ class MeshCFDStage(VectorizedCFDStage):
         name = "Triangle2D3" if self.dim == 2 else "Tetrahedra3D4"
         for i, nodes in enumerate(self.mesh.conn + 1):
             self.model_part.CreateNewGeometry(name, i + 1, nodes.tolist())
+        for region_name, elements in self.regions.items():
+            self.model_part.CreateSubModelPart(region_name).AddGeometries([int(e) + 1 for e in elements])
         self.model_part.CreateNewProperties(1)
         with tempfile.TemporaryDirectory() as folder:
             filename = os.path.join(folder, "materials.json")
