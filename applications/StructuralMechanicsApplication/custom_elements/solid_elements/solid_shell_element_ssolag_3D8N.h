@@ -1,0 +1,347 @@
+// KRATOS  ___|  |                   |                   |
+//       \___ \  __|  __| |   |  __| __| |   |  __| _` | |
+//             | |   |    |   | (    |   |   | |   (   | |
+//       _____/ \__|_|   \__,_|\___|\__|\__,_|_|  \__,_|_| MECHANICS
+//
+//  License:         BSD License
+//                   license: StructuralMechanicsApplication/license.txt
+//
+//  Main authors:    Vicente Mataix Ferrandiz
+//
+
+#pragma once
+
+// System includes
+#include <array>
+
+// External includes
+
+// Project includes
+#include "base_solid_element.h"
+
+namespace Kratos
+{
+///@name Kratos Classes
+///@{
+
+/**
+ * @class SolidShellElementSsolag3D8N
+ * @ingroup StructuralMechanicsApplication
+ * @brief Total Lagrangian hexahedral solid-shell element with one integration point in the plane of the shell
+ * @details Follows F.G. Flores, "A simple reduced integration hexahedral solid-shell element for large strains",
+ * CMAME 303 (2016) 260-287, https://doi.org/10.1016/j.cma.2016.01.013. The paper calls this element "SS". It is NOT the element that the paper calls "Solag".
+ *
+ * Conventions:
+ * - Nodes 1-4 define the lower face (zeta = -1) and nodes 5-8 the upper one (zeta = +1). Zeta is the thickness direction. There is no cure for the trapezoidal locking.
+ * - The right Cauchy-Green tensor C is modified directly, by components in the local axes (t1, t2, t3) of the element centre. t3 is normal to the middle surface and t1 follows the xi direction.
+ * - Voigt order: 11, 22, 33, 12, 23, 13, with engineering shear strains.
+ * - The deformation gradient given to the constitutive law refers to the global axes in the current configuration and to the local axes in the reference one.
+ *   Therefore the Green-Lagrange strains, the PK2 stresses and the constitutive matrix are in local axes, while the Cauchy stresses are in global axes.
+ * - The in-plane Jacobian is J_ij = t_i * dX/dxi_j, so the covariant components are transformed to the local axes with its inverse transposed.
+ *
+ * INTEGRATION_ORDER (in the properties) chooses the number of points across the thickness, as in the SPRISM element: 0, 1, 2, 3, 4 give 2, 3, 5, 7, 11 points. The default is 2 points.
+ * @author Vicente Mataix Ferrandiz
+ */
+class KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) SolidShellElementSsolag3D8N
+    : public BaseSolidElement
+{
+public:
+    ///@name Type Definitions
+    ///@{
+
+    /// The base element type
+    using BaseType = BaseSolidElement;
+
+    /// Counted pointer of SolidShellElementSsolag3D8N
+    KRATOS_CLASS_INTRUSIVE_POINTER_DEFINITION(SolidShellElementSsolag3D8N);
+
+    ///@}
+    ///@name Life Cycle
+    ///@{
+
+    /// Constructors
+    SolidShellElementSsolag3D8N(IndexType NewId, GeometryType::Pointer pGeometry);
+    SolidShellElementSsolag3D8N(IndexType NewId, GeometryType::Pointer pGeometry, PropertiesType::Pointer pProperties);
+
+    /// Copy constructor
+    SolidShellElementSsolag3D8N(SolidShellElementSsolag3D8N const& rOther) = default;
+
+    /// Destructor
+    ~SolidShellElementSsolag3D8N() override = default;
+
+    ///@}
+    ///@name Operations
+    ///@{
+
+    /**
+     * @brief Creates a new element
+     * @param NewId The Id of the new created element
+     * @param pGeom The pointer to the geometry of the element
+     * @param pProperties The pointer to property
+     * @return The pointer to the created element
+     */
+    Element::Pointer Create(
+        IndexType NewId,
+        GeometryType::Pointer pGeom,
+        PropertiesType::Pointer pProperties
+        ) const override;
+
+    /**
+     * @brief Creates a new element
+     * @param NewId The Id of the new created element
+     * @param rThisNodes The array containing nodes
+     * @param pProperties The pointer to property
+     * @return The pointer to the created element
+     */
+    Element::Pointer Create(
+        IndexType NewId,
+        NodesArrayType const& rThisNodes,
+        PropertiesType::Pointer pProperties
+        ) const override;
+
+    /**
+     * @brief Creates a new element and copies the data of this one
+     * @param NewId The Id of the new created element
+     * @param rThisNodes The array containing nodes
+     * @return The pointer to the created element
+     */
+    Element::Pointer Clone(
+        IndexType NewId,
+        NodesArrayType const& rThisNodes
+        ) const override;
+
+    /**
+     * @brief Chooses the integration rule and initializes the constitutive laws
+     * @param rCurrentProcessInfo The current process info instance
+     */
+    void Initialize(const ProcessInfo& rCurrentProcessInfo) override;
+
+    /**
+     * @brief The points across the thickness are not provided by the geometry
+     */
+    bool UseGeometryIntegrationMethod() const override
+    {
+        return false;
+    }
+
+    /**
+     * @brief The integration points used by the element
+     */
+    const GeometryType::IntegrationPointsArrayType IntegrationPoints() const override;
+
+    /**
+     * @brief The integration points of a rule: one point in the plane, Gauss-Legendre across the thickness
+     * @param ThisMethod The integration method, which only gives the position in the list of rules
+     */
+    const GeometryType::IntegrationPointsArrayType IntegrationPoints(IntegrationMethod ThisMethod) const override;
+
+    /**
+     * @brief The shape functions on the integration points of a rule
+     * @param ThisMethod The integration method, which only gives the position in the list of rules
+     */
+    const Matrix& ShapeFunctionsValues(IntegrationMethod ThisMethod) const override;
+
+    /**
+     * @brief Calculates the mass matrix. The consistent one is fully integrated, as the rule of the element would give a singular matrix
+     * @param rMassMatrix The elemental mass matrix
+     * @param rCurrentProcessInfo The current process info instance
+     */
+    void CalculateMassMatrix(
+        MatrixType& rMassMatrix,
+        const ProcessInfo& rCurrentProcessInfo
+        ) override;
+
+    /**
+     * @brief Calculates the lumped mass vector
+     * @param rLumpedMassVector The elemental lumped mass vector
+     * @param rCurrentProcessInfo The current process info instance
+     */
+    void CalculateLumpedMassVector(
+        VectorType& rLumpedMassVector,
+        const ProcessInfo& rCurrentProcessInfo
+        ) const override;
+
+    // The other variables are calculated by the base class
+    using BaseType::CalculateOnIntegrationPoints;
+
+    /**
+     * @brief Calculates a vector on the integration points
+     * @details The Cauchy stresses are obtained here from the PK2 ones, as the small strain laws return the PK2 stresses (in local axes) for any stress measure
+     * @param rVariable The variable to be calculated
+     * @param rOutput The values, one for each point across the thickness
+     * @param rCurrentProcessInfo The current process info instance
+     */
+    void CalculateOnIntegrationPoints(
+        const Variable<Vector>& rVariable,
+        std::vector<Vector>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo
+        ) override;
+
+    /**
+     * @brief Checks the input of the element
+     * @param rCurrentProcessInfo The current process info instance
+     */
+    int Check(const ProcessInfo& rCurrentProcessInfo) const override;
+
+    ///@}
+    ///@name Input and output
+    ///@{
+
+    /// Turn back information as a string.
+    std::string Info() const override
+    {
+        std::stringstream buffer;
+        buffer << "SSOLAG solid-shell Element #" << Id();
+        return buffer.str();
+    }
+
+    /// Print information about this object.
+    void PrintInfo(std::ostream& rOStream) const override
+    {
+        rOStream << Info();
+    }
+
+    ///@}
+
+protected:
+    ///@name Protected Type Definitions
+    ///@{
+
+    /// Values at the middle of a side of a face. The tangent direction is eta on the sides A and C, and xi on the sides B and D
+    struct SidePoint
+    {
+        double Weight = 0.0;                                            /// In-plane Jacobian over its sum on the face
+        BoundedMatrix<double, 4, 2> InPlaneDerivatives;                 /// Derivatives along t1 and t2 (nodes of the face)
+        array_1d<double, 8> TangentDerivatives;                         /// Derivatives along the side
+        array_1d<double, 8> NormalDerivatives;                          /// Derivatives along t3
+    };
+
+    /// Modified components of C on a face, and their derivatives with respect to the displacements
+    struct FaceStrains
+    {
+        std::array<SidePoint, 4> SidePoints;                            /// A (-1, 0), B (0, -1), C (1, 0), D (0, 1)
+        BoundedMatrix<double, 2, 2> CovariantToLocal;                   /// Inverse transposed of the in-plane Jacobian at the face centre
+        array_1d<double, 3> CMembrane;                                  /// C11, C22, C12
+        array_1d<double, 2> CShear;                                     /// C13, C23
+        BoundedMatrix<double, 3, 24> BMembrane;                         /// d(C11/2), d(C22/2), dC12
+        BoundedMatrix<double, 2, 24> BShear;                            /// dC13, dC23
+    };
+
+    /// The assumed strains of the element
+    struct AssumedStrains
+    {
+        BoundedMatrix<double, 3, 3> LocalAxes;                          /// Local axes at the element centre, by columns
+        std::array<FaceStrains, 2> Faces;                               /// Lower and upper faces
+        array_1d<double, 8> NormalDerivatives;                          /// Derivatives along t3 at the element centre
+        double CNormal = 0.0;                                           /// C33
+        BoundedMatrix<double, 1, 24> BNormal;                           /// d(C33/2)
+    };
+
+    ///@}
+    ///@name Protected Operations
+    ///@{
+
+    /// Default constructor, needed for serialization
+    SolidShellElementSsolag3D8N() : BaseSolidElement()
+    {
+    }
+
+    /**
+     * @brief Calculates both the RHS and the LHS
+     * @param rLeftHandSideMatrix The LHS
+     * @param rRightHandSideVector The RHS
+     * @param rCurrentProcessInfo The current process info instance
+     * @param CalculateStiffnessMatrixFlag The flag to set if compute the LHS
+     * @param CalculateResidualVectorFlag The flag to set if compute the RHS
+     */
+    void CalculateAll(
+        MatrixType& rLeftHandSideMatrix,
+        VectorType& rRightHandSideVector,
+        const ProcessInfo& rCurrentProcessInfo,
+        const bool CalculateStiffnessMatrixFlag,
+        const bool CalculateResidualVectorFlag
+        ) override;
+
+    /**
+     * @brief Updates the kinematic variables of an integration point
+     * @param rThisKinematicVariables The kinematic variables to be calculated
+     * @param PointNumber The integration point considered
+     * @param rIntegrationMethod The integration method considered
+     */
+    void CalculateKinematicVariables(
+        KinematicVariables& rThisKinematicVariables,
+        const IndexType PointNumber,
+        const GeometryType::IntegrationMethod& rIntegrationMethod
+        ) override;
+
+    /**
+     * @brief Calculates the assumed strains, which are common to all the integration points
+     * @param rAssumedStrains The assumed strains to be calculated
+     */
+    void CalculateAssumedStrains(AssumedStrains& rAssumedStrains) const;
+
+    /**
+     * @brief Interpolates the assumed strains in an integration point
+     * @param rThisKinematicVariables The kinematic variables to be calculated
+     * @param rAssumedStrains The assumed strains
+     * @param PointNumber The integration point considered
+     */
+    void CalculateKinematicVariables(
+        KinematicVariables& rThisKinematicVariables,
+        const AssumedStrains& rAssumedStrains,
+        const IndexType PointNumber
+        ) const;
+
+    ///@}
+
+private:
+    ///@name Private Operations
+    ///@{
+
+    /**
+     * @brief Calculates the local derivatives of the shape functions and the Jacobian, both in the reference configuration
+     * @param Xi The first local coordinate
+     * @param Eta The second local coordinate
+     * @param Zeta The local coordinate across the thickness
+     * @param rDN_De The derivatives of the shape functions
+     * @param rJ0 The Jacobian
+     */
+    void CalculateReferenceJacobian(
+        const double Xi,
+        const double Eta,
+        const double Zeta,
+        Matrix& rDN_De,
+        BoundedMatrix<double, 3, 3>& rJ0
+        ) const;
+
+    /**
+     * @brief Calculates the modified components of C related to a face
+     * @param rFace The strains of the face to be calculated
+     * @param FaceIndex 0 for the lower face, 1 for the upper one
+     * @param rLocalAxes The local axes at the element centre
+     * @param rCurrentPosition The current position of the nodes
+     */
+    void CalculateFaceStrains(
+        FaceStrains& rFace,
+        const IndexType FaceIndex,
+        const BoundedMatrix<double, 3, 3>& rLocalAxes,
+        const BoundedMatrix<double, 8, 3>& rCurrentPosition
+        ) const;
+
+    ///@}
+    ///@name Serialization
+    ///@{
+
+    friend class Serializer;
+
+    // The integration order is saved by the base class, as the integration method
+    void save(Serializer& rSerializer) const override;
+
+    void load(Serializer& rSerializer) override;
+
+    ///@}
+}; // class SolidShellElementSsolag3D8N
+
+///@}
+
+} // namespace Kratos

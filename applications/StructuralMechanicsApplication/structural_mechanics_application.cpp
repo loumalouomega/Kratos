@@ -107,6 +107,8 @@ KratosStructuralMechanicsApplication::KratosStructuralMechanicsApplication()
       mMembraneElement2D2N(0, Element::GeometryType::Pointer(new Line2D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
       // Adding the SPRISM element
       mSolidShellElementSprism3D6N(0, Element::GeometryType::Pointer(new Prism3D6<NodeType >(Element::GeometryType::PointsArrayType(6)))),
+      // Adding the SSOLAG element
+      mSolidShellElementSsolag3D8N(0, Element::GeometryType::Pointer(new Hexahedra3D8<NodeType >(Element::GeometryType::PointsArrayType(8)))),
       // Adding the nodal concentrated element
       mNodalConcentratedElement2D1N(0, Element::GeometryType::Pointer(new Point2D<NodeType >(Element::GeometryType::PointsArrayType(1))), true),
       mNodalConcentratedDampedElement2D1N(0, Element::GeometryType::Pointer(new Point2D<NodeType >(Element::GeometryType::PointsArrayType(1))), false),
@@ -631,6 +633,9 @@ void KratosStructuralMechanicsApplication::Register() {
 
     // Register the SPRISM element
     KRATOS_REGISTER_ELEMENT("SolidShellElementSprism3D6N", mSolidShellElementSprism3D6N);
+
+    // Register the SSOLAG element
+    KRATOS_REGISTER_ELEMENT("SolidShellElementSsolag3D8N", mSolidShellElementSsolag3D8N);
 
     // Register the nodal concentrated element
     KRATOS_REGISTER_ELEMENT("NodalConcentratedDampedElement3D1N", mNodalConcentratedDampedElement3D1N);

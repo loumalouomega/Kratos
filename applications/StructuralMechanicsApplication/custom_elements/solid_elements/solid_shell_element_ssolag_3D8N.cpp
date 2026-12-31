@@ -1,0 +1,751 @@
+// KRATOS  ___|  |                   |                   |
+//       \___ \  __|  __| |   |  __| __| |   |  __| _` | |
+//             | |   |    |   | (    |   |   | |   (   | |
+//       _____/ \__|_|   \__,_|\___|\__|\__,_|_|  \__,_|_| MECHANICS
+//
+//  License:         BSD License
+//                   license: StructuralMechanicsApplication/license.txt
+//
+//  Main authors:    Vicente Mataix Ferrandiz
+//
+
+// System includes
+
+// External includes
+
+// Project includes
+#include "solid_shell_element_ssolag_3D8N.h"
+#include "integration/integration_point_utilities.h"
+#include "structural_mechanics_application_variables.h"
+#include "custom_utilities/structural_mechanics_element_utilities.h"
+#include "utilities/integration_utilities.h"
+#include "utilities/math_utils.h"
+
+namespace Kratos
+{
+
+namespace
+{
+
+/// Number of points across the thickness for each integration order, the same as in the SPRISM element
+constexpr std::array<std::size_t, 5> ThicknessPoints = {2, 3, 5, 7, 11};
+
+/// Local coordinates of the middle of the sides, in the order A, B, C, D
+constexpr double SideCoordinates[4][2] = {{-1.0, 0.0}, {0.0, -1.0}, {1.0, 0.0}, {0.0, 1.0}};
+
+/// Local direction of the sides: xi = 0, eta = 1
+constexpr std::size_t SideDirection[4] = {1, 0, 1, 0};
+
+std::size_t RuleIndex(const GeometryData::IntegrationMethod ThisMethod)
+{
+    const std::size_t index = static_cast<std::size_t>(ThisMethod);
+    KRATOS_DEBUG_ERROR_IF(index >= ThicknessPoints.size()) << "Integration method not available in SolidShellElementSsolag3D8N" << std::endl;
+    return index;
+}
+
+/// Rows and columns of the in-plane part of the Jacobian in the given axes
+BoundedMatrix<double, 2, 2> InPlaneJacobian(
+    const BoundedMatrix<double, 3, 3>& rJ0,
+    const BoundedMatrix<double, 3, 3>& rAxes
+    )
+{
+    BoundedMatrix<double, 2, 2> j_plane = ZeroMatrix(2, 2);
+    for (std::size_t i = 0; i < 2; ++i) {
+        for (std::size_t j = 0; j < 2; ++j) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                j_plane(i, j) += rAxes(k, i) * rJ0(k, j);
+            }
+        }
+    }
+    return j_plane;
+}
+
+/// Unit normal to the xi-eta plane
+array_1d<double, 3> UnitNormal(const BoundedMatrix<double, 3, 3>& rJ0)
+{
+    const array_1d<double, 3> x_xi = column(rJ0, 0);
+    const array_1d<double, 3> x_eta = column(rJ0, 1);
+    array_1d<double, 3> normal;
+    MathUtils<double>::CrossProduct(normal, x_xi, x_eta);
+    normal /= norm_2(normal);
+    return normal;
+}
+
+/// The axes of the element centre, rotated around the intersection of both tangent planes until t3 is normal to the xi-eta plane of the point
+BoundedMatrix<double, 3, 3> RotateAxesToPoint(
+    const BoundedMatrix<double, 3, 3>& rCentreAxes,
+    const BoundedMatrix<double, 3, 3>& rJ0
+    )
+{
+    const array_1d<double, 3> centre_normal = column(rCentreAxes, 2);
+    const array_1d<double, 3> normal = UnitNormal(rJ0);
+    // The axis of rotation, with the sine of the angle as length. It does not need to be a unit vector, so parallel planes are not a special case
+    array_1d<double, 3> axis;
+    MathUtils<double>::CrossProduct(axis, centre_normal, normal);
+    const double cosine = inner_prod(centre_normal, normal);
+
+    BoundedMatrix<double, 3, 3> axes;
+    for (std::size_t i = 0; i < 3; ++i) {
+        const array_1d<double, 3> t = column(rCentreAxes, i);
+        array_1d<double, 3> axis_x_t;
+        MathUtils<double>::CrossProduct(axis_x_t, axis, t);
+        const double projection = inner_prod(axis, t) / (1.0 + cosine);
+        for (std::size_t j = 0; j < 3; ++j) {
+            axes(j, i) = cosine * t[j] + axis_x_t[j] + projection * axis[j];
+        }
+    }
+    return axes;
+}
+
+/// Derivatives of the shape functions along t3
+array_1d<double, 8> CalculateNormalDerivatives(
+    const Matrix& rDN_De,
+    const BoundedMatrix<double, 3, 3>& rJ0,
+    const BoundedMatrix<double, 3, 3>& rAxes
+    )
+{
+    BoundedMatrix<double, 3, 3> inv_J0;
+    double det_J0;
+    MathUtils<double>::InvertMatrix(rJ0, inv_J0, det_J0);
+    const array_1d<double, 3> normal = column(rAxes, 2);
+    const array_1d<double, 3> local_normal = prod(inv_J0, normal);
+    const array_1d<double, 8> derivatives = prod(rDN_De, local_normal);
+    return derivatives;
+}
+
+} // namespace
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+SolidShellElementSsolag3D8N::SolidShellElementSsolag3D8N(IndexType NewId, GeometryType::Pointer pGeometry)
+    : BaseType(NewId, pGeometry)
+{
+    mThisIntegrationMethod = GeometryData::IntegrationMethod::GI_GAUSS_1; // Two points across the thickness
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+SolidShellElementSsolag3D8N::SolidShellElementSsolag3D8N(IndexType NewId, GeometryType::Pointer pGeometry, PropertiesType::Pointer pProperties)
+    : BaseType(NewId, pGeometry, pProperties)
+{
+    mThisIntegrationMethod = GeometryData::IntegrationMethod::GI_GAUSS_1; // Two points across the thickness
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Element::Pointer SolidShellElementSsolag3D8N::Create(
+    IndexType NewId,
+    GeometryType::Pointer pGeom,
+    PropertiesType::Pointer pProperties
+    ) const
+{
+    return Kratos::make_intrusive<SolidShellElementSsolag3D8N>(NewId, pGeom, pProperties);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Element::Pointer SolidShellElementSsolag3D8N::Create(
+    IndexType NewId,
+    NodesArrayType const& rThisNodes,
+    PropertiesType::Pointer pProperties
+    ) const
+{
+    return Kratos::make_intrusive<SolidShellElementSsolag3D8N>(NewId, GetGeometry().Create(rThisNodes), pProperties);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Element::Pointer SolidShellElementSsolag3D8N::Clone(
+    IndexType NewId,
+    NodesArrayType const& rThisNodes
+    ) const
+{
+    KRATOS_TRY
+
+    auto p_new_elem = Kratos::make_intrusive<SolidShellElementSsolag3D8N>(NewId, GetGeometry().Create(rThisNodes), pGetProperties());
+    p_new_elem->SetData(this->GetData());
+    p_new_elem->Set(Flags(*this));
+    p_new_elem->SetIntegrationMethod(mThisIntegrationMethod);
+
+    // The laws may have history, so they can not be shared
+    std::vector<ConstitutiveLaw::Pointer> constitutive_laws;
+    for (const auto& rp_law : mConstitutiveLawVector) {
+        constitutive_laws.push_back(rp_law->Clone());
+    }
+    p_new_elem->SetConstitutiveLawVector(constitutive_laws);
+
+    return p_new_elem;
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::Initialize(const ProcessInfo& rCurrentProcessInfo)
+{
+    KRATOS_TRY
+
+    // Initialization should not be done again in a restart!
+    if (!rCurrentProcessInfo[IS_RESTARTED] && GetProperties().Has(INTEGRATION_ORDER)) {
+        const int integration_order = GetProperties()[INTEGRATION_ORDER];
+        KRATOS_ERROR_IF(integration_order < 0 || integration_order >= static_cast<int>(ThicknessPoints.size()))
+            << "INTEGRATION_ORDER " << integration_order << " is not available in SolidShellElementSsolag3D8N, it must be between 0 and 4" << std::endl;
+        mThisIntegrationMethod = static_cast<IntegrationMethod>(integration_order);
+    }
+
+    BaseType::Initialize(rCurrentProcessInfo);
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+const Element::GeometryType::IntegrationPointsArrayType SolidShellElementSsolag3D8N::IntegrationPoints() const
+{
+    return this->IntegrationPoints(mThisIntegrationMethod);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+const Element::GeometryType::IntegrationPointsArrayType SolidShellElementSsolag3D8N::IntegrationPoints(IntegrationMethod ThisMethod) const
+{
+    static const auto s_rules = []() {
+        std::array<GeometryType::IntegrationPointsArrayType, ThicknessPoints.size()> rules;
+        for (std::size_t i = 0; i < rules.size(); ++i) {
+            GeometryType::IntegrationPointsArrayType line_points;
+            IntegrationPointUtilities::CreateIntegrationPoints1DGauss(line_points, {-1.0, 1.0}, ThicknessPoints[i]);
+            for (const auto& r_point : line_points) {
+                rules[i].push_back(IntegrationPoint<3>(0.0, 0.0, r_point.X(), 4.0 * r_point.Weight())); // 4 is the area of the plane xi-eta
+            }
+        }
+        return rules;
+    }();
+    return s_rules[RuleIndex(ThisMethod)];
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+const Matrix& SolidShellElementSsolag3D8N::ShapeFunctionsValues(IntegrationMethod ThisMethod) const
+{
+    static const auto s_values = [this]() {
+        std::array<Matrix, ThicknessPoints.size()> values;
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            const auto points = this->IntegrationPoints(static_cast<IntegrationMethod>(i));
+            values[i].resize(points.size(), 8, false);
+            for (std::size_t j = 0; j < points.size(); ++j) {
+                for (std::size_t k = 0; k < 8; ++k) {
+                    values[i](j, k) = 0.125 * (k < 4 ? 1.0 - points[j].Z() : 1.0 + points[j].Z());
+                }
+            }
+        }
+        return values;
+    }();
+    return s_values[RuleIndex(ThisMethod)];
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::CalculateMassMatrix(
+    MatrixType& rMassMatrix,
+    const ProcessInfo& rCurrentProcessInfo
+    )
+{
+    KRATOS_TRY
+
+    const auto& r_properties = GetProperties();
+    KRATOS_ERROR_IF_NOT(r_properties.Has(DENSITY)) << "DENSITY has to be provided for the calculation of the MassMatrix!" << std::endl;
+
+    if (StructuralMechanicsElementUtilities::ComputeLumpedMassMatrix(r_properties, rCurrentProcessInfo)) {
+        BaseType::CalculateMassMatrix(rMassMatrix, rCurrentProcessInfo);
+        return;
+    }
+
+    if (rMassMatrix.size1() != 24 || rMassMatrix.size2() != 24) {
+        rMassMatrix.resize(24, 24, false);
+    }
+    noalias(rMassMatrix) = ZeroMatrix(24, 24);
+
+    const auto& r_geometry = GetGeometry();
+    const double density = StructuralMechanicsElementUtilities::GetDensityForMassMatrixComputation(*this);
+    const auto integration_method = IntegrationUtilities::GetIntegrationMethodForExactMassMatrixEvaluation(r_geometry);
+    const auto& r_integration_points = r_geometry.IntegrationPoints(integration_method);
+    const Matrix& r_N_values = r_geometry.ShapeFunctionsValues(integration_method);
+
+    Matrix DN_De;
+    BoundedMatrix<double, 3, 3> J0;
+    for (IndexType i_point = 0; i_point < r_integration_points.size(); ++i_point) {
+        const auto& r_point = r_integration_points[i_point];
+        CalculateReferenceJacobian(r_point.X(), r_point.Y(), r_point.Z(), DN_De, J0);
+        const double weight = density * r_point.Weight() * MathUtils<double>::Det(J0);
+        for (IndexType i = 0; i < 8; ++i) {
+            for (IndexType j = 0; j < 8; ++j) {
+                const double value = weight * r_N_values(i_point, i) * r_N_values(i_point, j);
+                for (IndexType k = 0; k < 3; ++k) {
+                    rMassMatrix(3 * i + k, 3 * j + k) += value;
+                }
+            }
+        }
+    }
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::CalculateLumpedMassVector(
+    VectorType& rLumpedMassVector,
+    const ProcessInfo& rCurrentProcessInfo
+    ) const
+{
+    KRATOS_TRY
+
+    if (rLumpedMassVector.size() != 24) {
+        rLumpedMassVector.resize(24, false);
+    }
+
+    const auto& r_geometry = GetGeometry();
+    const double total_mass = r_geometry.DomainSize() * StructuralMechanicsElementUtilities::GetDensityForMassMatrixComputation(*this);
+
+    Vector lumping_factors;
+    lumping_factors = r_geometry.LumpingFactors(lumping_factors);
+    for (IndexType i = 0; i < 24; ++i) {
+        rLumpedMassVector[i] = lumping_factors[i / 3] * total_mass;
+    }
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::CalculateOnIntegrationPoints(
+    const Variable<Vector>& rVariable,
+    std::vector<Vector>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo
+    )
+{
+    KRATOS_TRY
+
+    if (rVariable != CAUCHY_STRESS_VECTOR) {
+        BaseType::CalculateOnIntegrationPoints(rVariable, rOutput, rCurrentProcessInfo);
+        return;
+    }
+
+    BaseType::CalculateOnIntegrationPoints(PK2_STRESS_VECTOR, rOutput, rCurrentProcessInfo);
+
+    AssumedStrains assumed_strains;
+    CalculateAssumedStrains(assumed_strains);
+    KinematicVariables this_kinematic_variables(6, 3, 8);
+    for (IndexType i_point = 0; i_point < rOutput.size(); ++i_point) {
+        CalculateKinematicVariables(this_kinematic_variables, assumed_strains, i_point);
+        const Matrix& r_F = this_kinematic_variables.F;
+        const Matrix pk2_stress = MathUtils<double>::StressVectorToTensor(rOutput[i_point]);
+        const Matrix pk2_Ft = prod(pk2_stress, trans(r_F));
+        const Matrix cauchy_stress = prod(r_F, pk2_Ft) / this_kinematic_variables.detF;
+        noalias(rOutput[i_point]) = MathUtils<double>::StressTensorToVector(cauchy_stress, 6);
+    }
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+int SolidShellElementSsolag3D8N::Check(const ProcessInfo& rCurrentProcessInfo) const
+{
+    KRATOS_TRY
+
+    const int check = BaseType::Check(rCurrentProcessInfo);
+
+    KRATOS_ERROR_IF(GetGeometry().size() != 8) << "SolidShellElementSsolag3D8N " << this->Id() << " needs a geometry with 8 nodes" << std::endl;
+
+    // The local axes are always the ones of the element
+    KRATOS_ERROR_IF(this->Has(LOCAL_AXIS_1) || this->Has(LOCAL_AXIS_2)) << "SolidShellElementSsolag3D8N " << this->Id() << " does not support LOCAL_AXIS_1 and LOCAL_AXIS_2" << std::endl;
+
+    // The strains are given to the constitutive law with the deformation gradient
+    ConstitutiveLaw::Features law_features;
+    GetProperties().GetValue(CONSTITUTIVE_LAW)->GetLawFeatures(law_features);
+    bool correct_strain_measure = false;
+    for (const auto strain_measure : law_features.mStrainMeasures) {
+        if (strain_measure == ConstitutiveLaw::StrainMeasure_Deformation_Gradient || strain_measure == ConstitutiveLaw::StrainMeasure_Infinitesimal) {
+            correct_strain_measure = true;
+        }
+    }
+    KRATOS_ERROR_IF_NOT(correct_strain_measure) << "Constitutive law is not compatible with the element type SolidShellElementSsolag3D8N" << std::endl;
+
+    return check;
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::CalculateAll(
+    MatrixType& rLeftHandSideMatrix,
+    VectorType& rRightHandSideVector,
+    const ProcessInfo& rCurrentProcessInfo,
+    const bool CalculateStiffnessMatrixFlag,
+    const bool CalculateResidualVectorFlag
+    )
+{
+    KRATOS_TRY
+
+    if (CalculateStiffnessMatrixFlag) {
+        if (rLeftHandSideMatrix.size1() != 24 || rLeftHandSideMatrix.size2() != 24) {
+            rLeftHandSideMatrix.resize(24, 24, false);
+        }
+        noalias(rLeftHandSideMatrix) = ZeroMatrix(24, 24);
+    }
+    if (CalculateResidualVectorFlag) {
+        if (rRightHandSideVector.size() != 24) {
+            rRightHandSideVector.resize(24, false);
+        }
+        noalias(rRightHandSideVector) = ZeroVector(24);
+    }
+
+    KinematicVariables this_kinematic_variables(6, 3, 8);
+    ConstitutiveVariables this_constitutive_variables(6);
+
+    ConstitutiveLaw::Parameters cl_values(GetGeometry(), GetProperties(), rCurrentProcessInfo);
+    Flags& r_cl_options = cl_values.GetOptions();
+    r_cl_options.Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, UseElementProvidedStrain());
+    r_cl_options.Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+    r_cl_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, CalculateStiffnessMatrixFlag);
+    cl_values.SetStrainVector(this_constitutive_variables.StrainVector);
+
+    AssumedStrains assumed_strains;
+    CalculateAssumedStrains(assumed_strains);
+
+    // Stress resultants of the faces, used in the geometric stiffness
+    std::array<array_1d<double, 3>, 2> membrane_forces{ZeroVector(3), ZeroVector(3)}; // S11, S22, S12
+    std::array<array_1d<double, 2>, 2> shear_forces{ZeroVector(2), ZeroVector(2)};    // S13, S23
+    double normal_force = 0.0;                                                        // S33
+
+    const auto integration_points = this->IntegrationPoints(mThisIntegrationMethod);
+    for (IndexType i_point = 0; i_point < integration_points.size(); ++i_point) {
+        CalculateKinematicVariables(this_kinematic_variables, assumed_strains, i_point);
+        CalculateConstitutiveVariables(this_kinematic_variables, this_constitutive_variables, cl_values, i_point, integration_points, GetStressMeasure(), false);
+
+        const double weight = GetIntegrationWeight(integration_points, i_point, this_kinematic_variables.detJ0);
+        const Vector& r_stress = this_constitutive_variables.StressVector;
+
+        if (CalculateStiffnessMatrixFlag) {
+            CalculateAndAddKm(rLeftHandSideMatrix, this_kinematic_variables.B, this_constitutive_variables.D, weight);
+
+            const double zeta = integration_points[i_point].Z();
+            const double face_weights[2] = {0.5 * (1.0 - zeta) * weight, 0.5 * (1.0 + zeta) * weight};
+            for (IndexType i_face = 0; i_face < 2; ++i_face) {
+                membrane_forces[i_face][0] += face_weights[i_face] * r_stress[0];
+                membrane_forces[i_face][1] += face_weights[i_face] * r_stress[1];
+                membrane_forces[i_face][2] += face_weights[i_face] * r_stress[3];
+                shear_forces[i_face][0] += face_weights[i_face] * r_stress[5];
+                shear_forces[i_face][1] += face_weights[i_face] * r_stress[4];
+            }
+            normal_force += weight * r_stress[2];
+        }
+
+        if (CalculateResidualVectorFlag) {
+            const array_1d<double, 3> body_force = this->GetBodyForce(integration_points, i_point);
+            CalculateAndAddResidualVector(rRightHandSideVector, this_kinematic_variables, rCurrentProcessInfo, body_force, r_stress, weight);
+        }
+    }
+
+    if (CalculateStiffnessMatrixFlag) {
+        Matrix reduced_Kg = normal_force * outer_prod(assumed_strains.NormalDerivatives, assumed_strains.NormalDerivatives);
+        for (IndexType i_face = 0; i_face < 2; ++i_face) {
+            const auto& r_face = assumed_strains.Faces[i_face];
+            const auto& r_membrane = membrane_forces[i_face];
+            const array_1d<double, 2> covariant_shear = prod(trans(r_face.CovariantToLocal), shear_forces[i_face]);
+            for (IndexType i_side = 0; i_side < 4; ++i_side) {
+                const auto& r_side = r_face.SidePoints[i_side];
+
+                // Membrane part
+                const auto& r_DN = r_side.InPlaneDerivatives;
+                for (IndexType i = 0; i < 4; ++i) {
+                    for (IndexType j = 0; j < 4; ++j) {
+                        reduced_Kg(4 * i_face + i, 4 * i_face + j) += r_side.Weight * (r_membrane[0] * r_DN(i, 0) * r_DN(j, 0) + r_membrane[1] * r_DN(i, 1) * r_DN(j, 1)
+                            + r_membrane[2] * (r_DN(i, 0) * r_DN(j, 1) + r_DN(i, 1) * r_DN(j, 0)));
+                    }
+                }
+
+                // Transverse shear part
+                const double side_shear = 0.5 * covariant_shear[SideDirection[i_side]];
+                noalias(reduced_Kg) += side_shear * outer_prod(r_side.TangentDerivatives, r_side.NormalDerivatives);
+                noalias(reduced_Kg) += side_shear * outer_prod(r_side.NormalDerivatives, r_side.TangentDerivatives);
+            }
+        }
+        MathUtils<double>::ExpandAndAddReducedMatrix(rLeftHandSideMatrix, reduced_Kg, 3);
+    }
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::CalculateKinematicVariables(
+    KinematicVariables& rThisKinematicVariables,
+    const IndexType PointNumber,
+    const GeometryType::IntegrationMethod& rIntegrationMethod
+    )
+{
+    AssumedStrains assumed_strains;
+    CalculateAssumedStrains(assumed_strains);
+    CalculateKinematicVariables(rThisKinematicVariables, assumed_strains, PointNumber);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::CalculateReferenceJacobian(
+    const double Xi,
+    const double Eta,
+    const double Zeta,
+    Matrix& rDN_De,
+    BoundedMatrix<double, 3, 3>& rJ0
+    ) const
+{
+    const auto& r_geometry = GetGeometry();
+    GeometryType::CoordinatesArrayType local_coordinates;
+    local_coordinates[0] = Xi;
+    local_coordinates[1] = Eta;
+    local_coordinates[2] = Zeta;
+    r_geometry.ShapeFunctionsLocalGradients(rDN_De, local_coordinates);
+
+    noalias(rJ0) = ZeroMatrix(3, 3);
+    for (IndexType i_node = 0; i_node < 8; ++i_node) {
+        const auto& r_position = r_geometry[i_node].GetInitialPosition().Coordinates();
+        for (IndexType i = 0; i < 3; ++i) {
+            for (IndexType j = 0; j < 3; ++j) {
+                rJ0(i, j) += r_position[i] * rDN_De(i_node, j);
+            }
+        }
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::CalculateAssumedStrains(AssumedStrains& rAssumedStrains) const
+{
+    KRATOS_TRY
+
+    const auto& r_geometry = GetGeometry();
+    BoundedMatrix<double, 8, 3> current_position;
+    for (IndexType i = 0; i < 8; ++i) {
+        const array_1d<double, 3> position = r_geometry[i].GetInitialPosition().Coordinates() + r_geometry[i].FastGetSolutionStepValue(DISPLACEMENT);
+        noalias(row(current_position, i)) = position;
+    }
+
+    // Local axes at the element centre
+    Matrix DN_De;
+    BoundedMatrix<double, 3, 3> J0;
+    CalculateReferenceJacobian(0.0, 0.0, 0.0, DN_De, J0);
+    const array_1d<double, 3> t3 = UnitNormal(J0);
+    array_1d<double, 3> t1 = column(J0, 0);
+    t1 /= norm_2(t1);
+    array_1d<double, 3> t2;
+    MathUtils<double>::CrossProduct(t2, t3, t1);
+    noalias(column(rAssumedStrains.LocalAxes, 0)) = t1;
+    noalias(column(rAssumedStrains.LocalAxes, 1)) = t2;
+    noalias(column(rAssumedStrains.LocalAxes, 2)) = t3;
+
+    // Membrane and transverse shear components
+    for (IndexType i_face = 0; i_face < 2; ++i_face) {
+        CalculateFaceStrains(rAssumedStrains.Faces[i_face], i_face, rAssumedStrains.LocalAxes, current_position);
+    }
+
+    // Transverse normal component
+    noalias(rAssumedStrains.NormalDerivatives) = CalculateNormalDerivatives(DN_De, J0, rAssumedStrains.LocalAxes);
+    const array_1d<double, 3> f3 = prod(trans(current_position), rAssumedStrains.NormalDerivatives);
+    rAssumedStrains.CNormal = inner_prod(f3, f3);
+    for (IndexType i = 0; i < 24; ++i) {
+        rAssumedStrains.BNormal(0, i) = rAssumedStrains.NormalDerivatives[i / 3] * f3[i % 3];
+    }
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::CalculateFaceStrains(
+    FaceStrains& rFace,
+    const IndexType FaceIndex,
+    const BoundedMatrix<double, 3, 3>& rLocalAxes,
+    const BoundedMatrix<double, 8, 3>& rCurrentPosition
+    ) const
+{
+    const double zeta = FaceIndex == 0 ? -1.0 : 1.0;
+    const IndexType first_node = 4 * FaceIndex;
+
+    noalias(rFace.CMembrane) = ZeroVector(3);
+    noalias(rFace.BMembrane) = ZeroMatrix(3, 24);
+    array_1d<double, 2> covariant_shear = ZeroVector(2);
+    BoundedMatrix<double, 2, 24> covariant_B = ZeroMatrix(2, 24);
+
+    Matrix DN_De;
+    BoundedMatrix<double, 3, 3> J0;
+    BoundedMatrix<double, 2, 2> inv_J_plane;
+    double det_J_plane;
+    double face_jacobian = 0.0;
+
+    for (IndexType i_side = 0; i_side < 4; ++i_side) {
+        auto& r_side = rFace.SidePoints[i_side];
+        CalculateReferenceJacobian(SideCoordinates[i_side][0], SideCoordinates[i_side][1], zeta, DN_De, J0);
+        const BoundedMatrix<double, 3, 3> axes = RotateAxesToPoint(rLocalAxes, J0);
+        const BoundedMatrix<double, 2, 2> J_plane = InPlaneJacobian(J0, axes);
+        MathUtils<double>::InvertMatrix(J_plane, inv_J_plane, det_J_plane);
+        face_jacobian += det_J_plane;
+
+        // Membrane part. Weighted here with the Jacobian, divided by the sum on the face after the loop
+        r_side.Weight = det_J_plane;
+        array_1d<double, 3> f1 = ZeroVector(3);
+        array_1d<double, 3> f2 = ZeroVector(3);
+        for (IndexType i = 0; i < 4; ++i) {
+            for (IndexType j = 0; j < 2; ++j) {
+                r_side.InPlaneDerivatives(i, j) = DN_De(first_node + i, 0) * inv_J_plane(0, j) + DN_De(first_node + i, 1) * inv_J_plane(1, j);
+            }
+            noalias(f1) += r_side.InPlaneDerivatives(i, 0) * row(rCurrentPosition, first_node + i);
+            noalias(f2) += r_side.InPlaneDerivatives(i, 1) * row(rCurrentPosition, first_node + i);
+        }
+        rFace.CMembrane[0] += det_J_plane * inner_prod(f1, f1);
+        rFace.CMembrane[1] += det_J_plane * inner_prod(f2, f2);
+        rFace.CMembrane[2] += det_J_plane * inner_prod(f1, f2);
+        for (IndexType i = 0; i < 4; ++i) {
+            const double N1 = r_side.InPlaneDerivatives(i, 0);
+            const double N2 = r_side.InPlaneDerivatives(i, 1);
+            for (IndexType j = 0; j < 3; ++j) {
+                const IndexType index = 3 * (first_node + i) + j;
+                rFace.BMembrane(0, index) += det_J_plane * N1 * f1[j];
+                rFace.BMembrane(1, index) += det_J_plane * N2 * f2[j];
+                rFace.BMembrane(2, index) += det_J_plane * (N1 * f2[j] + N2 * f1[j]);
+            }
+        }
+
+        // Transverse shear part
+        const IndexType direction = SideDirection[i_side];
+        noalias(r_side.TangentDerivatives) = column(DN_De, direction);
+        noalias(r_side.NormalDerivatives) = CalculateNormalDerivatives(DN_De, J0, axes);
+        const array_1d<double, 3> ft = prod(trans(rCurrentPosition), r_side.TangentDerivatives);
+        const array_1d<double, 3> f3 = prod(trans(rCurrentPosition), r_side.NormalDerivatives);
+        covariant_shear[direction] += 0.5 * inner_prod(ft, f3);
+        for (IndexType i = 0; i < 24; ++i) {
+            covariant_B(direction, i) += 0.5 * (r_side.TangentDerivatives[i / 3] * f3[i % 3] + r_side.NormalDerivatives[i / 3] * ft[i % 3]);
+        }
+    }
+
+    for (auto& r_side : rFace.SidePoints) {
+        r_side.Weight /= face_jacobian;
+    }
+    rFace.CMembrane /= face_jacobian;
+    rFace.BMembrane /= face_jacobian;
+
+    // From the covariant shear components at the face centre to the local ones
+    CalculateReferenceJacobian(0.0, 0.0, zeta, DN_De, J0);
+    const BoundedMatrix<double, 2, 2> J_plane = InPlaneJacobian(J0, RotateAxesToPoint(rLocalAxes, J0));
+    MathUtils<double>::InvertMatrix(J_plane, inv_J_plane, det_J_plane);
+    noalias(rFace.CovariantToLocal) = trans(inv_J_plane);
+    noalias(rFace.CShear) = prod(rFace.CovariantToLocal, covariant_shear);
+    noalias(rFace.BShear) = prod(rFace.CovariantToLocal, covariant_B);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::CalculateKinematicVariables(
+    KinematicVariables& rThisKinematicVariables,
+    const AssumedStrains& rAssumedStrains,
+    const IndexType PointNumber
+    ) const
+{
+    KRATOS_TRY
+
+    noalias(rThisKinematicVariables.N) = row(this->ShapeFunctionsValues(mThisIntegrationMethod), PointNumber);
+    rThisKinematicVariables.detJ0 = CalculateDerivativesOnReferenceConfiguration(rThisKinematicVariables.J0, rThisKinematicVariables.InvJ0, rThisKinematicVariables.DN_DX, PointNumber, mThisIntegrationMethod);
+    KRATOS_ERROR_IF(rThisKinematicVariables.detJ0 <= 0.0) << "Element " << this->Id() << " is inverted. The Jacobian is " << rThisKinematicVariables.detJ0 << std::endl;
+
+    // Interpolate C and B from the faces
+    const double zeta = this->IntegrationPoints(mThisIntegrationMethod)[PointNumber].Z();
+    const double face_weights[2] = {0.5 * (1.0 - zeta), 0.5 * (1.0 + zeta)};
+    Matrix C = ZeroMatrix(3, 3);
+    C(2, 2) = rAssumedStrains.CNormal;
+    noalias(rThisKinematicVariables.B) = ZeroMatrix(6, 24);
+    noalias(row(rThisKinematicVariables.B, 2)) = row(rAssumedStrains.BNormal, 0);
+    for (IndexType i_face = 0; i_face < 2; ++i_face) {
+        const auto& r_face = rAssumedStrains.Faces[i_face];
+        const double weight = face_weights[i_face];
+        C(0, 0) += weight * r_face.CMembrane[0];
+        C(1, 1) += weight * r_face.CMembrane[1];
+        C(0, 1) += weight * r_face.CMembrane[2];
+        C(0, 2) += weight * r_face.CShear[0];
+        C(1, 2) += weight * r_face.CShear[1];
+        noalias(row(rThisKinematicVariables.B, 0)) += weight * row(r_face.BMembrane, 0);
+        noalias(row(rThisKinematicVariables.B, 1)) += weight * row(r_face.BMembrane, 1);
+        noalias(row(rThisKinematicVariables.B, 3)) += weight * row(r_face.BMembrane, 2);
+        noalias(row(rThisKinematicVariables.B, 4)) += weight * row(r_face.BShear, 1);
+        noalias(row(rThisKinematicVariables.B, 5)) += weight * row(r_face.BShear, 0);
+    }
+    C(1, 0) = C(0, 1);
+    C(2, 0) = C(0, 2);
+    C(2, 1) = C(1, 2);
+
+    const double det_C = MathUtils<double>::Det(C);
+    KRATOS_ERROR_IF(C(0, 0) <= 0.0 || C(0, 0) * C(1, 1) - C(0, 1) * C(1, 0) <= 0.0 || det_C <= 0.0)
+        << "The right Cauchy-Green tensor of element " << this->Id() << " is not positive definite: " << C << std::endl;
+
+    // Rotation of the displacement based deformation gradient
+    // NOTE: ConstitutiveLawUtilities::PolarDecomposition can not be used, as its R is not the rotation of F (it is multiplied by the eigenvectors)
+    const auto& r_geometry = GetGeometry();
+    Matrix F = ZeroMatrix(3, 3);
+    for (IndexType i_node = 0; i_node < 8; ++i_node) {
+        const array_1d<double, 3> position = r_geometry[i_node].GetInitialPosition().Coordinates() + r_geometry[i_node].FastGetSolutionStepValue(DISPLACEMENT);
+        noalias(F) += outer_prod(position, row(rThisKinematicVariables.DN_DX, i_node));
+    }
+    const double tolerance = 1.0e-24;
+    const SizeType max_iterations = 100;
+    const Matrix C_displacement = prod(trans(F), F);
+    Matrix U_displacement(3, 3), inv_U_displacement(3, 3), U(3, 3);
+    MathUtils<double>::MatrixSquareRoot(C_displacement, U_displacement, tolerance, max_iterations);
+    double det_U_displacement;
+    MathUtils<double>::InvertMatrix(U_displacement, inv_U_displacement, det_U_displacement);
+    const Matrix R = prod(F, inv_U_displacement);
+
+    // The deformation gradient that corresponds to the modified C, in local axes in the reference configuration
+    MathUtils<double>::MatrixSquareRoot(C, U, tolerance, max_iterations);
+    const Matrix R_local = prod(R, rAssumedStrains.LocalAxes);
+    noalias(rThisKinematicVariables.F) = prod(R_local, U);
+    rThisKinematicVariables.detF = std::sqrt(det_C);
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::save(Serializer& rSerializer) const
+{
+    KRATOS_SERIALIZE_SAVE_BASE_CLASS(rSerializer, BaseSolidElement);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::load(Serializer& rSerializer)
+{
+    KRATOS_SERIALIZE_LOAD_BASE_CLASS(rSerializer, BaseSolidElement);
+}
+
+} // namespace Kratos

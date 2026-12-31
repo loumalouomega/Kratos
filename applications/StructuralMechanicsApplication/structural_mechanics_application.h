@@ -72,6 +72,9 @@
 /* Adding the SPRISM element */
 #include "custom_elements/solid_elements/solid_shell_element_sprism_3D6N.h"
 
+/* Adding the SSOLAG element */
+#include "custom_elements/solid_elements/solid_shell_element_ssolag_3D8N.h"
+
 /* Adding solid elements */
 #include "custom_elements/solid_elements/small_displacement.h"
 #include "custom_elements/solid_elements/axisym_small_displacement.h"
@@ -336,6 +339,9 @@ private:
 
     // Adding the SPRISM element
     const SolidShellElementSprism3D6N mSolidShellElementSprism3D6N;
+
+    // Adding the SSOLAG element
+    const SolidShellElementSsolag3D8N mSolidShellElementSsolag3D8N;
 
     // Adding the nodal concentrated element
     const NodalConcentratedElement mNodalConcentratedElement2D1N;
