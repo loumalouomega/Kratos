@@ -21,6 +21,7 @@
 #include "utilities/color_utilities.h"
 #include "utilities/variable_utils.h"
 #include "custom_utilities/contact_utilities.h"
+#include "custom_frictional_laws/frictional_law.h"
 #include "processes/simple_mortar_mapper_wrapper_process.h"
 
 namespace Kratos
@@ -298,16 +299,20 @@ public:
                             // The friction coefficient
                             const double tangential_contact_pressure = norm_2(r_total_force - contact_force * r_normal)/rNode.GetValue(NODAL_MAUX);
                             const bool is_slip = rNode.Is(SLIP);
-                            const double mu = rNode.GetValue(FRICTION_COEFFICIENT);
+                            // The threshold of the frictional law. NOTE: The law is evaluated with forces instead of tractions, so only the laws proportional to the pressure (Coulomb) are valid
+                            FrictionalLaw::Values values(rNode, nullptr, r_process_info);
+                            values.NormalPressure = contact_force;
+                            FrictionalLaw::GetLaw(rNode).CalculateThreshold(values);
+                            const double threshold = values.Threshold;
 
-                            if (tangential_contact_pressure <= - mu * contact_force) { // STICK CASE // TODO: Check the <=
+                            if (tangential_contact_pressure <= threshold) { // STICK CASE // TODO: Check the <=
                                 rNode.SetValue(TANGENTIAL_CONTACT_STRESS, tangential_contact_pressure);
                                 if (is_slip) {
                                     rNode.Set(SLIP, false);
                                     return std::make_tuple(0,1);
                                 }
                             } else { // SLIP CASE
-                                rNode.SetValue(TANGENTIAL_CONTACT_STRESS, - mu * contact_force);
+                                rNode.SetValue(TANGENTIAL_CONTACT_STRESS, threshold);
                                 if (!is_slip) {
                                     rNode.Set(SLIP, true);
                                     return std::make_tuple(0,1);

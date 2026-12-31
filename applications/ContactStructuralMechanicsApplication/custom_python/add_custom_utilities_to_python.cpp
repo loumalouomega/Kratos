@@ -71,6 +71,7 @@ void  AddCustomUtilitiesToPython(pybind11::module& m)
     auto active_set_utilities = m.def_submodule("ActiveSetUtilities");
     active_set_utilities.def("ComputePenaltyFrictionlessActiveSet",&ActiveSetUtilities::ComputePenaltyFrictionlessActiveSet);
     active_set_utilities.def("ComputePenaltyFrictionalActiveSet",&ActiveSetUtilities::ComputePenaltyFrictionalActiveSet);
+    active_set_utilities.def("FinalizePenaltyFrictionalLaws",&ActiveSetUtilities::FinalizePenaltyFrictionalLaws, "Updates the internal state of the frictional laws at the end of the step.");
 
     // Self-contact utilities
     auto self_contact_utilities = m.def_submodule("SelfContactUtilities");

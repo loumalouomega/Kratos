@@ -453,5 +453,44 @@ array_1d<std::size_t, 2> ComputeALMFrictionalActiveSet(
     return is_converged;
 }
 
+/***********************************************************************************/
+/***********************************************************************************/
+
+void FinalizePenaltyFrictionalLaws(ModelPart& rModelPart)
+{
+    const ProcessInfo& r_process_info = rModelPart.GetProcessInfo();
+    const double common_epsilon = r_process_info[INITIAL_PENALTY];
+    const auto number_of_contributions = CountContributions(rModelPart);
+
+    block_for_each(rModelPart.GetSubModelPart("Contact").Nodes(), [&](Node& rNode) {
+        if (rNode.Is(SLAVE) && rNode.Is(ACTIVE)) {
+            const double epsilon = rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_epsilon;
+            const double contributions = GetNumberOfContributions(number_of_contributions, rNode);
+            const double normal_pressure = epsilon * rNode.FastGetSolutionStepValue(WEIGHTED_GAP)/contributions;
+            FrictionalLaw::GetLaw(rNode).FinalizeNodeState(rNode, EvaluateFrictionalLaw(rNode, r_process_info, normal_pressure, contributions));
+        }
+    });
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void FinalizeALMFrictionalLaws(ModelPart& rModelPart)
+{
+    const ProcessInfo& r_process_info = rModelPart.GetProcessInfo();
+    const double common_epsilon = r_process_info[INITIAL_PENALTY];
+    const double scale_factor = r_process_info[SCALE_FACTOR];
+    const auto number_of_contributions = CountContributions(rModelPart);
+
+    block_for_each(rModelPart.GetSubModelPart("Contact").Nodes(), [&](Node& rNode) {
+        if (rNode.Is(SLAVE) && rNode.Is(ACTIVE)) {
+            const double epsilon = rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_epsilon;
+            const double normal_lagrange_multiplier = inner_prod(rNode.FastGetSolutionStepValue(NORMAL), rNode.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER));
+            const double normal_pressure = scale_factor * normal_lagrange_multiplier + epsilon * rNode.FastGetSolutionStepValue(WEIGHTED_GAP);
+            FrictionalLaw::GetLaw(rNode).FinalizeNodeState(rNode, EvaluateFrictionalLaw(rNode, r_process_info, normal_pressure, GetNumberOfContributions(number_of_contributions, rNode)));
+        }
+    });
+}
+
 } // namespace ActiveSetUtilities
 } // namespace Kratos

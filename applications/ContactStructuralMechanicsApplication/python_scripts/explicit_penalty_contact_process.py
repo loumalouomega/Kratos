@@ -195,6 +195,10 @@ class ExplicitPenaltyContactProcess(penalty_contact_process.PenaltyContactProces
         # We call to the base process
         super().ExecuteFinalizeSolutionStep()
 
+        # Update the internal state of the frictional laws (there is not a convergence criterion that does it, as in the implicit case)
+        if self.is_frictional and self._get_if_is_interval() and self.main_model_part.Is(KM.CONTACT):
+            CSMA.ActiveSetUtilities.FinalizePenaltyFrictionalLaws(self.main_model_part)
+
     def ExecuteBeforeOutputStep(self):
         """ This method is executed right before the ouput process computation
 

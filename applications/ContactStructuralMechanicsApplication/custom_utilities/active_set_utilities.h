@@ -105,6 +105,18 @@ namespace ActiveSetUtilities
         const SizeType EchoLevel = 0
         );
 
+    /**
+     * @brief This function calls once FinalizeNodeState of the frictional law in the active slave nodes, for penalty cases. To be called at the end of each step
+     * @param rThisModelPart The modelpart to compute
+     */
+    void KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) FinalizePenaltyFrictionalLaws(ModelPart& rModelPart);
+
+    /**
+     * @brief This function calls once FinalizeNodeState of the frictional law in the active slave nodes, for ALM cases. To be called at the end of each step
+     * @param rThisModelPart The modelpart to compute
+     */
+    void KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) FinalizeALMFrictionalLaws(ModelPart& rModelPart);
+
 };// namespace ActiveSetUtilities
 
 } // namespace Kratos

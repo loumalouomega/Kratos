@@ -22,6 +22,7 @@
 #include "utilities/geometrical_projection_utilities.h"
 #include "utilities/math_utils.h"
 #include "custom_utilities/mortar_explicit_contribution_utilities.h"
+#include "custom_frictional_laws/frictional_law.h"
 
 namespace Kratos
 {
@@ -386,7 +387,12 @@ void MPCMortarContactCondition<TDim,TNumNodes,TNumNodesMaster>::CalculateRightHa
                 const array_1d<double, 3>& r_total_force = r_slave_node.FastGetSolutionStepValue(REACTION);
                 const array_1d<double, 3>& r_normal = r_slave_node.FastGetSolutionStepValue(NORMAL);
                 const double contact_force = inner_prod(r_total_force, r_normal);
-                const double mu = r_slave_node.GetValue(FRICTION_COEFFICIENT);
+
+                // The threshold of the frictional law. NOTE: The law is evaluated with forces instead of tractions, so only the laws proportional to the pressure (Coulomb) are valid
+                FrictionalLaw::Values values(r_slave_node, &this->GetProperties(), rCurrentProcessInfo);
+                values.NormalPressure = contact_force;
+                FrictionalLaw::GetLaw(r_slave_node, &this->GetProperties()).CalculateThreshold(values);
+
                 const array_1d<double, 3> tangent_force = r_total_force - contact_force * r_normal;
                 const double norm_tangent_force = norm_2(tangent_force);
                 const array_1d<double, 3>& r_slip = r_slave_node.FastGetSolutionStepValue(WEIGHTED_SLIP);
@@ -399,7 +405,7 @@ void MPCMortarContactCondition<TDim,TNumNodes,TNumNodesMaster>::CalculateRightHa
                 } else {
                     noalias(tangent_direction) = ZeroVector(3);
                 }
-                const array_1d<double, 3> friction_tangent_force = - mu * contact_force * tangent_direction;
+                const array_1d<double, 3> friction_tangent_force = values.Threshold * tangent_direction;
                 for (IndexType i_dim = 0; i_dim < TDim; ++i_dim) {
                     rRightHandSideVector[TNumNodesMaster * TDim + i_slave * TDim + i_dim] += friction_tangent_force[i_dim]; // TODO: Check sign
                 }

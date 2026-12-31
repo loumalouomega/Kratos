@@ -20,14 +20,22 @@
 #include "geometries/coupling_geometry.h"
 #include "geometries/line_2d_2.h"
 #include "tests/cpp_tests/contact_structural_mechanics_fast_suite.h"
+#include "tests/cpp_tests/frictional_laws/slip_weakening_test_frictional_law.h"
 #include "contact_structural_mechanics_application_variables.h"
 #include "custom_frictional_laws/tresca_frictional_law.h"
 #include "custom_utilities/active_set_utilities.h"
+#include "custom_strategies/custom_convergencecriterias/mortar_and_criteria.h"
+#include "custom_strategies/custom_convergencecriterias/displacement_contact_criteria.h"
+#include "custom_strategies/custom_convergencecriterias/alm_frictional_mortar_criteria.h"
+#include "custom_strategies/custom_convergencecriterias/penalty_frictional_mortar_criteria.h"
 
 namespace Kratos::Testing
 {
 namespace
 {
+
+using SparseSpaceType = UblasSpace<double, CompressedMatrix, Vector>;
+using LocalSpaceType = UblasSpace<double, Matrix, Vector>;
 
 constexpr double Penalty = 100.0;
 constexpr double ScaleFactor = 5.0;
@@ -132,6 +140,51 @@ KRATOS_TEST_CASE_IN_SUITE(ALMActiveSetTrescaScaleFactor, KratosContactStructural
     for (auto& r_node : r_model_part.Nodes()) r_node.SetValue(TRESCA_FRICTION_THRESHOLD, 0.0);
     ActiveSetUtilities::ComputeALMFrictionalActiveSet(r_model_part);
     KRATOS_EXPECT_TRUE(r_model_part.GetNode(1).Is(SLIP));
+}
+
+/**
+* The criteria must update the state of the law once per step, in the active nodes and with the converged values
+*/
+KRATOS_TEST_CASE_IN_SUITE(FrictionalLawFinalizeNodeState, KratosContactStructuralMechanicsFastSuite)
+{
+    using CriteriaType = ConvergenceCriteria<SparseSpaceType, LocalSpaceType>;
+    using AndCriteriaType = MortarAndConvergenceCriteria<SparseSpaceType, LocalSpaceType>;
+    using DisplacementCriteriaType = DisplacementContactCriteria<SparseSpaceType, LocalSpaceType>;
+
+    for (const bool is_alm : {true, false}) {
+        Model current_model;
+        ModelPart& r_model_part = CreateContactModelPart(current_model, Kratos::make_shared<SlipWeakeningTestFrictionalLaw>());
+
+        for (auto& r_node : r_model_part.Nodes()) {
+            r_node.SetValue(FRICTION_COEFFICIENT, 0.5);
+            r_node.SetValue(TEMPERATURE, 0.0);
+            r_node.FastGetSolutionStepValue(WEIGHTED_GAP) = -0.02;
+            r_node.FastGetSolutionStepValue(WEIGHTED_SLIP_X) = 0.2;
+            r_node.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER_Y) = -3.0;
+        }
+        r_model_part.GetNode(3).Set(ACTIVE, false);
+
+        CriteriaType::Pointer p_mortar_criteria = is_alm ?
+            CriteriaType::Pointer(Kratos::make_shared<ALMFrictionalMortarConvergenceCriteria<SparseSpaceType, LocalSpaceType>>()) :
+            CriteriaType::Pointer(Kratos::make_shared<PenaltyFrictionalMortarConvergenceCriteria<SparseSpaceType, LocalSpaceType>>());
+        AndCriteriaType criteria(Kratos::make_shared<DisplacementCriteriaType>(1.0e-3, 1.0e-3, 1.0e-3, 1.0e-3), p_mortar_criteria);
+
+        ModelPart::DofsArrayType dof_set;
+        CompressedMatrix A;
+        Vector Dx, b;
+        for (std::size_t step = 1; step <= 2; ++step) {
+            criteria.FinalizeSolutionStep(r_model_part, dof_set, A, Dx, b);
+            KRATOS_EXPECT_DOUBLE_EQ(r_model_part.GetNode(1).GetValue(TEMPERATURE), static_cast<double>(step));
+            KRATOS_EXPECT_DOUBLE_EQ(r_model_part.GetNode(2).GetValue(TEMPERATURE), static_cast<double>(step));
+            KRATOS_EXPECT_DOUBLE_EQ(r_model_part.GetNode(3).GetValue(TEMPERATURE), 0.0);
+        }
+
+        // The law receives tractions, and the average of the contributions
+        const auto threshold = [](const double Pressure, const double Slip) {return -0.5 * Pressure * (0.6 + 0.4 * std::exp(-Slip));};
+        const double pressure = is_alm ? -3.0 * ScaleFactor - 0.02 * Penalty : -0.02 * Penalty;
+        KRATOS_EXPECT_NEAR(r_model_part.GetNode(1).GetValue(PRESSURE), threshold(pressure, 0.2), 1.0e-12);
+        KRATOS_EXPECT_NEAR(r_model_part.GetNode(2).GetValue(PRESSURE), threshold(is_alm ? pressure : 0.5 * pressure, 0.1), 1.0e-12);
+    }
 }
 
 } // namespace Kratos::Testing

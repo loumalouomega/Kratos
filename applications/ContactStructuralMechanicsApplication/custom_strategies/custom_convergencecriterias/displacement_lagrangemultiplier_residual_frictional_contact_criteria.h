@@ -21,6 +21,7 @@
 #include "custom_strategies/custom_convergencecriterias/base_mortar_criteria.h"
 #include "utilities/color_utilities.h"
 #include "custom_utilities/active_set_utilities.h"
+#include "custom_frictional_laws/frictional_law.h"
 #include "utilities/constraint_utilities.h"
 #include "custom_utilities/contact_utilities.h"
 
@@ -290,7 +291,7 @@ public:
 
             // Loop over Dofs
             using TenReduction = CombinedReduction<SumReduction<double>, SumReduction<double>, SumReduction<double>, SumReduction<double>, SumReduction<double>, SumReduction<IndexType>, SumReduction<IndexType>, SumReduction<IndexType>, SumReduction<IndexType>, SumReduction<IndexType>>;
-            std::tie(disp_residual_solution_norm, rot_residual_solution_norm, normal_lm_residual_solution_norm, tangent_lm_slip_residual_solution_norm, tangent_lm_stick_residual_solution_norm, disp_dof_num, rot_dof_num, lm_dof_num, lm_slip_dof_num, lm_stick_dof_num) = block_for_each<TenReduction>(rDofSet, AuxValues(), [this,&number_active_dofs,p_check_disp,&pure_slip,&r_nodes_array,&rb](Dof<double>& rDof, AuxValues& aux_values) {
+            std::tie(disp_residual_solution_norm, rot_residual_solution_norm, normal_lm_residual_solution_norm, tangent_lm_slip_residual_solution_norm, tangent_lm_stick_residual_solution_norm, disp_dof_num, rot_dof_num, lm_dof_num, lm_slip_dof_num, lm_stick_dof_num) = block_for_each<TenReduction>(rDofSet, AuxValues(), [this,&number_active_dofs,p_check_disp,&pure_slip,&r_nodes_array,&rb,&rModelPart](Dof<double>& rDof, AuxValues& aux_values) {
                 aux_values.dof_id = rDof.EquationId();
 
                 // Check dof id is solved
@@ -303,9 +304,8 @@ public:
                         if (r_curr_var == VECTOR_LAGRANGE_MULTIPLIER_X || r_curr_var == VECTOR_LAGRANGE_MULTIPLIER_Y || r_curr_var == VECTOR_LAGRANGE_MULTIPLIER_Z) {
                             // The normal of the node (TODO: how to solve this without accesing all the time to the database?)
                             const auto it_node = r_nodes_array.find(rDof.Id());
-                            const double mu = it_node->GetValue(FRICTION_COEFFICIENT);
 
-                            if (mu < ZeroTolerance) {
+                            if (FrictionalLaw::IsFrictionlessNode(*it_node, rModelPart.GetProcessInfo())) {
                                 return std::make_tuple(0.0,0.0,std::pow(aux_values.residual_dof_value, 2),0.0,0.0,0,0,1,0,0);
                             } else {
                                 const double normal = it_node->FastGetSolutionStepValue(NORMAL)[r_curr_var.GetComponentIndex()];

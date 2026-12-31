@@ -402,6 +402,8 @@ class MPCContactProcess(search_base_process.SearchBaseProcess):
                             prop[KM.FRICTION_COEFFICIENT] = self.contact_settings["friction_coefficients"][key].GetDouble()
                         else:
                             KM.Logger.PrintWarning("FRICTION_COEFFICIENT: ", "{:.2e}".format(prop[KM.FRICTION_COEFFICIENT]), " already defined in Properties, please define it as a condition pair property")
+                        if prop.Has(CSMA.FRICTIONAL_LAW) and prop[CSMA.FRICTIONAL_LAW].Info() != self.frictional_law:
+                            raise NotImplementedError("Only the Coulomb law is supported in MPC contact, not {}".format(prop[CSMA.FRICTIONAL_LAW].Info()))
 
         alm_init_var = CSMA.ALMFastInit(self._get_process_model_part())
         alm_init_var.Execute()
