@@ -71,7 +71,10 @@ For mesh tying (`ScalarMeshTying`, `ComponentsMeshTying`) it is used only if
 `contact_settings.condense_mesh_tying` is `true` (default `false`). This also
 sets `mesh_tying` and `allow_triangular_dual_lm`. For contact between quadratic
 geometries `allow_triangular_dual_lm` must be set by the user; otherwise the
-condensation is rejected and the fallback solves the full system.
+condensation is rejected and the fallback solves the full system. Always define
+`linear_solver_settings.solver_type` in the solver settings: without it there is no
+fallback, a rejected condensation leaves the solution unchanged, and only a warning
+is printed.
 
 When activated, the chain built around the user's `linear_solver_settings` is:
 
