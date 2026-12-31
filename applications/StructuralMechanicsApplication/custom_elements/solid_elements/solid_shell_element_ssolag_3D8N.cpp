@@ -43,6 +43,10 @@ constexpr double DefaultStabilization = 0.15;
 /// Integral of the square of the linear shear strains on the face. This is the value used in the paper, the exact one is 1/3
 constexpr double ShearStabilizationIntegral = 4.0 / 9.0;
 
+/// Solution of the enhanced parameter. The convergence is quadratic, so the error is much lower than the tolerance of the last increment
+constexpr std::size_t MaxEnhancedIterations = 20;
+constexpr double EnhancedTolerance = 1.0e-8;
+
 std::size_t RuleIndex(const GeometryData::IntegrationMethod ThisMethod)
 {
     const std::size_t index = static_cast<std::size_t>(ThisMethod);
@@ -219,6 +223,11 @@ void SolidShellElementSsolag3D8N::FinalizeSolutionStep(const ProcessInfo& rCurre
 {
     KRATOS_TRY
 
+    // The laws must be updated with the parameter of the final displacements
+    AssumedStrains assumed_strains;
+    CalculateAssumedStrains(assumed_strains);
+    SolveEnhancedParameter(assumed_strains, rCurrentProcessInfo);
+
     BaseType::FinalizeSolutionStep(rCurrentProcessInfo);
 
     // PLASTIC_STRAIN_VECTOR is defined in the ConstitutiveLawsApplication, which depends on this one
@@ -231,8 +240,6 @@ void SolidShellElementSsolag3D8N::FinalizeSolutionStep(const ProcessInfo& rCurre
         return;
     }
 
-    AssumedStrains assumed_strains;
-    CalculateAssumedStrains(assumed_strains);
     noalias(mElasticStrainRatios) = ZeroVector(2);
     const auto integration_points = this->IntegrationPoints(mThisIntegrationMethod);
     Vector plastic_strain;
@@ -397,7 +404,7 @@ void SolidShellElementSsolag3D8N::CalculateOnIntegrationPoints(
     CalculateAssumedStrains(assumed_strains);
     KinematicVariables this_kinematic_variables(6, 3, 8);
     for (IndexType i_point = 0; i_point < rOutput.size(); ++i_point) {
-        CalculateKinematicVariables(this_kinematic_variables, assumed_strains, i_point);
+        CalculateKinematicVariables(this_kinematic_variables, assumed_strains, this->GetValue(ALPHA_EAS), i_point);
         const Matrix& r_F = this_kinematic_variables.F;
         const Matrix pk2_stress = MathUtils<double>::StressVectorToTensor(rOutput[i_point]);
         const Matrix pk2_Ft = prod(pk2_stress, trans(r_F));
@@ -477,29 +484,39 @@ void SolidShellElementSsolag3D8N::CalculateAll(
     Flags& r_cl_options = cl_values.GetOptions();
     r_cl_options.Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, UseElementProvidedStrain());
     r_cl_options.Set(ConstitutiveLaw::COMPUTE_STRESS, true);
-    r_cl_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, CalculateStiffnessMatrixFlag);
     cl_values.SetStrainVector(this_constitutive_variables.StrainVector);
 
     AssumedStrains assumed_strains;
     CalculateAssumedStrains(assumed_strains);
 
+    // When the parameter is converged its residual is zero, and the condensation does not modify the internal forces
+    const bool condense_residual = !SolveEnhancedParameter(assumed_strains, rCurrentProcessInfo);
+    const bool condense = CalculateStiffnessMatrixFlag || condense_residual;
+    const double alpha = this->GetValue(ALPHA_EAS);
+    EnhancedOperators enhanced_operators;
+    r_cl_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, condense);
+
     // Stress resultants of the faces, used in the geometric stiffness
     std::array<array_1d<double, 3>, 2> membrane_forces{ZeroVector(3), ZeroVector(3)}; // S11, S22, S12
     std::array<array_1d<double, 2>, 2> shear_forces{ZeroVector(2), ZeroVector(2)};    // S13, S23
-    double normal_force = 0.0;                                                        // S33
+    double normal_force = 0.0;                                                        // S33 * exp(2 * alpha * zeta)
 
     const auto integration_points = this->IntegrationPoints(mThisIntegrationMethod);
     for (IndexType i_point = 0; i_point < integration_points.size(); ++i_point) {
-        CalculateKinematicVariables(this_kinematic_variables, assumed_strains, i_point);
+        CalculateKinematicVariables(this_kinematic_variables, assumed_strains, alpha, i_point);
         CalculateConstitutiveVariables(this_kinematic_variables, this_constitutive_variables, cl_values, i_point, integration_points, GetStressMeasure(), false);
 
         const double weight = GetIntegrationWeight(integration_points, i_point, this_kinematic_variables.detJ0);
+        const double zeta = integration_points[i_point].Z();
         const Vector& r_stress = this_constitutive_variables.StressVector;
+
+        if (condense) {
+            AddEnhancedOperators(enhanced_operators, this_kinematic_variables, this_constitutive_variables, zeta, weight);
+        }
 
         if (CalculateStiffnessMatrixFlag) {
             CalculateAndAddKm(rLeftHandSideMatrix, this_kinematic_variables.B, this_constitutive_variables.D, weight);
 
-            const double zeta = integration_points[i_point].Z();
             const double face_weights[2] = {0.5 * (1.0 - zeta) * weight, 0.5 * (1.0 + zeta) * weight};
             for (IndexType i_face = 0; i_face < 2; ++i_face) {
                 membrane_forces[i_face][0] += face_weights[i_face] * r_stress[0];
@@ -508,7 +525,7 @@ void SolidShellElementSsolag3D8N::CalculateAll(
                 shear_forces[i_face][0] += face_weights[i_face] * r_stress[5];
                 shear_forces[i_face][1] += face_weights[i_face] * r_stress[4];
             }
-            normal_force += weight * r_stress[2];
+            normal_force += weight * std::exp(2.0 * alpha * zeta) * r_stress[2];
         }
 
         if (CalculateResidualVectorFlag) {
@@ -542,9 +559,81 @@ void SolidShellElementSsolag3D8N::CalculateAll(
             }
         }
         MathUtils<double>::ExpandAndAddReducedMatrix(rLeftHandSideMatrix, reduced_Kg, 3);
+
+        noalias(rLeftHandSideMatrix) -= outer_prod(enhanced_operators.Coupling, enhanced_operators.Coupling) / enhanced_operators.Stiffness;
+    }
+
+    if (CalculateResidualVectorFlag && condense_residual) {
+        noalias(rRightHandSideVector) += (enhanced_operators.Residual / enhanced_operators.Stiffness) * enhanced_operators.Coupling;
     }
 
     CalculateAndAddStabilization(rLeftHandSideMatrix, rRightHandSideVector, assumed_strains, CalculateStiffnessMatrixFlag, CalculateResidualVectorFlag);
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::AddEnhancedOperators(
+    EnhancedOperators& rOperators,
+    const KinematicVariables& rThisKinematicVariables,
+    const ConstitutiveVariables& rThisConstitutiveVariables,
+    const double Zeta,
+    const double Weight
+    ) const
+{
+    const Matrix& r_F = rThisKinematicVariables.F;
+    const Matrix& r_B = rThisKinematicVariables.B;
+    const Matrix& r_D = rThisConstitutiveVariables.D;
+    const double S33 = rThisConstitutiveVariables.StressVector[2];
+    const double C33 = r_F(0, 2) * r_F(0, 2) + r_F(1, 2) * r_F(1, 2) + r_F(2, 2) * r_F(2, 2);
+
+    rOperators.Residual += Weight * Zeta * S33 * C33;
+    rOperators.Stiffness += Weight * Zeta * Zeta * C33 * (r_D(2, 2) * C33 + 2.0 * S33);
+    const Vector D3_B = prod(row(r_D, 2), r_B);
+    noalias(rOperators.Coupling) += Weight * Zeta * (C33 * D3_B + 2.0 * S33 * row(r_B, 2));
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+bool SolidShellElementSsolag3D8N::SolveEnhancedParameter(
+    const AssumedStrains& rAssumedStrains,
+    const ProcessInfo& rCurrentProcessInfo
+    )
+{
+    KRATOS_TRY
+
+    KinematicVariables this_kinematic_variables(6, 3, 8);
+    ConstitutiveVariables this_constitutive_variables(6);
+    ConstitutiveLaw::Parameters cl_values(GetGeometry(), GetProperties(), rCurrentProcessInfo);
+    Flags& r_cl_options = cl_values.GetOptions();
+    r_cl_options.Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, UseElementProvidedStrain());
+    r_cl_options.Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+    r_cl_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, true);
+    cl_values.SetStrainVector(this_constitutive_variables.StrainVector);
+
+    double& r_alpha = this->GetValue(ALPHA_EAS);
+    const auto integration_points = this->IntegrationPoints(mThisIntegrationMethod);
+    for (IndexType iteration = 0; iteration < MaxEnhancedIterations; ++iteration) {
+        EnhancedOperators operators;
+        for (IndexType i_point = 0; i_point < integration_points.size(); ++i_point) {
+            CalculateKinematicVariables(this_kinematic_variables, rAssumedStrains, r_alpha, i_point);
+            CalculateConstitutiveVariables(this_kinematic_variables, this_constitutive_variables, cl_values, i_point, integration_points, GetStressMeasure(), false);
+            const double weight = GetIntegrationWeight(integration_points, i_point, this_kinematic_variables.detJ0);
+            AddEnhancedOperators(operators, this_kinematic_variables, this_constitutive_variables, integration_points[i_point].Z(), weight);
+        }
+        KRATOS_ERROR_IF(operators.Stiffness <= 0.0) << "The stiffness of the enhanced parameter of element " << this->Id() << " is not positive" << std::endl;
+
+        const double increment = -operators.Residual / operators.Stiffness;
+        r_alpha += increment;
+        if (std::abs(increment) < EnhancedTolerance) {
+            return true;
+        }
+    }
+
+    return false;
 
     KRATOS_CATCH("")
 }
@@ -649,7 +738,7 @@ void SolidShellElementSsolag3D8N::CalculateKinematicVariables(
 {
     AssumedStrains assumed_strains;
     CalculateAssumedStrains(assumed_strains);
-    CalculateKinematicVariables(rThisKinematicVariables, assumed_strains, PointNumber);
+    CalculateKinematicVariables(rThisKinematicVariables, assumed_strains, this->GetValue(ALPHA_EAS), PointNumber);
 }
 
 /***********************************************************************************/
@@ -819,6 +908,7 @@ void SolidShellElementSsolag3D8N::CalculateFaceStrains(
 void SolidShellElementSsolag3D8N::CalculateKinematicVariables(
     KinematicVariables& rThisKinematicVariables,
     const AssumedStrains& rAssumedStrains,
+    const double Alpha,
     const IndexType PointNumber
     ) const
 {
@@ -832,9 +922,10 @@ void SolidShellElementSsolag3D8N::CalculateKinematicVariables(
     const double zeta = this->IntegrationPoints(mThisIntegrationMethod)[PointNumber].Z();
     const double face_weights[2] = {0.5 * (1.0 - zeta), 0.5 * (1.0 + zeta)};
     Matrix C = ZeroMatrix(3, 3);
-    C(2, 2) = rAssumedStrains.CNormal;
+    const double enhanced_factor = std::exp(2.0 * Alpha * zeta);
+    C(2, 2) = enhanced_factor * rAssumedStrains.CNormal;
     noalias(rThisKinematicVariables.B) = ZeroMatrix(6, 24);
-    noalias(row(rThisKinematicVariables.B, 2)) = row(rAssumedStrains.BNormal, 0);
+    noalias(row(rThisKinematicVariables.B, 2)) = enhanced_factor * row(rAssumedStrains.BNormal, 0);
     for (IndexType i_face = 0; i_face < 2; ++i_face) {
         const auto& r_face = rAssumedStrains.Faces[i_face];
         const double weight = face_weights[i_face];

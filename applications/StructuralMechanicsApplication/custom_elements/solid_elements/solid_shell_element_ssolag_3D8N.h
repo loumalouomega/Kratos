@@ -43,6 +43,9 @@ namespace Kratos
  * They multiply YOUNG_MODULUS and the shear modulus. The stiffness has also the geometric part of the stabilization, which is not in the paper.
  * The membrane stabilization only uses the 12 component, so it depends (slightly, in distorted elements) on which side is the first one.
  *
+ * The transverse normal component has one enhanced parameter, C33 = C33_centre * exp(2 * ALPHA_EAS * zeta), which does not modify C13 and C23.
+ * It is solved in each evaluation of the element for the current displacements, so the result does not depend on the previous calls, and it is condensed in the local system.
+ *
  * INTEGRATION_ORDER (in the properties) chooses the number of points across the thickness, as in the SPRISM element: 0, 1, 2, 3, 4 give 2, 3, 5, 7, 11 points. The default is 2 points.
  * @author Vicente Mataix Ferrandiz
  */
@@ -247,8 +250,16 @@ protected:
         BoundedMatrix<double, 3, 3> LocalAxes;                          /// Local axes at the element centre, by columns
         std::array<FaceStrains, 2> Faces;                               /// Lower and upper faces
         array_1d<double, 8> NormalDerivatives;                          /// Derivatives along t3 at the element centre
-        double CNormal = 0.0;                                           /// C33
-        BoundedMatrix<double, 1, 24> BNormal;                           /// d(C33/2)
+        double CNormal = 0.0;                                           /// C33 at the element centre, without the enhanced parameter
+        BoundedMatrix<double, 1, 24> BNormal;                           /// d(CNormal/2)
+    };
+
+    /// Terms of the condensation of the enhanced parameter, equations (76), (86) and (87) of the paper
+    struct EnhancedOperators
+    {
+        double Residual = 0.0;                                          /// r_alpha
+        double Stiffness = 0.0;                                         /// k_alpha = d(r_alpha)/d(alpha)
+        array_1d<double, 24> Coupling = ZeroVector(24);                 /// H = d(r_alpha)/du
     };
 
     ///@}
@@ -298,13 +309,42 @@ protected:
      * @brief Interpolates the assumed strains in an integration point
      * @param rThisKinematicVariables The kinematic variables to be calculated
      * @param rAssumedStrains The assumed strains
+     * @param Alpha The enhanced parameter
      * @param PointNumber The integration point considered
      */
     void CalculateKinematicVariables(
         KinematicVariables& rThisKinematicVariables,
         const AssumedStrains& rAssumedStrains,
+        const double Alpha,
         const IndexType PointNumber
         ) const;
+
+    /**
+     * @brief Adds the contribution of an integration point to the terms of the enhanced parameter
+     * @param rOperators The terms to be updated
+     * @param rThisKinematicVariables The kinematic variables of the point
+     * @param rThisConstitutiveVariables The stresses and the constitutive matrix of the point
+     * @param Zeta The local coordinate across the thickness
+     * @param Weight The integration weight
+     */
+    void AddEnhancedOperators(
+        EnhancedOperators& rOperators,
+        const KinematicVariables& rThisKinematicVariables,
+        const ConstitutiveVariables& rThisConstitutiveVariables,
+        const double Zeta,
+        const double Weight
+        ) const;
+
+    /**
+     * @brief Solves the enhanced parameter for the current displacements, and saves it in ALPHA_EAS
+     * @param rAssumedStrains The assumed strains
+     * @param rCurrentProcessInfo The current process info instance
+     * @return If the solution has converged
+     */
+    bool SolveEnhancedParameter(
+        const AssumedStrains& rAssumedStrains,
+        const ProcessInfo& rCurrentProcessInfo
+        );
 
     /**
      * @brief Adds the hourglass stabilization

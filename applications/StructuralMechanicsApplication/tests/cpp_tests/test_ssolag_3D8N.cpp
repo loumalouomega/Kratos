@@ -290,8 +290,10 @@ KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_EnergyConsistency, KratosStructuralMechanic
             double& r_u = mesh.Displacement(r_element, i);
             const double u0 = r_u;
             r_u = u0 + h;
+            mesh.InternalForces(r_element); // Solves the enhanced parameter
             const double w_plus = r_element.StrainEnergy();
             r_u = u0 - h;
+            mesh.InternalForces(r_element);
             const double w_minus = r_element.StrainEnergy();
             r_u = u0;
             forces_numerical[i] = (w_plus - w_minus) / (2.0 * h);
@@ -311,8 +313,8 @@ void CheckTangent(SsolagMesh& rMesh)
     Vector r_system;
     r_element.CalculateLeftHandSide(k, r_process_info);
     r_element.CalculateLocalSystem(k_system, r_system, r_process_info);
-    KRATOS_EXPECT_LT(RelativeError(k_system, k), 1.0e-14);
-    KRATOS_EXPECT_LT(RelativeError(-r_system, rMesh.InternalForces(r_element)), 1.0e-14);
+    KRATOS_EXPECT_LT(RelativeError(k_system, k), 1.0e-12);
+    KRATOS_EXPECT_LT(RelativeError(-r_system, rMesh.InternalForces(r_element)), 1.0e-12);
 
     Matrix k_numerical(24, 24);
     for (std::size_t i = 0; i < 24; ++i) {
@@ -486,31 +488,24 @@ KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_Eigenvalues, KratosStructuralMechanicsFastS
     KRATOS_EXPECT_EQ(null_eigenvalues(0.0, 0.0), 13);
 }
 
-// Membrane patch test, section 4.1.1 of the paper. The displacements are 1000 times smaller, to compare with the linear solution
-void CheckMembranePatch(const double Stabilization)
+/// Solves the patch of section 4.1 of the paper, with the displacements imposed in the contour. Returns the displacements error
+double SolvePatch(
+    SsolagMesh& rMesh,
+    const Position& rExactDisplacement,
+    const bool FixUpperFace
+    )
 {
-    const double plane[8][2] = {{0.0, 0.0}, {0.24, 0.0}, {0.24, 0.12}, {0.0, 0.12}, {0.04, 0.02}, {0.18, 0.03}, {0.16, 0.08}, {0.08, 0.08}};
-    std::vector<array_1d<double, 3>> nodes;
-    for (std::size_t i = 0; i < 16; ++i) {
-        nodes.push_back(MakePoint(plane[i % 8][0], plane[i % 8][1], i < 8 ? -0.0005 : 0.0005));
-    }
-    SsolagMesh mesh(nodes, {{0, 1, 5, 4}, {1, 2, 6, 5}, {2, 3, 7, 6}, {3, 0, 4, 7}, {4, 5, 6, 7}}, 1.0e6, 0.25, 0, Stabilization, Stabilization);
-    auto& r_model_part = mesh.GetModelPart();
-
-    // In-plane displacements imposed in the contour, and z displacements in the lower face
-    const auto exact = [](const array_1d<double, 3>& rX) {
-        return MakePoint((rX[0] + 0.5 * rX[1]) * 1.0e-6, (rX[1] + 0.5 * rX[0]) * 1.0e-6, 0.0);
-    };
+    auto& r_model_part = rMesh.GetModelPart();
     std::vector<std::size_t> free_dofs;
     for (auto& r_node : r_model_part.Nodes()) {
         const std::size_t index = r_node.Id() - 1;
         if (index % 8 < 4) {
-            r_node.FastGetSolutionStepValue(DISPLACEMENT) = exact(r_node.GetInitialPosition().Coordinates());
+            r_node.FastGetSolutionStepValue(DISPLACEMENT) = rExactDisplacement(r_node.GetInitialPosition().Coordinates());
         } else {
             free_dofs.push_back(3 * index);
             free_dofs.push_back(3 * index + 1);
         }
-        if (index >= 8) {
+        if (FixUpperFace ? index % 8 >= 4 : index >= 8) {
             free_dofs.push_back(3 * index + 2);
         }
     }
@@ -546,30 +541,105 @@ void CheckMembranePatch(const double Stabilization)
         }
     }
 
+    double error = 0.0;
+    double reference = 0.0;
     for (const auto& r_node : r_model_part.Nodes()) {
-        const array_1d<double, 3> expected = exact(r_node.GetInitialPosition().Coordinates());
+        const array_1d<double, 3> expected = rExactDisplacement(r_node.GetInitialPosition().Coordinates());
         const auto& r_displacement = r_node.FastGetSolutionStepValue(DISPLACEMENT);
-        KRATOS_EXPECT_NEAR(r_displacement[0], expected[0], 1.0e-12);
-        KRATOS_EXPECT_NEAR(r_displacement[1], expected[1], 1.0e-12);
+        for (std::size_t i = 0; i < (FixUpperFace ? 3 : 2); ++i) { // The contraction is not included in the membrane solution
+            error = std::max(error, std::abs(r_displacement[i] - expected[i]));
+            reference = std::max(reference, std::abs(expected[i]));
+        }
     }
-    for (auto& r_element : r_model_part.Elements()) {
-        std::vector<Vector> stresses;
-        r_element.CalculateOnIntegrationPoints(CAUCHY_STRESS_VECTOR, stresses, r_model_part.GetProcessInfo());
-        for (const auto& r_stress : stresses) {
-            KRATOS_EXPECT_NEAR(r_stress[0], 4.0 / 3.0, 1.0e-5);
-            KRATOS_EXPECT_NEAR(r_stress[1], 4.0 / 3.0, 1.0e-5);
-            KRATOS_EXPECT_NEAR(r_stress[2], 0.0, 1.0e-5);
-            KRATOS_EXPECT_NEAR(r_stress[3], 0.4, 1.0e-5);
-            KRATOS_EXPECT_NEAR(r_stress[4], 0.0, 1.0e-5);
-            KRATOS_EXPECT_NEAR(r_stress[5], 0.0, 1.0e-5);
+    return error / reference;
+}
+
+SsolagMesh MakePatch(const double Stabilization)
+{
+    const double plane[8][2] = {{0.0, 0.0}, {0.24, 0.0}, {0.24, 0.12}, {0.0, 0.12}, {0.04, 0.02}, {0.18, 0.03}, {0.16, 0.08}, {0.08, 0.08}};
+    std::vector<array_1d<double, 3>> nodes;
+    for (std::size_t i = 0; i < 16; ++i) {
+        nodes.push_back(MakePoint(plane[i % 8][0], plane[i % 8][1], i < 8 ? -0.0005 : 0.0005));
+    }
+    return SsolagMesh(nodes, {{0, 1, 5, 4}, {1, 2, 6, 5}, {2, 3, 7, 6}, {3, 0, 4, 7}, {4, 5, 6, 7}}, 1.0e6, 0.25, 0, Stabilization, Stabilization);
+}
+
+// Membrane patch test, section 4.1.1 of the paper. The displacements are 1000 times smaller, to compare with the linear solution
+KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_MembranePatch, KratosStructuralMechanicsFastSuite)
+{
+    for (const double stabilization : {0.0, 0.15}) {
+        SsolagMesh mesh = MakePatch(stabilization);
+        const double error = SolvePatch(mesh, [](const array_1d<double, 3>& rX) {
+            return MakePoint((rX[0] + 0.5 * rX[1]) * 1.0e-6, (rX[1] + 0.5 * rX[0]) * 1.0e-6, 0.0);
+        }, false);
+        KRATOS_EXPECT_LT(error, 1.0e-6);
+
+        for (auto& r_element : mesh.GetModelPart().Elements()) {
+            r_element.FinalizeSolutionStep(mesh.GetModelPart().GetProcessInfo());
+            KRATOS_EXPECT_NEAR(r_element.GetValue(ALPHA_EAS), 0.0, 1.0e-12);
+            std::vector<Vector> stresses;
+            r_element.CalculateOnIntegrationPoints(CAUCHY_STRESS_VECTOR, stresses, mesh.GetModelPart().GetProcessInfo());
+            for (const auto& r_stress : stresses) {
+                KRATOS_EXPECT_NEAR(r_stress[0], 4.0 / 3.0, 1.0e-5);
+                KRATOS_EXPECT_NEAR(r_stress[1], 4.0 / 3.0, 1.0e-5);
+                KRATOS_EXPECT_NEAR(r_stress[2], 0.0, 1.0e-5);
+                KRATOS_EXPECT_NEAR(r_stress[3], 0.4, 1.0e-5);
+                KRATOS_EXPECT_NEAR(r_stress[4], 0.0, 1.0e-5);
+                KRATOS_EXPECT_NEAR(r_stress[5], 0.0, 1.0e-5);
+            }
         }
     }
 }
 
-KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_MembranePatch, KratosStructuralMechanicsFastSuite)
+// Bending patch test, section 4.1.2 of the paper, for the linear solution as in the membrane one.
+// The displacements are u = -z * grad(w), which give the stresses of the paper. The ones printed in equation (95) have other sign and half of the value
+KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_BendingPatch, KratosStructuralMechanicsFastSuite)
 {
-    CheckMembranePatch(0.0);
-    CheckMembranePatch(0.15);
+    const double scale = 1.0e-3;
+    for (const double stabilization : {0.0, 0.15}) {
+        SsolagMesh mesh = MakePatch(stabilization);
+        const double error = SolvePatch(mesh, [scale](const array_1d<double, 3>& rX) {
+            const double x = rX[0], y = rX[1], z = rX[2], k = 1.0e-3 * scale;
+            return MakePoint(-k * (x + 0.5 * y) * z, -k * (y + 0.5 * x) * z, 0.5 * k * (x * x + x * y + y * y));
+        }, true);
+        KRATOS_EXPECT_LT(error, 1.0e-5);
+
+        for (auto& r_element : mesh.GetModelPart().Elements()) {
+            r_element.FinalizeSolutionStep(mesh.GetModelPart().GetProcessInfo());
+            KRATOS_EXPECT_NEAR(r_element.GetValue(ALPHA_EAS) / scale, 1.0e-6 / 3.0, 1.0e-3 * 1.0e-6 / 3.0);
+            std::vector<Vector> stresses;
+            r_element.CalculateOnIntegrationPoints(CAUCHY_STRESS_VECTOR, stresses, mesh.GetModelPart().GetProcessInfo());
+            for (std::size_t i = 0; i < 2; ++i) {
+                const double sign = i == 0 ? 1.0 : -1.0;
+                KRATOS_EXPECT_NEAR(stresses[i][0] / scale, sign * 0.3849, 0.3849e-3);
+                KRATOS_EXPECT_NEAR(stresses[i][1] / scale, sign * 0.3849, 0.3849e-3);
+                KRATOS_EXPECT_NEAR(stresses[i][2] / scale, 0.0, 0.3849e-3);
+                KRATOS_EXPECT_NEAR(stresses[i][3] / scale, sign * 0.1155, 0.3849e-3);
+                KRATOS_EXPECT_NEAR(stresses[i][4] / scale, 0.0, 0.3849e-3);
+                KRATOS_EXPECT_NEAR(stresses[i][5] / scale, 0.0, 0.3849e-3);
+            }
+        }
+    }
+}
+
+// The enhanced parameter depends only on the displacements, not on the previous calls
+KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_EnhancedParameterHasNoMemory, KratosStructuralMechanicsFastSuite)
+{
+    SsolagMesh mesh(DistortedElement(), {{0, 1, 2, 3}});
+    mesh.Deform(GeneralState);
+    auto& r_element = mesh.GetElement();
+    const auto& r_process_info = mesh.GetModelPart().GetProcessInfo();
+    Matrix k_reference, k;
+    Vector r_reference, r;
+    r_element.CalculateLocalSystem(k_reference, r_reference, r_process_info);
+    const double alpha = r_element.GetValue(ALPHA_EAS);
+    KRATOS_EXPECT_GT(std::abs(alpha), 1.0e-5);
+
+    r_element.SetValue(ALPHA_EAS, 0.05);
+    r_element.CalculateLocalSystem(k, r, r_process_info);
+    KRATOS_EXPECT_NEAR(r_element.GetValue(ALPHA_EAS), alpha, 1.0e-12);
+    KRATOS_EXPECT_LT(RelativeError(k, k_reference), 1.0e-10);
+    KRATOS_EXPECT_LT(RelativeError(r, r_reference), 1.0e-10);
 }
 
 /// Elastic law which says that a part of the in-plane shear strain is plastic, different at each point
