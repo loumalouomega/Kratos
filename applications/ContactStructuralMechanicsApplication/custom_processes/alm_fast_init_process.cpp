@@ -11,6 +11,7 @@
 //
 
 // System includes
+#include <typeinfo>
 
 // External includes
 
@@ -77,6 +78,8 @@ void ALMFastInit::Execute()
         // We initialize the frictional coefficient. The evolution of the frictional coefficient it is supposed to be controled by a law
         block_for_each(r_nodes_array, [&](Node& rNode) {
             rNode.SetValue(FRICTION_COEFFICIENT, 0.0);
+            rNode.SetValue(TRESCA_FRICTION_THRESHOLD, 0.0);
+            rNode.SetValue(FRICTIONAL_LAW, nullptr);
             rNode.SetValue(NODAL_AREA, 0.0);
         });
 
@@ -102,12 +105,34 @@ void ALMFastInit::Execute()
                 } else {
                     KRATOS_WARNING("ALMFastInit") << "WARNING:: Friction coefficient not defined, zero will be considered" << std::endl;
                 }
+
+                if (p_prop->Has(TRESCA_FRICTION_THRESHOLD)) {
+                    const double tresca_threshold = p_prop->GetValue(TRESCA_FRICTION_THRESHOLD);
+                    for (auto& r_node : r_geom) {
+                        double& r_tresca_threshold = r_node.GetValue(TRESCA_FRICTION_THRESHOLD);
+                        AtomicAdd(r_tresca_threshold, tresca_threshold);
+                    }
+                }
             });
+
+            // The law cannot be averaged, so it must be unique in each node. NOTE: Not in parallel, as the nodes are shared between conditions
+            for (auto& r_cond : r_contact_conditions_array) {
+                const auto& p_law = FrictionalLaw::pGetLaw(r_cond.GetProperties());
+                for (auto& r_node : r_cond.GetGeometry()) {
+                    auto& p_nodal_law = r_node.GetValue(FRICTIONAL_LAW);
+                    if (p_nodal_law == nullptr) {
+                        p_nodal_law = p_law;
+                    } else {
+                        KRATOS_ERROR_IF(typeid(*p_nodal_law) != typeid(*p_law)) << "The node " << r_node.Id() << " belongs to conditions with different frictional laws: " << p_nodal_law->Info() << " and " << p_law->Info() << std::endl;
+                    }
+                }
+            }
         }
 
         block_for_each(r_nodes_array, [&](Node& rNode) {
             double& friction_coefficient = rNode.GetValue(FRICTION_COEFFICIENT);
             friction_coefficient /= rNode.GetValue(NODAL_AREA);
+            rNode.GetValue(TRESCA_FRICTION_THRESHOLD) /= rNode.GetValue(NODAL_AREA);
         });
     }
 

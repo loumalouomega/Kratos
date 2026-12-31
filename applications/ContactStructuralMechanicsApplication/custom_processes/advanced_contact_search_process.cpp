@@ -437,7 +437,7 @@ void AdvancedContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::CorrectALMF
     )
 {
     if (norm_2(rNode.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER)) < ZeroTolerance) {
-        if (rNode.GetValue(FRICTION_COEFFICIENT) < ZeroTolerance || this->IsPureSlip()) {
+        if (FrictionalLaw::IsFrictionlessNode(rNode, this->mrMainModelPart.GetProcessInfo()) || this->IsPureSlip()) {
             rNode.Set(SLIP, true);
         } else {
             rNode.Set(SLIP, false);
@@ -554,7 +554,7 @@ void AdvancedContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::PredictALMF
     )
 {
     if (norm_2(rNode.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER)) < ZeroTolerance) {
-        if (rNode.GetValue(FRICTION_COEFFICIENT) < ZeroTolerance || this->IsPureSlip()) {
+        if (FrictionalLaw::IsFrictionlessNode(rNode, this->mrMainModelPart.GetProcessInfo()) || this->IsPureSlip()) {
             rNode.Set(SLIP, true);
         } else {
             rNode.Set(SLIP, false);

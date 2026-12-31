@@ -302,11 +302,24 @@ def  AuxiliaryCreateLinearSolver(main_model_part, settings, contact_settings, li
     else:
         return linear_solver
 
-def  AuxiliaryPureSlipCheck(model_part):
-    # Check if the properties have friction coefficient
-    aux_sum_friction_coeff = sum(prop.GetValue(KM.FRICTION_COEFFICIENT) for prop in model_part.GetProperties() if prop.Has(KM.FRICTION_COEFFICIENT))
-    # Check value
-    return aux_sum_friction_coeff < sys.float_info.epsilon
+def  AuxiliaryFrictionalLawName(name):
+    # The laws can be given with the registered name or without the suffix (Coulomb, Tresca)
+    for law_name in (name, name + "FrictionalLaw"):
+        if CSMA.HasFrictionalLaw(law_name):
+            return law_name
+    raise NameError("The frictional law \"" + name + "\" is not registered")
+
+def  AuxiliaryPureSlipCheck(model_part, default_law_name = "CoulombFrictionalLaw"):
+    # It is pure slip if there is no friction in any of the properties, being the law the default one if there is not any assigned
+    default_law = CSMA.CreateFrictionalLaw(default_law_name)
+    for prop in model_part.GetProperties():
+        if prop.Has(CSMA.FRICTIONAL_LAW):
+            if not prop[CSMA.FRICTIONAL_LAW].IsFrictionless(prop, model_part.ProcessInfo):
+                return False
+        elif prop.Has(KM.FRICTION_COEFFICIENT) or prop.Has(CSMA.TRESCA_FRICTION_THRESHOLD):
+            if not default_law.IsFrictionless(prop, model_part.ProcessInfo):
+                return False
+    return True
 
 def  AuxiliaryLineSearch(computing_model_part, mechanical_scheme, linear_solver, mechanical_convergence_criterion, builder_and_solver, settings, contact_settings, processes_list, post_process):
     newton_parameters = KM.Parameters("""{}""")

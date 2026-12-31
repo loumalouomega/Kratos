@@ -121,7 +121,9 @@ class MPCContactProcess(search_base_process.SearchBaseProcess):
         self.normal_variation = super()._get_enum_flag(self.contact_settings, "normal_variation", self.__normal_computation)
 
         # Name of the frictional law
-        self.frictional_law = self.contact_settings["frictional_law"].GetString()
+        self.frictional_law = auxiliary_methods_solvers.AuxiliaryFrictionalLawName(self.contact_settings["frictional_law"].GetString())
+        if self.frictional_law != "CoulombFrictionalLaw":
+            raise NotImplementedError("The MPC contact is formulated in terms of forces, and the thresholds of the frictional laws are tractions. Only the Coulomb law is supported, not {}".format(self.frictional_law))
 
         # If we compute a frictional contact simulation
         contact_type = self.contact_settings["contact_type"].GetString()

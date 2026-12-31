@@ -162,6 +162,10 @@ void InterfacePreprocessCondition::CheckAndCreateProperties(ModelPart& rInterfac
                 if (mrMainModelPart.Is(SLIP) && p_prop->Has(FRICTION_COEFFICIENT)) { // Only in frictional contact cases
                     CopyProperties(p_prop, p_new_prop, FRICTION_COEFFICIENT);
                 }
+                if (mrMainModelPart.Is(SLIP)) { // Only in frictional contact cases
+                    CopyProperties(p_prop, p_new_prop, TRESCA_FRICTION_THRESHOLD, false);
+                    CopyProperties(p_prop, p_new_prop, FRICTIONAL_LAW, false);
+                }
                 CopyProperties(p_prop, p_new_prop, THICKNESS, false);
                 CopyProperties(p_prop, p_new_prop, YOUNG_MODULUS);
 
@@ -276,6 +280,8 @@ std::unordered_map<IndexType, Properties::Pointer> InterfacePreprocessCondition:
             KRATOS_WARNING("InterfacePreprocessCondition") << "WARNING:: Friction coefficient as property is deprecated, please define by condition pairs. Properties ID: " << p_original_prop->Id() << std::endl;
             CopyProperties(p_original_prop, p_new_prop, FRICTION_COEFFICIENT);
         }
+        CopyProperties(p_original_prop, p_new_prop, TRESCA_FRICTION_THRESHOLD, false);
+        CopyProperties(p_original_prop, p_new_prop, FRICTIONAL_LAW, false);
         CopyProperties(p_original_prop, p_new_prop, THICKNESS, false);
         CopyProperties(p_original_prop, p_new_prop, YOUNG_MODULUS);
     }

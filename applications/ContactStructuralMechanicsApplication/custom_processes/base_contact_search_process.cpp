@@ -1353,7 +1353,7 @@ inline void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::AddPoten
                     if (mTypeSolution == TypeSolution::VectorLagrangeMultiplier && FrictionalProblem) {
                         Node& r_node = r_slave_geometry[i_node];
                         if (norm_2(r_node.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER)) < ZeroTolerance) {
-                            if (r_node.GetValue(FRICTION_COEFFICIENT) < ZeroTolerance || this->Is(BaseContactSearchProcess::PURE_SLIP)) {
+                            if (FrictionalLaw::IsFrictionlessNode(r_node, mrMainModelPart.GetProcessInfo()) || this->Is(BaseContactSearchProcess::PURE_SLIP)) {
                                 r_node.Set(SLIP, true);
                             } else if (!r_node.IsDefined(SLIP)) {
                                 r_node.Set(SLIP, false);
@@ -1361,7 +1361,7 @@ inline void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::AddPoten
                         }
                     }  else if (mTypeSolution == TypeSolution::FrictionalPenaltyMethod || mTypeSolution == TypeSolution::OtherFrictional) {
                         Node& r_node = r_slave_geometry[i_node];
-                        if (r_node.GetValue(FRICTION_COEFFICIENT) < ZeroTolerance || this->Is(BaseContactSearchProcess::PURE_SLIP)) {
+                        if (FrictionalLaw::IsFrictionlessNode(r_node, mrMainModelPart.GetProcessInfo()) || this->Is(BaseContactSearchProcess::PURE_SLIP)) {
                             r_node.Set(SLIP, true);
                         } else if (!r_node.IsDefined(SLIP)) {
                             r_node.Set(SLIP, false);
@@ -1376,7 +1376,7 @@ inline void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::AddPoten
                     if (mTypeSolution == TypeSolution::VectorLagrangeMultiplier && FrictionalProblem) {
                         Node& r_node = r_slave_geometry[i_node];
                         if (norm_2(r_node.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER)) < ZeroTolerance) {
-                            if (r_node.GetValue(FRICTION_COEFFICIENT) < ZeroTolerance || this->Is(BaseContactSearchProcess::PURE_SLIP)) {
+                            if (FrictionalLaw::IsFrictionlessNode(r_node, mrMainModelPart.GetProcessInfo()) || this->Is(BaseContactSearchProcess::PURE_SLIP)) {
                                 r_node.Set(SLIP, true);
                             } else if (!r_node.IsDefined(SLIP)) {
                                 r_node.Set(SLIP, false);
@@ -1384,7 +1384,7 @@ inline void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::AddPoten
                         }
                     } else if (mTypeSolution == TypeSolution::FrictionalPenaltyMethod || mTypeSolution == TypeSolution::OtherFrictional) {
                         Node& r_node = r_slave_geometry[i_node];
-                        if (r_node.GetValue(FRICTION_COEFFICIENT) < ZeroTolerance || this->Is(BaseContactSearchProcess::PURE_SLIP)) {
+                        if (FrictionalLaw::IsFrictionlessNode(r_node, mrMainModelPart.GetProcessInfo()) || this->Is(BaseContactSearchProcess::PURE_SLIP)) {
                             r_node.Set(SLIP, true);
                         } else if (!r_node.IsDefined(SLIP)) {
                             r_node.Set(SLIP, false);
@@ -1402,7 +1402,7 @@ inline void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::AddPoten
             if (mTypeSolution == TypeSolution::VectorLagrangeMultiplier && FrictionalProblem) {
                 Node& r_node = r_slave_geometry[i_node];
                 if (norm_2(r_node.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER)) < ZeroTolerance) {
-                    if (r_node.GetValue(FRICTION_COEFFICIENT) < ZeroTolerance || this->Is(BaseContactSearchProcess::PURE_SLIP)) {
+                    if (FrictionalLaw::IsFrictionlessNode(r_node, mrMainModelPart.GetProcessInfo()) || this->Is(BaseContactSearchProcess::PURE_SLIP)) {
                         r_node.Set(SLIP, true);
                     } else if (!r_node.IsDefined(SLIP)) {
                         r_node.Set(SLIP, false);
@@ -1410,7 +1410,7 @@ inline void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::AddPoten
                 }
             } else if (mTypeSolution == TypeSolution::FrictionalPenaltyMethod || mTypeSolution == TypeSolution::OtherFrictional) {
                 Node& r_node = r_slave_geometry[i_node];
-                if (r_node.GetValue(FRICTION_COEFFICIENT) < ZeroTolerance || this->Is(BaseContactSearchProcess::PURE_SLIP)) {
+                if (FrictionalLaw::IsFrictionlessNode(r_node, mrMainModelPart.GetProcessInfo()) || this->Is(BaseContactSearchProcess::PURE_SLIP)) {
                     r_node.Set(SLIP, true);
                 } else if (!r_node.IsDefined(SLIP)) {
                     r_node.Set(SLIP, false);
@@ -1563,7 +1563,7 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::SetActiveNode(
 
     // Set SLIP flag
     if (mrMainModelPart.Is(SLIP)) {
-        if (rNode.GetValue(FRICTION_COEFFICIENT) < ZeroTolerance || this->Is(BaseContactSearchProcess::PURE_SLIP)) {
+        if (FrictionalLaw::IsFrictionlessNode(rNode, mrMainModelPart.GetProcessInfo()) || this->Is(BaseContactSearchProcess::PURE_SLIP)) {
             rNode.Set(SLIP, true);
         } else if (!rNode.IsDefined(SLIP)) {
             rNode.Set(SLIP, false);

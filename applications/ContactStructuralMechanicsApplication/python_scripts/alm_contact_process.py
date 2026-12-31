@@ -63,6 +63,7 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
             "assume_master_slave"           : {"0":[],"1":[],"2":[],"3":[],"4":[],"5":[],"6":[],"7":[],"8":[],"9":[]},
             "contact_property_ids"          : {"0": 0,"1": 0,"2": 0,"3": 0,"4": 0,"5": 0,"6": 0,"7": 0,"8": 0,"9": 0},
             "friction_coefficients"         : {"0": 0.0,"1": 0.0,"2": 0.0,"3": 0.0,"4": 0.0,"5": 0.0,"6": 0.0,"7": 0.0,"8": 0.0,"9": 0.0},
+            "tresca_thresholds"             : {"0": 0.0,"1": 0.0,"2": 0.0,"3": 0.0,"4": 0.0,"5": 0.0,"6": 0.0,"7": 0.0,"8": 0.0,"9": 0.0},
             "contact_type"                  : "Frictionless",
             "not_normal_update_frictional"  : false,
             "interval"                      : [0.0,"End"],
@@ -149,7 +150,7 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
         self.normal_variation = super()._get_enum_flag(self.contact_settings, "normal_variation", self.__normal_computation)
 
         # Name of the frictional law
-        self.frictional_law = self.contact_settings["frictional_law"].GetString()
+        self.frictional_law = auxiliary_methods_solvers.AuxiliaryFrictionalLawName(self.contact_settings["frictional_law"].GetString())
 
         # If we compute a frictional contact simulation
         contact_type = self.contact_settings["contact_type"].GetString()
@@ -164,6 +165,8 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
                 self.pure_slip = True
             else:
                 self.pure_slip = False
+            if self.frictional_law != "CoulombFrictionalLaw":
+                raise NotImplementedError("The frictional law {} is not supported yet by the mortar conditions".format(self.frictional_law))
         else:
             self.is_frictional = False
             self.pure_slip = False
@@ -186,14 +189,16 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
             if "PureSlip" in contact_type:
                 self.pure_slip = True
             else:
-                auxiliary_total_friction_coefficient = 0.0
-                for key in self.settings["search_model_part"].keys():
-                    if self.settings["search_model_part"][key].size() > 0:
-                        auxiliary_total_friction_coefficient += self.contact_settings["friction_coefficients"][key].GetDouble()
-                if auxiliary_total_friction_coefficient < sys.float_info.epsilon:
-                    self.pure_slip = auxiliary_methods_solvers.AuxiliaryPureSlipCheck(self.main_model_part)
-                else:
-                    self.pure_slip = False
+                self.pure_slip = False
+                # The laws not listed here have no parameters in the settings, so the check is not possible
+                law_parameters = {"CoulombFrictionalLaw": "friction_coefficients", "TrescaFrictionalLaw": "tresca_thresholds"}
+                if self.frictional_law in law_parameters:
+                    auxiliary_total_friction = 0.0
+                    for key in self.settings["search_model_part"].keys():
+                        if self.settings["search_model_part"][key].size() > 0:
+                            auxiliary_total_friction += self.contact_settings[law_parameters[self.frictional_law]][key].GetDouble()
+                    if auxiliary_total_friction < sys.float_info.epsilon:
+                        self.pure_slip = auxiliary_methods_solvers.AuxiliaryPureSlipCheck(self.main_model_part, self.frictional_law)
 
         # Auxiliary initialize
         KM.VariableUtils().SetNonHistoricalVariableToZero(CSMA.AUGMENTED_NORMAL_CONTACT_PRESSURE, self.main_model_part.Nodes)
@@ -481,6 +486,12 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
                             prop[KM.FRICTION_COEFFICIENT] = self.contact_settings["friction_coefficients"][key].GetDouble()
                         else:
                             KM.Logger.PrintWarning("FRICTION_COEFFICIENT: ", "{:.2e}".format(prop[KM.FRICTION_COEFFICIENT]), " already defined in Properties, please define it as a condition pair property")
+                        if self.frictional_law == "TrescaFrictionalLaw" and not prop.Has(CSMA.TRESCA_FRICTION_THRESHOLD):
+                            prop[CSMA.TRESCA_FRICTION_THRESHOLD] = self.contact_settings["tresca_thresholds"][key].GetDouble()
+                        # The law already assigned to the properties of the pair has priority
+                        if not prop.Has(CSMA.FRICTIONAL_LAW):
+                            prop[CSMA.FRICTIONAL_LAW] = CSMA.CreateFrictionalLaw(self.frictional_law)
+                        prop[CSMA.FRICTIONAL_LAW].Check(prop, self.main_model_part.ProcessInfo)
 
         # Initialize the ALM parameters
         alm_init_var = CSMA.ALMFastInit(self._get_process_model_part())
