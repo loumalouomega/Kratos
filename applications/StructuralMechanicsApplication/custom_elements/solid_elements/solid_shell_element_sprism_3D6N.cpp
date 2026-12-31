@@ -2233,9 +2233,9 @@ void SolidShellElementSprism3D6N::CalculateLocalCoordinateSystem(
         const double cosa = std::cos(ThisAngle);
         const double sina = std::sin(ThisAngle);
         // Rotate local system rOrthogonalBase.Vxi-rOrthogonalBase.Veta to best fit L1-L2
-        rOrthogonalBase.Vzeta = rOrthogonalBase.Vxi; // Reusing as auxiliary value
-        rOrthogonalBase.Vxi =    cosa * rOrthogonalBase.Vxi    + sina * rOrthogonalBase.Veta;
-        rOrthogonalBase.Veta = - sina * rOrthogonalBase.Vzeta  + cosa * rOrthogonalBase.Veta;
+        const array_1d<double, 3> aux_Vxi = rOrthogonalBase.Vxi;
+        rOrthogonalBase.Vxi =    cosa * aux_Vxi + sina * rOrthogonalBase.Veta;
+        rOrthogonalBase.Veta = - sina * aux_Vxi + cosa * rOrthogonalBase.Veta;
     }
 
     KRATOS_CATCH("");

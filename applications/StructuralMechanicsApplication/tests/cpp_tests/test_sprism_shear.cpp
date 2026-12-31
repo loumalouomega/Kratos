@@ -540,6 +540,21 @@ KRATOS_TEST_CASE_IN_SUITE(SprismShear_LawDeformationGradient, KratosStructuralMe
     KRATOS_EXPECT_LT(RelativeError(patch.GetElement().LawF(1), f), 1.0e-12);
 }
 
+// ANG_ROT only rotates the material axes, so it does not change the forces of an isotropic material
+KRATOS_TEST_CASE_IN_SUITE(SprismShear_MaterialAngle, KratosStructuralMechanicsFastSuite)
+{
+    const auto forces = [](const double Angle) {
+        SprismPatch patch;
+        patch.GetElement().GetProperties().SetValue(ANG_ROT, Angle);
+        patch.Deform(GeneralState);
+        return patch.InternalForces(patch.GetElement());
+    };
+    const Vector reference = forces(0.0);
+    for (const double angle : {0.3, 1.0, -2.0}) {
+        KRATOS_EXPECT_LT(RelativeError(forces(angle), reference), 1.0e-10);
+    }
+}
+
 // T6: same nodal forces after renumbering the nodes and after rotating the mesh in its plane
 KRATOS_TEST_CASE_IN_SUITE(SprismShear_NumberingAndMeshRotation, KratosStructuralMechanicsFastSuite)
 {
