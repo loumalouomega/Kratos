@@ -163,6 +163,38 @@ void HyperElasticIsotropicQuasiIncompressibleIshochoricNeoHookean3D::CalculateMa
 /***********************************************************************************/
 /***********************************************************************************/
 
+double& HyperElasticIsotropicQuasiIncompressibleIshochoricNeoHookean3D::CalculateValue(
+    ConstitutiveLaw::Parameters& rParameterValues,
+    const Variable<double>& rThisVariable,
+    double& rValue
+    )
+{
+    if (rThisVariable == STRAIN_ENERGY) {
+        const Properties& r_material_properties = rParameterValues.GetMaterialProperties();
+        const double young_modulus = r_material_properties[YOUNG_MODULUS];
+        const double poisson_coefficient = r_material_properties[POISSON_RATIO];
+        const double mu = young_modulus / (2.0 * (1.0 + poisson_coefficient));
+        const double bulk_modulus = young_modulus / (3.0 * (1.0 - 2.0 * poisson_coefficient));
+
+        const Matrix& r_deformation_gradient_f = rParameterValues.GetDeformationGradientF();
+        const double determinant_f = rParameterValues.GetDeterminantF();
+        const double pressure = rParameterValues.GetElementGeometry().GetValue(PRESSURE);
+
+        // Trace of C = F^T F
+        const double trace_c = std::pow(norm_frobenius(r_deformation_gradient_f), 2);
+
+        // Perturbed Lagrangian potential. If p = -K (J - 1), the volumetric energy is K / 2 (J - 1)^2
+        rValue = 0.5 * mu * (trace_c / std::cbrt(determinant_f * determinant_f) - 3.0)
+            - pressure * (determinant_f - 1.0) - 0.5 * pressure * pressure / bulk_modulus;
+        return rValue;
+    }
+
+    return BaseType::CalculateValue(rParameterValues, rThisVariable, rValue);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 void HyperElasticIsotropicQuasiIncompressibleIshochoricNeoHookean3D::InitializeMaterialResponsePK1(
     ConstitutiveLaw::Parameters& rValues
     )

@@ -176,6 +176,21 @@ public:
      */
     void CalculateMaterialResponseCauchy(ConstitutiveLaw::Parameters &rValues) override;
 
+    using BaseType::CalculateValue;
+
+    /**
+     * @brief It calculates the value of a specified variable (double)
+     * @details The strain energy is the potential of the stresses for the pressure given by the element
+     * @param rParameterValues the needed parameters for the CL calculation
+     * @param rThisVariable the variable to be returned
+     * @param rValue a reference to the returned value
+     */
+    double& CalculateValue(
+        ConstitutiveLaw::Parameters& rParameterValues,
+        const Variable<double>& rThisVariable,
+        double& rValue
+        ) override;
+
     /**
      * @brief Initialize the material response in terms of 1st Piola-Kirchhoff stresses
      * @see Parameters
