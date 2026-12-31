@@ -307,8 +307,8 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::SetOriginDestin
     r_master_model_part.AddNodes(master_nodes_ids);
     r_master_model_part.AddConditions(master_conditions_ids);
 
-    KRATOS_ERROR_IF(r_master_model_part.Conditions().size() == 0) << "No origin conditions. Check your flags are properly set" << std::endl;
-    KRATOS_ERROR_IF(r_slave_model_part.Conditions().size() == 0) << "No destination conditions. Check your flags are properly set" << std::endl;
+    KRATOS_ERROR_IF(this->Is(BaseContactSearchProcess::PREDEFINE_MASTER_SLAVE) && r_master_model_part.Conditions().size() == 0) << "No origin conditions. Check your flags are properly set" << std::endl;
+    KRATOS_ERROR_IF(this->Is(BaseContactSearchProcess::PREDEFINE_MASTER_SLAVE) && r_slave_model_part.Conditions().size() == 0) << "No destination conditions. Check your flags are properly set" << std::endl;
 
     KRATOS_CATCH("")
 }
@@ -1067,10 +1067,11 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::FillPointListDe
     ConditionsArrayType& r_conditions_array = r_sub_contact_model_part.Conditions();
     const auto it_cond_begin = r_conditions_array.begin();
 
-    // Reserve
-    const bool check = !this->Is(BaseContactSearchProcess::INVERTED_SEARCH) || this->IsNot(BaseContactSearchProcess::PREDEFINE_MASTER_SLAVE);
+    // Reserve. NOTE: Without predefined master/slave the flags are not assigned yet, so all the conditions are candidates
+    const bool predefined = this->Is(BaseContactSearchProcess::PREDEFINE_MASTER_SLAVE);
+    const bool check = !this->Is(BaseContactSearchProcess::INVERTED_SEARCH);
     const std::size_t size_vector = block_for_each<SumReduction<std::size_t>>(r_conditions_array, [&](Condition& r_cond){
-        if (r_cond.Is(MASTER) == check) {
+        if (!predefined || r_cond.Is(MASTER) == check) {
             return 1;
         } else {
             return 0;
@@ -1080,7 +1081,7 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::FillPointListDe
 
     for(IndexType i = 0; i < r_conditions_array.size(); ++i) {
         auto it_cond = it_cond_begin + i;
-        if (it_cond->Is(MASTER) == check) {
+        if (!predefined || it_cond->Is(MASTER) == check) {
             mPointListDestination.push_back(Kratos::make_shared<PointType>((*it_cond.base())));
         }
     }
@@ -1500,6 +1501,11 @@ inline void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::ComputeM
     ModelPart& r_sub_contact_model_part = this->IsNot(BaseContactSearchProcess::MULTIPLE_SEARCHS) ? r_contact_model_part : r_contact_model_part.GetSubModelPart("ContactSub"+mThisParameters["id_name"].GetString());
     ModelPart& r_master_model_part = r_sub_contact_model_part.GetSubModelPart("MasterSubModelPart"+mThisParameters["id_name"].GetString());
     ModelPart& r_slave_model_part = r_sub_contact_model_part.GetSubModelPart("SlaveSubModelPart"+mThisParameters["id_name"].GetString());
+
+    // Without predefined master/slave (self-contact) there may be no pairs yet, so there is no gap to compute
+    if (this->IsNot(BaseContactSearchProcess::PREDEFINE_MASTER_SLAVE) && (r_master_model_part.NumberOfConditions() == 0 || r_slave_model_part.NumberOfConditions() == 0)) {
+        return;
+    }
 
     NormalGapProcessType normal_gap(r_master_model_part, r_slave_model_part, SearchOrientation);
     normal_gap.Execute();
