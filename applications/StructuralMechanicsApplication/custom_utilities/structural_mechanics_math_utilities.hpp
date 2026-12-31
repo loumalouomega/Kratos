@@ -347,6 +347,25 @@ public:
     }
 
     /**
+     * @brief Calculates the radius of axisymmetry in the undeformed configuration
+     * @details CalculateRadius(N, Geom, Initial) returns instead the radius at the beginning of the current step
+     * @param rN The Gauss Point shape function
+     * @param rGeometry The geometry studied
+     * @return The radius of axisymmetry
+     */
+    static inline double CalculateInitialRadius(
+        const Vector& rN,
+        const GeometryType& rGeometry
+        )
+    {
+        double radius = 0.0;
+        for (unsigned int i = 0; i < rGeometry.size(); ++i) {
+            radius += rGeometry[i].X0() * rN[i];
+        }
+        return radius;
+    }
+
+    /**
      * Calculates the radius of axisymmetry for a point
      * @param Geom: The geometry studied
      * @return The radius of axisymmetry

@@ -24,7 +24,7 @@ class TestGenericHyperelasticElements(KratosUnittest.TestCase):
         "Ogden": '{"OGDEN_MU": [50.0, 8.0, 12.0], "OGDEN_ALPHA": [1.3, 5.0, -2.0], "BULK_MODULUS": 400.0}',
     }
 
-    def _create_model_part(self, element_name, dimension, law_parameters, material_variables):
+    def _create_model_part(self, element_name, dimension, law_parameters, material_variables, inner_radius=0.0):
         self.model = KratosMultiphysics.Model()
         model_part = self.model.CreateModelPart("Main", 2)
         model_part.ProcessInfo[KratosMultiphysics.DOMAIN_SIZE] = dimension
@@ -59,7 +59,7 @@ class TestGenericHyperelasticElements(KratosUnittest.TestCase):
         for k in range(layers):
             for j in range(n):
                 for i in range(n):
-                    model_part.CreateNewNode(node_id(i, j, k), i / DIVISIONS, j / DIVISIONS, k / DIVISIONS)
+                    model_part.CreateNewNode(node_id(i, j, k), inner_radius + i / DIVISIONS, j / DIVISIONS, k / DIVISIONS)
         for k in range(max(layers - 1, 1)):
             for j in range(DIVISIONS):
                 for i in range(DIVISIONS):
@@ -80,33 +80,39 @@ class TestGenericHyperelasticElements(KratosUnittest.TestCase):
         if is_mixed:
             utility.AddDof(KratosMultiphysics.VOLUMETRIC_STRAIN, StructuralMechanicsApplication.REACTION_STRAIN, model_part)
         for node in model_part.Nodes:
-            if node.X0 == 0.0 or node.X0 == 1.0:
+            if node.X0 == inner_radius or node.X0 == inner_radius + 1.0:
                 for component in components:
                     node.Fix(component)
             elif dimension == 2:
                 node.Fix(KratosMultiphysics.DISPLACEMENT_Z)
         return model_part
 
-    def _solve(self, model_part, displacement):
-        """Solves one step and returns the norm of the residual in each iteration"""
-        linear_solver = KratosMultiphysics.SkylineLUFactorizationSolver()
+    def _create_strategy(self, model_part):
         strategy = KratosMultiphysics.ResidualBasedNewtonRaphsonStrategy(
             model_part,
             KratosMultiphysics.ResidualBasedIncrementalUpdateStaticScheme(),
             KratosMultiphysics.ResidualCriteria(1.0e-30, 1.0e-30),
-            KratosMultiphysics.ResidualBasedBlockBuilderAndSolver(linear_solver),
+            KratosMultiphysics.ResidualBasedBlockBuilderAndSolver(KratosMultiphysics.SkylineLUFactorizationSolver()),
             1,      # One iteration in each call, to get the residuals
             False,  # Compute reactions
             True,   # Reform the DOFs in each step
             True)   # Move the mesh
         strategy.SetEchoLevel(0)
         strategy.Check()
-        model_part.CloneTimeStep(1.0)
-        model_part.ProcessInfo[KratosMultiphysics.STEP] = 1
-        for node in model_part.Nodes:
-            if node.X0 == 1.0:
-                node.SetSolutionStepValue(KratosMultiphysics.DISPLACEMENT, displacement)
         strategy.Initialize()
+        return strategy
+
+    def _solve(self, model_part, displacement, step=1):
+        """Solves one step and returns the norm of the residual in each iteration"""
+        if step == 1:
+            self.strategy = self._create_strategy(model_part)
+        strategy = self.strategy
+        model_part.CloneTimeStep(float(step))
+        model_part.ProcessInfo[KratosMultiphysics.STEP] = step
+        max_x = max(node.X0 for node in model_part.Nodes)
+        for node in model_part.Nodes:
+            if node.X0 == max_x:
+                node.SetSolutionStepValue(KratosMultiphysics.DISPLACEMENT, displacement)
         strategy.InitializeSolutionStep()
         strategy.Predict()
         norms = []
@@ -148,6 +154,33 @@ class TestGenericHyperelasticElements(KratosUnittest.TestCase):
 
     def test_plane_stress(self):
         self._check_lagrangian_elements("2D4N", 2, "PlaneStress2D", [0.3, 0.1, 0.0])
+
+    def test_axisymmetric(self):
+        """In two steps, as the reference configuration of the updated Lagrangian elements is the previous step"""
+        for potential in ("NeoHookeanDecoupled", "Yeoh"):
+            solutions = []
+            for formulation in ("TotalLagrangian", "UpdatedLagrangian"):
+                with self.subTest(potential=potential, formulation=formulation):
+                    model_part = self._create_model_part(
+                        f"Axisym{formulation}Element2D4N", 2,
+                        f'{{"name" : "GenericHyperElastic{potential}Axisymmetric2DLaw"}}', self.PARAMETERS[potential], inner_radius=0.5)
+                    for step in (1, 2):
+                        self._check_quadratic_convergence(self._solve(model_part, [0.15 * step, 0.05 * step, 0.0], step))
+                    solutions.append(self._displacements(model_part))
+            self.assertVectorAlmostEqual(solutions[0], solutions[1], 9)
+
+    def test_simo_taylor(self):
+        """The updated Lagrangian elements use the Kirchhoff or Cauchy response"""
+        for geometry, dimension, law_type in (("3D8N", 3, "3D"), ("2D4N", 2, "PlaneStrain2D")):
+            solutions = []
+            for formulation in ("TotalLagrangian", "UpdatedLagrangian"):
+                with self.subTest(law_type=law_type, formulation=formulation):
+                    model_part = self._create_model_part(
+                        formulation + "Element" + geometry, dimension,
+                        f'{{"name" : "HyperElasticSimoTaylorNeoHookean{law_type}Law"}}', '{"YOUNG_MODULUS" : 170.0, "POISSON_RATIO" : 0.4}')
+                    self._check_quadratic_convergence(self._solve(model_part, [0.3, 0.1, 0.05 if dimension == 3 else 0.0]))
+                    solutions.append(self._displacements(model_part))
+            self.assertVectorAlmostEqual(solutions[0], solutions[1], 9)
 
     def test_factory(self):
         """The law can be also created with the factory"""

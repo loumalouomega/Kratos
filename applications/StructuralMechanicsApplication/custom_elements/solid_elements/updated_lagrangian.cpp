@@ -81,7 +81,8 @@ void UpdatedLagrangian::Initialize(const ProcessInfo& rCurrentProcessInfo)
         if ( mF0.size() !=  integration_points_number)
             mF0.resize( integration_points_number );
 
-        const SizeType dimension = GetGeometry().WorkingSpaceDimension();
+        // The deformation gradient includes the hoop stretch in axisymmetric problems
+        const SizeType dimension = mConstitutiveLawVector[0]->GetStrainSize() == 4 ? 3 : GetGeometry().WorkingSpaceDimension();
 
         for (IndexType point_number = 0; point_number < integration_points.size(); ++point_number) {
             mDetF0[point_number] = 1.0;
@@ -280,6 +281,10 @@ void UpdatedLagrangian::CalculateAll(
 
             /* Geometric stiffness matrix */
             this->CalculateAndAddKg( rLeftHandSideMatrix, this_kinematic_variables.DN_DX, this_constitutive_variables.StressVector, int_to_reference_weight );
+            if (strain_size == 4) {
+                const double radius = StructuralMechanicsMathUtilities::CalculateRadius(this_kinematic_variables.N, GetGeometry());
+                this->CalculateAndAddAxisymmetricKg(rLeftHandSideMatrix, this_kinematic_variables.N, this_constitutive_variables.StressVector, radius, int_to_reference_weight);
+            }
         }
 
         if ( CalculateResidualVectorFlag ) { // Calculation of the matrix is required
@@ -326,6 +331,7 @@ void UpdatedLagrangian::CalculateKinematicVariables(
         const double current_radius = StructuralMechanicsMathUtilities::CalculateRadius(rThisKinematicVariables.N, GetGeometry(), Current);
         const double initial_radius = StructuralMechanicsMathUtilities::CalculateRadius(rThisKinematicVariables.N, GetGeometry(), Initial);
         DF(2, 2) = current_radius/initial_radius;
+        rThisKinematicVariables.F.resize(3, 3, false);
     }
 
     if (mF0Computed) {

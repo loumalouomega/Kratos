@@ -67,8 +67,8 @@ KRATOS_TEST_CASE_IN_SUITE(AxisymTotalLagrangian_CalculateB_OffDiagonalCoupling, 
 
     std::vector<double> energy_0;
     p_elem->CalculateOnIntegrationPoints(STRAIN_ENERGY, energy_0, r_pi);
-    // Element area = 0.5, 1 GP at centroid (r = 4/3 + 0.2/3 = 1.4), weight = 2*pi*r*area
-    const double weight = 2.0 * Globals::Pi * 1.4 * 0.5;
+    // Element area = 0.5, 1 GP at centroid (initial radius R = 4/3), weight = 2*pi*R*area
+    const double weight = 2.0 * Globals::Pi * 4.0 / 3.0 * 0.5;
     const double eps = 1e-7;
     p_n3->FastGetSolutionStepValue(DISPLACEMENT_X) += eps;
     p_n3->Coordinates() = p_n3->GetInitialPosition() + p_n3->FastGetSolutionStepValue(DISPLACEMENT);
@@ -77,6 +77,71 @@ KRATOS_TEST_CASE_IN_SUITE(AxisymTotalLagrangian_CalculateB_OffDiagonalCoupling, 
 
     const double fd_dPsi_du_r3 = weight * (energy_pert[0] - energy_0[0]) / eps;
     KRATOS_EXPECT_NEAR(-rhs[4], fd_dPsi_du_r3, 1.0);
+}
+
+KRATOS_TEST_CASE_IN_SUITE(AxisymTotalLagrangian_ConsistentTangentInSecondStep, KratosStructuralMechanicsFastSuite)
+{
+    Model current_model;
+    auto& r_model_part = current_model.CreateModelPart("ModelPart", 2);
+    r_model_part.GetProcessInfo().SetValue(DOMAIN_SIZE, 2);
+    r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+
+    auto p_prop = r_model_part.CreateNewProperties(0);
+    p_prop->SetValue(YOUNG_MODULUS, 100.0);
+    p_prop->SetValue(POISSON_RATIO, 0.3);
+    p_prop->SetValue(CONSTITUTIVE_LAW, KratosComponents<ConstitutiveLaw>::Get("LinearElasticAxisym2DLaw").Clone());
+
+    r_model_part.CreateNewNode(1, 1.0, 0.0, 0.0);
+    r_model_part.CreateNewNode(2, 2.0, 0.0, 0.0);
+    r_model_part.CreateNewNode(3, 2.2, 1.0, 0.0);
+    r_model_part.CreateNewNode(4, 0.9, 1.1, 0.0);
+    for (auto& r_node : r_model_part.Nodes()) {
+        r_node.AddDof(DISPLACEMENT_X);
+        r_node.AddDof(DISPLACEMENT_Y);
+    }
+
+    auto p_elem = r_model_part.CreateNewElement("AxisymTotalLagrangianElement2D4N", 1, {1, 2, 3, 4}, p_prop);
+    const auto& r_pi = r_model_part.GetProcessInfo();
+    p_elem->Initialize(r_pi);
+
+    // Current displacement, and displacement of the previous step
+    const auto set_displacement = [&r_model_part](const double PreviousFactor) {
+        for (auto& r_node : r_model_part.Nodes()) {
+            array_1d<double, 3> displacement = ZeroVector(3);
+            displacement[0] = 0.3 * r_node.X0() + 0.1 * r_node.Y0() * r_node.X0();
+            displacement[1] = -0.2 * r_node.Y0() + 0.05 * r_node.X0();
+            r_node.FastGetSolutionStepValue(DISPLACEMENT) = displacement;
+            r_node.FastGetSolutionStepValue(DISPLACEMENT, 1) = PreviousFactor * displacement;
+            r_node.Coordinates() = r_node.GetInitialPosition() + displacement;
+        }
+    };
+
+    // The residual does not depend on the previous step
+    Matrix lhs;
+    Vector rhs, reference_rhs;
+    set_displacement(0.0);
+    p_elem->CalculateRightHandSide(reference_rhs, r_pi);
+    set_displacement(0.5);
+    p_elem->CalculateLocalSystem(lhs, rhs, r_pi);
+    KRATOS_EXPECT_VECTOR_NEAR(rhs, reference_rhs, 1.0e-10);
+
+    // The stiffness is the derivative of the residual
+    const double delta = 1.0e-5;
+    for (std::size_t j = 0; j < 8; ++j) {
+        auto& r_node = r_model_part.GetNode(1 + j / 2);
+        Vector rhs_plus, rhs_minus;
+        r_node.FastGetSolutionStepValue(DISPLACEMENT)[j % 2] += delta;
+        r_node.Coordinates()[j % 2] += delta;
+        p_elem->CalculateRightHandSide(rhs_plus, r_pi);
+        r_node.FastGetSolutionStepValue(DISPLACEMENT)[j % 2] -= 2.0 * delta;
+        r_node.Coordinates()[j % 2] -= 2.0 * delta;
+        p_elem->CalculateRightHandSide(rhs_minus, r_pi);
+        r_node.FastGetSolutionStepValue(DISPLACEMENT)[j % 2] += delta;
+        r_node.Coordinates()[j % 2] += delta;
+        for (std::size_t i = 0; i < 8; ++i) {
+            KRATOS_EXPECT_NEAR(lhs(i, j), (rhs_minus[i] - rhs_plus[i]) / (2.0 * delta), 1.0e-5);
+        }
+    }
 }
 
 KRATOS_TEST_CASE_IN_SUITE(SmallDisplacementBbar2D_VonMisesEquibiaxial, KratosStructuralMechanicsFastSuite)

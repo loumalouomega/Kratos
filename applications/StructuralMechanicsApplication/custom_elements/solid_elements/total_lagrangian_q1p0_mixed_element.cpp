@@ -15,6 +15,7 @@
 
 // Project includes
 #include "total_lagrangian_q1p0_mixed_element.h"
+#include "custom_utilities/structural_mechanics_math_utilities.hpp"
 
 namespace Kratos
 {
@@ -213,6 +214,10 @@ void TotalLagrangianQ1P0MixedElement::CalculateAll(
 
             /* Geometric stiffness matrix */
             this->CalculateAndAddKg(rLeftHandSideMatrix, this_kinematic_variables.DN_DX, this_constitutive_variables.StressVector, int_to_reference_weight);
+            if (strain_size == 4) {
+                const double radius = StructuralMechanicsMathUtilities::CalculateInitialRadius(this_kinematic_variables.N, GetGeometry());
+                this->CalculateAndAddAxisymmetricKg(rLeftHandSideMatrix, this_kinematic_variables.N, this_constitutive_variables.StressVector, radius, int_to_reference_weight);
+            }
         }
 
         if (CalculateResidualVectorFlag) { // Calculation of the matrix is required

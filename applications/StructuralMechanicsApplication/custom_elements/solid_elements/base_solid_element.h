@@ -870,6 +870,22 @@ protected:
         ) const;
 
     /**
+     * @brief Contribution of the hoop stress to the Geometric Stiffness Matrix in axisymmetric problems
+     * @param rLeftHandSideMatrix The local LHS of the element
+     * @param rN The shape functions
+     * @param rStressVector The vector containing the stress components. The hoop stress is the third one
+     * @param Radius The radius in the configuration where the stress is integrated
+     * @param IntegrationWeight The integration weight of the corresponding Gauss point
+     */
+    void CalculateAndAddAxisymmetricKg(
+        MatrixType& rLeftHandSideMatrix,
+        const Vector& rN,
+        const Vector& rStressVector,
+        const double Radius,
+        const double IntegrationWeight
+        ) const;
+
+    /**
      * @brief Calculation of the RHS
      * @param rRightHandSideVector The local component of the RHS due to external forces
      * @param rThisKinematicVariables The kinematic variables like shape functions
