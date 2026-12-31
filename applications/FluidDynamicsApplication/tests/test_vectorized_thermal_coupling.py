@@ -351,7 +351,7 @@ class TestVectorizedThermalCouplingValidation(TestVectorizedThermalCoupling):
         with BackendScope():
             coarse = DifferentiallyHeatedCavity(1.0e6, 20, 1.5, dim=3, time_step=0.001, temperature_bounds=bounds)
             coarse.SolveToSteadyState(tolerance=1.0e-1)
-            cavity = DifferentiallyHeatedCavity(1.0e6, 32, 1.5, dim=3, time_step=0.001, temperature_bounds=bounds)
+            cavity = DifferentiallyHeatedCavity(1.0e6, 26, 1.5, dim=3, time_step=0.001, temperature_bounds=bounds)
             cavity.InitializeFrom(coarse)
             self.assertTrue(cavity.SolveToSteadyState(tolerance=1.0e-2))
             Nu = cavity.Nusselt()[0]

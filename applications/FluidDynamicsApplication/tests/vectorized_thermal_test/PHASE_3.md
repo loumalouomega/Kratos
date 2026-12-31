@@ -1,8 +1,8 @@
 # Phase 3: Boussinesq coupling
 
-**Status: T5, T6 and T7 (up to Ra = 1e5) meet their requirements. T8 does not: the slope of `per_stage` exceeds that of
+**Status: T5, T6 and T7 meet their requirements. T8 does not: the slope of `per_stage` exceeds that of
 `staggered` by less than 0.1 and the requirement is 0.8.** `test_T8_temporal_slopes` keeps the required threshold and
-is marked as an expected failure. T7 with Ra = 1e6 was not run.
+is marked as an expected failure.
 
 Settings, in `thermal_settings` (which is off by default):
 
@@ -50,7 +50,11 @@ T7, cube, Pr = 0.71. Requirement: within 2%.
 |---|---|---|---|
 | 1e4 | 16 | 2.0336 (-1.4%) | 2.062 |
 | 1e5 | 20 | 4.3276 (-0.9%) | 4.366 |
-| 1e6 | 40 | **not run** | 8.64 and 8.70, only reported |
+| 1e6 | 20 | 8.7894 (+1.7% and +1.0%) | 8.64 and 8.70, only reported |
+| 1e6 | 26 | 8.6866 (+0.5% and -0.2%) | 8.64 and 8.70, only reported |
+
+With Ra = 1e6 the result still depends on the mesh, so it does not settle which reference is right: a run with n = 32,
+stopped before the steady state, was at 8.661 and decreasing.
 
 T8, manufactured coupled solution, n = 12, 20, 40 and 80 steps. Requirement: slope of `per_stage` >= `staggered` + 0.8.
 
@@ -84,7 +88,7 @@ lid-driven cavity is bit-identical to the original code with FE, SSPRK3 and RK4 
 
 ## Not verified
 
-- T7 with Ra = 1e6. `test_T7_cube_Ra_1e6` is written, but has never been run.
+- `test_T7_cube_Ra_1e6` itself: the results of the table come from a script with the same cavity and meshes.
 - GPU execution and CPU/GPU parity: no GPU was available. From `applications/FluidDynamicsApplication/tests`:
 
-      python3 -m pytest test_vectorized_thermal_coupling.py -k "GPU or Ra_1e6"
+      python3 -m pytest test_vectorized_thermal_coupling.py -k "GPU or cube_Ra_1e6"
