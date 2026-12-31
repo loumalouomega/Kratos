@@ -156,7 +156,8 @@ public:
     explicit SprismPatch(
         const std::size_t CyclicShift = 0,
         const double ReferenceAngle = 0.0,
-        const bool IsTapered = false
+        const bool IsTapered = false,
+        const array_1d<double, 3>& rReferenceAxis = MakePoint(0.0, 0.0, 1.0)
         )
         : mrModelPart(mModel.CreateModelPart("Patch", 2))
     {
@@ -168,7 +169,7 @@ public:
         p_properties->SetValue(CONSTITUTIVE_LAW, KratosComponents<ConstitutiveLaw>::Get("LinearElastic3DLaw").Clone());
 
         const double plane[6][2] = {{0.0, 0.0}, {1.0, 0.1}, {0.2, 0.9}, {1.1, 1.0}, {-0.8, 0.7}, {0.5, -0.8}};
-        const Matrix rotation = RotationMatrix(MakePoint(0.0, 0.0, 1.0), ReferenceAngle);
+        const Matrix rotation = RotationMatrix(rReferenceAxis, ReferenceAngle);
         for (std::size_t i = 0; i < 12; ++i) {
             const double slope = IsTapered ? 0.04 * plane[i % 6][0] - 0.02 * plane[i % 6][1] : 0.0;
             const array_1d<double, 3> x = prod(rotation, MakePoint(plane[i % 6][0], plane[i % 6][1], i < 6 ? -0.5 * slope : Thickness + slope));
@@ -538,6 +539,39 @@ KRATOS_TEST_CASE_IN_SUITE(SprismShear_LawDeformationGradient, KratosStructuralMe
     });
     KRATOS_EXPECT_LT(RelativeError(patch.GetElement().LawF(0), f), 1.0e-12);
     KRATOS_EXPECT_LT(RelativeError(patch.GetElement().LawF(1), f), 1.0e-12);
+}
+
+// The same in an inclined element and with ANG_ROT: the reference axes of the law are the local ones, and the current axes the global ones
+KRATOS_TEST_CASE_IN_SUITE(SprismShear_LawDeformationGradientLocalAxes, KratosStructuralMechanicsFastSuite)
+{
+    const array_1d<double, 3> axis = MakePoint(1.0, 0.5, 0.2);
+    const double inclination = 0.7;
+    SprismPatch patch(0, inclination, false, axis);
+    Matrix stretch = IdentityMatrix(3);
+    stretch(0, 0) = 1.2;
+    stretch(0, 1) = 0.1;
+    stretch(0, 2) = 0.05;
+    const Matrix f = prod(RotationMatrix(MakePoint(0.3, 1.0, 0.4), 0.8), stretch);
+    patch.Deform([&f](const array_1d<double, 3>& rX) {
+        const array_1d<double, 3> x = prod(f, rX);
+        return x;
+    });
+
+    // Local axes: the third one is the normal, and the first one is in the XY plane
+    const array_1d<double, 3> t3 = prod(RotationMatrix(axis, inclination), MakePoint(0.0, 0.0, 1.0));
+    array_1d<double, 3> t1 = MakePoint(-t3[1], t3[0], 0.0), t2;
+    t1 /= norm_2(t1);
+    MathUtils<double>::CrossProduct(t2, t3, t1);
+
+    for (const double angle : {0.0, 0.3, 1.0}) {
+        patch.GetElement().GetProperties().SetValue(ANG_ROT, angle);
+        Matrix f_local(3, 3);
+        column(f_local, 0) = prod(f, std::cos(angle) * t1 + std::sin(angle) * t2);
+        column(f_local, 1) = prod(f, std::cos(angle) * t2 - std::sin(angle) * t1);
+        column(f_local, 2) = prod(f, t3);
+        KRATOS_EXPECT_LT(RelativeError(patch.GetElement().LawF(0), f_local), 1.0e-12);
+        KRATOS_EXPECT_LT(RelativeError(patch.GetElement().LawF(1), f_local), 1.0e-12);
+    }
 }
 
 // ANG_ROT only rotates the material axes, so it does not change the forces of an isotropic material

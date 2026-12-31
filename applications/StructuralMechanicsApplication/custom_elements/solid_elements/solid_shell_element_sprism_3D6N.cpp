@@ -3918,7 +3918,20 @@ void SolidShellElementSprism3D6N::CbartoFbar(
     ConstitutiveLawUtilities<6>::PolarDecomposition(F, R, U);
 
     /* Calculate F_bar */
-    noalias(rVariables.F) = prod(R, U_bar);
+    if (mELementalFlags.Is(SolidShellElementSprism3D6N::TOTAL_UPDATED_LAGRANGIAN)) {
+        // U_bar is in the local axes of the reference configuration, and R in the global ones
+        const double ang_rot = GetProperties().Has(ANG_ROT) ? GetProperties()[ANG_ROT] : 0.0;
+        OrthogonalBase this_orthogonal_base;
+        this->CalculateLocalCoordinateSystem(this_orthogonal_base, OrthogonalBaseApproach::Z, ang_rot);
+        Matrix local_axes(3, 3);
+        column(local_axes, 0) = this_orthogonal_base.Vxi;
+        column(local_axes, 1) = this_orthogonal_base.Veta;
+        column(local_axes, 2) = this_orthogonal_base.Vzeta;
+        const Matrix R_local = prod(R, local_axes);
+        noalias(rVariables.F) = prod(R_local, U_bar);
+    } else {
+        noalias(rVariables.F) = prod(R, U_bar);
+    }
 
     KRATOS_CATCH( "" );
 }

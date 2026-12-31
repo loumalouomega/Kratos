@@ -1404,7 +1404,8 @@ protected:
 
     /**
      * @brief Calculate Fbar from Cbar
-     * @details Assuming that the rotation matrix of the polar decomposition of the F_bar is the same of the polar decomposition of F
+     * @details Assuming that the rotation matrix of the polar decomposition of the F_bar is the same of the polar decomposition of F.
+     * In total Lagrangian the reference axes of F_bar are the local ones, and the current axes the global ones
      * @param rVariables The internal variables in the element
      * @param PointNumber The integration point index
      */
