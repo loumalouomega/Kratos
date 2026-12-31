@@ -75,6 +75,7 @@ Defaults returned by `AuxiliaryContactSettings()` and merged into the structural
         "simplified_semi_smooth_newton"                           : false,
         "rescale_linear_solver"                                   : false,
         "use_mixed_ulm_solver"                                    : true,
+        "condense_mesh_tying"                                     : false,
         "mixed_ulm_solver_parameters" :
         {
             "solver_type"          : "mixed_ulm_linear_solver",
