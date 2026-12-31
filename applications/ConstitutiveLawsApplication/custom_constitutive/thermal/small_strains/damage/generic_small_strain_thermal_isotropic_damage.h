@@ -272,6 +272,12 @@ protected:
         mReferenceTemperature = ToRefTemperature;
     }
 
+    /**
+     * @brief Computes the ratio between the initial threshold at the current temperature and at the reference one
+     * @param rValues The needed parameters for the CL calculation
+     */
+    static double CalculateTemperatureReductionFactor(ConstitutiveLaw::Parameters& rValues);
+
     ///@}
     ///@name Protected Inquiry
     ///@{

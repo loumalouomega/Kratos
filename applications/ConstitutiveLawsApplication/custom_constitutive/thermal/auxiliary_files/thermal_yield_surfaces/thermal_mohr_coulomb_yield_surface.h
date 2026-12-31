@@ -156,7 +156,7 @@ public:
             friction_angle = AdvCLutils::GetPropertyFromTemperatureTable(FRICTION_ANGLE, rValues, ref_temperature);
             cohesion = AdvCLutils::GetPropertyFromTemperatureTable(COHESION, rValues, ref_temperature);
         }
-        rThreshold = cohesion * std::cos(friction_angle);
+        rThreshold = cohesion * std::cos(friction_angle * Globals::Pi / 180.0);
     }
 
     /**

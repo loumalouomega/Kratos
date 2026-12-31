@@ -263,4 +263,17 @@ KRATOS_TEST_CASE_IN_SUITE(ModifiedMohrCoulombPureShear, KratosConstitutiveLawsFa
     }
 }
 
+/**
+* Check that the thermal Mohr-Coulomb surface has the same threshold as the normal one, for any friction angle
+*/
+KRATOS_TEST_CASE_IN_SUITE(ThermalMohrCoulombInitialThreshold, KratosConstitutiveLawsFastSuite)
+{
+    PlasticityTester tester;
+    for (const double friction_angle : {15.0, 32.0, 45.0}) {
+        tester.mProperties.SetValue(FRICTION_ANGLE, friction_angle);
+        KRATOS_EXPECT_NEAR(tester.CalculateThreshold<ThermalMohrCoulombYieldSurface<MohrCoulombPlasticPotential<6>>>(),
+            std::cos(friction_angle * Globals::Pi / 180.0), 1.0e-12);
+    }
+}
+
 } // namespace Kratos::Testing

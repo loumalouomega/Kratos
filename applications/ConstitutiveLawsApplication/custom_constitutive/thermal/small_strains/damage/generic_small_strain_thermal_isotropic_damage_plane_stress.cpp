@@ -84,13 +84,10 @@ void GenericSmallStrainThermalIsotropicDamagePlaneStress<TConstLawIntegratorType
         TConstLawIntegratorType::YieldSurfaceType::CalculateEquivalentStress(predictive_stress_vector, r_strain_vector, uniaxial_stress, rValues);
 
         // NOTE: think about yield surfaces defined with tensile and compressive yields....
-        const double ref_yield = AdvCLutils::GetPropertyFromTemperatureTable(YIELD_STRESS, rValues, ref_temperature);
-        const double current_yield = AdvCLutils::GetMaterialPropertyThroughAccessor(YIELD_STRESS, rValues);
-        const double temperature_reduction_factor = current_yield / ref_yield;
+        const double temperature_reduction_factor = this->CalculateTemperatureReductionFactor(rValues);
 
-        // We affect the stress by Temperature reduction factor
-        uniaxial_stress /=  temperature_reduction_factor;
-        const double F = uniaxial_stress - threshold;
+        // The threshold is the one at the reference temperature
+        const double F = uniaxial_stress / temperature_reduction_factor - threshold;
 
         if (F <= threshold_tolerance) { // Elasticity
             noalias(r_integrated_stress_vector) = (1.0 - damage) * predictive_stress_vector;
@@ -150,24 +147,21 @@ void GenericSmallStrainThermalIsotropicDamagePlaneStress<TConstLawIntegratorType
     TConstLawIntegratorType::YieldSurfaceType::CalculateEquivalentStress(predictive_stress_vector, r_strain_vector, uniaxial_stress, rValues);
 
     // NOTE: think about yield surfaces defined with tensile and compressive yields....
-    const double ref_yield = AdvCLutils::GetPropertyFromTemperatureTable(YIELD_STRESS, rValues, ref_temperature);
-    const double current_yield = AdvCLutils::GetMaterialPropertyThroughAccessor(YIELD_STRESS, rValues);
-    const double temperature_reduction_factor = current_yield / ref_yield;
+    const double temperature_reduction_factor = this->CalculateTemperatureReductionFactor(rValues);
 
     // We modify the references...
     double &r_damage = this->GetDamage();
     double &r_threshold = this->GetThreshold();
 
-    // We affect the stress by Temperature reduction factor
-    uniaxial_stress /=  temperature_reduction_factor;
-    const double F = uniaxial_stress - r_threshold;
+    // The threshold is the one at the reference temperature
+    const double F = uniaxial_stress / temperature_reduction_factor - r_threshold;
 
     if (F > threshold_tolerance) {
         const double characteristic_length = AdvCLutils::CalculateCharacteristicLengthOnReferenceConfiguration(rValues.GetElementGeometry());
 
         // This routine updates the PredictiveStress to verify the yield surf
         TConstLawIntegratorType::IntegrateStressVector(predictive_stress_vector, uniaxial_stress, r_damage, r_threshold, rValues, characteristic_length);
-        r_threshold = uniaxial_stress;
+        r_threshold = uniaxial_stress / temperature_reduction_factor;
     }
 }
 

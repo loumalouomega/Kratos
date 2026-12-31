@@ -17,6 +17,7 @@
 
 // Project includes
 #include "containers/model.h"
+#include "includes/table_accessor.h"
 #include "geometries/quadrilateral_2d_4.h"
 
 // Application includes
@@ -90,6 +91,24 @@ public:
         set_strain();
         mpLaw->FinalizeMaterialResponseCauchy(parameters);
         return in_plane_stress;
+    }
+
+    /// The property is multiplied by the factor at a temperature of 100.0 (the reference temperature is 0.0)
+    void SetTemperatureTable(const Variable<double>& rVariable, const double Factor)
+    {
+        Table<double> table;
+        table.insert(0.0, mProperties[rVariable]);
+        table.insert(100.0, Factor * mProperties[rVariable]);
+        mProperties.SetTable(TEMPERATURE, rVariable, table);
+        TableAccessor accessor(TEMPERATURE, "node_historical");
+        mProperties.SetAccessor(rVariable, accessor.Clone());
+    }
+
+    void SetTemperature(const double Temperature)
+    {
+        for (auto& r_node : *mpGeometry) {
+            r_node.FastGetSolutionStepValue(TEMPERATURE) = Temperature;
+        }
     }
 
     static constexpr double PoissonRatio = 0.3;
@@ -213,6 +232,33 @@ KRATOS_TEST_CASE_IN_SUITE(PlaneStressDamageAs3D, KratosConstitutiveLawsFastSuite
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+* Check that the thermal damage laws, at a constant temperature, are the same as the normal ones with the properties of that temperature
+*/
+KRATOS_TEST_CASE_IN_SUITE(ThermalDamageAtConstantTemperature, KratosConstitutiveLawsFastSuite)
+{
+    const double fracture_energy = 0.02, young_factor = 0.5, strength_factor = 0.4, energy_factor = 0.7;
+    for (const std::string criterion : {"VonMises", "Rankine", "Tresca", "DruckerPrager", "MohrCoulomb", "ModifiedMohrCoulomb", "SimoJu"}) {
+        for (const std::string dimension : {"3D", "PlaneStress"}) {
+            DamageLawTester thermal_law("SmallStrainThermalIsotropicDamage" + dimension + criterion, 1000.0, 1.0, 1.0, fracture_energy, 1, 1.0);
+            thermal_law.SetTemperatureTable(YOUNG_MODULUS, young_factor);
+            thermal_law.SetTemperatureTable(YIELD_STRESS, strength_factor);
+            thermal_law.SetTemperatureTable(COHESION, strength_factor);
+            thermal_law.SetTemperatureTable(FRACTURE_ENERGY, energy_factor);
+            thermal_law.SetTemperature(100.0);
+            DamageLawTester law("SmallStrainIsotropicDamage" + dimension + criterion, young_factor * 1000.0, strength_factor, strength_factor, energy_factor * fracture_energy, 1, 1.0);
+
+            // Load, unload and load again
+            for (const double factor : {0.3, 0.6, 0.9, 1.0, 1.1, 1.5, 2.0, 1.0, 1.9, 4.0}) {
+                const double strain = 1.0e-3 * factor;
+                const auto thermal_stress = thermal_law.Calculate(strain, -0.2 * strain, -0.3 * strain, 0.4 * strain);
+                const auto stress = law.Calculate(strain, -0.2 * strain, -0.3 * strain, 0.4 * strain);
+                KRATOS_EXPECT_NEAR(norm_2(thermal_stress - stress), 0.0, 1.0e-10) << dimension << criterion << factor << thermal_stress << stress << std::endl;
             }
         }
     }
