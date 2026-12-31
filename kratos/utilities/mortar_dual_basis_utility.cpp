@@ -60,12 +60,22 @@ bool MortarDualBasisUtility<TNumNodes>::CalculateAe(
     const double ConditionNumberLimit
     )
 {
-    const double norm = norm_frobenius(rMe);
-    if (!(norm > 0.0)) {
-        return false;
+    // The matrix is scaled to have a unit diagonal. Otherwise the condition number of a partially integrated element measures the
+    // different size of the shape functions there, which does not affect the accuracy, instead of their linear dependency
+    VectorType scale;
+    for (IndexType i = 0; i < TNumNodes; ++i) {
+        if (!(rMe(i, i) > 0.0)) return false;
+        scale[i] = 1.0 / std::sqrt(rMe(i, i));
     }
+    const auto apply_scale = [&scale](MatrixType& rMatrix) {
+        for (IndexType i = 0; i < TNumNodes; ++i) {
+            for (IndexType j = 0; j < TNumNodes; ++j) rMatrix(i, j) *= scale[i] * scale[j];
+        }
+    };
 
-    MatrixType normalized_mass = rMe / norm;
+    MatrixType normalized_mass = rMe;
+    apply_scale(normalized_mass);
+    const double norm = norm_frobenius(normalized_mass);
     permutation_matrix<std::size_t> permutation(TNumNodes);
     if (lu_factorize(normalized_mass, permutation) != 0) {
         return false;
@@ -73,11 +83,11 @@ bool MortarDualBasisUtility<TNumNodes>::CalculateAe(
     noalias(rInverseMe) = IdentityMatrix(TNumNodes);
     lu_substitute(normalized_mass, permutation, rInverseMe);
 
-    const double condition_number = norm_frobenius(rInverseMe); // The norm of the normalized matrix is one
+    const double condition_number = norm * norm_frobenius(rInverseMe);
     if (!(condition_number < ConditionNumberLimit)) {
         return false;
     }
-    rInverseMe /= norm;
+    apply_scale(rInverseMe);
 
     noalias(rAe) = prod(rDe, rInverseMe);
     return true;

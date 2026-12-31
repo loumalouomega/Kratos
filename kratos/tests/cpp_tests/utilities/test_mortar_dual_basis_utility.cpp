@@ -450,10 +450,23 @@ KRATOS_TEST_CASE_IN_SUITE(MortarDualBasisSliver, KratosCoreFastSuite)
     Utility::MatrixType De, Ae, inverse_Me;
 
     std::vector<ParentIntegrationPoint> points;
-    AddParentTriangle({{{-1.0, -1.0}, {-0.98, -1.0}, {-1.0, -0.98}}}, points);
+    AddParentTriangle({{{-1.0, -1.0}, {-0.9999, -1.0}, {-1.0, -0.9999}}}, points);
     const ElementIntegrals<8> sliver(geometry, points);
     Utility::CalculateDe(sliver.Vector, Utility::ContactAlpha, De);
     KRATOS_EXPECT_FALSE(Utility::CalculateAe(De, sliver.Matrix, Ae, inverse_Me));
+
+    // A small part of the element is not a sliver, although the shape functions are very different there
+    using Utility9 = MortarDualBasisUtility<9>;
+    const auto geometry_9 = CreateParentGeometry<Quadrilateral3D9<Point>>();
+    Utility9::MatrixType De_9, Ae_9, inverse_Me_9;
+    points.clear();
+    AddParentTriangle({{{-1.0, -1.0}, {-0.8, -1.0}, {-0.8, -0.8}}}, points);
+    AddParentTriangle({{{-1.0, -1.0}, {-0.8, -0.8}, {-1.0, -0.8}}}, points);
+    const ElementIntegrals<9> corner(geometry_9, points);
+    Utility9::CalculateDe(corner.Vector, Utility9::ContactAlpha, De_9);
+    KRATOS_EXPECT_TRUE(Utility9::CalculateAe(De_9, corner.Matrix, Ae_9, inverse_Me_9));
+    const Utility9::MatrixType residual = prod(Ae_9, corner.Matrix) - De_9;
+    KRATOS_EXPECT_LT(norm_frobenius(residual), 1.0e-8 * norm_frobenius(De_9));
 
     // No integration at all
     const Utility::MatrixType zero = ZeroMatrix(8, 8);

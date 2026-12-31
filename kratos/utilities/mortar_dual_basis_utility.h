@@ -69,10 +69,11 @@ public:
     /// The quad9 is not transformed, so its integrals can be negative on partially integrated elements
     static constexpr double ContactAlpha = TNumNodes == 3 ? 1.0 / 4.0 : ((TNumNodes == 6 || TNumNodes == 8) ? 3.0 / 8.0 : 0.0);
 
-    /// Default limit for the (Frobenius) condition number of Me. On straight elements it is reached when the integrated part is
-    /// a square on a corner with side 1.8% (tri6), 8% (quad8) or 17% (quad9) of the element side, or a strip along an edge with
-    /// width 1% (tri6), 1.6% (quad8) or 1.9% (quad9)
-    static constexpr double DefaultConditionNumberLimit = 1.0e10;
+    /// Default limit for the (Frobenius) condition number of Me, scaled to have a unit diagonal. On straight elements it is reached
+    /// when the integrated part is on a corner with side 0.001% (tri6), 0.007% (quad8) or 1% (quad9) of the element side, or a strip
+    /// along an edge with width below 0.002%. Close to the limit the round-off error of the dual shape functions is about 1.0e-3,
+    /// which is multiplied by the area of the sliver. Discarding bigger parts gives a bigger error
+    static constexpr double DefaultConditionNumberLimit = 1.0e13;
 
     ///@}
     ///@name Life Cycle
@@ -103,7 +104,7 @@ public:
      * @param rMe The integral of the products of the original shape functions
      * @param rAe The coefficients of the dual shape functions
      * @param rInverseMe The inverse of Me, needed for the derivatives
-     * @param ConditionNumberLimit The limit for the condition number of Me
+     * @param ConditionNumberLimit The limit for the condition number of Me, scaled to have a unit diagonal
      * @return False if Me is too badly conditioned. The caller must then discard the contribution
      */
     static bool CalculateAe(

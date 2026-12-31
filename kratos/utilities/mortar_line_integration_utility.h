@@ -120,9 +120,9 @@ public:
         OperatorData();
     };
 
-    /// Default limit for the (Frobenius) condition number of Me.
-    /// On a straight line3 it is reached when the segment covers about 1% of the element
-    static constexpr double DefaultConditionNumberLimit = 1.0e10;
+    /// Default limit for the (Frobenius) condition number of Me, scaled to have a unit diagonal.
+    /// On a straight line3 it is reached when the segment covers about 0.0006% of the element
+    static constexpr double DefaultConditionNumberLimit = 1.0e13;
 
     ///@}
     ///@name Life Cycle
