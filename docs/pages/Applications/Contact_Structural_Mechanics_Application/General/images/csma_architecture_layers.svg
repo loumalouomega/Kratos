@@ -111,9 +111,9 @@ text{font-family:Helvetica,Arial,sans-serif;fill:#1f2937}
 <rect x="70" y="646" width="300" height="122" rx="8" class="box w"/>
 <text x="84" y="668" class="hd">custom_frictional_laws/</text>
 <rect x="290" y="654" width="72" height="20" rx="8" fill="#0d9488"/><text x="326" y="668" class="tag" style="fill:#fff" text-anchor="middle">compiled</text>
-<text x="84" y="692" class="t">FrictionalLaw → FrictionalLawWithDerivative</text>
+<text x="84" y="692" class="t">FrictionalLaw</text>
 <text x="84" y="712" class="t">→ Coulomb / Tresca frictional laws</text>
-<text x="84" y="736" class="s">WIP; FRICTIONAL_LAW variable not yet used</text>
+<text x="84" y="736" class="s">selected with the frictional_law key</text>
 
 <rect x="386" y="646" width="320" height="122" rx="8" class="box w"/>
 <text x="400" y="668" class="hd">custom_master_slave_…/</text>

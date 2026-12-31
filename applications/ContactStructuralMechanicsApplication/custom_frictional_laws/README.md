@@ -1,23 +1,52 @@
 # Frictional laws
 
-Small class hierarchy that returns the friction threshold used by the frictional mortar conditions.
+A frictional law gives the maximum tangential traction (threshold) of a slave node and its derivatives. The mortar conditions, the active set and the convergence criteria only use the interface of `FrictionalLaw`, as an element uses a `ConstitutiveLaw`, so a new law does not require modifying or regenerating any condition.
 
-```
-FrictionalLaw                                   frictional_law.h/.cpp
-└── FrictionalLawWithDerivative<TDim, TNumNodes, TNormalVariation, TNumNodesMaster>
-                                                frictional_law_with_derivative.h/.cpp
-    ├── CoulombFrictionalLaw<…>                 coulomb_frictional_law.h/.cpp
-    └── TrescaFrictionalLaw<…>                  tresca_frictional_law.h/.cpp
-```
+| Class | Registered name | Threshold | Parameters |
+|---|---|---|---|
+| `FrictionalLaw` | – | base class | – |
+| `CoulombFrictionalLaw` (default) | `CoulombFrictionalLaw` | $s = -\mu\,p_n$ | `FRICTION_COEFFICIENT` |
+| `TrescaFrictionalLaw` | `TrescaFrictionalLaw` | $s = \tau_{max}$ | `TRESCA_FRICTION_THRESHOLD` |
+
+$p_n$ is negative in compression, like in the rest of the application.
+
+## Interface
 
 | Method | Meaning |
 |---|---|
-| `double GetFrictionCoefficient(const Node&, const PairedCondition&, const ProcessInfo&)` | $\mu$ looked up in the properties, then the node, then the process info (`FRICTION_COEFFICIENT`), 0 otherwise. |
-| `double GetThresholdValue(...)` | Maximum admissible tangential traction. Coulomb: $-\mu\,\bar\lambda_n$ with $\bar\lambda_n$ read from `AUGMENTED_NORMAL_CONTACT_PRESSURE`; Tresca: the constant `TRESCA_FRICTION_THRESHOLD`. |
-| `double GetDerivativeThresholdValue(..., const DerivativeDataType&, const MortarConditionMatrices&, IndexDerivative, IndexNode)` | Linearisation of the threshold with respect to the displacement and multiplier DoFs (Coulomb uses $\mathbf{D}$, $\mathbf{M}$ and their derivatives; Tresca returns 0). |
+| `Clone()` | Copy of the law. |
+| `CalculateThreshold(Values&)` | Fills `Threshold`, `DThresholdDNormalPressure` and `DThresholdDSlipNorm` from `NormalPressure`, `SlipNorm` and `WeightedSlip`. |
+| `IsFrictionless(node, properties, process info)` | `true` if the threshold is always zero. These nodes are always in slip. |
+| `FinalizeNodeState(node, Values)` | Called once per active slave node at the end of each step. Does nothing by default. |
+| `Check(properties, process info)` | Checks the parameters. |
 
-Both laws are instantiated for the five geometry pairs (`2D2N`, `3D3N`, `3D4N`, `3D3N4N`, `3D4N3N`) with and without normal variation and exposed to Python as `CoulombFrictionalLaw<suffix>`, `TrescaFrictionalLaw<suffix>` and `FrictionalLaw<suffix>` (suffix `…NV` for normal variation).
+- The law objects are **shared between nodes and threads**, so they have no state. The history of a law must be stored in the nodes (`FinalizeNodeState`).
+- `NormalPressure` and `Threshold` are tractions. In the ALM `NormalPressure` is the augmented pressure $\bar\lambda_n = k\,\lambda_n + \varepsilon\,\tilde{g}_n$ ($k$ = `SCALE_FACTOR`), not the Lagrange multiplier $\lambda_n$, which is scaled by $k$.
+- `WeightedSlip` is the *weighted* slip (length × area) of the step, and `SlipNorm` its norm. A law that depends on the slip must consider it.
+- The parameters are read with `GetParameter`: node, then properties, then process info. The contact processes store in the nodes the average of the properties of their conditions.
 
-**Status (work in progress).** The frictional conditions currently implement Coulomb's law directly in their generated code and read the friction coefficient nodally (`GetFrictionCoefficient()` in the condition headers, with a `TODO` to delegate to a law). The variable `FRICTIONAL_LAW` is registered but not consumed anywhere, and the JSON key `frictional_law` of the contact processes is accepted but only the Coulomb behaviour is wired. Tresca friction is therefore not available to users yet.
+## Selection
 
-The theory of the frictional formulation (Coulomb cone, stick/slip states, thesis §4.3.4) is in [frictional contact](../../../docs/pages/Applications/Contact_Structural_Mechanics_Application/Theory/Frictional_Contact.md); the implementation reference is [Frictional laws and MPC constraint](https://kratosmultiphysics.github.io/Kratos/pages/Applications/Contact_Structural_Mechanics_Application/Implementation/Frictional_Laws_And_MPC_Constraint.html) ([source](../../../docs/pages/Applications/Contact_Structural_Mechanics_Application/Implementation/Frictional_Laws_And_MPC_Constraint.md)).
+By name in the settings of the contact process, with or without the suffix `FrictionalLaw`:
+
+```json
+"frictional_law"        : "Coulomb",
+"friction_coefficients" : {"0" : 0.3}
+```
+
+```json
+"frictional_law"    : "Tresca",
+"tresca_thresholds" : {"0" : 1.0e6}
+```
+
+Or in the properties of the pair, which have priority: `properties[CSMA.FRICTIONAL_LAW] = CSMA.CreateFrictionalLaw("TrescaFrictionalLaw")`. Two laws cannot meet in one node. The MPC contact only supports Coulomb.
+
+## Adding a law
+
+1. Derive from `FrictionalLaw` and override `Clone`, `CalculateThreshold`, `IsFrictionless`, `Check`, `Info`, and `FinalizeNodeState` if it has history.
+2. Register it in `KratosContactStructuralMechanicsApplication::Register()` with `KRATOS_REGISTER_FRICTIONAL_LAW` (and add it to `DeregisterFrictionalLaws`), and expose it in `custom_python/add_custom_frictional_laws_to_python.cpp`.
+3. Add its symbolic definition to [`automatic_differentiation/frictional_laws`](../automatic_differentiation/frictional_laws/generate_frictional_laws.py), which prints the C++ statements and verifies the implementation.
+
+`tests/cpp_tests/frictional_laws/slip_weakening_test_frictional_law.h` is a complete example that depends on the slip and has state.
+
+The theory is in [frictional contact](../../../docs/pages/Applications/Contact_Structural_Mechanics_Application/Theory/Frictional_Contact.md); the implementation reference is [Frictional laws and MPC constraint](https://kratosmultiphysics.github.io/Kratos/pages/Applications/Contact_Structural_Mechanics_Application/Implementation/Frictional_Laws_And_MPC_Constraint.html) ([source](../../../docs/pages/Applications/Contact_Structural_Mechanics_Application/Implementation/Frictional_Laws_And_MPC_Constraint.md)).

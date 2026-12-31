@@ -340,7 +340,7 @@ The `[NV]` infix appears when `normal_variation` is `"elemental_derivatives"` (`
 
 ### `ALMContactProcess`
 
-`__init__` validates the full ALM block, transfers the shared keys to the base (`contact_model_part` → `search_model_part`, `contact_property_ids` → `search_property_ids`), resolves `normal_variation` into a `CSMA.NormalDerivativesComputation` value, stores `frictional_law`, and derives `is_frictional`, `pure_slip` and `slip_step_reset_frequency` from `contact_type` (`"Frictionless"`, `"FrictionlessComponents"`, `"Frictional"`, with optional `PureSlip` / `WithNormalUpdate` suffixes; frictional problems get `WithNormalUpdate` unless `not_normal_update_frictional`). 3D axisymmetric input raises an error.
+`__init__` validates the full ALM block, transfers the shared keys to the base (`contact_model_part` → `search_model_part`, `contact_property_ids` → `search_property_ids`), resolves `normal_variation` into a `CSMA.NormalDerivativesComputation` value, checks that `frictional_law` is registered, and derives `is_frictional`, `pure_slip` and `slip_step_reset_frequency` from `contact_type` (`"Frictionless"`, `"FrictionlessComponents"`, `"Frictional"`, with optional `PureSlip` / `WithNormalUpdate` suffixes; frictional problems get `WithNormalUpdate` unless `not_normal_update_frictional`). 3D axisymmetric input raises an error.
 
 | Stage | Additional work of `ALMContactProcess` |
 |---|---|
