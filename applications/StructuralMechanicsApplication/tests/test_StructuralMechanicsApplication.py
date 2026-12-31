@@ -152,6 +152,7 @@ from structural_mechanics_test_factory import ULThreeDTensionTetraPatchTest as T
 from structural_mechanics_test_factory import SprismMembranePatchTests as TSprismMembranePatchTests
 from structural_mechanics_test_factory import SprismBendingPatchTests as TSprismBendingPatchTests
 from test_sprism_convergence import TestSprismConvergence as TTestSprismConvergence
+from test_sprism_pan import TestSprismPan as TTestSprismPan
 # SSOLAG tests
 from test_ssolag_solid_shell import TestSsolagPatch as TTestSsolagPatch
 from test_ssolag_solid_shell import TestSsolagCantilever as TTestSsolagCantilever
@@ -232,8 +233,6 @@ from structural_mechanics_test_factory import RigidSphereFailingExplicit as TRig
 from structural_mechanics_test_factory import Solid2p5DElementTest as TSolid2p5DElementTest
 
 ##### VALIDATION TESTS #####
-# SPRISM tests
-from structural_mechanics_test_factory import SprismPanTests              as TSprismPanTests
 # Pendulus Tests with Solid Elements
 from structural_mechanics_test_factory import PendulusTLTest              as TPendulusTLTest
 from structural_mechanics_test_factory import PendulusULTest              as TPendulusULTest
@@ -428,6 +427,7 @@ def AssembleTestSuites():
     nightSuite.addTest(TSprismMembranePatchTests('test_execution'))
     nightSuite.addTest(TSprismBendingPatchTests('test_execution'))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestSprismConvergence]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestSprismPan]))
     # SSOLAG tests
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestSsolagCantilever]))
     # Mixed displacement - volumetric strain tests
@@ -514,8 +514,6 @@ def AssembleTestSuites():
     # For very long tests that should not be in nightly and you can use to validate
     validationSuite = suites['validation']
     validationSuite.addTests(nightSuite) # Validation contains all the tests
-    # SPRISM tests
-    # validationSuite.addTest(TSprismPanTests('test_execution')) # FIXME: Needs get up to date
     validationSuite.addTest(T2D2NBeamCrTest('test_execution'))
     validationSuite.addTest(T3D2NBeamCrDynamicTest('test_execution'))
     validationSuite.addTest(TMembraneMultiLinearIsotropicPlaneStressTests('test_execution')) # TODO should be in nightSuite but is too slow

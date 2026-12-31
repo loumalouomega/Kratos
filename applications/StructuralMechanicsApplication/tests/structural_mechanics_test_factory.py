@@ -394,9 +394,6 @@ class ShellQ4ThinOrthotropicLaminateLinearStaticTests(StructuralMechanicsTestFac
     file_name = "shell_test/Shell_Q4_Thin_orthotropic_laminate_linear_static_test"
 ### ---| OLD Tests End
 
-class SprismPanTests(StructuralMechanicsTestFactory):
-    file_name = "sprism_test/pan_test"
-
 @KratosUnittest.skipIfApplicationsNotAvailable("ConstitutiveLawsApplication")
 class PendulusTLTest(StructuralMechanicsTestFactory):
     file_name = "pendulus_test/pendulus_TL_test"
