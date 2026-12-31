@@ -20,7 +20,7 @@
 #include "structural_mechanics_application_variables.h"
 
 // Application includes
-#include "custom_constitutive/hyper_elastic_simo_taylor_neo_hookean_plane_strain_2d.h"
+#include "hyper_elastic_simo_taylor_neo_hookean_plane_strain_2d.h"
 #include "constitutive_laws_application_variables.h"
 
 namespace Kratos
@@ -64,16 +64,38 @@ void HyperElasticSimoTaylorNeoHookeanPlaneStrain2D::CalculateGreenLagrangianStra
     Vector& rStrainVector)
 {
     // Get the total deformation gradient
-    const auto& F = rValues.GetDeformationGradientF();
+    const auto& rF = rValues.GetDeformationGradientF();
 
     // E = 0.5*(C - I)
     const SizeType dim = WorkingSpaceDimension();
     Matrix C_tensor(dim, dim);
-    noalias(C_tensor) = prod(trans(F), F);
+    noalias(C_tensor) = prod(trans(rF), rF);
 
     rStrainVector[0] = 0.5 * (C_tensor(0,0) - 1.0);
     rStrainVector[1] = 0.5 * (C_tensor(1,1) - 1.0);
     rStrainVector[2] = C_tensor(0, 1);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void HyperElasticSimoTaylorNeoHookeanPlaneStrain2D::CalculateAlmansiStrain(
+    ConstitutiveLaw::Parameters& rValues,
+    Vector& rStrainVector)
+{
+    // Get the total deformation gradient
+    const auto& rF = rValues.GetDeformationGradientF();
+
+    // e = 0.5*(I - inv(B))
+    const SizeType dim = WorkingSpaceDimension();
+    Matrix B_tensor(dim, dim), inverse_B_tensor(dim, dim);
+    noalias(B_tensor) = prod(rF, trans(rF));
+    double det_B;
+    MathUtils<double>::InvertMatrix(B_tensor, inverse_B_tensor, det_B);
+
+    rStrainVector[0] = 0.5 * (1.0 - inverse_B_tensor(0,0));
+    rStrainVector[1] = 0.5 * (1.0 - inverse_B_tensor(1,1));
+    rStrainVector[2] = -inverse_B_tensor(0,1);
 }
 
 /***********************************************************************************/

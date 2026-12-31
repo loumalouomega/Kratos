@@ -154,6 +154,15 @@ protected:
         ConstitutiveLaw::Parameters& rValues,
         Vector& rStrainVector) override;
 
+    /**
+     * @brief Calculates the Almansi strains
+     * @param rValues The Internalvalues of the law
+     * @param rStrainVector The strain vector in Voigt notation
+     */
+    void CalculateAlmansiStrain(
+        ConstitutiveLaw::Parameters& rValues,
+        Vector& rStrainVector) override;
+
     ///@}
 private:
     ///@name Static Member Variables

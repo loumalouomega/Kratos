@@ -24,6 +24,7 @@
 // Application includes
 #include "constitutive_laws_application_variables.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_isotropic_neo_hookean_3d.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_isotropic_q_incomp_isoch_neo_hook_3d.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_simo_taylor_neo_hookean_3d.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_isotropic_neo_hookean_plane_strain_2d.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_simo_taylor_neo_hookean_plane_strain_2d.h"
@@ -209,9 +210,9 @@ KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawHyperElasticSimoTaylorNeoHookeanPlaneSt
     Vector pk2_vect(3);
     AuxiliaryHyperElasticConstitutiveLawTest(def_grad, young_modulus, poisson_ratio, p_simo_taylor_cl, pk2_vect, C_mat);
 
-    // Check the results
-    std::vector<double> pk2_stress_result({130225.260981,1157119.58917,-173559.604765});
-    std::vector<double> const_mat_row_0_result({52084.5269495,925908.757144,-69464.5550685});
+    // Check the results. The reference is the analytical 3D solution with F33 = 1
+    std::vector<double> pk2_stress_result({130237.150885108,1157161.850951154,-173564.738039332});
+    std::vector<double> const_mat_row_0_result({52085.320750702,925903.549078684,-69461.227079960});
     KRATOS_EXPECT_VECTOR_NEAR(pk2_vect, pk2_stress_result, 1.0e-5);
     KRATOS_EXPECT_VECTOR_NEAR(row(C_mat, 0), const_mat_row_0_result, 1.0e-5);
 }
@@ -273,6 +274,27 @@ KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawHyperElasticSimoTaylorNeoHookean3DAlman
     def_grad(1,0) = 1.0;
     def_grad(2,0) = 1.0;
     CheckAlmansiStrain(def_grad, Kratos::make_shared<HyperElasticSimoTaylorNeoHookean3D>());
+}
+
+KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawHyperElasticSimoTaylorNeoHookeanPlaneStrain2DAlmansiStrain, KratosConstitutiveLawsFastSuite)
+{
+    Matrix def_grad = ZeroMatrix(2,2);
+    def_grad(0,0) = 2.0;
+    def_grad(1,1) = 3.0/4.0;
+    def_grad(1,0) = 1.0;
+    CheckAlmansiStrain(def_grad, Kratos::make_shared<HyperElasticSimoTaylorNeoHookeanPlaneStrain2D>());
+}
+
+KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawHyperElasticIsotropicQuasiIncompressibleIshochoricNeoHookean3DAlmansiStrain, KratosConstitutiveLawsFastSuite)
+{
+    Matrix def_grad = ZeroMatrix(3,3);
+    def_grad(0,0) = 2.0;
+    def_grad(1,1) = 3.0/4.0;
+    def_grad(2,2) = 0.5;
+    def_grad(0,2) = 0.5;
+    def_grad(1,0) = 1.0;
+    def_grad(2,0) = 1.0;
+    CheckAlmansiStrain(def_grad, Kratos::make_shared<HyperElasticIsotropicQuasiIncompressibleIshochoricNeoHookean3D>());
 }
 
 } // namespace Kratos::Testing

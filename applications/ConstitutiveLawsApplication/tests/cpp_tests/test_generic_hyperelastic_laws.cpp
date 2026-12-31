@@ -235,34 +235,36 @@ Vector ReferenceAlmansiStrain(const Matrix& rF)
 void CompareWithExistingLaw(
     const std::string& rGenericName,
     const std::string& rExistingName,
-    const bool CompareSpatialStrain
+    const Properties& rGenericProperties = YoungPoissonProperties()
     )
 {
     const auto p_generic = CreateLaw(rGenericName);
     const auto p_existing = CreateLaw(rExistingName);
-    const auto properties = YoungPoissonProperties();
+    const auto existing_properties = YoungPoissonProperties();
     constexpr double tolerance = 1.0e-12;
 
     RandomDeformation random;
     for (std::size_t sample = 0; sample < 50; ++sample) {
         const Matrix f = random.DeformationGradient(p_generic->WorkingSpaceDimension());
         for (const auto measure : StressMeasures) {
-            const auto generic = CalculateResponse(*p_generic, properties, f, measure);
-            const auto existing = CalculateResponse(*p_existing, properties, f, measure);
+            const auto generic = CalculateResponse(*p_generic, rGenericProperties, f, measure);
+            const auto existing = CalculateResponse(*p_existing, existing_properties, f, measure);
             ExpectNear(generic.Stress, existing.Stress, tolerance, ReferenceModulus);
             ExpectNear(generic.Tangent, existing.Tangent, tolerance, ReferenceModulus);
-            if (CompareSpatialStrain || measure == ConstitutiveLaw::StressMeasure_PK1 || measure == ConstitutiveLaw::StressMeasure_PK2) {
-                ExpectNear(generic.Strain, existing.Strain, tolerance, 1.0);
-            }
+            ExpectNear(generic.Strain, existing.Strain, tolerance, 1.0);
         }
 
         for (const auto* p_variable : {&GREEN_LAGRANGE_STRAIN_VECTOR, &ALMANSI_STRAIN_VECTOR}) {
-            ExpectNear(CalculateValue(*p_generic, properties, f, *p_variable), CalculateValue(*p_existing, properties, f, *p_variable), tolerance, 1.0);
+            ExpectNear(CalculateValue(*p_generic, rGenericProperties, f, *p_variable), CalculateValue(*p_existing, existing_properties, f, *p_variable), tolerance, 1.0);
         }
         for (const auto* p_variable : {&PK2_STRESS_VECTOR, &KIRCHHOFF_STRESS_VECTOR, &CAUCHY_STRESS_VECTOR}) {
-            ExpectNear(CalculateValue(*p_generic, properties, f, *p_variable), CalculateValue(*p_existing, properties, f, *p_variable), tolerance, ReferenceModulus);
+            ExpectNear(CalculateValue(*p_generic, rGenericProperties, f, *p_variable), CalculateValue(*p_existing, existing_properties, f, *p_variable), tolerance, ReferenceModulus);
         }
-        ExpectNear(CalculateValue(*p_generic, properties, f, CONSTITUTIVE_MATRIX_PK2), CalculateValue(*p_existing, properties, f, CONSTITUTIVE_MATRIX_PK2), tolerance, ReferenceModulus);
+        for (const auto* p_variable : {&CONSTITUTIVE_MATRIX_PK2, &CONSTITUTIVE_MATRIX_KIRCHHOFF}) {
+            ExpectNear(CalculateValue(*p_generic, rGenericProperties, f, *p_variable), CalculateValue(*p_existing, existing_properties, f, *p_variable), tolerance, ReferenceModulus);
+        }
+        const double energy = CalculateValue(*p_existing, existing_properties, f, STRAIN_ENERGY);
+        KRATOS_EXPECT_NEAR(CalculateValue(*p_generic, rGenericProperties, f, STRAIN_ENERGY), energy, tolerance * std::max(energy, ReferenceModulus));
     }
 }
 
@@ -475,8 +477,7 @@ KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticNeoHookeanClosedForm, KratosConstit
 
 KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticSaintVenantKirchhoffClosedForm, KratosConstitutiveLawsFastSuite)
 {
-    // W = lambda/2 tr(E)^2 + mu tr(E^2). KirchhoffSaintVenant3DLaw has a different strain energy, which is not the
-    // potential of its stress, so the reference is computed here
+    // W = lambda/2 tr(E)^2 + mu tr(E^2)
     const auto properties = YoungPoissonProperties();
     const double mu = 210.0 / 2.6;
     const double lambda = 210.0 * 0.3 / (1.3 * 0.4);
@@ -502,20 +503,16 @@ KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticSaintVenantKirchhoffClosedForm, Kra
 
 KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticNeoHookeanMatchesExistingLaws, KratosConstitutiveLawsFastSuite)
 {
-    CompareWithExistingLaw("GenericHyperElasticNeoHookean3DLaw", "HyperElastic3DLaw", true);
-    CompareWithExistingLaw("GenericHyperElasticNeoHookeanPlaneStrain2DLaw", "HyperElasticPlaneStrain2DLaw", true);
+    CompareWithExistingLaw("GenericHyperElasticNeoHookean3DLaw", "HyperElastic3DLaw");
+    CompareWithExistingLaw("GenericHyperElasticNeoHookeanPlaneStrain2DLaw", "HyperElasticPlaneStrain2DLaw");
 
-    // The strain energy and the Kirchhoff constitutive matrix. The strain energy of the plane strain law is different,
-    // it is computed as -mu/2 in the undeformed configuration
+    // The other strain measures
     const auto p_generic = CreateLaw("GenericHyperElasticNeoHookean3DLaw");
     const auto p_existing = CreateLaw("HyperElastic3DLaw");
     const auto properties = YoungPoissonProperties();
     RandomDeformation random;
     for (std::size_t sample = 0; sample < 50; ++sample) {
         const Matrix f = random.DeformationGradient(3);
-        const double energy = CalculateValue(*p_existing, properties, f, STRAIN_ENERGY);
-        KRATOS_EXPECT_NEAR(CalculateValue(*p_generic, properties, f, STRAIN_ENERGY), energy, 1.0e-12 * std::max(energy, ReferenceModulus));
-        ExpectNear(CalculateValue(*p_generic, properties, f, CONSTITUTIVE_MATRIX_KIRCHHOFF), CalculateValue(*p_existing, properties, f, CONSTITUTIVE_MATRIX_KIRCHHOFF), 1.0e-12, ReferenceModulus);
         ExpectNear(CalculateValue(*p_generic, properties, f, HENCKY_STRAIN_VECTOR), CalculateValue(*p_existing, properties, f, HENCKY_STRAIN_VECTOR), 1.0e-12, 1.0);
         ExpectNear(CalculateValue(*p_generic, properties, f, BIOT_STRAIN_VECTOR), CalculateValue(*p_existing, properties, f, BIOT_STRAIN_VECTOR), 1.0e-12, 1.0);
     }
@@ -526,10 +523,9 @@ KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticNeoHookeanMatchesExistingLaws, Krat
 
 KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticSaintVenantKirchhoffMatchesExistingLaws, KratosConstitutiveLawsFastSuite)
 {
-    // The existing laws return the Green-Lagrange strain in the Kirchhoff and Cauchy responses if the stress is requested
-    CompareWithExistingLaw("GenericHyperElasticSaintVenantKirchhoff3DLaw", "KirchhoffSaintVenant3DLaw", false);
-    CompareWithExistingLaw("GenericHyperElasticSaintVenantKirchhoffPlaneStrain2DLaw", "KirchhoffSaintVenantPlaneStrain2DLaw", false);
-    CompareWithExistingLaw("GenericHyperElasticSaintVenantKirchhoffPlaneStress2DLaw", "KirchhoffSaintVenantPlaneStress2DLaw", false);
+    CompareWithExistingLaw("GenericHyperElasticSaintVenantKirchhoff3DLaw", "KirchhoffSaintVenant3DLaw");
+    CompareWithExistingLaw("GenericHyperElasticSaintVenantKirchhoffPlaneStrain2DLaw", "KirchhoffSaintVenantPlaneStrain2DLaw");
+    CompareWithExistingLaw("GenericHyperElasticSaintVenantKirchhoffPlaneStress2DLaw", "KirchhoffSaintVenantPlaneStress2DLaw");
 }
 
 /***********************************************************************************/
@@ -848,28 +844,11 @@ KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticMooneyRivlinIncompressibleLimit, Kr
 KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticNeoHookeanDecoupledMatchesSimoTaylorLaw, KratosConstitutiveLawsFastSuite)
 {
     // Same strain energy with C10 = mu / 2 and K = lambda + 2 mu / 3
-    const auto existing_properties = YoungPoissonProperties();
     Properties properties;
     properties.SetValue(C10, 0.5 * ReferenceModulus);
     properties.SetValue(BULK_MODULUS, 210.0 / (3.0 * (1.0 - 2.0 * 0.3)));
-    const auto p_generic = CreateLaw("GenericHyperElasticNeoHookeanDecoupled3DLaw");
-    const auto p_existing = CreateLaw("HyperElasticSimoTaylorNeoHookean3DLaw");
-
-    RandomDeformation random;
-    for (std::size_t sample = 0; sample < 50; ++sample) {
-        const Matrix f = random.DeformationGradient(3);
-        for (const auto measure : StressMeasures) {
-            const auto generic = CalculateResponse(*p_generic, properties, f, measure);
-            const auto existing = CalculateResponse(*p_existing, existing_properties, f, measure);
-            ExpectNear(generic.Stress, existing.Stress, 1.0e-12, ReferenceModulus);
-            ExpectNear(generic.Strain, existing.Strain, 1.0e-12, 1.0);
-            // The Kirchhoff and Cauchy constitutive matrices of the existing law are the ones of HyperElastic3DLaw, not the
-            // push-forward of its PK2 constitutive matrix. See GenericHyperElasticSpatialTangent for the generic law
-            if (measure == ConstitutiveLaw::StressMeasure_PK1 || measure == ConstitutiveLaw::StressMeasure_PK2) {
-                ExpectNear(generic.Tangent, existing.Tangent, 1.0e-12, ReferenceModulus);
-            }
-        }
-    }
+    CompareWithExistingLaw("GenericHyperElasticNeoHookeanDecoupled3DLaw", "HyperElasticSimoTaylorNeoHookean3DLaw", properties);
+    CompareWithExistingLaw("GenericHyperElasticNeoHookeanDecoupledPlaneStrain2DLaw", "HyperElasticSimoTaylorNeoHookeanPlaneStrain2DLaw", properties);
 }
 
 /***********************************************************************************/
@@ -1096,6 +1075,32 @@ KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticOgdenRepeatedStretches, KratosConst
     KRATOS_EXPECT_EXCEPTION_IS_THROWN(p_law->Check(wrong_properties, geometry, process_info), "OGDEN_ALPHA must have the same size as OGDEN_MU");
     wrong_properties.SetValue(OGDEN_ALPHA, ZeroVector(3));
     KRATOS_EXPECT_EXCEPTION_IS_THROWN(p_law->Check(wrong_properties, geometry, process_info), "The components of OGDEN_ALPHA cannot be zero");
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+KRATOS_TEST_CASE_IN_SUITE(HyperElasticLawsWithProvidedStrain, KratosConstitutiveLawsFastSuite)
+{
+    // The existing laws must not modify the strain provided by the element
+    const auto properties = YoungPoissonProperties();
+    RandomDeformation random;
+    for (const std::string name : {"HyperElastic3DLaw", "HyperElasticPlaneStrain2DLaw", "KirchhoffSaintVenant3DLaw", "KirchhoffSaintVenantPlaneStrain2DLaw",
+        "KirchhoffSaintVenantPlaneStress2DLaw", "HyperElasticSimoTaylorNeoHookean3DLaw", "HyperElasticSimoTaylorNeoHookeanPlaneStrain2DLaw"}) {
+        const auto p_law = CreateLaw(name);
+        const Matrix f = random.DeformationGradient(p_law->WorkingSpaceDimension());
+        const Matrix green_lagrange_tensor = 0.5 * (prod(trans(f), f) - IdentityMatrix(f.size1()));
+        const Vector green_lagrange = MathUtils<double>::StrainTensorToVector(green_lagrange_tensor, p_law->GetStrainSize());
+        for (const auto measure : StressMeasures) {
+            const auto reference = CalculateResponse(*p_law, properties, f, measure);
+            Response response;
+            response.Strain = green_lagrange;
+            CallLaw(*p_law, properties, f, true, response, [&](ConstitutiveLaw::Parameters& rValues) {p_law->CalculateMaterialResponse(rValues, measure);});
+            KRATOS_EXPECT_VECTOR_NEAR(response.Strain, green_lagrange, 0.0);
+            ExpectNear(response.Stress, reference.Stress, 1.0e-12, ReferenceModulus);
+            ExpectNear(response.Tangent, reference.Tangent, 1.0e-12, ReferenceModulus);
+        }
+    }
 }
 
 } // namespace Kratos::Testing
