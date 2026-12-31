@@ -1577,7 +1577,7 @@ void SolidShellElementSprism3D6N::Initialize(const ProcessInfo& rCurrentProcessI
         // Checking integration order
         if( r_properties.Has(INTEGRATION_ORDER) ) {
             mIntegrationOrder = r_properties.GetValue(INTEGRATION_ORDER);
-            if (mIntegrationOrder < 0 || mIntegrationOrder > 5) {
+            if (mIntegrationOrder < 0 || mIntegrationOrder > 4) {
                 KRATOS_WARNING("SolidShellElementSprism3D6N") << "Integration order " << mIntegrationOrder << " is not available, using default integration order for the geometry" << std::endl;
                 mIntegrationOrder = 0;
             }

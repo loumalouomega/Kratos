@@ -659,6 +659,19 @@ KRATOS_TEST_CASE_IN_SUITE(SprismShear_UpdatedLagrangianIsRejected, KratosStructu
     KRATOS_EXPECT_EXCEPTION_IS_THROWN(r_element.Check(r_process_info), "The updated Lagrangian formulation of SolidShellElementSprism3D6N does not work");
 }
 
+// There are integration rules for the orders from 0 to 4, the default one is used for the others
+KRATOS_TEST_CASE_IN_SUITE(SprismShear_IntegrationOrder, KratosStructuralMechanicsFastSuite)
+{
+    SprismPatch patch;
+    auto& r_element = patch.GetElement();
+    const int expected_order[7] = {0, 0, 1, 2, 3, 4, 0}; // For the orders from -1 to 5
+    for (int i = 0; i < 7; ++i) {
+        r_element.GetProperties().SetValue(INTEGRATION_ORDER, i - 1);
+        r_element.Initialize(patch.GetModelPart().GetProcessInfo());
+        KRATOS_EXPECT_EQ(static_cast<int>(r_element.GetIntegrationMethod()), expected_order[i]);
+    }
+}
+
 // T6: same nodal forces after renumbering the nodes and after rotating the mesh in its plane
 KRATOS_TEST_CASE_IN_SUITE(SprismShear_NumberingAndMeshRotation, KratosStructuralMechanicsFastSuite)
 {
