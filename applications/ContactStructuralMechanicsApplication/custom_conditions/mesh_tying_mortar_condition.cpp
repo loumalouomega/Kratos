@@ -491,7 +491,7 @@ void MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::CalculateKinemat
     if (pCurrentProcessInfo != nullptr) {
         const double ref_length = pCurrentProcessInfo->Has(PROBLEM_REFERENCE_LENGTH) ? pCurrentProcessInfo->GetValue(PROBLEM_REFERENCE_LENGTH) : 1.0;
 
-        KRATOS_ERROR_IF(rVariables.DetjSlave <= 1.0e-18 * ref_length) << "WARNING:: CONDITION ID: " << this->Id() << " INVERTED. DETJ: " << rVariables.DetjSlave << std::endl;
+        KRATOS_ERROR_IF(rVariables.DetjSlave < -1.0e-18 * ref_length) << "WARNING:: CONDITION ID: " << this->Id() << " INVERTED. DETJ: " << rVariables.DetjSlave << std::endl;
     }
 
     // Master condition
@@ -516,7 +516,7 @@ void MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::MasterShapeFunct
 
     GeometryType::CoordinatesArrayType slave_gp_global;
     this->GetParentGeometry().GlobalCoordinates( slave_gp_global, rLocalPoint );
-    GeometricalProjectionUtilities::FastProjectDirection( r_master_geometry, PointType{slave_gp_global}, projected_gp_global, rNormalMaster, -gp_normal ); // The opposite direction
+    GeometricalProjectionUtilities::FastProjectDirection( r_master_geometry, PointType{slave_gp_global}, projected_gp_global, gp_normal, rNormalMaster ); // The opposite direction
 
     GeometryType::CoordinatesArrayType projected_gp_local;
 

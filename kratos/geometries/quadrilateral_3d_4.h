@@ -1620,6 +1620,19 @@ private:
             DeltaXi[0] = invJ(0, 0) * res[0] + invJ(0, 1) * res[1];
             DeltaXi[1] = invJ(1, 0) * res[0] + invJ(1, 1) * res[1];
 
+            // If the full step increases the distance to the point we shorten it. Otherwise, for points outside a distorted geometry, the iteration may wander without converging and return arbitrary coordinates
+            const double distance = norm_2(CurrentGlobalCoords);
+            CoordinatesArrayType trial_coordinates = rResult;
+            for ( IndexType i_cut = 0; i_cut < 10; ++i_cut ) {
+                trial_coordinates[0] = rResult[0] + DeltaXi[0];
+                trial_coordinates[1] = rResult[1] + DeltaXi[1];
+                this->GlobalCoordinates( CurrentGlobalCoords, trial_coordinates );
+                if ( norm_2( DeltaXi ) < 1.0e-6 || norm_2( rPoint - CurrentGlobalCoords ) <= distance * (1.0 + 1.0e-12) ) {
+                    break;
+                }
+                DeltaXi *= 0.5;
+            }
+
             rResult[0] += DeltaXi[0];
             rResult[1] += DeltaXi[1];
 

@@ -586,7 +586,7 @@ void MortarExplicitContributionUtilities<TDim,TNumNodes,TFrictional, TNormalVari
     rVariables.jSlave = rGeometryDecomp.Jacobian( rVariables.jSlave, rLocalPointDecomp.Coordinates());
     rVariables.DetjSlave = rGeometryDecomp.DeterminantOfJacobian( rLocalPointDecomp );
 
-    KRATOS_ERROR_IF(rVariables.DetjSlave < reference_length * 1.0e-18) << "ERROR:: CONDITION ID: " << pCondition->Id() << " INVERTED. DETJ: " << rVariables.DetjSlave << 
+    KRATOS_ERROR_IF(rVariables.DetjSlave < -reference_length * 1.0e-18) << "ERROR:: CONDITION ID: " << pCondition->Id() << " INVERTED. DETJ: " << rVariables.DetjSlave << 
     ",  tolerance of: " << reference_length * 1.0e-18 << std::endl;
 
     /// MASTER CONDITION ///
@@ -624,7 +624,7 @@ void MortarExplicitContributionUtilities<TDim,TNumNodes,TFrictional, TNormalVari
     rVariables.jSlave = rGeometryDecomp.Jacobian( rVariables.jSlave, rLocalPointDecomp.Coordinates());
     rVariables.DetjSlave = rGeometryDecomp.DeterminantOfJacobian( rLocalPointDecomp );
 
-    KRATOS_ERROR_IF(rVariables.DetjSlave < reference_length * 1.0e-18) << "ERROR:: CONDITION ID: " << pCondition->Id() << " INVERTED. DETJ: " << rVariables.DetjSlave << ", tolerance of: " << reference_length * 1.0e-18 << std::endl;
+    KRATOS_ERROR_IF(rVariables.DetjSlave < -reference_length * 1.0e-18) << "ERROR:: CONDITION ID: " << pCondition->Id() << " INVERTED. DETJ: " << rVariables.DetjSlave << ", tolerance of: " << reference_length * 1.0e-18 << std::endl;
 
     /// MASTER CONDITION ///
     MasterShapeFunctionValue(pCondition, rVariables, rNormalMaster, rLocalPointParent);

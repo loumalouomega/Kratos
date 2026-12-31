@@ -597,6 +597,9 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::SearchUsingKDTr
     // If the OBB is built from the base BB
     const bool build_from_bounding_box = octree_parameters["build_from_bounding_box"].GetBool();
 
+    // The threshold for the orientation of the normals
+    const double normal_orientation_threshold = mThisParameters["normal_orientation_threshold"].GetDouble();
+
     // Now we iterate over the conditions
 //     #pragma omp parallel for firstprivate(tree_points) // TODO: Make me parallel!!!
     for(int i = 0; i < num_conditions; ++i) {
@@ -644,7 +647,7 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::SearchUsingKDTr
                                 }
                             }
 
-                            const CheckResult condition_checked_right = CheckCondition(p_indexes_pairs, (*it_cond.base()), p_cond_master, this->Is(BaseContactSearchProcess::INVERTED_SEARCH));
+                            const CheckResult condition_checked_right = CheckCondition(p_indexes_pairs, (*it_cond.base()), p_cond_master, this->Is(BaseContactSearchProcess::INVERTED_SEARCH), normal_orientation_threshold);
 
                             if (condition_checked_right == CheckResult::OK)
                                 p_indexes_pairs->AddId(p_cond_master->Id());
@@ -697,6 +700,10 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::SearchUsingOcTr
     // Getting model
     ModelPart& r_contact_model_part = mrMainModelPart.GetSubModelPart("Contact");
     ModelPart& r_sub_contact_model_part = this->IsNot(BaseContactSearchProcess::MULTIPLE_SEARCHS) ? r_contact_model_part : r_contact_model_part.GetSubModelPart("ContactSub"+mThisParameters["id_name"].GetString());
+
+    // The threshold for the orientation of the normals
+    const double normal_orientation_threshold = mThisParameters["normal_orientation_threshold"].GetDouble();
+
     const std::string master_model_part_name = "MasterSubModelPart" + mThisParameters["id_name"].GetString();
     ModelPart& r_master_model_part = r_sub_contact_model_part.GetSubModelPart(master_model_part_name);
     const std::string slave_model_part_name = "SlaveSubModelPart" + mThisParameters["id_name"].GetString();
@@ -753,7 +760,7 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::SearchUsingOcTr
                     for (auto p_leaf : leaves) {
                         for (const auto& p_cond_master : *(p_leaf->pGetObjects())) {
                             if (p_cond_master->Is(SELECTED)) {
-                                const CheckResult condition_checked_right = CheckGeometricalObject(p_indexes_pairs, (*it_cond.base()), p_cond_master, this->Is(BaseContactSearchProcess::INVERTED_SEARCH));
+                                const CheckResult condition_checked_right = CheckGeometricalObject(p_indexes_pairs, (*it_cond.base()), p_cond_master, this->Is(BaseContactSearchProcess::INVERTED_SEARCH), normal_orientation_threshold);
 
                                 if (condition_checked_right == CheckResult::OK) {
                                     p_indexes_pairs->AddId(p_cond_master->Id());
@@ -1138,6 +1145,7 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::ClearDestinatio
     // If the OBB is built from the base BB
     const bool build_from_bounding_box = octree_parameters["build_from_bounding_box"].GetBool();
 
+    // The threshold for the orientation of the normals
     const double normal_orientation_threshold = mThisParameters["normal_orientation_threshold"].GetDouble();
 
     // Now we iterate over the conditions
@@ -1343,9 +1351,9 @@ inline void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::AddPoten
             if (r_slave_geometry[i_node].IsNot(ACTIVE)) {
                 const array_1d<double, 3>& r_normal = r_slave_geometry[i_node].GetValue(NORMAL);
                 if (norm_2(r_normal) < ZeroTolerance)
-                    aux_distance = GeometricalProjectionUtilities::FastProjectDirection(r_geom_master, r_slave_geometry[i_node], projected_point, rMasterNormal, rSlaveNormal);
+                    aux_distance = GeometricalProjectionUtilities::FastProjectDirection(r_geom_master, r_slave_geometry[i_node], projected_point, rSlaveNormal, rMasterNormal);
                 else
-                    aux_distance = GeometricalProjectionUtilities::FastProjectDirection(r_geom_master, r_slave_geometry[i_node], projected_point, rMasterNormal, r_normal);
+                    aux_distance = GeometricalProjectionUtilities::FastProjectDirection(r_geom_master, r_slave_geometry[i_node], projected_point, r_normal, rMasterNormal);
 
                 if (aux_distance <= r_slave_geometry[i_node].FastGetSolutionStepValue(NODAL_H) * ActiveCheckFactor &&  r_geom_master.IsInside(projected_point, result, ZeroTolerance)) { // NOTE: This can be problematic (It depends the way IsInside() and the local_pointCoordinates() are implemented)
                     at_least_one_node_potential_contact = true;

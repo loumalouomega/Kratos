@@ -14,7 +14,7 @@ class TestDynamicSearch(KratosUnittest.TestCase):
     def setUp(self):
         pass
 
-    def _dynamic_search_tests(self, input_filename, num_nodes):
+    def _dynamic_search_tests(self, input_filename, num_nodes, normal_orientation_threshold = 0.0):
         KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)
 
         self.model = KM.Model()
@@ -95,6 +95,7 @@ class TestDynamicSearch(KratosUnittest.TestCase):
             "normal_orientation_threshold" : 0.0
         }
         """)
+        search_parameters["normal_orientation_threshold"].SetDouble(normal_orientation_threshold)
         contact_search = CSMA.ContactSearchProcess(self.main_model_part, search_parameters)
 
         # We initialize the search utility
@@ -148,7 +149,8 @@ class TestDynamicSearch(KratosUnittest.TestCase):
     def test_dynamic_search_quad(self):
         input_filename = os.path.dirname(os.path.realpath(__file__)) + "/auxiliary_files_for_python_unittest/integration_tests/test_double_curvature_integration_quadrilateral"
 
-        self._dynamic_search_tests(input_filename, 4)
+        # The normals of both sides of this mesh point in the same direction, so the orientation check is disabled
+        self._dynamic_search_tests(input_filename, 4, -1.0)
 
     def __post_process(self):
         self.gid_output = GiDOutputProcess(self.main_model_part,
