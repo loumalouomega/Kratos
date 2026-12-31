@@ -146,12 +146,15 @@ class _Analysis(structural_mechanics_analysis.StructuralMechanicsAnalysis):
         normal_force = sum(r * n for r, n in zip(reaction, normal))/norm_normal
         return math.sqrt(sum((r - normal_force * n/norm_normal)**2 for r, n in zip(reaction, normal))), abs(normal_force)
 
-    def Overlap2D(self):
-        """Length where both blocks are in contact, as the top one slides over the bottom one"""
+    def Overlap(self):
+        """Length (2D) or area (3D) where both blocks are in contact, as the top one slides over the bottom one"""
         contact = [node for node in self.structure.GetSubModelPart("Contact_Part").Nodes]
-        slave = [node.X for node in contact if node.Is(KM.SLAVE)]
-        master = [node.X for node in contact if node.IsNot(KM.SLAVE)]
-        return min(max(slave), max(master)) - max(min(slave), min(master))
+        overlap = 1.0
+        for coordinate in ("X", "Y")[:self.dim - 1]:
+            slave = [getattr(node, coordinate) for node in contact if node.Is(KM.SLAVE)]
+            master = [getattr(node, coordinate) for node in contact if node.IsNot(KM.SLAVE)]
+            overlap *= min(max(slave), max(master)) - max(min(slave), min(master))
+        return overlap
 
 
 class TestFrictionalLaws(KratosUnittest.TestCase):
@@ -180,30 +183,33 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
         self.assertTrue(all(node.Is(KM.SLIP) and node.Is(KM.ACTIVE) for node in analysis.SlaveNodes()))
 
     def _CheckTresca(self, dim, method):
-        # TODO: In 3D the direction of the traction (TANGENT_XI) may not be the one of the slip, so the forces are not the expected ones
-        check_forces = dim == 2 and method == "ALM"
+        # TODO: With ALM in 3D the direction of the traction (TANGENT_XI) may not be the one of the slip, so the forces are not the expected ones
+        check_forces = dim == 2 or method == "Penalty"
 
         coulomb = self._Run(dim, method, law_settings={"frictional_law" : "Coulomb", "friction_coefficients" : {"0" : _MU}})
         normal_force = coulomb.Forces()[1]
         self.assertGreater(normal_force, 1.0e3)
         self._CheckSlip(coulomb)
         if check_forces:
-            self.assertAlmostEqual(coulomb.Forces()[0]/(_MU * normal_force), 1.0, 9)
+            self.assertAlmostEqual(coulomb.Forces()[0]/(_MU * normal_force), 1.0, 9 if dim == 2 else 6)
 
         threshold = 0.5 * _MU * normal_force
         analysis = self._Run(dim, method, law_settings={"frictional_law" : "TrescaFrictionalLaw", "tresca_thresholds" : {"0" : threshold}})
         self._CheckSlip(analysis)
         if check_forces:
-            self.assertAlmostEqual(analysis.Forces()[0]/(threshold * analysis.Overlap2D()), 1.0, 6)
+            self.assertAlmostEqual(analysis.Forces()[0]/(threshold * analysis.Overlap()), 1.0, 6 if dim == 2 else 4)
 
         # A big threshold means stick. The drag is smaller, otherwise the shear would open the contact
         stick = self._Run(dim, method, law_settings={"frictional_law" : "Tresca", "tresca_thresholds" : {"0" : 1.0e12}}, drag_factor=1.0e-2)
         self.assertTrue(all(node.IsNot(KM.SLIP) and node.Is(KM.ACTIVE) for node in stick.SlaveNodes()))
 
         # With the pressures of the Coulomb solution, both laws are the same
+        if dim == 3 and method == "Penalty": # The conditions paired to a node do not have the same pressure, so the constant pressure of the patch is considered
+            thresholds = {node.Id : _MU * normal_force / coulomb.Overlap() for node in coulomb.SlaveNodes()}
+        else:
+            thresholds = {node.Id : - _MU * node.GetValue(CSMA.AUGMENTED_NORMAL_CONTACT_PRESSURE) for node in coulomb.SlaveNodes()}
         if method == "ALM":
             self.assertGreater(abs(coulomb.structure.ProcessInfo[KM.SCALE_FACTOR] - 1.0), 1.0e-3)
-        thresholds = {node.Id : - _MU * node.GetValue(CSMA.AUGMENTED_NORMAL_CONTACT_PRESSURE) for node in coulomb.SlaveNodes()}
         equivalent = self._Run(dim, method, law_settings={"frictional_law" : "Tresca", "tresca_thresholds" : {"0" : 1.0}}, nodal_thresholds=thresholds)
         self.assertVectorAlmostEqual(equivalent.Displacements(), coulomb.Displacements(), 10 if dim == 2 else 6)
 

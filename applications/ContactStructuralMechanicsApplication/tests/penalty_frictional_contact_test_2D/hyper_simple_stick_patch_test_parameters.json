@@ -97,7 +97,8 @@
                 "friction_coefficients"       : { "0" : 1.0e0},
                 "contact_type"                : "Frictional",
                 "advanced_ALM_parameters" : {
-                    "adapt_penalty"               : false
+                    "adapt_penalty"               : false,
+                    "stiffness_factor"            : 1.0e-1
                 }
             }
         }

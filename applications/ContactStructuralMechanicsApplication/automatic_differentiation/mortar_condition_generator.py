@@ -296,6 +296,7 @@ class SymbolSet:
             self.DThresholdDSlipNorm = csu.DefineVector("DThresholdDSlipNorm", nnodes)
             self.SlipDirection = csu.DefineMatrix("SlipDirection", nnodes, dim)
             self.threshold_derivatives = {}  # filled by Threshold()
+            self.slip_values = {}  # filled by TangentSlipObjectiveWithPreviousOperators()
             self.TangentFactor = sympy.Symbol("TangentFactor", positive=True)
             self.delta_time = sympy.Symbol("delta_time", positive=True)
 
@@ -412,6 +413,29 @@ class SymbolSet:
                 + self.DThresholdDSlipNorm[node] * self.SlipDirection.row(node).dot(sympy.diff(slip, dof)))
         return threshold
 
+    def TangentSlipObjectiveWithPreviousOperators(self, node):
+        """``TangentSlipObjective`` in a slave node, linearised with the operators of the previous step.
+
+        The mortar projection keeps ``tau[D x1 - M x2]`` constant (it is zero in a flat interface), so the
+        variation of ``tau[(D - Dold) x1 - (M - Mold) x2]`` is the one of ``-tau[Dold x1 - Mold x2]``. This way the
+        tangent does not depend on the derivatives of the operators, which are only approximated in 2D
+        (they do not consider the motion of the limits of the integration segments).
+        """
+        normal = self.NormalSlave.row(node)
+        motion = self.DeltaDx1DeltaMx2.row(node)
+        previous_operators_motion = - self.DOperatorold.row(node) * self.x1 + self.MOperatorold.row(node) * self.x2
+        slip = sympy.zeros(1, self.dim)
+        for idim in range(self.dim):
+            slip[idim] = csu.DefineDofDependencyScalar(sympy.Symbol("TangentSlipObjective_{}_{}".format(node, idim)), list(self.dofs))
+            self.slip_values[slip[idim]] = self.TangentSlipObjective[node, idim]
+        for dof in self.dofs:
+            delta_normal = sympy.diff(normal, dof)
+            delta_motion = sympy.diff(previous_operators_motion, dof)
+            delta_slip = delta_motion - delta_motion.dot(normal) * normal - motion.dot(delta_normal) * normal - motion.dot(normal) * delta_normal
+            for idim in range(self.dim):
+                self.slip_values[sympy.Derivative(slip[idim], dof)] = delta_slip[idim]
+        return slip
+
 
 def _Indent(block, spaces):
     """Indent every non-empty line of ``block`` by ``spaces``."""
@@ -446,7 +470,8 @@ def _ComputeBranch(symbols, functional, node, branch, do_simplifications, mode, 
         rv[0, 0] = sympy.simplify(rv[0, 0])
     rhs, lhs = csu.Compute_RHS_and_LHS(rv, symbols.testfunc, symbols.dofs, False)
     if symbols.frictional:  # before the replacement of the operators, as the chain rule contains their derivatives
-        lhs = lhs.xreplace(symbols.threshold_derivatives)
+        lhs = lhs.xreplace(symbols.threshold_derivatives).xreplace(symbols.slip_values)
+        rhs = rhs.xreplace(symbols.slip_values)
     lhs = csu.ReplaceDependenciesBySymbols(lhs, symbols.replacement)
     rhs = csu.ReplaceDependenciesBySymbols(rhs, symbols.replacement)
     lhs_out = csu.OutputMatrix_CollectingFactorsNonZero(lhs, "lhs", mode, 1)

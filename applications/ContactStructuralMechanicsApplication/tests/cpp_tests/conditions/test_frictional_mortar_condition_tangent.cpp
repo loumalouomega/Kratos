@@ -20,6 +20,7 @@
 #include "geometries/line_2d_2.h"
 #include "geometries/triangle_3d_3.h"
 #include "geometries/quadrilateral_3d_4.h"
+#include "utilities/math_utils.h"
 #include "tests/cpp_tests/contact_structural_mechanics_fast_suite.h"
 #include "tests/cpp_tests/frictional_laws/slip_weakening_test_frictional_law.h"
 #include "contact_structural_mechanics_application_variables.h"
@@ -168,6 +169,25 @@ double ComputeTangentError(
     for (std::size_t i = 0; i < size_displacements; ++i) {
         fill(base_operators.DeltaDOperator[i], 0.0, 0.2);
         fill(base_operators.DeltaMOperator[i], 0.0, 0.2);
+    }
+
+    // The tangent of the penalty conditions considers that the projection keeps constant the tangential part of D * x1 - M * x2, so the variation of M is corrected in order to fulfill it
+    if constexpr (size == size_displacements) {
+        const BoundedMatrix<double, TNumNodes, TDim> x1 = base_data.X1 + base_data.u1;
+        const Matrix x2 = base_data.X2 + base_data.u2;
+        Matrix inverse_x2;
+        double auxiliary_det;
+        MathUtils<double>::GeneralizedInvertMatrix(x2, inverse_x2, auxiliary_det);
+        for (std::size_t i = 0; i < size_displacements; ++i) { // ORDER - [ SLAVE, MASTER ]
+            Matrix variation = prod(base_operators.DeltaDOperator[i], x1) - prod(base_operators.DeltaMOperator[i], x2);
+            for (std::size_t j = 0; j < TNumNodes; ++j) {
+                variation(j, i%TDim) += i < TNumNodes * TDim ? base_operators.DOperator(j, i/TDim) : - base_operators.MOperator(j, i/TDim - TNumNodes);
+                const Vector normal = row(base_data.NormalSlave, j);
+                const double normal_variation = inner_prod(row(variation, j), normal);
+                noalias(row(variation, j)) -= normal_variation * normal;
+            }
+            noalias(base_operators.DeltaMOperator[i]) += prod(variation, inverse_x2);
+        }
     }
 
     // The previous step. Without slip factor, there is no slip at all in the base state

@@ -24,13 +24,15 @@ def penalty_frictional_functional(s, node, branch):
         augmented_normal_contact_pressure = s.PenaltyParameter[node] * s.NormalGap[node]
         rv_galerkin += s.DynamicFactor[node] * augmented_normal_contact_pressure * s.NormalwGap[node]
 
+        # The slip, with a tangent which does not need the derivatives of the operators
+        tangent_slip = s.TangentSlipObjectiveWithPreviousOperators(node)
         if branch == "slip":
             # Traction given by the threshold of the frictional law: s(p_n, ||slip||) * tau
-            augmented_tangent_contact_pressure = s.Threshold(node, augmented_normal_contact_pressure, s.TangentSlipObjective.row(node)) * s.TangentSlave.row(node)
+            augmented_tangent_contact_pressure = s.Threshold(node, augmented_normal_contact_pressure, tangent_slip) * s.TangentSlave.row(node)
         else:
             # Tangential penalty traction
-            augmented_tangent_contact_pressure = s.TangentFactor * s.PenaltyParameter[node] * s.TangentSlipObjective.row(node)
-        rv_galerkin += s.DynamicFactor[node] * augmented_tangent_contact_pressure.dot(s.TangentwSlipObjective.row(node))
+            augmented_tangent_contact_pressure = s.TangentFactor * s.PenaltyParameter[node] * tangent_slip
+        rv_galerkin += s.DynamicFactor[node] * augmented_tangent_contact_pressure.dot(s.Dw1Mw2.row(node))
 
     return rv_galerkin
 
