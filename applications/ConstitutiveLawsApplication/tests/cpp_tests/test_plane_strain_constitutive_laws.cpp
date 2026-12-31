@@ -32,6 +32,11 @@ namespace
 /// The in-plane components of the 3D vectors
 constexpr std::array<std::size_t, 3> InPlaneComponents = {0, 1, 3};
 
+/// One law of each family
+const std::vector<std::string> LawNames {"SmallStrainIsotropicPlasticityPlaneStrainVonMisesVonMises", "SmallStrainKinematicPlasticityPlaneStrainVonMisesVonMises",
+        "SmallStrainIsotropicDamagePlaneStrainVonMises", "SmallStrainThermalIsotropicDamagePlaneStrainVonMises",
+        "SmallStrainDplusDminusDamageVonMisesVonMises2D", "SmallStrainOrthotropicDamageVonMises2D"};
+
 /**
 * @brief Evaluates a law with in-plane strains. The 3D laws are evaluated without strain through the thickness
 */
@@ -127,12 +132,12 @@ public:
     double mUniaxialStress = 0.0;
 };
 
-/// Loading, unloading and loading in other direction, with shear
+/// Loading, unloading and loading in other direction, with shear. There is always tension and compression, since the Simo-Ju equivalent stress of the d+/d- laws is not defined without them
 std::vector<array_1d<double, 3>> CreateStrainPath()
 {
     std::vector<array_1d<double, 3>> path;
     array_1d<double, 3> strain = ZeroVector(3);
-    for (const auto& r_increment : {array_1d<double, 3>{3.0e-4, -0.5e-4, 2.0e-4}, array_1d<double, 3>{-1.0e-4, 0.0, -1.0e-4}, array_1d<double, 3>{0.5e-4, 3.0e-4, -2.0e-4}}) {
+    for (const auto& r_increment : {array_1d<double, 3>{3.0e-4, -1.5e-4, 2.0e-4}, array_1d<double, 3>{-1.0e-4, 0.0, -1.0e-4}, array_1d<double, 3>{-3.0e-4, 3.0e-4, 1.0e-4}}) {
         for (std::size_t step = 0; step < 8; ++step) {
             strain += r_increment;
             path.push_back(strain);
@@ -171,7 +176,7 @@ std::vector<std::pair<std::string, std::string>> GetLawNames(const std::string& 
     return names;
 }
 
-void CheckFamily(const std::string& rFamily, const std::string& rPlaneStrain, const std::size_t NumberOfLaws)
+void CheckFamily(const std::string& rFamily, const std::string& rPlaneStrain, const std::size_t NumberOfLaws, const double Temperature = 0.0)
 {
     const auto names = GetLawNames(rFamily, rPlaneStrain);
     KRATOS_EXPECT_EQ(names.size(), NumberOfLaws);
@@ -179,6 +184,10 @@ void CheckFamily(const std::string& rFamily, const std::string& rPlaneStrain, co
     for (const auto& [r_name, r_name_3d] : names) {
         PlaneStrainTester law(r_name, model);
         PlaneStrainTester law_3d(r_name_3d, model);
+        for (std::size_t i = 0; i < 4; ++i) {
+            (*law.mpGeometry)[i].FastGetSolutionStepValue(TEMPERATURE) = Temperature * (i + 1);
+            (*law_3d.mpGeometry)[i].FastGetSolutionStepValue(TEMPERATURE) = Temperature * (i + 1);
+        }
         KRATOS_EXPECT_EQ(law.mpLaw->GetStrainSize(), 3);
         KRATOS_EXPECT_EQ(law.mpLaw->WorkingSpaceDimension(), 2);
         double non_linearity = 0.0;
@@ -207,6 +216,28 @@ KRATOS_TEST_CASE_IN_SUITE(PlaneStrainKinematicPlasticityAs3D, KratosConstitutive
     CheckFamily("SmallStrainKinematicPlasticityP", "PlaneStrain", 23);
 }
 
+KRATOS_TEST_CASE_IN_SUITE(PlaneStrainIsotropicDamageAs3D, KratosConstitutiveLawsFastSuite)
+{
+    CheckFamily("SmallStrainIsotropicDamage", "PlaneStrain", 7);
+}
+
+KRATOS_TEST_CASE_IN_SUITE(PlaneStrainThermalIsotropicDamageAs3D, KratosConstitutiveLawsFastSuite)
+{
+    for (const double temperature : {0.0, 20.0, -20.0}) {
+        CheckFamily("SmallStrainThermalIsotropicDamage", "PlaneStrain", 7, temperature);
+    }
+}
+
+KRATOS_TEST_CASE_IN_SUITE(PlaneStrainDplusDminusDamageAs3D, KratosConstitutiveLawsFastSuite)
+{
+    CheckFamily("SmallStrainDplusDminusDamage", "2D", 47);
+}
+
+KRATOS_TEST_CASE_IN_SUITE(PlaneStrainOrthotropicDamageAs3D, KratosConstitutiveLawsFastSuite)
+{
+    CheckFamily("SmallStrainOrthotropicDamage", "2D", 7);
+}
+
 /**
 * Check that the law with the old misspelled name is available
 */
@@ -223,9 +254,12 @@ KRATOS_TEST_CASE_IN_SUITE(PlaneStrainKinematicPlasticityOldName, KratosConstitut
 KRATOS_TEST_CASE_IN_SUITE(PlaneStrainInitialState, KratosConstitutiveLawsFastSuite)
 {
     Model model;
-    for (const std::string family : {"SmallStrainIsotropicPlasticity", "SmallStrainKinematicPlasticity"}) {
-        PlaneStrainTester law(family + "PlaneStrainVonMisesVonMises", model);
-        PlaneStrainTester law_3d(family + "3DVonMisesVonMises", model);
+    for (const std::string name : LawNames) {
+        const std::string plane_strain = name.find("2D") != std::string::npos ? "2D" : "PlaneStrain";
+        std::string name_3d = name;
+        name_3d.replace(name.find(plane_strain), plane_strain.size(), "3D");
+        PlaneStrainTester law(name, model);
+        PlaneStrainTester law_3d(name_3d, model);
         for (auto p_tester : {&law, &law_3d}) {
             const std::size_t size = p_tester->mpLaw->GetStrainSize();
             Vector initial_strain = ZeroVector(size), initial_stress = ZeroVector(size);
@@ -238,7 +272,7 @@ KRATOS_TEST_CASE_IN_SUITE(PlaneStrainInitialState, KratosConstitutiveLawsFastSui
         for (const auto& r_strain : CreateStrainPath()) {
             law.Calculate(r_strain);
             law_3d.Calculate(r_strain);
-            CheckSameResults(law, law_3d, family);
+            CheckSameResults(law, law_3d, name);
         }
     }
 }
@@ -249,8 +283,7 @@ KRATOS_TEST_CASE_IN_SUITE(PlaneStrainInitialState, KratosConstitutiveLawsFastSui
 KRATOS_TEST_CASE_IN_SUITE(PlaneStrainCloneAndSerialization, KratosConstitutiveLawsFastSuite)
 {
     Model model;
-    for (const std::string family : {"SmallStrainIsotropicPlasticity", "SmallStrainKinematicPlasticity"}) {
-        const std::string name = family + "PlaneStrainVonMisesVonMises";
+    for (const std::string name : LawNames) {
         PlaneStrainTester law(name, model);
         const auto path = CreateStrainPath();
         const std::size_t half = path.size() / 2;

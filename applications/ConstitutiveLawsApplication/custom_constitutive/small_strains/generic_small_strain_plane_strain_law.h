@@ -151,17 +151,17 @@ public:
 
     bool Has(const Variable<double>& rThisVariable) override
     {
-        return mLaw3D.Has(rThisVariable);
+        return GetLaw3D().Has(rThisVariable);
     }
 
     bool Has(const Variable<Vector>& rThisVariable) override
     {
-        return mLaw3D.Has(rThisVariable);
+        return GetLaw3D().Has(rThisVariable);
     }
 
     bool Has(const Variable<Matrix>& rThisVariable) override
     {
-        return mLaw3D.Has(rThisVariable);
+        return GetLaw3D().Has(rThisVariable);
     }
 
     void SetValue(
@@ -170,7 +170,7 @@ public:
         const ProcessInfo& rCurrentProcessInfo
         ) override
     {
-        mLaw3D.SetValue(rThisVariable, rValue, rCurrentProcessInfo);
+        GetLaw3D().SetValue(rThisVariable, rValue, rCurrentProcessInfo);
     }
 
     /**
@@ -185,13 +185,13 @@ public:
     {
         if (rThisVariable != INTERNAL_VARIABLES && rValue.size() == VoigtSize) {
             Vector value_3d = ZeroVector(VoigtSize3D);
-            mLaw3D.GetValue(rThisVariable, value_3d);
+            GetLaw3D().GetValue(rThisVariable, value_3d);
             for (IndexType i = 0; i < VoigtSize; ++i) {
                 value_3d[InPlaneComponents[i]] = rValue[i];
             }
-            mLaw3D.SetValue(rThisVariable, value_3d, rCurrentProcessInfo);
+            GetLaw3D().SetValue(rThisVariable, value_3d, rCurrentProcessInfo);
         } else {
-            mLaw3D.SetValue(rThisVariable, rValue, rCurrentProcessInfo);
+            GetLaw3D().SetValue(rThisVariable, rValue, rCurrentProcessInfo);
         }
     }
 
@@ -200,7 +200,7 @@ public:
         double& rValue
         ) override
     {
-        return mLaw3D.GetValue(rThisVariable, rValue);
+        return GetLaw3D().GetValue(rThisVariable, rValue);
     }
 
     /**
@@ -212,7 +212,7 @@ public:
         Vector& rValue
         ) override
     {
-        mLaw3D.GetValue(rThisVariable, rValue);
+        GetLaw3D().GetValue(rThisVariable, rValue);
         if (rThisVariable != INTERNAL_VARIABLES) {
             ReduceVector(rValue);
         }
@@ -224,7 +224,7 @@ public:
         Matrix& rValue
         ) override
     {
-        mLaw3D.GetValue(rThisVariable, rValue);
+        GetLaw3D().GetValue(rThisVariable, rValue);
         ReduceMatrix(rValue);
         return rValue;
     }
@@ -236,7 +236,7 @@ public:
         ) override
     {
         EvaluateLaw3D(rParameterValues, [&](ConstitutiveLaw::Parameters& rValues3D) {
-            mLaw3D.CalculateValue(rValues3D, rThisVariable, rValue);
+            GetLaw3D().CalculateValue(rValues3D, rThisVariable, rValue);
         });
         return rValue;
     }
@@ -248,7 +248,7 @@ public:
         ) override
     {
         EvaluateLaw3D(rParameterValues, [&](ConstitutiveLaw::Parameters& rValues3D) {
-            mLaw3D.CalculateValue(rValues3D, rThisVariable, rValue);
+            GetLaw3D().CalculateValue(rValues3D, rThisVariable, rValue);
         });
         if (rThisVariable != INTERNAL_VARIABLES) {
             ReduceVector(rValue);
@@ -263,7 +263,7 @@ public:
         ) override
     {
         EvaluateLaw3D(rParameterValues, [&](ConstitutiveLaw::Parameters& rValues3D) {
-            mLaw3D.CalculateValue(rValues3D, rThisVariable, rValue);
+            GetLaw3D().CalculateValue(rValues3D, rThisVariable, rValue);
         });
         ReduceMatrix(rValue);
         return rValue;
@@ -280,6 +280,12 @@ private:
     ///@}
     ///@name Private Operations
     ///@{
+
+    /// The 3D law as base class, since the derived classes can hide some of the overloads
+    ConstitutiveLaw& GetLaw3D()
+    {
+        return mLaw3D;
+    }
 
     /// Adds the components out of the plane, equal to zero
     static Vector ExpandVector(const Vector& rVector)
