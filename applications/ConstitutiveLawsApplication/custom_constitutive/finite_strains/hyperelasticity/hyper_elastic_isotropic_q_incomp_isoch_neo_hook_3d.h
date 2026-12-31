@@ -293,8 +293,6 @@ private:
 
     /**
      * @brief This function calculates the pk2 stress vector and tangent tensor
-     * @details The implementation has been performed using AceGen automatic
-     * differentitation
      * @param rC The right cauchy tensor FtF
      * @param Pressure The elemental pressure set by the mixed element
      * @param C1 lame mu*0.5
