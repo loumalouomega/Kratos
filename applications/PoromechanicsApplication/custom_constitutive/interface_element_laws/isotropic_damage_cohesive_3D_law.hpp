@@ -153,11 +153,17 @@ private:
     void save(Serializer& rSerializer) const override
     {
         KRATOS_SERIALIZE_SAVE_BASE_CLASS( rSerializer, ConstitutiveLaw )
+        rSerializer.save("DamageVariable", mDamageVariable);
+        rSerializer.save("StateVariable", mStateVariable);
+        rSerializer.save("OldStateVariable", mOldStateVariable);
     }
 
     void load(Serializer& rSerializer) override
     {
         KRATOS_SERIALIZE_LOAD_BASE_CLASS( rSerializer, ConstitutiveLaw )
+        rSerializer.load("DamageVariable", mDamageVariable);
+        rSerializer.load("StateVariable", mStateVariable);
+        rSerializer.load("OldStateVariable", mOldStateVariable);
     }
 
 }; // Class IsotropicDamageCohesive3DLaw

@@ -30,6 +30,19 @@ class InterfaceElementUtilities
 {
     
 public:
+
+    /**
+     * @brief Tells the interface laws whether the history of the step must be saved
+     * @details The Poromechanics strategies set IS_CONVERGED to false when they finalize a step that did not converge.
+     * Other strategies never set the flag. A missing flag therefore means that the step converged.
+     * @param rCurrentProcessInfo The current process info
+     * @return True if the history of the step must be saved
+     */
+    static inline bool IsStepConverged(const ProcessInfo& rCurrentProcessInfo)
+    {
+        return !rCurrentProcessInfo.Has(IS_CONVERGED) || rCurrentProcessInfo[IS_CONVERGED];
+    }
+
         
 //----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 

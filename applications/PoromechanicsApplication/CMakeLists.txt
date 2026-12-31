@@ -94,6 +94,12 @@ set( KRATOS_POROMECHANICS_APPLICATION_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/custom_conditions/one-phase_flow/surface_normal_liquid_flux_3D_diff_order_condition.cpp
 )
 
+# PoromechanicsApplication testing sources
+if(${KRATOS_BUILD_TESTING} MATCHES ON)
+    file(GLOB_RECURSE KRATOS_POROMECHANICS_APPLICATION_TESTING_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp_tests/*.cpp)
+    kratos_add_gtests(TARGET KratosPoromechanicsCore SOURCES "${KRATOS_POROMECHANICS_APPLICATION_TESTING_SOURCES}")
+endif(${KRATOS_BUILD_TESTING} MATCHES ON)
+
 ## Define python interface sources
 set( KRATOS_POROMECHANICS_APPLICATION_PYTHON_INTERFACE_SOURCES
 

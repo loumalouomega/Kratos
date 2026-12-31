@@ -76,7 +76,7 @@ public:
 protected:
 
     // Member Variables
-    double mDamageVariable;
+    double mDamageVariable = 0.0;
 
 //----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -107,12 +107,14 @@ private:
 
     void save(Serializer& rSerializer) const override
     {
-        KRATOS_SERIALIZE_SAVE_BASE_CLASS( rSerializer, ConstitutiveLaw )
+        KRATOS_SERIALIZE_SAVE_BASE_CLASS( rSerializer, BilinearCohesive3DLaw )
+        rSerializer.save("DamageVariable", mDamageVariable);
     }
 
     void load(Serializer& rSerializer) override
     {
-        KRATOS_SERIALIZE_LOAD_BASE_CLASS( rSerializer, ConstitutiveLaw )
+        KRATOS_SERIALIZE_LOAD_BASE_CLASS( rSerializer, BilinearCohesive3DLaw )
+        rSerializer.load("DamageVariable", mDamageVariable);
     }
 
 }; // Class ExponentialCohesive3DLaw

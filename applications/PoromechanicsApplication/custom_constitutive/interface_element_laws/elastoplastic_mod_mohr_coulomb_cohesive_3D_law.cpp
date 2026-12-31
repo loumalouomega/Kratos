@@ -12,6 +12,7 @@
 
 // Application includes
 #include "custom_constitutive/interface_element_laws/elastoplastic_mod_mohr_coulomb_cohesive_3D_law.hpp"
+#include "custom_utilities/interface_element_utilities.hpp"
 
 namespace Kratos
 {
@@ -166,7 +167,7 @@ void ElastoPlasticModMohrCoulombCohesive3DLaw::CalculateMaterialResponseCauchy (
 
 void ElastoPlasticModMohrCoulombCohesive3DLaw::FinalizeMaterialResponseCauchy (Parameters& rValues)
 {
-    if(rValues.GetProcessInfo()[IS_CONVERGED]==true) //Convergence is achieved. Save equilibrium state variable
+    if(InterfaceElementUtilities::IsStepConverged(rValues.GetProcessInfo())) //Convergence is achieved. Save equilibrium state variable
     {
         rValues.CheckAllParameters();
         mOldPlasticStrainVector = mPlasticStrainVector;

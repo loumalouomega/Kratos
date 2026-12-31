@@ -128,11 +128,15 @@ private:
     void save(Serializer& rSerializer) const override
     {
         KRATOS_SERIALIZE_SAVE_BASE_CLASS( rSerializer, ConstitutiveLaw )
+        rSerializer.save("PlasticStrainVector", mPlasticStrainVector);
+        rSerializer.save("OldPlasticStrainVector", mOldPlasticStrainVector);
     }
 
     void load(Serializer& rSerializer) override
     {
         KRATOS_SERIALIZE_LOAD_BASE_CLASS( rSerializer, ConstitutiveLaw )
+        rSerializer.load("PlasticStrainVector", mPlasticStrainVector);
+        rSerializer.load("OldPlasticStrainVector", mOldPlasticStrainVector);
     }
 
 }; // Class ElastoPlasticModMohrCoulombCohesive3DLaw

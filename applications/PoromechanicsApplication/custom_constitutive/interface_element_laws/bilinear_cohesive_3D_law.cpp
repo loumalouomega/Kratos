@@ -129,7 +129,7 @@ void BilinearCohesive3DLaw::CalculateMaterialResponseCauchy (Parameters& rValues
 
 void BilinearCohesive3DLaw::FinalizeMaterialResponseCauchy (Parameters& rValues)
 {
-    if(rValues.GetProcessInfo()[IS_CONVERGED]==true) //Convergence is achieved. Save equilibrium state variable
+    if(InterfaceElementUtilities::IsStepConverged(rValues.GetProcessInfo())) //Convergence is achieved. Save equilibrium state variable
     {
         rValues.CheckAllParameters();
 

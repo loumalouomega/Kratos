@@ -104,7 +104,7 @@ protected:
 
     // Member Variables
 
-    double mStateVariable;
+    double mStateVariable = 0.0;
 
 //----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -133,11 +133,13 @@ private:
     void save(Serializer& rSerializer) const override
     {
         KRATOS_SERIALIZE_SAVE_BASE_CLASS( rSerializer, ConstitutiveLaw )
+        rSerializer.save("StateVariable", mStateVariable);
     }
 
     void load(Serializer& rSerializer) override
     {
         KRATOS_SERIALIZE_LOAD_BASE_CLASS( rSerializer, ConstitutiveLaw )
+        rSerializer.load("StateVariable", mStateVariable);
     }
 
 }; // Class BilinearCohesive3DLaw

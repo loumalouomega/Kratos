@@ -180,7 +180,7 @@ Smaller observations:
 
 | ID | Title | Target | Value | Size | Phase | Depends on | Status |
 |---|---|---|---|---|---|---|---|
-| [FND-01](#fnd-01) | Cohesive laws: commit rule and serialisation | Poro | High | S | 0 | none | TODO |
+| [FND-01](#fnd-01) | Cohesive laws: commit rule and serialisation | Poro | High | S | 0 | none | DONE |
 | [FND-02](#fnd-02) | Arc-length predictor sign and post-peak test | Core | High | S | 0 | none | DONE |
 | [FND-03](#fnd-03) | Kinematic hardening in shear | CLA | High | S | 0 | none | DONE |
 | [FND-04](#fnd-04) | Correct plane-strain and axisymmetric inelastic laws | CLA | High | M | 0 | [FND-07](#fnd-07) | TODO |
@@ -585,7 +585,7 @@ graph LR
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | Poro | High | S | 0 | none | none | [FR-03](#fr-03) |
+| DONE | Poro | High | S | 0 | none | none | [FR-03](#fr-03) |
 
 **Why.** The cohesive laws are the most complete set of interface laws in Kratos and [FR-03](#fr-03) wants to share
 them. They currently work only inside solvers that set `IS_CONVERGED`, and a restart loses the damage.
@@ -624,6 +624,16 @@ const bool commit = !r_info.Has(IS_CONVERGED) || r_info[IS_CONVERGED];
 with and without a restart in the middle.
 
 **Risks.** Old restart files of these laws become unreadable. State it in the release notes.
+
+**Implementation.** `InterfaceElementUtilities::IsStepConverged` treats a missing flag as converged, and the six 3D laws use it (the 2D laws
+derive from them). The history is serialised and the scalar members are initialised. The flag must stay: the Ramm
+arc-length strategies of the application finalise steps that did not converge, with `IS_CONVERGED = false`. Tests in
+`applications/PoromechanicsApplication/tests/cpp_tests/test_cohesive_laws.cpp`, which is the first C++ suite of the
+application. Old restart files of these laws cannot be read.
+
+Found and not changed: the bilinear law computes the stress with the damage of the previous step, so the stress lags one
+step behind the opening. The continuum laws `local_damage_3D_law.cpp` and `nonlocal_damage_3D_law.cpp`, and the thermal
+ones of Dam that derive from them, need the flag in the same way.
 
 <a id="fnd-02"></a>
 ### FND-02 · Arc-length predictor sign and post-peak test
