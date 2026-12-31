@@ -634,6 +634,24 @@ KRATOS_TEST_CASE_IN_SUITE(SprismShear_OutputAfterFinalizeSolutionStep, KratosStr
     check_output();
 }
 
+// The updated Lagrangian formulation does not accumulate the strains, so it can not be used
+KRATOS_TEST_CASE_IN_SUITE(SprismShear_UpdatedLagrangianIsRejected, KratosStructuralMechanicsFastSuite)
+{
+    SprismPatch patch;
+    auto& r_element = patch.GetElement();
+    const auto& r_process_info = patch.GetModelPart().GetProcessInfo();
+    for (auto& r_node : patch.GetModelPart().Nodes()) {
+        r_node.AddDof(DISPLACEMENT_X);
+        r_node.AddDof(DISPLACEMENT_Y);
+        r_node.AddDof(DISPLACEMENT_Z);
+    }
+    KRATOS_EXPECT_EQ(r_element.Check(r_process_info), 0);
+    r_element.GetProperties().SetValue(CONSIDER_TOTAL_LAGRANGIAN_SPRISM_ELEMENT, true);
+    KRATOS_EXPECT_EQ(r_element.Check(r_process_info), 0);
+    r_element.GetProperties().SetValue(CONSIDER_TOTAL_LAGRANGIAN_SPRISM_ELEMENT, false);
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(r_element.Check(r_process_info), "The updated Lagrangian formulation of SolidShellElementSprism3D6N does not work");
+}
+
 // T6: same nodal forces after renumbering the nodes and after rotating the mesh in its plane
 KRATOS_TEST_CASE_IN_SUITE(SprismShear_NumberingAndMeshRotation, KratosStructuralMechanicsFastSuite)
 {

@@ -1396,6 +1396,11 @@ int SolidShellElementSprism3D6N::Check(const ProcessInfo& rCurrentProcessInfo) c
         KRATOS_ERROR_IF(r_neighbour_nodes.size() == 0) << "The neighbour nodes calculated are empty" << std::endl;
     }
 
+    // The strains are computed with respect to the current configuration, so they are not accumulated
+    const auto& r_properties = GetProperties();
+    KRATOS_ERROR_IF(r_properties.Has(CONSIDER_TOTAL_LAGRANGIAN_SPRISM_ELEMENT) && !r_properties[CONSIDER_TOTAL_LAGRANGIAN_SPRISM_ELEMENT])
+        << "The updated Lagrangian formulation of SolidShellElementSprism3D6N does not work. Set CONSIDER_TOTAL_LAGRANGIAN_SPRISM_ELEMENT to true or remove it from the properties. Element: " << this->Id() << std::endl;
+
     const int check = BaseType::Check(rCurrentProcessInfo);
 
     /* Verify compatibility with the constitutive law */
