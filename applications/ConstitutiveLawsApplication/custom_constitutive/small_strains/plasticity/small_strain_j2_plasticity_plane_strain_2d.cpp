@@ -21,6 +21,7 @@
 // Project includes
 #include "small_strain_j2_plasticity_plane_strain_2d.h"
 #include "constitutive_laws_application_variables.h"
+#include "custom_utilities/constitutive_law_utilities.h"
 
 namespace Kratos
 {
@@ -67,12 +68,12 @@ void SmallStrainJ2PlasticityPlaneStrain2D::CalculateStressResponse(
     const Properties& r_material_properties = rValues.GetMaterialProperties();
     Flags& r_constitutive_law_options = rValues.GetOptions();
     Vector& r_strain_vector = rValues.GetStrainVector();
-    if (rValues.GetProcessInfo().Has(INITIAL_STRAIN)) {
-        noalias(r_strain_vector) += rValues.GetProcessInfo()[INITIAL_STRAIN];
+    if( r_constitutive_law_options.IsNot(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN)) {
+        this->CalculateValue(rValues, STRAIN, r_strain_vector);
     }
 
-    if( r_constitutive_law_options.IsNot(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN)) {
-        //this->CalculateValue(rValues, STRAIN, r_strain_vector);
+    if (rValues.GetProcessInfo().Has(INITIAL_STRAIN)) {
+        noalias(r_strain_vector) += rValues.GetProcessInfo()[INITIAL_STRAIN];
     }
 
     if( r_constitutive_law_options.Is(ConstitutiveLaw::COMPUTE_STRESS) ||
@@ -247,6 +248,36 @@ void SmallStrainJ2PlasticityPlaneStrain2D::CalculateTangentMatrix(const double D
     rElasticityTensor(3, 1) = -(2. * mu * theta_new_b * (YieldFunctionNormalVector(3) * YieldFunctionNormalVector(1)));
     rElasticityTensor(3, 2) = -(2. * mu * theta_new_b * (YieldFunctionNormalVector(3) * YieldFunctionNormalVector(2)));
     rElasticityTensor(3, 3) = mu * theta_new - (2. * mu * theta_new_b * (YieldFunctionNormalVector(3) * YieldFunctionNormalVector(3)));
+}
+
+//************************************************************************************
+//************************************************************************************
+
+Vector& SmallStrainJ2PlasticityPlaneStrain2D::CalculateValue(
+    ConstitutiveLaw::Parameters& rParameterValues,
+    const Variable<Vector>& rThisVariable,
+    Vector& rValue
+    )
+{
+    if (rThisVariable == STRAIN) {
+        const Matrix& r_F = rParameterValues.GetDeformationGradientF();
+        KRATOS_ERROR_IF(r_F.size1() != 2 || r_F.size2() != 2) << "SmallStrainJ2PlasticityPlaneStrain2DLaw needs a 2x2 deformation gradient, got "
+            << r_F.size1() << "x" << r_F.size2() << ". The Total and Updated Lagrangian elements consider any law with 4 strain components as axisymmetric, so they cannot be used with this law" << std::endl;
+
+        Vector in_plane_strain(3);
+        ConstitutiveLawUtilities<3>::CalculateCauchyGreenStrain(rParameterValues, in_plane_strain);
+
+        // The strain components are xx, yy, zz and xy
+        if (rValue.size() != 4) {
+            rValue.resize(4, false);
+        }
+        rValue[0] = in_plane_strain[0];
+        rValue[1] = in_plane_strain[1];
+        rValue[2] = 0.0;
+        rValue[3] = in_plane_strain[2];
+    }
+
+    return rValue;
 }
 
 //************************************************************************************

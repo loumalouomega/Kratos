@@ -22,6 +22,7 @@
 #include "plasticity_isotropic_kinematic_j2.h"
 #include "constitutive_laws_application_variables.h"
 #include "structural_mechanics_application_variables.h"
+#include "custom_utilities/constitutive_law_utilities.h"
 
 namespace Kratos
 {
@@ -216,9 +217,13 @@ void PlasticityIsotropicKinematicJ2::CalculateResponse6(
 
     // Values of the CL
     Flags&        r_cl_options = rValues.GetOptions();  // The flags of the law
-    const Vector& r_strain_vector = rValues.GetStrainVector();
+    Vector&       r_strain_vector = rValues.GetStrainVector();
     Vector&       r_stress_vector = rValues.GetStressVector();
     MatrixType&   r_tangent_tensor = rValues.GetConstitutiveMatrix();
+
+    if (r_cl_options.IsNot(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN)) {
+        ConstitutiveLawUtilities<VoigtSize>::CalculateCauchyGreenStrain(rValues, r_strain_vector);
+    }
 
     // Material properties
     const double young = r_material_properties[YOUNG_MODULUS];

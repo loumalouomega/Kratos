@@ -298,7 +298,7 @@ class TestConstitutiveLaw(KratosUnittest.TestCase):
             self._cl_check(cl, properties, geom, model_part, deformation_test.cl.dim)
 
             # Set the parameters to be employed
-            dict_options = {'USE_ELEMENT_PROVIDED_STRAIN': False,
+            dict_options = {'USE_ELEMENT_PROVIDED_STRAIN': True,
                             'COMPUTE_STRESS': True,
                             'COMPUTE_CONSTITUTIVE_TENSOR': True,
                             'FINITE_STRAINS': True,
@@ -364,7 +364,7 @@ class TestConstitutiveLaw(KratosUnittest.TestCase):
             self._cl_check(cl, properties, geom, model_part, deformation_test.cl.dim)
 
             # Set the parameters to be employed
-            dict_options = {'USE_ELEMENT_PROVIDED_STRAIN': False,
+            dict_options = {'USE_ELEMENT_PROVIDED_STRAIN': True,
                             'COMPUTE_STRESS': True,
                             'COMPUTE_CONSTITUTIVE_TENSOR': True,
                             'FINITE_STRAINS': True,

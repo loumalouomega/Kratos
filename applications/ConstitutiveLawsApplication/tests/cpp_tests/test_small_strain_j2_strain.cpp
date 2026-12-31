@@ -1,0 +1,211 @@
+//    |  /           |
+//    ' /   __|  _ \ __|
+//    . \  (     |\__ `
+//   _|\_\___|_| _|___/
+//                   Multi-Physics
+//  License:         BSD License
+//                   Kratos default license: kratos/license.txt
+//
+
+#include "constitutive_laws_fast_suite.h"
+#include "constitutive_laws_application_variables.h"
+#include "geometries/tetrahedra_3d_4.h"
+#include "geometries/triangle_2d_3.h"
+#include "includes/kratos_components.h"
+#include "includes/mat_variables.h"
+
+namespace Kratos::Testing
+{
+namespace J2StrainTestUtilities
+{
+constexpr double YoungModulus = 200000.0;
+constexpr double PoissonRatio = 0.3;
+
+struct Response
+{
+    Vector Strain;
+    Vector Stress;
+    Matrix Tangent;
+};
+
+Geometry<Node>::Pointer CreateGeometry(const std::size_t Dimension)
+{
+    auto p_node_1 = Kratos::make_intrusive<Node>(1, 0.0, 0.0, 0.0);
+    auto p_node_2 = Kratos::make_intrusive<Node>(2, 1.0, 0.0, 0.0);
+    auto p_node_3 = Kratos::make_intrusive<Node>(3, 0.0, 1.0, 0.0);
+    if (Dimension == 2) {
+        return Kratos::make_shared<Triangle2D3<Node>>(p_node_1, p_node_2, p_node_3);
+    }
+    auto p_node_4 = Kratos::make_intrusive<Node>(4, 0.0, 0.0, 1.0);
+    return Kratos::make_shared<Tetrahedra3D4<Node>>(p_node_1, p_node_2, p_node_3, p_node_4);
+}
+
+Matrix CreateDeformationGradient(const std::size_t Dimension)
+{
+    Matrix F = IdentityMatrix(Dimension);
+    F(0, 0) += 4.0e-3;
+    F(0, 1) += 3.0e-3;
+    F(1, 0) -= 1.0e-3;
+    F(1, 1) -= 2.0e-3;
+    if (Dimension == 3) {
+        F(0, 2) += 2.0e-3;
+        F(1, 2) -= 1.5e-3;
+        F(2, 1) += 5.0e-3;
+        F(2, 2) += 1.0e-3;
+    }
+    return F;
+}
+
+// Green-Lagrange strain with components xx, yy, zz, xy, yz, xz (the first four in plane strain)
+Vector CalculateStrain(const Matrix& rF, const std::size_t StrainSize)
+{
+    Matrix strain_tensor = ZeroMatrix(3, 3);
+    for (std::size_t i = 0; i < rF.size1(); ++i) {
+        for (std::size_t j = 0; j < rF.size1(); ++j) {
+            for (std::size_t k = 0; k < rF.size1(); ++k) {
+                strain_tensor(i, j) += 0.5 * rF(k, i) * rF(k, j);
+            }
+        }
+        strain_tensor(i, i) -= 0.5;
+    }
+
+    Vector strain(StrainSize);
+    strain[0] = strain_tensor(0, 0);
+    strain[1] = strain_tensor(1, 1);
+    strain[2] = strain_tensor(2, 2);
+    strain[3] = 2.0 * strain_tensor(0, 1);
+    if (StrainSize == 6) {
+        strain[4] = 2.0 * strain_tensor(1, 2);
+        strain[5] = 2.0 * strain_tensor(0, 2);
+    }
+    return strain;
+}
+
+// Calculates the response NumberOfCalls times, always with the same strain vector, as the elements do
+Response CalculateResponse(
+    const std::string& rLawName,
+    const double YieldStress,
+    const bool UseElementProvidedStrain,
+    const Vector& rInitialStrain,
+    const std::size_t NumberOfCalls
+    )
+{
+    auto p_law = KratosComponents<ConstitutiveLaw>::Get(rLawName).Clone();
+    const std::size_t dimension = p_law->WorkingSpaceDimension();
+    const std::size_t strain_size = p_law->GetStrainSize();
+
+    Properties properties(1);
+    properties.SetValue(YOUNG_MODULUS, YoungModulus);
+    properties.SetValue(POISSON_RATIO, PoissonRatio);
+    properties.SetValue(YIELD_STRESS, YieldStress);
+    properties.SetValue(ISOTROPIC_HARDENING_MODULUS, 1000.0);
+    properties.SetValue(EXPONENTIAL_SATURATION_YIELD_STRESS, YieldStress);
+    properties.SetValue(HARDENING_EXPONENT, 0.0);
+
+    ProcessInfo process_info;
+    if (rInitialStrain.size() > 0) {
+        process_info.SetValue(INITIAL_STRAIN, rInitialStrain);
+    }
+
+    const auto p_geometry = CreateGeometry(dimension);
+    const Vector shape_functions = ScalarVector(p_geometry->size(), 1.0 / p_geometry->size());
+    p_law->InitializeMaterial(properties, *p_geometry, shape_functions);
+
+    const Matrix F = CreateDeformationGradient(dimension);
+    Response response{ZeroVector(strain_size), ZeroVector(strain_size), ZeroMatrix(strain_size, strain_size)};
+
+    ConstitutiveLaw::Parameters parameters(*p_geometry, properties, process_info);
+    parameters.GetOptions().Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, UseElementProvidedStrain);
+    parameters.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+    parameters.GetOptions().Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, true);
+    parameters.SetShapeFunctionsValues(shape_functions);
+    parameters.SetDeformationGradientF(F);
+    parameters.SetDeterminantF(MathUtils<double>::Det(F));
+    parameters.SetStrainVector(response.Strain);
+    parameters.SetStressVector(response.Stress);
+    parameters.SetConstitutiveMatrix(response.Tangent);
+
+    for (std::size_t i = 0; i < NumberOfCalls; ++i) {
+        if (UseElementProvidedStrain) {
+            noalias(response.Strain) = CalculateStrain(F, strain_size);
+        }
+        p_law->CalculateMaterialResponsePK2(parameters);
+    }
+
+    return response;
+}
+
+void CheckStrainFromDeformationGradient(const std::string& rLawName)
+{
+    const double shear_modulus = YoungModulus / (2.0 * (1.0 + PoissonRatio));
+
+    for (const double yield_stress : {1.0e9, 250.0}) {
+        const auto reference = CalculateResponse(rLawName, yield_stress, true, Vector(), 1);
+        const auto response = CalculateResponse(rLawName, yield_stress, false, Vector(), 1);
+
+        // The low yield stress has to give a plastic state
+        if (yield_stress > 1.0e6) {
+            KRATOS_EXPECT_NEAR(reference.Tangent(3, 3), shear_modulus, 1.0e-6);
+        } else {
+            KRATOS_EXPECT_LT(reference.Tangent(3, 3), 0.9 * shear_modulus);
+        }
+
+        KRATOS_EXPECT_VECTOR_NEAR(response.Strain, reference.Strain, 1.0e-14);
+        KRATOS_EXPECT_VECTOR_NEAR(response.Stress, reference.Stress, 1.0e-8);
+        KRATOS_EXPECT_MATRIX_NEAR(response.Tangent, reference.Tangent, 1.0e-5);
+    }
+}
+
+void CheckInitialStrain(const std::string& rLawName, const std::size_t StrainSize)
+{
+    Vector initial_strain = ZeroVector(StrainSize);
+    initial_strain[0] = 1.0e-3;
+    initial_strain[3] = -2.0e-3;
+
+    const auto reference = CalculateResponse(rLawName, 250.0, true, initial_strain, 1);
+    const auto response = CalculateResponse(rLawName, 250.0, false, initial_strain, 1);
+    KRATOS_EXPECT_VECTOR_NEAR(response.Stress, reference.Stress, 1.0e-8);
+
+    // The initial strain must not be accumulated in each call
+    const auto second_response = CalculateResponse(rLawName, 250.0, false, initial_strain, 2);
+    KRATOS_EXPECT_VECTOR_NEAR(second_response.Strain, response.Strain, 1.0e-14);
+    KRATOS_EXPECT_VECTOR_NEAR(second_response.Stress, response.Stress, 1.0e-8);
+}
+} // namespace J2StrainTestUtilities
+
+KRATOS_TEST_CASE_IN_SUITE(SmallStrainJ2Plasticity3DStrainFromDeformationGradient, KratosConstitutiveLawsFastSuite)
+{
+    J2StrainTestUtilities::CheckStrainFromDeformationGradient("SmallStrainJ2Plasticity3DLaw");
+}
+
+KRATOS_TEST_CASE_IN_SUITE(SmallStrainJ2PlasticityPlaneStrain2DStrainFromDeformationGradient, KratosConstitutiveLawsFastSuite)
+{
+    J2StrainTestUtilities::CheckStrainFromDeformationGradient("SmallStrainJ2PlasticityPlaneStrain2DLaw");
+}
+
+KRATOS_TEST_CASE_IN_SUITE(SmallStrainJ2PlasticityPlaneStrain2DRejectsAxisymmetricDeformationGradient, KratosConstitutiveLawsFastSuite)
+{
+    // The Lagrangian elements consider any law with 4 strain components as axisymmetric, and give a 3x3 F
+    auto p_law = KratosComponents<ConstitutiveLaw>::Get("SmallStrainJ2PlasticityPlaneStrain2DLaw").Clone();
+    const Matrix F = IdentityMatrix(3);
+    Vector strain = ZeroVector(4);
+    ConstitutiveLaw::Parameters parameters;
+    parameters.SetDeformationGradientF(F);
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(p_law->CalculateValue(parameters, STRAIN, strain), "needs a 2x2 deformation gradient, got 3x3");
+}
+
+KRATOS_TEST_CASE_IN_SUITE(PlasticityIsotropicKinematicJ2StrainFromDeformationGradient, KratosConstitutiveLawsFastSuite)
+{
+    J2StrainTestUtilities::CheckStrainFromDeformationGradient("PlasticityIsotropicKinematicJ2Law");
+}
+
+KRATOS_TEST_CASE_IN_SUITE(SmallStrainJ2Plasticity3DInitialStrain, KratosConstitutiveLawsFastSuite)
+{
+    J2StrainTestUtilities::CheckInitialStrain("SmallStrainJ2Plasticity3DLaw", 6);
+}
+
+KRATOS_TEST_CASE_IN_SUITE(SmallStrainJ2PlasticityPlaneStrain2DInitialStrain, KratosConstitutiveLawsFastSuite)
+{
+    J2StrainTestUtilities::CheckInitialStrain("SmallStrainJ2PlasticityPlaneStrain2DLaw", 4);
+}
+} // namespace Kratos::Testing
