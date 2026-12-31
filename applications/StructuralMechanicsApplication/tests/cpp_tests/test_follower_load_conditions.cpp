@@ -154,6 +154,27 @@ KRATOS_TEST_CASE_IN_SUITE(LineLoadCondition2D2NPressureStiffnessMatrix, KratosSt
     KRATOS_EXPECT_LT(norm_frobenius(lhs - reference), 1.0e-7 * norm_frobenius(reference));
 }
 
+// The stiffness of the pressure is the derivative of the pressure forces
+KRATOS_TEST_CASE_IN_SUITE(SurfaceLoadCondition3DPressureStiffnessMatrix, KratosStructuralMechanicsFastSuite)
+{
+    const std::vector<std::pair<std::string, std::size_t>> conditions{
+        {"SurfaceLoadCondition3D3N", 3}, {"SurfaceLoadCondition3D4N", 4}, {"SurfaceLoadCondition3D6N", 6}};
+    for (const auto& [name, number_of_nodes] : conditions) {
+        Model current_model;
+        auto& r_model_part = current_model.CreateModelPart("Main", 2);
+        const auto& r_process_info = r_model_part.GetProcessInfo();
+        auto p_condition = FollowerLoadTestUtilities::CreateLoadedCondition(r_model_part, name, number_of_nodes, 1.0);
+        p_condition->SetValue(SURFACE_LOAD, ZeroVector(3));
+
+        const Matrix reference = FollowerLoadTestUtilities::CalculateNumericalStiffness(*p_condition, r_process_info);
+        Matrix lhs;
+        Vector rhs;
+        p_condition->CalculateLocalSystem(lhs, rhs, r_process_info);
+        KRATOS_EXPECT_EQ(lhs.size1(), reference.size1());
+        KRATOS_EXPECT_LT(norm_frobenius(lhs - reference), 1.0e-7 * norm_frobenius(reference));
+    }
+}
+
 // The axisymmetric elements do not use the thickness, so the axisymmetric loads must not depend on it
 KRATOS_TEST_CASE_IN_SUITE(AxisymLoadConditionsThickness, KratosStructuralMechanicsFastSuite)
 {
