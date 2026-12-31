@@ -642,6 +642,44 @@ KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_EnhancedParameterHasNoMemory, KratosStructu
     KRATOS_EXPECT_LT(RelativeError(r, r_reference), 1.0e-10);
 }
 
+// The explicit update of the enhanced parameter follows the solution in a sequence of small steps
+KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_ExplicitEnhancedParameter, KratosStructuralMechanicsFastSuite)
+{
+    // Returns the error of the parameter relative to the solution, and the one of the internal forces
+    const auto explicit_errors = [](const std::size_t Steps) {
+        SsolagMesh mesh(DistortedElement(), {{0, 1, 2, 3}});
+        auto& r_element = mesh.GetElement();
+        const auto& r_process_info = mesh.GetModelPart().GetProcessInfo();
+        r_element.GetProperties().SetValue(PURE_EXPLICIT_RHS_COMPUTATION, true);
+
+        for (std::size_t i = 1; i <= Steps; ++i) {
+            mesh.InternalForces(r_element);
+            const double factor = static_cast<double>(i) / Steps;
+            mesh.Deform([factor](const array_1d<double, 3>& rX) {
+                const array_1d<double, 3> x = (1.0 - factor) * rX + factor * GeneralState(rX);
+                return x;
+            });
+            r_element.FinalizeNonLinearIteration(r_process_info);
+            r_element.FinalizeNonLinearIteration(r_process_info); // The increment can not be added twice
+        }
+        const double alpha = r_element.GetValue(ALPHA_EAS);
+        const Vector forces = mesh.InternalForces(r_element);
+
+        r_element.GetProperties().SetValue(PURE_EXPLICIT_RHS_COMPUTATION, false);
+        const Vector reference_forces = mesh.InternalForces(r_element);
+        const double reference_alpha = r_element.GetValue(ALPHA_EAS);
+        return std::array<double, 2>{std::abs(alpha - reference_alpha), RelativeError(forces, reference_forces)};
+    };
+
+    const auto errors = explicit_errors(500);
+    KRATOS_EXPECT_LT(errors[0], 1.0e-6);
+    KRATOS_EXPECT_LT(errors[1], 1.0e-6);
+
+    // The error of each step is quadratic, and it does not accumulate
+    const auto coarse_errors = explicit_errors(250);
+    KRATOS_EXPECT_NEAR(coarse_errors[0] / errors[0], 4.0, 0.2);
+}
+
 /// Elastic law which says that a part of the in-plane shear strain is plastic, different at each point
 class PlasticStrainLaw
     : public ElasticIsotropic3D

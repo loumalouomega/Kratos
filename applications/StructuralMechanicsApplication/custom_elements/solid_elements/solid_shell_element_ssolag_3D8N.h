@@ -46,6 +46,9 @@ namespace Kratos
  * The transverse normal component has one enhanced parameter, C33 = C33_centre * exp(2 * ALPHA_EAS * zeta), which does not modify C13 and C23.
  * It is solved in each evaluation of the element for the current displacements, so the result does not depend on the previous calls, and it is condensed in the local system.
  *
+ * With PURE_EXPLICIT_RHS_COMPUTATION (in the properties) the parameter is not solved. It is updated twice in each step, equations (92) and (93) of the paper:
+ * with its residual when the internal forces are calculated, and with the increment of the displacements in FinalizeNonLinearIteration. The constitutive matrix is not calculated, the elastic one is used.
+ *
  * INTEGRATION_ORDER (in the properties) chooses the number of points across the thickness, as in the SPRISM element: 0, 1, 2, 3, 4 give 2, 3, 5, 7, 11 points. The default is 2 points.
  * @author Vicente Mataix Ferrandiz
  */
@@ -122,6 +125,12 @@ public:
      * @param rCurrentProcessInfo The current process info instance
      */
     void Initialize(const ProcessInfo& rCurrentProcessInfo) override;
+
+    /**
+     * @brief Updates the enhanced parameter with the increment of the displacements, in the explicit case
+     * @param rCurrentProcessInfo The current process info instance
+     */
+    void FinalizeNonLinearIteration(const ProcessInfo& rCurrentProcessInfo) override;
 
     /**
      * @brief Updates the constitutive laws and the reduction of the membrane stabilization due to the plastic strains
@@ -374,11 +383,25 @@ protected:
     /// Elastic part of the in-plane shear strain on each face, which reduces the membrane stabilization. From the last converged step
     array_1d<double, 2> mElasticStrainRatios = ScalarVector(2, 1.0);
 
+    /// H / k_alpha of the last internal forces, and its product by the displacements already considered. Only for the explicit update, inside of a step
+    array_1d<double, 24> mExplicitCoupling = ZeroVector(24);
+    double mExplicitReference = 0.0;
+
     ///@}
 
 private:
     ///@name Private Operations
     ///@{
+
+    /**
+     * @brief If the enhanced parameter is updated explicitly
+     */
+    bool IsExplicit() const;
+
+    /**
+     * @brief The product of the explicit coupling vector by the current displacements
+     */
+    double CalculateExplicitCouplingProduct() const;
 
     /**
      * @brief Calculates the local derivatives of the shape functions and the Jacobian, both in the reference configuration

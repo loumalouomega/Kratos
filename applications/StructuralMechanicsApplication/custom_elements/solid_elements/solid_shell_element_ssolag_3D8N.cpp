@@ -219,6 +219,46 @@ void SolidShellElementSsolag3D8N::Initialize(const ProcessInfo& rCurrentProcessI
 /***********************************************************************************/
 /***********************************************************************************/
 
+bool SolidShellElementSsolag3D8N::IsExplicit() const
+{
+    const auto& r_properties = GetProperties();
+    return r_properties.Has(PURE_EXPLICIT_RHS_COMPUTATION) && r_properties[PURE_EXPLICIT_RHS_COMPUTATION];
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+double SolidShellElementSsolag3D8N::CalculateExplicitCouplingProduct() const
+{
+    const auto& r_geometry = GetGeometry();
+    double product = 0.0;
+    for (IndexType i = 0; i < 24; ++i) {
+        product += mExplicitCoupling[i] * r_geometry[i / 3].FastGetSolutionStepValue(DISPLACEMENT)[i % 3];
+    }
+    return product;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::FinalizeNonLinearIteration(const ProcessInfo& rCurrentProcessInfo)
+{
+    KRATOS_TRY
+
+    BaseType::FinalizeNonLinearIteration(rCurrentProcessInfo);
+
+    if (IsExplicit()) {
+        const double product = CalculateExplicitCouplingProduct();
+        this->GetValue(ALPHA_EAS) -= product - mExplicitReference;
+        mExplicitReference = product;
+    }
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 void SolidShellElementSsolag3D8N::FinalizeSolutionStep(const ProcessInfo& rCurrentProcessInfo)
 {
     KRATOS_TRY
@@ -226,7 +266,9 @@ void SolidShellElementSsolag3D8N::FinalizeSolutionStep(const ProcessInfo& rCurre
     // The laws must be updated with the parameter of the final displacements
     AssumedStrains assumed_strains;
     CalculateAssumedStrains(assumed_strains);
-    SolveEnhancedParameter(assumed_strains, rCurrentProcessInfo);
+    if (!IsExplicit()) {
+        SolveEnhancedParameter(assumed_strains, rCurrentProcessInfo);
+    }
 
     BaseType::FinalizeSolutionStep(rCurrentProcessInfo);
 
@@ -490,11 +532,20 @@ void SolidShellElementSsolag3D8N::CalculateAll(
     CalculateAssumedStrains(assumed_strains);
 
     // When the parameter is converged its residual is zero, and the condensation does not modify the internal forces
-    const bool condense_residual = !SolveEnhancedParameter(assumed_strains, rCurrentProcessInfo);
+    const bool is_explicit = !CalculateStiffnessMatrixFlag && IsExplicit();
+    const bool condense_residual = is_explicit || !SolveEnhancedParameter(assumed_strains, rCurrentProcessInfo);
     const bool condense = CalculateStiffnessMatrixFlag || condense_residual;
     const double alpha = this->GetValue(ALPHA_EAS);
     EnhancedOperators enhanced_operators;
-    r_cl_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, condense);
+    r_cl_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, condense && !is_explicit);
+    if (is_explicit) { // Row of the elastic matrix, the only one needed for the enhanced parameter
+        const double young_modulus = GetProperties()[YOUNG_MODULUS];
+        const double poisson_ratio = GetProperties()[POISSON_RATIO];
+        const double factor = young_modulus / ((1.0 + poisson_ratio) * (1.0 - 2.0 * poisson_ratio));
+        this_constitutive_variables.D(2, 0) = factor * poisson_ratio;
+        this_constitutive_variables.D(2, 1) = factor * poisson_ratio;
+        this_constitutive_variables.D(2, 2) = factor * (1.0 - poisson_ratio);
+    }
 
     // Stress resultants of the faces, used in the geometric stiffness
     std::array<array_1d<double, 3>, 2> membrane_forces{ZeroVector(3), ZeroVector(3)}; // S11, S22, S12
@@ -565,6 +616,13 @@ void SolidShellElementSsolag3D8N::CalculateAll(
 
     if (CalculateResidualVectorFlag && condense_residual) {
         noalias(rRightHandSideVector) += (enhanced_operators.Residual / enhanced_operators.Stiffness) * enhanced_operators.Coupling;
+    }
+
+    if (is_explicit) {
+        KRATOS_ERROR_IF(enhanced_operators.Stiffness <= 0.0) << "The stiffness of the enhanced parameter of element " << this->Id() << " is not positive" << std::endl;
+        this->GetValue(ALPHA_EAS) -= enhanced_operators.Residual / enhanced_operators.Stiffness;
+        noalias(mExplicitCoupling) = enhanced_operators.Coupling / enhanced_operators.Stiffness;
+        mExplicitReference = CalculateExplicitCouplingProduct();
     }
 
     CalculateAndAddStabilization(rLeftHandSideMatrix, rRightHandSideVector, assumed_strains, CalculateStiffnessMatrixFlag, CalculateResidualVectorFlag);
