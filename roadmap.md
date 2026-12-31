@@ -181,7 +181,7 @@ Smaller observations:
 | ID | Title | Target | Value | Size | Phase | Depends on | Status |
 |---|---|---|---|---|---|---|---|
 | [FND-01](#fnd-01) | Cohesive laws: commit rule and serialisation | Poro | High | S | 0 | none | TODO |
-| [FND-02](#fnd-02) | Arc-length predictor sign and post-peak test | Core | High | S | 0 | none | TODO |
+| [FND-02](#fnd-02) | Arc-length predictor sign and post-peak test | Core | High | S | 0 | none | DONE |
 | [FND-03](#fnd-03) | Kinematic hardening in shear | CLA | High | S | 0 | none | TODO |
 | [FND-04](#fnd-04) | Correct plane-strain and axisymmetric inelastic laws | CLA | High | M | 0 | [FND-07](#fnd-07) | TODO |
 | [FND-05](#fnd-05) | Objective finite-strain generic plasticity | CLA | Medium | S | 0 | [FND-07](#fnd-07), [FND-10](#fnd-10) | TODO |
@@ -630,7 +630,7 @@ with and without a restart in the middle.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | Core | High | S | 0 | none | none | [FR-07](#fr-07) |
+| DONE | Core | High | S | 0 | none | none | [FR-07](#fr-07) |
 
 **Why.** Softening, snap-through and collapse analyses need the descending branch. The present strategy cannot take
 it. [FR-07](#fr-07) builds a wider framework on top of this one, but the fix is small and useful now.
@@ -674,6 +674,12 @@ P_max = (2 / (3 sqrt(3))) EA (h/L)^3 = 0.3849 EA (h/L)^3   at z = h / sqrt(3)
 The computed points must lie on this curve through both limit points, including the part where `P < 0`.
 
 **Risks.** Results of existing arc-length users change after the limit point. That is the purpose, but announce it.
+
+**Implementation.** Setting `"predictor_sign"` in `ArcLengthStrategy` (`"previous_increment"`, the default, or `"positive"`). The loads are
+now `lambda * reference`, for nodal and condition loads, scalar and vector. Tests:
+`applications/StructuralMechanicsApplication/tests/test_arc_length_snap_through.py`; with the old sign rule the truss does
+not pass the limit point. The previous increment is not serialised, because the strategy does not serialise any of its
+state: after a restart the first predictor is positive.
 
 <a id="fnd-03"></a>
 ### FND-03 · Kinematic hardening in shear

@@ -15,7 +15,9 @@
 #define KRATOS_ARC_LENGTH_STRATEGY
 
 // System includes
+#include <algorithm>
 #include <iostream>
+#include <vector>
 
 // External includes
 
@@ -24,6 +26,7 @@
 #include "solving_strategies/strategies/residualbased_newton_raphson_strategy.h"
 #include "solving_strategies/convergencecriterias/convergence_criteria.h"
 #include "utilities/builtin_timer.h"
+#include "utilities/parallel_utilities.h"
 
 namespace Kratos
 {
@@ -121,6 +124,11 @@ class ArcLengthStrategy
         mMinRadiusFactor   = ThisParameters["min_radius_factor"].GetDouble();
         mInitializeArcLengthWasPerformed = false;
 
+        const std::string predictor_sign = ThisParameters["predictor_sign"].GetString();
+        KRATOS_ERROR_IF(predictor_sign != "previous_increment" && predictor_sign != "positive")
+            << "Unknown \"predictor_sign\": \"" << predictor_sign << "\". Available options are: \"previous_increment\", \"positive\"" << std::endl;
+        mPredictorFollowsPreviousIncrement = predictor_sign == "previous_increment";
+
         // we initialize the list of load processes to be taken into account
         if (ThisParameters["loads_sub_model_part_list"].size() > 0) {
             mSubModelPartList.resize(ThisParameters["loads_sub_model_part_list"].size());
@@ -158,18 +166,21 @@ class ArcLengthStrategy
         SparseSpaceType::Clear(mpDxb);
         SparseSpaceType::Clear(mpDxPred);
         SparseSpaceType::Clear(mpDxStep);
+        SparseSpaceType::Clear(mpDxStepOld);
 
         TSystemVectorType& mf      = *mpf;
         TSystemVectorType& mDxf    = *mpDxf;
         TSystemVectorType& mDxb    = *mpDxb;
         TSystemVectorType& mDxPred = *mpDxPred;
         TSystemVectorType& mDxStep = *mpDxStep;
+        TSystemVectorType& mDxStepOld = *mpDxStepOld;
 
         SparseSpaceType::Resize(mf, 0);
         SparseSpaceType::Resize(mDxf, 0);
         SparseSpaceType::Resize(mDxb, 0);
         SparseSpaceType::Resize(mDxPred, 0);
         SparseSpaceType::Resize(mDxStep, 0);
+        SparseSpaceType::Resize(mDxStepOld, 0);
 
         BaseType::Clear();
 
@@ -223,7 +234,10 @@ class ArcLengthStrategy
 
             //Initialize the loading factor Lambda
             mLambda = 0.0;
-            mLambda_old = 1.0;
+            mPredictorSign = 1.0;
+
+            // The present loads are the reference ones: from now on the loads are Lambda times these values
+            SaveReferenceLoads();
 
             // Initialize Norm of solution
             mNormxEquilibrium = 0.0;
@@ -239,6 +253,7 @@ class ArcLengthStrategy
         InitializeSystemVector(mpDxb);
         InitializeSystemVector(mpDxPred);
         InitializeSystemVector(mpDxStep);
+        InitializeSystemVector(mpDxStepOld);
 
         KRATOS_CATCH("");
     }
@@ -262,6 +277,10 @@ class ArcLengthStrategy
         } else if (mRadius < mMinRadiusFactor*mRadius_0) {
             mRadius = mMinRadiusFactor*mRadius_0;
         }
+
+        // Save the increment of the step. It gives the direction of the next predictor
+        TSparseSpace::Assign(*mpDxStepOld, 1.0, *mpDxStep);
+        mHasPreviousIncrement = true;
 
         BaseType::FinalizeSolutionStep();
 
@@ -310,7 +329,7 @@ class ArcLengthStrategy
         this->mpBuilderAndSolver->ApplyDirichletConditions(this->mpScheme, r_model_part, r_A, r_Dx, r_b);
         TSparseSpace::Assign(r_b, 1.0, r_f);
         this->mpBuilderAndSolver->SystemSolve(r_A, r_Dxf, r_b);
-        double lambda_increment = mRadius / TSparseSpace::TwoNorm(r_Dxf);
+        double lambda_increment = CalculatePredictorSign(r_Dxf) * mRadius / TSparseSpace::TwoNorm(r_Dxf);
         mDLambdaStep = lambda_increment;
         mLambda += lambda_increment;
 
@@ -397,42 +416,18 @@ class ArcLengthStrategy
 
     /**
      * @brief This method updates the value of the external load according to the new load factor Lambda
+     * @details The loads are Lambda times the reference loads saved in the first step, so they are defined for any value of Lambda
      */
     void UpdateExternalLoads()
     {
-        // Update External Loads
-        for (unsigned int i = 0; i < mVariableNames.size(); i++) {
-            ModelPart& r_sub_model_part = *(mSubModelPartList[i]);
-            const std::string& r_variable_name = mVariableNames[i];
-
-            if (KratosComponents<Variable<double>>::Has(r_variable_name)) {
-                const Variable<double>& var = KratosComponents<Variable<double>>::Get(r_variable_name);
-                block_for_each(r_sub_model_part.Nodes(), [&](Node& r_node){
-                    r_node.FastGetSolutionStepValue(var) *= (mLambda/mLambda_old);
-                });
-            } else if (KratosComponents<Variable<array_1d<double,3>>>::Has(r_variable_name)) {
-                typedef Variable<array_1d<double,3>> array_type;
-                const array_type& r_var = KratosComponents<array_type>::Get(r_variable_name);
-
-                block_for_each(r_sub_model_part.Conditions(), [&](Condition& r_condition) {
-                    /* we are multipying by Lambda instead of Lambda/Lambda_old because
-                    the load processes reset the loads to its initial values
-                    when the InitSolStep is called */
-                    if (mInsideIterationLoop)
-                        r_condition.GetValue(r_var) *= mLambda / mLambda_old;
-                    else
-                        r_condition.GetValue(r_var) *= mLambda;
-                });
-
-                // TODO-> add for node loads
-
+        for (const auto& r_load : mReferenceLoads) {
+            ModelPart& r_sub_model_part = *r_load.pModelPart;
+            if (r_load.pScalarVariable) {
+                ApplyLoadFactor(r_sub_model_part, *r_load.pScalarVariable, r_load.NodalScalars, r_load.ConditionScalars);
             } else {
-                KRATOS_ERROR << "One variable of the applied loads has a non supported type. Variable: " << r_variable_name << std::endl;
+                ApplyLoadFactor(r_sub_model_part, *r_load.pVectorVariable, r_load.NodalVectors, r_load.ConditionVectors);
             }
         }
-
-        // Save the applied Lambda factor
-        mLambda_old = mLambda;
     }
 
     /**
@@ -447,6 +442,7 @@ class ArcLengthStrategy
             "desired_iterations"                   : 4,
             "max_radius_factor"                    : 10.0,
             "min_radius_factor"                    : 0.1,
+            "predictor_sign"                       : "previous_increment",
             "loads_sub_model_part_list"            : [],
             "loads_variable_list"                  : []
         })");
@@ -478,8 +474,10 @@ class ArcLengthStrategy
 
         TSystemVectorType& v = *pv;
 
-        if (v.size() != this->mpBuilderAndSolver->GetEquationSystemSize())
+        if (v.size() != this->mpBuilderAndSolver->GetEquationSystemSize()) {
             v.resize(this->mpBuilderAndSolver->GetEquationSystemSize(), false);
+            TSparseSpace::SetToZero(v);
+        }
     }
 
     /**
@@ -573,6 +571,25 @@ class ArcLengthStrategy
     ///@}
 
     protected:
+    ///@name Type Definitions
+    ///@{
+
+    /**
+     * @brief Values of one load variable at Lambda = 1
+     * @details The vectors are empty if the variable is not used by the nodes or by the conditions of the model part
+     */
+    struct ReferenceLoad
+    {
+        ModelPart* pModelPart = nullptr;
+        const Variable<double>* pScalarVariable = nullptr;
+        const Variable<array_1d<double, 3>>* pVectorVariable = nullptr;
+        std::vector<double> NodalScalars;
+        std::vector<double> ConditionScalars;
+        std::vector<array_1d<double, 3>> NodalVectors;
+        std::vector<array_1d<double, 3>> ConditionVectors;
+    };
+
+    ///@}
     ///@name Static Member Variables
     ///@{
 
@@ -585,21 +602,25 @@ class ArcLengthStrategy
     TSystemVectorPointerType mpDxb;    /// Delta x of A*Dxb=b
     TSystemVectorPointerType mpDxPred; /// Delta x of prediction phase
     TSystemVectorPointerType mpDxStep; /// Delta x of the current step
+    TSystemVectorPointerType mpDxStepOld; /// Delta x of the previous step
 
     unsigned int mDesiredIterations;   /// This is used to calculate the radius of the next step
 
     bool mInitializeArcLengthWasPerformed;
     bool mInsideIterationLoop;
+    bool mPredictorFollowsPreviousIncrement = true; /// If false, the predictor always increases Lambda
+    bool mHasPreviousIncrement = false;             /// If mpDxStepOld has the increment of a previous step
 
     double mMaxRadiusFactor, mMinRadiusFactor; /// Used to limit the radius of the arc length strategy
     double mRadius, mRadius_0;                 /// Radius of the arc length strategy
-    double mLambda, mLambda_old;               /// current and old loading factor
+    double mLambda;                            /// Current loading factor
+    double mPredictorSign = 1.0;               /// Sign of the Lambda increment in the last predictor
     double mNormxEquilibrium;                  /// Norm of the solution vector in equilibrium
     double mDLambdaStep;                       /// Delta lambda of the current step
 
     std::vector<ModelPart*> mSubModelPartList; /// List of  SubModelParts associated to an external load
     std::vector<std::string> mVariableNames;   /// Name of the nodal variable associated to each SubModelPart
-
+    std::vector<ReferenceLoad> mReferenceLoads; /// Loads at Lambda = 1
 
     ///@}
     ///@name Private Operators
@@ -622,6 +643,106 @@ class ArcLengthStrategy
         UpdateExternalLoads();
     }
 
+
+    /**
+     * @brief Sign of the Lambda increment in the predictor
+     * @details The predictor keeps the direction of the previous step: the sign is the one of the product of the previous
+     * increment and the tangent displacement. It changes at the limit points of the load, but not at the bifurcation points.
+     * See Y.T. Feng, D. Peric, D.R.J. Owen. Determination of travel directions in path-following methods. Mathematical and
+     * Computer Modelling 21(7), 43-59, 1995.
+     * @param rDxf The displacement due to the reference loads
+     * @return 1.0 or -1.0
+     */
+    double CalculatePredictorSign(const TSystemVectorType& rDxf)
+    {
+        if (mPredictorFollowsPreviousIncrement && mHasPreviousIncrement) {
+            const double projection = TSparseSpace::Dot(*mpDxStepOld, rDxf);
+            // If the projection is zero (e.g. the size of the system changed) the last direction is kept
+            if (projection > 0.0) {
+                mPredictorSign = 1.0;
+            } else if (projection < 0.0) {
+                mPredictorSign = -1.0;
+            }
+        }
+        return mPredictorSign;
+    }
+
+    /**
+     * @brief It saves the present value of the loads as the reference ones
+     */
+    void SaveReferenceLoads()
+    {
+        mReferenceLoads.clear();
+        for (std::size_t i = 0; i < mVariableNames.size(); ++i) {
+            const std::string& r_variable_name = mVariableNames[i];
+            ReferenceLoad load;
+            load.pModelPart = mSubModelPartList[i];
+            if (KratosComponents<Variable<double>>::Has(r_variable_name)) {
+                load.pScalarVariable = &KratosComponents<Variable<double>>::Get(r_variable_name);
+                SaveReferenceValues(*load.pModelPart, *load.pScalarVariable, load.NodalScalars, load.ConditionScalars);
+            } else if (KratosComponents<Variable<array_1d<double, 3>>>::Has(r_variable_name)) {
+                load.pVectorVariable = &KratosComponents<Variable<array_1d<double, 3>>>::Get(r_variable_name);
+                SaveReferenceValues(*load.pModelPart, *load.pVectorVariable, load.NodalVectors, load.ConditionVectors);
+            } else {
+                KRATOS_ERROR << "One variable of the applied loads has a non supported type. Variable: " << r_variable_name << std::endl;
+            }
+            mReferenceLoads.push_back(std::move(load));
+        }
+    }
+
+    /**
+     * @brief It saves the values of a variable in the nodes (historical) and in the conditions of a model part
+     */
+    template<class TValueType>
+    static void SaveReferenceValues(
+        ModelPart& rModelPart,
+        const Variable<TValueType>& rVariable,
+        std::vector<TValueType>& rNodalValues,
+        std::vector<TValueType>& rConditionValues
+        )
+    {
+        if (rModelPart.HasNodalSolutionStepVariable(rVariable)) {
+            rNodalValues.resize(rModelPart.NumberOfNodes());
+            IndexPartition<std::size_t>(rNodalValues.size()).for_each([&](const std::size_t Index) {
+                rNodalValues[Index] = (rModelPart.NodesBegin() + Index)->FastGetSolutionStepValue(rVariable);
+            });
+        }
+
+        const auto& r_conditions = rModelPart.Conditions();
+        if (std::any_of(r_conditions.begin(), r_conditions.end(), [&](const Condition& rCondition) { return rCondition.Has(rVariable); })) {
+            rConditionValues.resize(rModelPart.NumberOfConditions());
+            IndexPartition<std::size_t>(rConditionValues.size()).for_each([&](const std::size_t Index) {
+                const auto it_condition = rModelPart.ConditionsBegin() + Index;
+                rConditionValues[Index] = it_condition->Has(rVariable) ? it_condition->GetValue(rVariable) : rVariable.Zero();
+            });
+        }
+    }
+
+    /**
+     * @brief It sets a variable to Lambda times its reference value
+     */
+    template<class TValueType>
+    void ApplyLoadFactor(
+        ModelPart& rModelPart,
+        const Variable<TValueType>& rVariable,
+        const std::vector<TValueType>& rNodalValues,
+        const std::vector<TValueType>& rConditionValues
+        ) const
+    {
+        if (!rNodalValues.empty()) {
+            KRATOS_ERROR_IF(rNodalValues.size() != rModelPart.NumberOfNodes()) << "The number of nodes of " << rModelPart.FullName() << " changed. The reference loads are not valid" << std::endl;
+            IndexPartition<std::size_t>(rNodalValues.size()).for_each([&](const std::size_t Index) {
+                (rModelPart.NodesBegin() + Index)->FastGetSolutionStepValue(rVariable) = mLambda * rNodalValues[Index];
+            });
+        }
+
+        if (!rConditionValues.empty()) {
+            KRATOS_ERROR_IF(rConditionValues.size() != rModelPart.NumberOfConditions()) << "The number of conditions of " << rModelPart.FullName() << " changed. The reference loads are not valid" << std::endl;
+            IndexPartition<std::size_t>(rConditionValues.size()).for_each([&](const std::size_t Index) {
+                (rModelPart.ConditionsBegin() + Index)->SetValue(rVariable, mLambda * rConditionValues[Index]);
+            });
+        }
+    }
 
     /**
      * @brief This method prints information after reach the max number of iterations
