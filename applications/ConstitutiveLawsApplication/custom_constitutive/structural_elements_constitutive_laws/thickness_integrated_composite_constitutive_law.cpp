@@ -318,7 +318,7 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeMaterial(
         mConstitutiveLaws[i_point]->InitializeMaterial(r_sub_prop, rElementGeometry, rShapeFunctionsValues);
     }
 
-    InitializeShearReductionFactors(rMaterialProperties);
+    InitializeShearReductionFactors(rMaterialProperties, rElementGeometry);
 
     KRATOS_CATCH("ThicknessIntegratedCompositeConstitutiveLaw::InitializeMaterial")
 }
@@ -327,7 +327,8 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeMaterial(
 /***********************************************************************************/
 
 void ThicknessIntegratedCompositeConstitutiveLaw::InitializeShearReductionFactors(
-    const Properties &rMaterialProperties)
+    const Properties &rMaterialProperties,
+    const GeometryType& rElementGeometry)
 {
 
     const IndexType number_of_layers = mThicknesses.size();
@@ -337,8 +338,9 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeShearReductionFactor
     Vector Dp1 = ZeroVector(number_of_layers);
     Vector Dp2 = ZeroVector(number_of_layers);
 
-    ConstitutiveLaw::Parameters parameters;
-    parameters.SetMaterialProperties(rMaterialProperties);
+    // Some laws (e.g. plasticity) need the geometry and the process info
+    const ProcessInfo process_info;
+    ConstitutiveLaw::Parameters parameters(rElementGeometry, rMaterialProperties, process_info);
 
     Vector null_strain_vector(subprop_strain_size);
     null_strain_vector.clear();

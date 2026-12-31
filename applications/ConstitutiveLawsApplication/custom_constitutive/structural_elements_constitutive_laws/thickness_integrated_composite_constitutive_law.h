@@ -471,11 +471,13 @@ public:
     /**
      * @brief This is to calculate and initialize the mShearReductionFactors at the very beginning of the calculation
      * @param rMaterialProperties the Properties instance of the current element
+     * @param rElementGeometry the geometry of the current element
      * This implementation is based on E. Oñate Vol 2: Beams plates and shells. Page 399 of the document
      * Eq. (7.48a) from section 7.3  "computation of transverse shear correction parameters".
      */
     void InitializeShearReductionFactors(
-        const Properties &rMaterialProperties);
+        const Properties &rMaterialProperties,
+        const GeometryType& rElementGeometry);
 
     std::vector<ConstitutiveLaw::Pointer>& GetConstitutiveLaws()
     {
