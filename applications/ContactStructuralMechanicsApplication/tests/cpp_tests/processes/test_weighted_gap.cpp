@@ -394,7 +394,7 @@ void SimpleCreateNewProblem3DGapGap(
     pcond0->Set(MASTER, false);
     slave_conds.push_back(pcond0);
     id_cond++;
-    Condition::Pointer pcond1 = rModelPart.CreateNewCondition("SurfaceCondition3D4N", id_cond, {{2, 4, 6, 5}}, p_cond_prop_0);
+    Condition::Pointer pcond1 = rModelPart.CreateNewCondition("SurfaceCondition3D4N", id_cond, {{2, 5, 6, 4}}, p_cond_prop_0);
     r_slave_model_part.AddCondition(pcond1);
     pcond1->Set(SLAVE, true);
     pcond1->Set(MASTER, false);
@@ -472,7 +472,7 @@ void SimpleCreateNewProblem3DGapGap(
 
     id_cond++;
     this_set.AddId(id_cond);
-    Condition::Pointer pcond5 = r_master_model_part.CreateNewCondition("SurfaceCondition3D4N", id_cond, {{12, 11, 13, 14}}, p_cond_prop_1);
+    Condition::Pointer pcond5 = r_master_model_part.CreateNewCondition("SurfaceCondition3D4N", id_cond, {{12, 14, 13, 11}}, p_cond_prop_1);
     r_master_model_part.AddCondition(pcond5);
     pcond5->Set(SLAVE, false);
     pcond5->Set(MASTER, true);
@@ -996,7 +996,7 @@ KRATOS_TEST_CASE_IN_SUITE(WeightedGap3b, KratosContactStructuralMechanicsFastSui
             }
         }
     }
-    //KRATOS_EXPECT_TRUE(counter != 0);
+    KRATOS_EXPECT_TRUE(counter != 0);
 }
 
 /**
