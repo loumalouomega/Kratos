@@ -1092,13 +1092,13 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
             else:
                 raise ValueError(f"Weak compressibility value '{self.compressibility}' is not valid.")
 
-        # -tau*(∇q,Pi_pressure)
+        # +tau*(∇q,Pi_pressure)
         if self.has_optional_models and not self.deactivate_pressure_stabilization:
             rhs_el += self._ComputeForceBalancedPressureStabilization(pel)
         elif not self.deactivate_pressure_stabilization:
             aux_scalar = self.cfd_utils.ComputePressureStabilizationProjectionTerm(self.N, self.DN, pres_proj_el,out=self.pool.Get(0,(nelem,self.n_in_el)))
             aux_scalar *= self.tau_1[:,xp.newaxis]
-            rhs_el -= aux_scalar
+            rhs_el += aux_scalar
             self.pool.Release(aux_scalar)
 
         # scale RHS elemental contributions by elemental volumes (integration)

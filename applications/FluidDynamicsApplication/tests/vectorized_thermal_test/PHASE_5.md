@@ -52,9 +52,6 @@ The temperature equation keeps the conservative form by default, as specified.
 - The filter width is `volume^(1/dim)` of each element.
 - The porous drag is implicit on the lumped diagonal, with sigma frozen in the substep: first order in time, and exact in
   the steady state. The correction of the velocity and the pressure matrix include the same factor.
-- All these options use the corrected sign of the pressure stabilization (see `PHASE_3.md`), so a run with one of them is
-  not directly comparable with a run without any. In the Taylor-Green case the existing sign gives an energy of 6.9677
-  instead of 7.0846: a loss of 1.6%, larger than the effect of any of the turbulence models.
 - The scalars cannot be used together with `solid_regions`.
 
 ## Regression

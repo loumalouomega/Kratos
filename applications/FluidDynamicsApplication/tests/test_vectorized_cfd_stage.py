@@ -1,7 +1,9 @@
 import numpy as np
+import KratosMultiphysics as KM
 import KratosMultiphysics.KratosUnittest as UnitTest
 import KratosMultiphysics.FluidDynamicsApplication.cfd_utils as cfd_utils_module
 import KratosMultiphysics.FluidDynamicsApplication.python_pool as python_pool_module
+from vectorized_thermal_test_utilities import BackendScope, MeshCFDStage, SimplicialMesh
 
 # Configure the backend for unit-testing the stage without instantiating a simulation.
 # If another test module already configured it, reuse that configuration.
@@ -321,6 +323,30 @@ class TestVectorizedCFDStageHelpers(UnitTest.TestCase):
         reacquired = pool.Get(2, (4,))
         self.assertTrue(pool.in_use[2])
         pool.Release(reacquired)
+
+
+class TestVectorizedCFDStagePressureStabilization(UnitTest.TestCase):
+    def test_linear_pressure_equilibrium(self):
+        # Regression: the projection term had the wrong sign, tau·(∇q, ∇p + Pi) instead of tau·(∇q, ∇p - Pi).
+        # The stabilization of a linear pressure must vanish, so the equilibrium with a constant force must be
+        # kept. The velocity is uniform and not zero, as from rest the round-off is rejected by the velocity check
+        mesh = SimplicialMesh((4, 4), (1.0, 1.0))
+        p = 2.0 * mesh.X[:, 0] - 3.0 * mesh.X[:, 1]
+        with BackendScope():
+            stage = MeshCFDStage(mesh, {"linear_solver_settings": {"tolerance": 1.0e-12}})
+            stage.Initialize()
+            walls = np.unique(np.concatenate([mesh.BoundaryNodes(d, side) for d in range(2) for side in range(2)]))
+            for variable in (KM.VELOCITY_X, KM.VELOCITY_Y):
+                stage.Set(variable, 1.0)
+                stage.Set(variable, 1.0, walls, fix=True)
+            stage.Set(KM.BODY_FORCE_X, 2.0)
+            stage.Set(KM.BODY_FORCE_Y, -3.0)
+            stage.Set(KM.PRESSURE, p)
+            stage.Set(KM.PRESSURE, 0.0, [0], fix=True)
+            stage.Step()
+            np.testing.assert_allclose(stage.Get(KM.PRESSURE), p, atol=1.0e-9)
+            np.testing.assert_allclose(stage.Get(KM.VELOCITY_X), 1.0, atol=1.0e-9)
+            np.testing.assert_allclose(stage.Get(KM.VELOCITY_Y), 1.0, atol=1.0e-9)
 
 
 if __name__ == '__main__':

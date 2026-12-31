@@ -70,7 +70,7 @@ from test_python_pool import TestBufferPoolNumPy
 if HAS_CUPY:
     from test_python_pool import TestBufferPoolCuPy
 from test_cfd_utils import TestCFDUtils, TestCFDUtilsMisc, TestRobustCG
-from test_vectorized_cfd_stage import TestVectorizedCFDStageHelpers
+from test_vectorized_cfd_stage import TestVectorizedCFDStageHelpers, TestVectorizedCFDStagePressureStabilization
 from vectorized_fluid_dynamics_analysis_test import VectorizedFluidDynamicsAnalysisTestOpenMP
 import test_vectorized_thermal_solver
 import test_vectorized_thermal_boundedness
@@ -123,7 +123,7 @@ def AssembleTestSuites():
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestCFDUtils]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestCFDUtilsMisc]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestRobustCG]))
-    smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestVectorizedCFDStageHelpers]))
+    smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestVectorizedCFDStageHelpers, TestVectorizedCFDStagePressureStabilization]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestBufferPoolNumPy]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([test_vectorized_thermal_solver.TestButcherTableaus, test_vectorized_thermal_solver.TestVectorizedThermalStage, test_vectorized_thermal_boundedness.TestVectorizedThermalFCTStage, test_vectorized_thermal_coupling.TestVectorizedThermalCouplingStage, test_vectorized_thermal_properties.TestVectorizedConjugateHeatTransfer, test_vectorized_cfd_extensions.TestVectorizedTurbulenceModels, test_vectorized_cfd_extensions.TestVectorizedScalarTransport, test_vectorized_cfd_extensions.TestVectorizedExtensionsStage, test_vectorized_low_mach.TestVectorizedLowMach]))
     if HAS_CUPY:

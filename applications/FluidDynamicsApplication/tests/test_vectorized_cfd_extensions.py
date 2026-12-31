@@ -101,8 +101,7 @@ class TestVectorizedTurbulenceModels(KratosUnittest.TestCase):
         x, y, z = mesh.X.T
         energy = {}
         for model in ("reference", "smagorinsky", "wale", "vreman"):
-            # The reference is a model with constant zero. Without any model the pressure stabilization is different, see PHASE_3.md
-            settings = {"turbulence_model": "smagorinsky", "smagorinsky_constant": 0.0} if model == "reference" else {"turbulence_model": model}
+            settings = {} if model == "reference" else {"turbulence_model": model}
             with BackendScope():
                 stage = MeshCFDStage(mesh, {"time_scheme": "SSPRK3", "viscosity_settings": settings}, mu=1.0e-4, time_step=0.1)
                 stage.Initialize()
