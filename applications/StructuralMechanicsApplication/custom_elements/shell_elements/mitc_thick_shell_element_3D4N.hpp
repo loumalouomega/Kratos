@@ -352,6 +352,14 @@ public:
         const ProcessInfo& rCurrentProcessInfo) override;
 
     /**
+     * @brief Get the constitutive laws of the integration points, which are the ones used by the element
+     */
+    void CalculateOnIntegrationPoints(
+        const Variable<ConstitutiveLaw::Pointer>& rVariable,
+        std::vector<ConstitutiveLaw::Pointer>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    /**
      * @brief This method rotates a tensor from global to local coordinates
      * @details The rotation matrix is assumed to be orthonormal, so the inverse is equal to the transpose
      * @param rTensor The tensor to be rotated

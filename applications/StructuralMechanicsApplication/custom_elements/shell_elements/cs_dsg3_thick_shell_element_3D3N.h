@@ -252,6 +252,14 @@ public:
         const ProcessInfo& rCurrentProcessInfo) override;
 
     /**
+     * @brief Get the constitutive laws of the integration points, which are the ones used by the element
+     */
+    void CalculateOnIntegrationPoints(
+        const Variable<ConstitutiveLaw::Pointer>& rVariable,
+        std::vector<ConstitutiveLaw::Pointer>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    /**
      * @brief This method gets a value directly in the CL
      * @details Avoids code repetition
      * @param rVariable The variable we want to get

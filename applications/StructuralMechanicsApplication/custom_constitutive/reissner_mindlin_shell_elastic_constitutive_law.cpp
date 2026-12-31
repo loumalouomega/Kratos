@@ -151,8 +151,6 @@ void ReissnerMindlinShellElasticConstitutiveLaw::CalculateMaterialResponseCauchy
 {
     const auto& r_cl_law_options = rValues.GetOptions();
     auto &r_material_properties = rValues.GetMaterialProperties();
-    auto &r_generalized_strain_vector = rValues.GetStrainVector();
-    AddInitialStrainVectorContribution(r_generalized_strain_vector);
     const auto strain_size = GetStrainSize();
 
     if (r_cl_law_options.Is(ConstitutiveLaw::COMPUTE_STRESS) || r_cl_law_options.Is(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR)) {
@@ -169,10 +167,42 @@ void ReissnerMindlinShellElasticConstitutiveLaw::CalculateMaterialResponseCauchy
         CalculateGeneralizedConstitutiveMatrix(r_gen_const_matrix, r_material_properties, rValues.GetElementGeometry());
 
         if (r_cl_law_options.Is(ConstitutiveLaw::COMPUTE_STRESS)) {
-            noalias(r_generalized_stress_vector) = prod(r_gen_const_matrix, r_generalized_strain_vector);
-            AddInitialStressVectorContribution(r_generalized_stress_vector);
+            noalias(r_generalized_stress_vector) = prod(r_gen_const_matrix, ConstitutiveLawUtilities<3>::SubtractShellInitialStrain(*this, rValues.GetStrainVector()));
+            if (HasInitialState()) {
+                noalias(r_generalized_stress_vector) += ConstitutiveLawUtilities<3>::CalculateShellInitialVector(GetInitialState().GetInitialStressVector(), r_material_properties[THICKNESS]);
+            }
         }
     }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Vector ReissnerMindlinShellElasticConstitutiveLaw::CalculatePlaneStress(
+    ConstitutiveLaw::Parameters& rValues,
+    const double Z)
+{
+    const auto& r_props = rValues.GetMaterialProperties();
+
+    Vector strain_plane_stress(3), stress_plane_stress(3);
+    Matrix constitutive_matrix(3, 3);
+
+    const Vector generalized_strain = ConstitutiveLawUtilities<3>::SubtractShellInitialStrain(*this, rValues.GetStrainVector()); // Filled by the element
+
+    noalias(strain_plane_stress) = project(generalized_strain, range(0, 3)) +
+        Z * project(generalized_strain, range(3, 6)); // gEm + z * gEb
+
+    ConstitutiveLawUtilities<3>::CalculateElasticMatrixPlaneStress(constitutive_matrix, r_props[YOUNG_MODULUS], r_props[POISSON_RATIO]);
+    noalias(stress_plane_stress) = prod(constitutive_matrix, strain_plane_stress);
+
+    if (HasInitialState()) {
+        // The initial forces and moments are distributed linearly through the thickness
+        const double thickness = r_props[THICKNESS];
+        const Vector initial_stress = ConstitutiveLawUtilities<3>::CalculateShellInitialVector(GetInitialState().GetInitialStressVector(), thickness);
+        noalias(stress_plane_stress) += project(initial_stress, range(0, 3)) / thickness +
+            12.0 * Z / std::pow(thickness, 3) * project(initial_stress, range(3, 6));
+    }
+    return stress_plane_stress;
 }
 
 /***********************************************************************************/
@@ -196,16 +226,7 @@ double& ReissnerMindlinShellElasticConstitutiveLaw::CalculateValue(
             z = -0.5 * r_props[THICKNESS];
         }
 
-        Vector strain_plane_stress(3), stress_plane_stress(3);
-        Matrix constitutive_matrix(3, 3);
-
-        Vector generalized_strain = rValues.GetStrainVector(); // Filled by the element
-
-        noalias(strain_plane_stress) = project(generalized_strain, range(0, 3)) +
-            z * project(generalized_strain, range(3, 6)); // gEm + z * gEb
-
-        ConstitutiveLawUtilities<3>::CalculateElasticMatrixPlaneStress(constitutive_matrix, r_props[YOUNG_MODULUS], r_props[POISSON_RATIO]);
-        noalias(stress_plane_stress) = prod(constitutive_matrix, strain_plane_stress);
+        const Vector stress_plane_stress = CalculatePlaneStress(rValues, z);
         rValue = ConstitutiveLawUtilities<3>::CalculateVonMisesEquivalentStress(stress_plane_stress);
         return rValue;
     } else if (rThisVariable == VON_MISES_STRESS) {
@@ -245,16 +266,7 @@ Matrix& ReissnerMindlinShellElasticConstitutiveLaw::CalculateValue(
             z = -0.5 * r_props[THICKNESS];
         }
 
-        Vector strain_plane_stress(3), stress_plane_stress(3);
-        Matrix constitutive_matrix(3, 3);
-
-        Vector generalized_strain = rValues.GetStrainVector(); // Filled by the element
-
-        noalias(strain_plane_stress) = project(generalized_strain, range(0, 3)) +
-            z * project(generalized_strain, range(3, 6)); // gEm + z * gEb
-
-        ConstitutiveLawUtilities<3>::CalculateElasticMatrixPlaneStress(constitutive_matrix, r_props[YOUNG_MODULUS], r_props[POISSON_RATIO]);
-        noalias(stress_plane_stress) = prod(constitutive_matrix, strain_plane_stress);
+        const Vector stress_plane_stress = CalculatePlaneStress(rValues, z);
         rValue(0, 0) = stress_plane_stress[0];
         rValue(1, 1) = stress_plane_stress[1];
         rValue(0, 1) = stress_plane_stress[2];

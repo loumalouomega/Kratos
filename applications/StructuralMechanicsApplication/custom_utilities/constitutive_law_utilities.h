@@ -342,5 +342,25 @@ class KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) ConstitutiveLawUtilities
     static BoundedMatrix<double, 3, 3> CalculateRotationMatrixFromRotationVectorRodrigues(
         const array_1d<double, 3> &rRotationsVector); // (theta_x, theta_y, theta_z)
 
+    /**
+     * @brief This method converts an initial strain or stress to the 8 generalized components of a shell
+     * @details The vector can have 8 components (membrane, bending and the YZ and XZ shear) or only the 3 ones (XX, YY and XY) of a
+     * state which is uniform through the thickness
+     * @param rInitialVector The initial strain or stress
+     * @param UniformFactor Factor applied to the 3 components of the uniform state. The thickness for the stresses, 1 for the strains
+     */
+    static Vector CalculateShellInitialVector(
+        const Vector& rInitialVector,
+        const double UniformFactor);
+
+    /**
+     * @brief This method subtracts the initial strain of a shell law, if there is one, from its generalized strain
+     * @param rLaw The constitutive law of the shell
+     * @param rGeneralizedStrain The total generalized strain (8 components), which is not modified
+     */
+    static Vector SubtractShellInitialStrain(
+        ConstitutiveLaw& rLaw,
+        const Vector& rGeneralizedStrain);
+
 }; // class ConstitutiveLawUtilities
 } // namespace Kratos

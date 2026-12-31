@@ -822,5 +822,129 @@ KRATOS_TEST_CASE_IN_SUITE(CSDSG3ThickShellElement_LeftHandSide, KratosStructural
     }
 }
 
+KRATOS_TEST_CASE_IN_SUITE(ThickShellElements_ConstitutiveLaws, KratosStructuralMechanicsFastSuite)
+{
+    // The processes that modify the constitutive laws need the ones used by the element
+    for (const std::string name : {"MITCThickShellElement3D4N", "MITCThickShellCorotationalElement3D4N", "CSDSG3ThickShellLinearElement3D3N", "CSDSG3ThickShellCorotationalElement3D3N"}) {
+        Model current_model;
+        ModelPart& r_model_part = current_model.CreateModelPart("test");
+        const std::size_t number_of_nodes = (name.find("3D3N") != std::string::npos) ? 3 : 4;
+        r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+        r_model_part.AddNodalSolutionStepVariable(ROTATION);
+        r_model_part.AddNodalSolutionStepVariable(VOLUME_ACCELERATION);
+        const array_1d<double, 4> x{0.0, 1.0, 1.0, 0.0}, y{0.0, 0.0, 1.0, 1.0};
+        std::vector<ModelPart::IndexType> ids;
+        for (std::size_t i = 0; i < number_of_nodes; ++i) {
+            ids.push_back(i + 1);
+            r_model_part.CreateNewNode(i + 1, x[i], y[i], 0.0);
+        }
+        auto p_properties = r_model_part.CreateNewProperties(1);
+        p_properties->SetValue(CONSTITUTIVE_LAW, Kratos::make_shared<ReissnerMindlinShellElasticConstitutiveLaw>());
+        p_properties->SetValue(YOUNG_MODULUS, 1000.0);
+        p_properties->SetValue(POISSON_RATIO, 0.3);
+        p_properties->SetValue(THICKNESS, 0.1);
+        p_properties->SetValue(DENSITY, 1.0);
+        auto p_element = r_model_part.CreateNewElement(name, 1, ids, p_properties);
+        const auto& r_process_info = r_model_part.GetProcessInfo();
+        p_element->Initialize(r_process_info);
+
+        std::vector<ConstitutiveLaw::Pointer> laws;
+        p_element->CalculateOnIntegrationPoints(CONSTITUTIVE_LAW, laws, r_process_info);
+        KRATOS_EXPECT_EQ(laws.size(), number_of_nodes);
+
+        // The initial stress set in the laws is the one of the element
+        Vector initial_stress = ZeroVector(8);
+        initial_stress[0] = 5.0;
+        for (auto& rp_law : laws) {
+            KRATOS_EXPECT_EQ(rp_law->GetStrainSize(), 8);
+            rp_law->SetInitialState(Kratos::make_intrusive<InitialState>(initial_stress, InitialState::InitialImposingType::STRESS_ONLY));
+        }
+        std::vector<Matrix> forces;
+        p_element->CalculateOnIntegrationPoints(SHELL_FORCE, forces, r_process_info);
+        for (const auto& r_force : forces) {
+            KRATOS_EXPECT_NEAR(r_force(0, 0), 5.0, 1.0e-10);
+        }
+    }
+}
+
+KRATOS_TEST_CASE_IN_SUITE(ReissnerMindlinShellElasticConstitutiveLaw_InitialState, KratosStructuralMechanicsFastSuite)
+{
+    const double thickness = 0.1;
+    auto p_node = [](const std::size_t Id, const double X, const double Y) { return Kratos::make_intrusive<Node>(Id, X, Y, 0.0); };
+    const Quadrilateral3D4<Node> geometry(p_node(1, 0.0, 0.0), p_node(2, 1.0, 0.0), p_node(3, 1.0, 1.0), p_node(4, 0.0, 1.0));
+    Properties properties(1);
+    properties.SetValue(YOUNG_MODULUS, 1000.0);
+    properties.SetValue(POISSON_RATIO, 0.3);
+    properties.SetValue(THICKNESS, thickness);
+    const ProcessInfo process_info;
+
+    Vector strain(8), stress(8), initial_strain(8), initial_stress(8);
+    for (std::size_t i = 0; i < 8; ++i) {
+        strain[i] = 0.01 * std::sin(3.0 * i + 1.0);
+        initial_strain[i] = 0.01 * std::cos(2.0 * i + 1.0);
+        initial_stress[i] = std::cos(5.0 * i);
+    }
+    const Vector total_strain = strain;
+    Matrix D(8, 8);
+    ConstitutiveLaw::Parameters parameters(geometry, properties, process_info);
+    parameters.SetStrainVector(strain);
+    parameters.SetStressVector(stress);
+    parameters.SetConstitutiveMatrix(D);
+    parameters.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+    ReissnerMindlinShellElasticConstitutiveLaw law;
+
+    for (const std::size_t size : {8, 3}) {
+        // The state with 3 components is uniform through the thickness
+        initial_strain.resize(size, true);
+        initial_stress.resize(size, true);
+        law.SetInitialState(Kratos::make_intrusive<InitialState>(initial_strain, initial_stress));
+        Vector elastic_strain = total_strain, expected_stress = ZeroVector(8);
+        for (std::size_t i = 0; i < size; ++i) {
+            elastic_strain[i] -= initial_strain[i];
+            expected_stress[i] = (size == 3) ? thickness * initial_stress[i] : initial_stress[i];
+        }
+
+        // The strain is not modified, so the result is always the same
+        for (std::size_t i = 0; i < 2; ++i) {
+            law.CalculateMaterialResponseCauchy(parameters);
+            const Vector reference = expected_stress + prod(D, elastic_strain);
+            KRATOS_EXPECT_VECTOR_NEAR(stress, reference, 1.0e-10);
+            KRATOS_EXPECT_VECTOR_NEAR(strain, total_strain, 1.0e-16);
+        }
+
+        // The stresses in the surfaces are the ones of the resultants
+        Matrix force, moment, top, middle, bottom;
+        law.CalculateValue(parameters, SHELL_FORCE, force);
+        law.CalculateValue(parameters, SHELL_MOMENT, moment);
+        law.CalculateValue(parameters, SHELL_STRESS_TOP_SURFACE, top);
+        law.CalculateValue(parameters, SHELL_STRESS_MIDDLE_SURFACE, middle);
+        law.CalculateValue(parameters, SHELL_STRESS_BOTTOM_SURFACE, bottom);
+        const Matrix reference_force = thickness * middle;
+        const Matrix reference_moment = std::pow(thickness, 2) / 12.0 * (top - bottom);
+        KRATOS_EXPECT_MATRIX_NEAR(force, reference_force, 1.0e-10);
+        KRATOS_EXPECT_MATRIX_NEAR(moment, reference_moment, 1.0e-10);
+        double von_mises;
+        law.CalculateValue(parameters, VON_MISES_STRESS_TOP_SURFACE, von_mises);
+        KRATOS_EXPECT_NEAR(von_mises, std::sqrt(std::pow(top(0, 0), 2) + std::pow(top(1, 1), 2) - top(0, 0) * top(1, 1) + 3.0 * std::pow(top(0, 1), 2)), 1.0e-10);
+
+        // Free expansion
+        law.SetInitialState(Kratos::make_intrusive<InitialState>(initial_strain));
+        strain.clear();
+        for (std::size_t i = 0; i < size; ++i) {
+            strain[i] = initial_strain[i];
+        }
+        law.CalculateMaterialResponseCauchy(parameters);
+        KRATOS_EXPECT_NEAR(norm_2(stress), 0.0, 1.0e-10);
+        law.CalculateValue(parameters, VON_MISES_STRESS, von_mises);
+        KRATOS_EXPECT_NEAR(von_mises, 0.0, 1.0e-10);
+        noalias(strain) = total_strain;
+    }
+
+    law.SetInitialState(Kratos::make_intrusive<InitialState>(Vector(ZeroVector(6))));
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(
+        law.CalculateMaterialResponseCauchy(parameters),
+        "The initial strain and stress of a shell must have 3 (membrane) or 8 (membrane, bending and shear) components, not 6");
+}
+
 }
 }

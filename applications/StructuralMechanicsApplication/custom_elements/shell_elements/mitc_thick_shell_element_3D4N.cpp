@@ -895,6 +895,20 @@ void MITCThickShellElement3D4N<TKinematics>::CalculateOnIntegrationPoints(
 
 template <ShellKinematics TKinematics>
 void MITCThickShellElement3D4N<TKinematics>::CalculateOnIntegrationPoints(
+    const Variable<ConstitutiveLaw::Pointer>& rVariable,
+    std::vector<ConstitutiveLaw::Pointer>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    if (rVariable == CONSTITUTIVE_LAW) {
+        rOutput = mConstitutiveLawVector;
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template <ShellKinematics TKinematics>
+void MITCThickShellElement3D4N<TKinematics>::CalculateOnIntegrationPoints(
     const Variable<array_1d<double, 3>>& rVariable,
     std::vector<array_1d<double, 3>>& rOutput,
     const ProcessInfo& rCurrentProcessInfo)

@@ -28,6 +28,8 @@ namespace Kratos
  * Sb = Db · Kappa (3 components)
  * Ss = Ds · Gamma (2 components)
  * As well as the generalized constitutive matrices Dm (3x3), Db (3x3) and Ds (2x2).
+ * The initial strain and stress can be given with 8 components (membrane, bending and YZ, XZ shear) or with the 3 in-plane ones of a
+ * state which is uniform through the thickness.
  * References:
  * - "Structural Analysis with the Finite Element Method. Linear Statics", Eugenio Oñate.
  * - Gil Rama et al., "Efficient Co-rotational 3-node shell Element", 2016, American Journal of Engineering and Applied Sciences.
@@ -254,6 +256,16 @@ private:
     ///@}
     ///@name Private Operations
     ///@{
+
+    /**
+     * @brief This method computes the in-plane stresses at a given height, including the initial state
+     * @param rValues The needed parameters for the CL calculation
+     * @param Z The distance to the middle surface
+     */
+    Vector CalculatePlaneStress(
+        ConstitutiveLaw::Parameters& rValues,
+        const double Z);
+
     ///@}
 
 

@@ -539,6 +539,44 @@ CalculateRotationMatrixFromRotationVectorRodrigues(
 /***********************************************************************************/
 /***********************************************************************************/
 
+template <SizeType TVoigtSize>
+Vector ConstitutiveLawUtilities<TVoigtSize>::CalculateShellInitialVector(
+    const Vector& rInitialVector,
+    const double UniformFactor
+    )
+{
+    const SizeType size = rInitialVector.size();
+    KRATOS_ERROR_IF(size != 3 && size != 8) << "The initial strain and stress of a shell must have 3 (membrane) or 8 (membrane, bending and shear) components, not " << size << std::endl;
+
+    if (size == 8) {
+        return rInitialVector;
+    }
+    Vector generalized_vector = ZeroVector(8);
+    for (IndexType i = 0; i < 3; ++i) {
+        generalized_vector[i] = UniformFactor * rInitialVector[i];
+    }
+    return generalized_vector;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template <SizeType TVoigtSize>
+Vector ConstitutiveLawUtilities<TVoigtSize>::SubtractShellInitialStrain(
+    ConstitutiveLaw& rLaw,
+    const Vector& rGeneralizedStrain
+    )
+{
+    Vector elastic_strain = rGeneralizedStrain;
+    if (rLaw.HasInitialState()) {
+        noalias(elastic_strain) -= CalculateShellInitialVector(rLaw.GetInitialState().GetInitialStrainVector(), 1.0);
+    }
+    return elastic_strain;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 template class ConstitutiveLawUtilities<3>;
 template class ConstitutiveLawUtilities<6>;
 
