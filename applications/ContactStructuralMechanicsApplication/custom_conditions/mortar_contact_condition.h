@@ -551,6 +551,27 @@ protected:
         const ProcessInfo& rCurrentProcessInfo
         );
 
+    /**
+     * @brief Adds to the local system the contributions which are not part of the automatically differentiated ones
+     * @details It is called right after CalculateLocalLHS and CalculateLocalRHS. Does nothing by default
+     * @param rLocalLHS The local LHS, only valid if ComputeLHS is true
+     * @param rLocalRHS The local RHS, only valid if ComputeRHS is true
+     * @param rMortarConditionMatrices The mortar operators to be considered (the derivatives are only available if ComputeLHS is true)
+     * @param rDerivativeData The class containing all the derivatives uses to compute the jacobian
+     * @param ComputeLHS If the LHS contribution must be added
+     * @param ComputeRHS If the RHS contribution must be added
+     */
+    virtual void AddAdditionalLocalContributions(
+        Matrix& rLocalLHS,
+        Vector& rLocalRHS,
+        const MortarConditionMatrices& rMortarConditionMatrices,
+        const DerivativeDataType& rDerivativeData,
+        const bool ComputeLHS,
+        const bool ComputeRHS
+        ) const
+    {
+    }
+
     /******************************************************************/
     /********** AUXILIARY METHODS FOR GENERAL CALCULATIONS ************/
     /******************************************************************/

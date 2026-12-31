@@ -328,6 +328,21 @@ public:
         const ProcessInfo& rCurrentProcessInfo
         ) const override;
 
+    using ConditionBaseType::Calculate;
+
+    /**
+     * @brief Calculates a Vector variable
+     * @details Only PAIR_NODAL_AREA is available, the area that this pair contributes to each slave node
+     * @param rVariable The variable to compute
+     * @param rOutput The values of the variable, one for each slave node
+     * @param rCurrentProcessInfo The current process information
+     */
+    void Calculate(
+        const Variable<Vector>& rVariable,
+        Vector& rOutput,
+        const ProcessInfo& rCurrentProcessInfo
+        ) override;
+
     /**
      * @brief This function provides the place to perform checks on the completeness of the input.
      * It is designed to be called only once (or anyway, not often) typically at the beginning
@@ -426,6 +441,25 @@ protected:
         const IndexType rActiveInactive,
         const ProcessInfo& rCurrentProcessInfo
         ) override;
+
+    /**
+     * @brief Adds the contribution of the stored Uzawa multiplier (UZAWA_NORMAL_MULTIPLIER)
+     * @details The penalty pressure \f$ \epsilon g \f$ becomes \f$ \bar{\lambda} + \epsilon g \f$, with \f$ \bar{\lambda} \f$ constant during the solve. Does nothing if the variable is not in the nodal database
+     * @param rLocalLHS The local LHS, only valid if ComputeLHS is true
+     * @param rLocalRHS The local RHS, only valid if ComputeRHS is true
+     * @param rMortarConditionMatrices The mortar operators to be considered (the derivatives are only available if ComputeLHS is true)
+     * @param rDerivativeData The class containing all the derivatives uses to compute the jacobian
+     * @param ComputeLHS If the LHS contribution must be added
+     * @param ComputeRHS If the RHS contribution must be added
+     */
+    void AddAdditionalLocalContributions(
+        Matrix& rLocalLHS,
+        Vector& rLocalRHS,
+        const MortarConditionMatrices& rMortarConditionMatrices,
+        const DerivativeDataType& rDerivativeData,
+        const bool ComputeLHS,
+        const bool ComputeRHS
+        ) const override;
 
     /******************************************************************/
     /********** AUXILIARY METHODS FOR GENERAL CALCULATIONS ************/

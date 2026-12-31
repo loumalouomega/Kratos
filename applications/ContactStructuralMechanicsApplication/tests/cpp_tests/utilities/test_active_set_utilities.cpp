@@ -70,6 +70,56 @@ KRATOS_TEST_CASE_IN_SUITE(ComputePenaltyFrictionlessActiveSet, KratosContactStru
 }
 
 /**
+* Checks the correct work of the active set utilities
+* Test ComputePenaltyFrictionlessActiveSet with the stored multiplier of the Uzawa outer loop
+*/
+KRATOS_TEST_CASE_IN_SUITE(ComputePenaltyFrictionlessActiveSetUzawa, KratosContactStructuralMechanicsFastSuite)
+{
+    Model this_model;
+    ModelPart& r_model_part = this_model.CreateModelPart("Main", 3);
+    ModelPart& r_contact_model_part = r_model_part.CreateSubModelPart("Contact");
+
+    r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+    r_model_part.AddNodalSolutionStepVariable(WEIGHTED_GAP);
+    r_model_part.AddNodalSolutionStepVariable(UZAWA_NORMAL_MULTIPLIER);
+
+    auto& r_process_info = r_model_part.GetProcessInfo();
+    r_process_info[STEP] = 1;
+    r_process_info[NL_ITERATION_NUMBER] = 1;
+    r_process_info[DELTA_TIME] = 1.0;
+    r_process_info[INITIAL_PENALTY] = 1.0e3;
+
+    // First we create the nodes
+    auto p_node1 = r_contact_model_part.CreateNewNode(1, 0.0 , 0.0 , 0.0);
+    auto p_node2 = r_contact_model_part.CreateNewNode(2, 1.0 , 0.0 , 0.0);
+    auto p_node3 = r_contact_model_part.CreateNewNode(3, 2.0 , 0.0 , 0.0);
+
+    // Set flags
+    for (auto& r_node : r_model_part.Nodes()) {
+        r_node.Set(SLAVE);
+        r_node.Set(ACTIVE, false);
+        r_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) = -2.0;
+    }
+
+    // Set values
+    p_node1->FastGetSolutionStepValue(WEIGHTED_GAP) = 0.0;
+    p_node2->FastGetSolutionStepValue(WEIGHTED_GAP) = 1.0e-3; // Open, but the multiplier is still in compression
+    p_node3->FastGetSolutionStepValue(WEIGHTED_GAP) = 3.0e-3; // Open enough to release the contact
+
+    // Call utilities
+    const auto is_converged = ActiveSetUtilities::ComputePenaltyFrictionlessActiveSet(r_model_part);
+
+    // Check flags
+    KRATOS_EXPECT_EQ(is_converged, 2);
+    KRATOS_EXPECT_TRUE(p_node1->Is(ACTIVE));
+    KRATOS_EXPECT_TRUE(p_node2->Is(ACTIVE));
+    KRATOS_EXPECT_TRUE(p_node3->IsNot(ACTIVE));
+    KRATOS_EXPECT_NEAR(p_node1->GetValue(AUGMENTED_NORMAL_CONTACT_PRESSURE), -2.0, 1.0e-12);
+    KRATOS_EXPECT_NEAR(p_node2->GetValue(AUGMENTED_NORMAL_CONTACT_PRESSURE), -1.0, 1.0e-12);
+    KRATOS_EXPECT_NEAR(p_node3->GetValue(AUGMENTED_NORMAL_CONTACT_PRESSURE), 1.0, 1.0e-12);
+}
+
+/**
 * Checks the correct work of the acttive set utilities
 * Test ComputePenaltyFrictionalActiveSet
 */

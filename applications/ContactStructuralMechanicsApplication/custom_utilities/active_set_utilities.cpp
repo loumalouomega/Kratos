@@ -36,10 +36,12 @@ std::size_t ComputePenaltyFrictionlessActiveSet(ModelPart& rModelPart)
     // We check the active/inactive set during the first non-linear iteration or for the general semi-smooth case
     if (rModelPart.Is(INTERACTION) || r_process_info[NL_ITERATION_NUMBER] == 1) {
         const double common_epsilon = r_process_info[INITIAL_PENALTY];
+        const bool consider_uzawa_multiplier = rModelPart.HasNodalSolutionStepVariable(UZAWA_NORMAL_MULTIPLIER);
         is_converged = block_for_each<SumReduction<IndexType>>(rModelPart.GetSubModelPart("Contact").Nodes(), [&](Node& rNode) {
             if (rNode.Is(SLAVE)) {
                 const double epsilon = rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_epsilon;
-                const double augmented_normal_pressure = epsilon * rNode.FastGetSolutionStepValue(WEIGHTED_GAP);
+                double augmented_normal_pressure = epsilon * rNode.FastGetSolutionStepValue(WEIGHTED_GAP);
+                if (consider_uzawa_multiplier) augmented_normal_pressure += rNode.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER);
 
                 rNode.SetValue(AUGMENTED_NORMAL_CONTACT_PRESSURE, augmented_normal_pressure); // NOTE: This value is purely for debugging interest (to see the "effective" pressure)
 

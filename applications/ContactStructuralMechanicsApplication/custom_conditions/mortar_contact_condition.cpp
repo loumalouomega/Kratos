@@ -420,6 +420,9 @@ void MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNum
         if ( ComputeRHS)
             this->CalculateLocalRHS(rRightHandSideVector, mortar_operators, derivative_data, active_inactive, rCurrentProcessInfo);
 
+        // Additional contributions (if any)
+        this->AddAdditionalLocalContributions(rLeftHandSideMatrix, rRightHandSideVector, mortar_operators, derivative_data, ComputeLHS, ComputeRHS);
+
     } else { //If not inside we fill we zero the local matrices
         this->Set(ISOLATED, true); // We set the corresponding flag
 

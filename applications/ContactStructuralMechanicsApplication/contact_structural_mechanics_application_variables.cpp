@@ -53,6 +53,8 @@ KRATOS_CREATE_VARIABLE( double, OPERATOR_THRESHOLD )                            
 KRATOS_CREATE_VARIABLE( double, SLIP_AUGMENTATION_COEFFICIENT )                   // Coefficient to improve the slip computation convergence (augmented part related)
 KRATOS_CREATE_VARIABLE( double, DYNAMIC_FACTOR )                                  // The factor considered for dynamic problems (in order to take intro account the gap evolution)
 KRATOS_CREATE_VARIABLE( double, LAGRANGE_MULTIPLIER_CONTACT_PRESSURE )            // The lagrange multiplier for normal contact pressure
+KRATOS_CREATE_VARIABLE( double, UZAWA_NORMAL_MULTIPLIER )                         // The stored (not a DoF) normal multiplier of the Uzawa augmented Lagrangian outer loop
+KRATOS_CREATE_VARIABLE( Vector, PAIR_NODAL_AREA )                                 // The nodal area (lumped mortar operator D) that a slave/master pair contributes to each slave node
 KRATOS_CREATE_VARIABLE( double, AUGMENTED_NORMAL_CONTACT_PRESSURE )               // The resultant augmented pressure in the normal direction
 KRATOS_CREATE_3D_VARIABLE_WITH_COMPONENTS( AUGMENTED_TANGENT_CONTACT_PRESSURE )   // The resultant augmented pressure in the tangent direction
 KRATOS_CREATE_VARIABLE( int, CONSIDER_NORMAL_VARIATION )                          // A value used to check if consider normal variation or not
