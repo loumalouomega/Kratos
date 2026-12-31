@@ -22,6 +22,13 @@ Header-only `IterativeSolver` for the mixed displacement / Lagrange-multiplier (
 
 The Python solvers wrap the user linear solver in a `MixedULMLinearSolver` when `contact_settings.use_mixed_ulm_solver` is true (default) **and** the formulation uses a vector multiplier (`mortar_type` `ALMContactFrictional*` or `ALMContactFrictionlessComponents`); an AMGCL configuration with `block_size = DOMAIN_SIZE` is the fallback inner solver (`auxiliary_methods_solvers.AuxiliaryCreateLinearSolver`). Python name: `MixedULMLinearSolver`; constructors `(LinearSolver)`, `(LinearSolver, tolerance, max_iterations)` and `(LinearSolver, Parameters)`.
 
-Tests: `tests/cpp_tests/linear_solvers/test_mixedulm_linear_solver.cpp` (8 cases: simplest, with inactive DoFs, unordered DoFs, 2 and 3 DoFs per node, real system).
+Two options, both `false` by default, extend it to mesh tying and to the quadratic dual multipliers:
+
+- `allow_triangular_dual_lm`: with the basis transformation of the quadratic dual multipliers (Popp thesis eqs. 3.70-3.76) $\mathbf{D}$ couples the mid nodes with the corners, but there are no chains of couplings. With $\mathbf{D}_d$ the diagonal of $\mathbf{K}_{S_A LM_A}$ and $\mathbf{N}$ the rest, $\mathbf{N} \mathbf{D}_d^{-1} \mathbf{N} = \mathbf{0}$ and the inverse is exactly $\mathbf{D}_d^{-1} - \mathbf{D}_d^{-1} \mathbf{N} \mathbf{D}_d^{-1}$. The solver checks it, and rejects the condensation otherwise. The block $\mathbf{K}_{S_I LM_A}$, zero with a diagonal $\mathbf{D}$, is condensed too.
+- `mesh_tying`: condenses the multipliers of the mesh tying (Popp thesis eqs. 3.86-3.89), vector or scalar (`SCALAR_LAGRANGE_MULTIPLIER`). The tied variable is the `TYING_VARIABLE` of the properties. The active nodes are the ones with coefficients of the tied variable in the row of the multiplier, the `ACTIVE` flag is not used.
+
+`contact_settings.condense_mesh_tying` (default `false`) enables both for the `mortar_type` `ScalarMeshTying` and `ComponentsMeshTying`. The solution is the one of the saddle point system, with the multipliers recovered.
+
+Tests: `tests/cpp_tests/linear_solvers/test_mixedulm_linear_solver.cpp`, and `tests/test_quadratic_mesh_tying.py` for the mesh tying.
 
 Full documentation: [Builder-and-solvers and linear solvers](https://kratosmultiphysics.github.io/Kratos/pages/Applications/Contact_Structural_Mechanics_Application/Implementation/Builder_And_Solvers_And_Linear_Solvers.html) ([source](../../../docs/pages/Applications/Contact_Structural_Mechanics_Application/Implementation/Builder_And_Solvers_And_Linear_Solvers.md)).

@@ -16,9 +16,12 @@
 #include <cstddef>
 #include <iostream>
 #include <limits>
+#include <map>
+#include <numeric>
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 // External includes
@@ -150,6 +153,9 @@ public:
     /// The zero tolerance considerered
     static constexpr double ZeroTolerance = std::numeric_limits<double>::epsilon();
 
+    /// The relative tolerance for the terms neglected in the inverse of D when it couples different nodes
+    static constexpr double ChainTolerance = 1.0e-12;
+
     ///@}
     ///@name Life Cycle
     ///@{
@@ -199,6 +205,8 @@ public:
         mCheckDualLMCondensation = ThisParameters["check_dual_lm_condensation"].GetBool();
         mDualLMZeroRowTolerance = ThisParameters["dual_lm_zero_row_tolerance"].GetDouble();
         mDualLMOffNodeTolerance = ThisParameters["dual_lm_off_node_tolerance"].GetDouble();
+        mAllowTriangularDualLM = ThisParameters["allow_triangular_dual_lm"].GetBool();
+        mMeshTying = ThisParameters["mesh_tying"].GetBool();
         mOptions.Set(BLOCKS_ARE_ALLOCATED, false);
         mOptions.Set(IS_INITIALIZED, false);
         mOptions.Set(DUAL_LM_IS_VALID, true);
@@ -230,6 +238,7 @@ public:
           mKSASA(rOther.mKSASA),
           mPOperator(rOther.mPOperator),
           mCOperator(rOther.mCOperator),
+          mSlaveInactiveOperator(rOther.mSlaveInactiveOperator),
           mResidualLMActive(rOther.mResidualLMActive),
           mResidualLMInactive(rOther.mResidualLMInactive),
           mResidualDisp(rOther.mResidualDisp),
@@ -240,7 +249,10 @@ public:
           mFileCreated(rOther.mFileCreated),
           mCheckDualLMCondensation(rOther.mCheckDualLMCondensation),
           mDualLMZeroRowTolerance(rOther.mDualLMZeroRowTolerance),
-          mDualLMOffNodeTolerance(rOther.mDualLMOffNodeTolerance)
+          mDualLMOffNodeTolerance(rOther.mDualLMOffNodeTolerance),
+          mAllowTriangularDualLM(rOther.mAllowTriangularDualLM),
+          mMeshTying(rOther.mMeshTying),
+          mpTiedVariable(rOther.mpTiedVariable)
     {
     }
 
@@ -549,6 +561,16 @@ public:
         SizeType n_slave_inactive_dofs = 0, n_slave_active_dofs = 0;
         SizeType tot_active_dofs = 0;
 
+        // In mesh tying the active nodes are the ones with a tying constraint, the ACTIVE flag of the nodes is not used
+        std::unordered_set<IndexType> tied_nodes;
+        if (mMeshTying) {
+            SetTiedVariable(rModelPart);
+            FillTiedNodes(rA, rDofSet, rModelPart, tied_nodes);
+        }
+        const auto is_active = [&](const Node& rNode) {
+            return mMeshTying ? tied_nodes.find(rNode.Id()) != tied_nodes.end() : rNode.Is(ACTIVE);
+        };
+
         // We separate if we consider a block builder and solver or an elimination builder and solver
         if (rModelPart.IsNot(TO_SPLIT)) {
             // In case of block builder and solver
@@ -558,7 +580,7 @@ public:
                 if (i_dof.EquationId() < rA.size1()) {
                     tot_active_dofs++;
                     if (IsLMDof(i_dof)) {
-                        if (node.Is(ACTIVE))
+                        if (is_active(node))
                             ++n_lm_active_dofs;
                         else
                             ++n_lm_inactive_dofs;
@@ -566,7 +588,7 @@ public:
                         if (node.Is(MASTER)) {
                             ++n_master_dofs;
                         } else if (node.Is(SLAVE)) {
-                            if (node.Is(ACTIVE))
+                            if (is_active(node))
                                 ++n_slave_active_dofs;
                             else
                                 ++n_slave_inactive_dofs;
@@ -581,7 +603,7 @@ public:
                 const Node& node = rModelPart.GetNode(node_id);
                 tot_active_dofs++;
                 if (IsLMDof(i_dof)) {
-                    if (node.Is(ACTIVE))
+                    if (is_active(node))
                         ++n_lm_active_dofs;
                     else
                         ++n_lm_inactive_dofs;
@@ -589,7 +611,7 @@ public:
                     if (node.Is(MASTER)) {
                         ++n_master_dofs;
                     } else if (node.Is(SLAVE)) {
-                        if (node.Is(ACTIVE))
+                        if (is_active(node))
                             ++n_slave_active_dofs;
                         else
                             ++n_slave_inactive_dofs;
@@ -649,7 +671,7 @@ public:
                 const Node& r_node = rModelPart.GetNode(node_id);
                 if (i_dof.EquationId() < rA.size1()) {
                     if (IsLMDof(i_dof)) {
-                        if (r_node.Is(ACTIVE)) {
+                        if (is_active(r_node)) {
                             mLMActiveIndices[lm_active_counter] = global_pos;
                             mGlobalToLocalIndexing[global_pos] = lm_active_counter;
                             mWhichBlockType[global_pos] = BlockType::LM_ACTIVE;
@@ -669,7 +691,7 @@ public:
                             mWhichBlockType[global_pos] = BlockType::MASTER;
                             ++master_counter;
                         } else if (r_node.Is(SLAVE)) {
-                            if (r_node.Is(ACTIVE)) {
+                            if (is_active(r_node)) {
                                 mSlaveActiveIndices[slave_active_counter] = global_pos;
                                 mGlobalToLocalIndexing[global_pos] = slave_active_counter;
                                 mWhichBlockType[global_pos] = BlockType::SLAVE_ACTIVE;
@@ -702,7 +724,7 @@ public:
                 node_id = i_dof.Id();
                 const Node& r_node = rModelPart.GetNode(node_id);
                 if (IsLMDof(i_dof)) {
-                    if (r_node.Is(ACTIVE)) {
+                    if (is_active(r_node)) {
                         mLMActiveIndices[lm_active_counter] = global_pos;
                         mGlobalToLocalIndexing[global_pos] = lm_active_counter;
                         mWhichBlockType[global_pos] = BlockType::LM_ACTIVE;
@@ -722,7 +744,7 @@ public:
                         mWhichBlockType[global_pos] = BlockType::MASTER;
                         ++master_counter;
                     } else if (r_node.Is(SLAVE)) {
-                        if (r_node.Is(ACTIVE)) {
+                        if (is_active(r_node)) {
                             mSlaveActiveIndices[slave_active_counter] = global_pos;
                             mGlobalToLocalIndexing[global_pos] = slave_active_counter;
                             mWhichBlockType[global_pos] = BlockType::SLAVE_ACTIVE;
@@ -1217,7 +1239,10 @@ protected:
         // (NOTE: technically it is not a stiffness matrix, we give that name)
         if (lm_active_size > 0) {
             double max_off_node_ratio = 0.0;
-            const SizeType offending_rows = ComputeDiagonalByLumping(KSALMA, mKLMAModified, mSlaveActiveNodeIds, mLMActiveNodeIds, max_off_node_ratio);
+            SizeType offending_rows = ComputeDiagonalByLumping(KSALMA, mKLMAModified, mSlaveActiveNodeIds, mLMActiveNodeIds, max_off_node_ratio);
+            if (offending_rows > 0 && mAllowTriangularDualLM && InvertNodesCoupledWithoutChains(KSALMA, mKLMAModified, mSlaveActiveNodeIds, mLMActiveNodeIds)) {
+                offending_rows = 0;
+            }
             CheckDualLMCondensation("KSALMA (active LM)", offending_rows, lm_active_size, max_off_node_ratio);
         }
 
@@ -1413,6 +1438,14 @@ protected:
         // We sum the auxiliary matrices
         SparseMatrixMultiplicationUtility::MatrixAdd<SparseMatrixType, SparseMatrixType>(mKDispModified, K_disp_modified_aux2, - 1.0);
 
+        // The inactive slave blocks, only if D couples the inactive nodes with the active LM
+        if (mAllowTriangularDualLM) {
+            ComputeSlaveInactiveOperator(rA, KSALMA);
+            if (!mSlaveInactiveOperator.empty()) {
+                AddSlaveInactiveContribution(rA);
+            }
+        }
+
         // Finally we ensure that the matrix is structurally symmetric
         EnsureStructuralSymmetryMatrix(mKDispModified);
 
@@ -1489,6 +1522,11 @@ private:
     bool mCheckDualLMCondensation = true;        /// If the validity of the dual LM condensation is checked on each solve
     double mDualLMZeroRowTolerance = 1.0e-12;    /// Fraction of the block scale below which a row of D is considered structurally empty
     double mDualLMOffNodeTolerance = 1.0e-6; /// Maximum fraction of a row mass of D allowed to couple a different node
+    bool mAllowTriangularDualLM = false;         /// If D can couple different nodes without chains, as with the basis transformation of the quadratic dual LM
+    bool mMeshTying = false;                     /// If the problem is a mesh tying instead of a contact one
+    const VariableData* mpTiedVariable = nullptr; /// The variable tied, only in mesh tying
+
+    std::vector<std::vector<std::pair<IndexType, double>>> mSlaveInactiveOperator; /// The operator used for the inactive slave blocks, by rows. Empty if D does not couple the inactive nodes with the active LM
 
     ///@}
     ///@name Private Operators
@@ -1820,7 +1858,13 @@ private:
         }
 
         IndexPartition<std::size_t>(slave_inactive_size).for_each([&](std::size_t i) {
-            ResidualU[other_dof_size + master_size + i] = rTotalResidual[mSlaveInactiveIndices[i]];
+            double residual = rTotalResidual[mSlaveInactiveIndices[i]];
+            if (!mSlaveInactiveOperator.empty()) {
+                for (const auto& [column, value] : mSlaveInactiveOperator[i]) {
+                    residual -= value * aux_res_active_slave[column];
+                }
+            }
+            ResidualU[other_dof_size + master_size + i] = residual;
         });
 
         if (slave_active_size > 0) {
@@ -2291,13 +2335,254 @@ private:
     }
 
     /**
+     * @brief This method gets the tied variable from the properties, where the mesh tying process sets it
+     * @param rModelPart Reference to the ModelPart containing the problem
+     */
+    void SetTiedVariable(const ModelPart& rModelPart)
+    {
+        mpTiedVariable = nullptr;
+        const ModelPart& r_root_model_part = rModelPart.GetRootModelPart();
+        for (auto it_prop = r_root_model_part.PropertiesBegin(); it_prop != r_root_model_part.PropertiesEnd(); ++it_prop) {
+            const auto& r_properties = *it_prop;
+            if (r_properties.Has(TYING_VARIABLE)) {
+                const std::string& r_name = r_properties.GetValue(TYING_VARIABLE);
+                const VariableData* p_variable = nullptr;
+                if (KratosComponents<Variable<double>>::Has(r_name)) {
+                    p_variable = &KratosComponents<Variable<double>>::Get(r_name);
+                } else {
+                    p_variable = &KratosComponents<Variable<array_1d<double, 3>>>::Get(r_name);
+                }
+                KRATOS_ERROR_IF(mpTiedVariable != nullptr && *mpTiedVariable != *p_variable) << "The condensation of several tied variables is not supported: " << mpTiedVariable->Name() << " and " << r_name << std::endl;
+                mpTiedVariable = p_variable;
+            }
+        }
+        KRATOS_ERROR_IF(mpTiedVariable == nullptr) << "TYING_VARIABLE is not defined in the properties" << std::endl;
+    }
+
+    /**
+     * @brief This method gets the nodes with tying constraints: the rows of their LM have coefficients of the displacements
+     * @param rA System matrix
+     * @param rDofSet The degrees of freedom of the system
+     * @param rModelPart Reference to the ModelPart containing the problem
+     * @param rTiedNodes The ids of the nodes
+     */
+    void FillTiedNodes(
+        const SparseMatrixType& rA,
+        const DofsArrayType& rDofSet,
+        const ModelPart& rModelPart,
+        std::unordered_set<IndexType>& rTiedNodes
+        ) const
+    {
+        // The rows of the LM, with the same numbering of the rows as in the classification of the DoFs
+        std::vector<bool> is_lm(rA.size1(), false);
+        std::vector<std::pair<IndexType, IndexType>> lm_rows;
+        IndexType row = 0;
+        for (const auto& r_dof : rDofSet) {
+            if (rModelPart.Is(TO_SPLIT) || r_dof.EquationId() < rA.size1()) {
+                if (IsLMDof(r_dof)) {
+                    is_lm[row] = true;
+                    lm_rows.push_back({row, r_dof.Id()});
+                }
+                ++row;
+            }
+        }
+
+        for (const auto& [lm_row, node_id] : lm_rows) {
+            for (IndexType j = rA.index1_data()[lm_row]; j < static_cast<IndexType>(rA.index1_data()[lm_row + 1]); ++j) {
+                if (!is_lm[rA.index2_data()[j]] && rA.value_data()[j] != 0.0) {
+                    rTiedNodes.insert(node_id);
+                    break;
+                }
+            }
+        }
+    }
+
+    /**
+     * @brief This method computes the operator of the inactive slave blocks, KSILMA * KSALMA^-1
+     * @details KSILMA is zero if D is diagonal. With the basis transformation of the quadratic dual LM an inactive corner is coupled
+     * with the LM of the active mid nodes. The operator is empty if the coefficients are smaller than the tolerance of D
+     * @param rA System matrix
+     * @param rKSALMA The active slave-active LM block
+     */
+    void ComputeSlaveInactiveOperator(
+        const SparseMatrixType& rA,
+        const SparseMatrixType& rKSALMA
+        )
+    {
+        mSlaveInactiveOperator.clear();
+        const std::size_t slave_inactive_size = mSlaveInactiveIndices.size();
+        if (slave_inactive_size == 0 || mLMActiveIndices.size() == 0) return;
+
+        const auto get_maximum = [](const double Maximum, const double Value) {return std::max(Maximum, std::abs(Value));};
+        const double maximum_D = std::accumulate(rKSALMA.value_data().begin(), rKSALMA.value_data().begin() + rKSALMA.nnz(), 0.0, get_maximum);
+
+        const auto& r_index1 = rA.index1_data();
+        const auto& r_index2 = rA.index2_data();
+        const auto& r_values = rA.value_data();
+        const double maximum_KSILMA = IndexPartition<std::size_t>(slave_inactive_size).for_each<MaxReduction<double>>([&](std::size_t i) {
+            const std::size_t row = mSlaveInactiveIndices[i];
+            double maximum = 0.0;
+            for (std::size_t j = r_index1[row]; j < static_cast<std::size_t>(r_index1[row + 1]); ++j) {
+                if (mWhichBlockType[r_index2[j]] == BlockType::LM_ACTIVE) maximum = std::max(maximum, std::abs(r_values[j]));
+            }
+            return maximum;
+        });
+        if (maximum_KSILMA <= mDualLMOffNodeTolerance * maximum_D) return;
+
+        const auto& r_inverse_index1 = mKLMAModified.index1_data();
+        const auto& r_inverse_index2 = mKLMAModified.index2_data();
+        const auto& r_inverse_values = mKLMAModified.value_data();
+        mSlaveInactiveOperator.resize(slave_inactive_size);
+        IndexPartition<std::size_t>(slave_inactive_size).for_each([&](std::size_t i) {
+            std::map<IndexType, double> operator_row;
+            const std::size_t row = mSlaveInactiveIndices[i];
+            for (std::size_t j = r_index1[row]; j < static_cast<std::size_t>(r_index1[row + 1]); ++j) {
+                if (mWhichBlockType[r_index2[j]] == BlockType::LM_ACTIVE && r_values[j] != 0.0) {
+                    const std::size_t lm_row = mGlobalToLocalIndexing[r_index2[j]];
+                    for (std::size_t k = r_inverse_index1[lm_row]; k < static_cast<std::size_t>(r_inverse_index1[lm_row + 1]); ++k) {
+                        operator_row[r_inverse_index2[k]] += r_values[j] * r_inverse_values[k];
+                    }
+                }
+            }
+            mSlaveInactiveOperator[i].assign(operator_row.begin(), operator_row.end());
+        });
+    }
+
+    /**
+     * @brief This method subtracts from the inactive slave blocks of the modified matrix the contribution of the condensed LM
+     * @param rA System matrix
+     */
+    void AddSlaveInactiveContribution(const SparseMatrixType& rA)
+    {
+        const std::size_t master_initial_index = mOtherIndices.size();
+        const std::size_t slave_inactive_initial_index = master_initial_index + mMasterIndices.size();
+        const std::size_t slave_active_initial_index = slave_inactive_initial_index + mSlaveInactiveIndices.size();
+
+        const auto& r_index1 = rA.index1_data();
+        const auto& r_index2 = rA.index2_data();
+        const auto& r_values = rA.value_data();
+        std::vector<std::map<IndexType, double>> contribution(mSlaveInactiveOperator.size());
+        IndexPartition<std::size_t>(contribution.size()).for_each([&](std::size_t i) {
+            for (const auto& [slave_active_row, operator_value] : mSlaveInactiveOperator[i]) {
+                const std::size_t row = mSlaveActiveIndices[slave_active_row];
+                for (std::size_t j = r_index1[row]; j < static_cast<std::size_t>(r_index1[row + 1]); ++j) {
+                    IndexType column = mGlobalToLocalIndexing[r_index2[j]];
+                    switch (mWhichBlockType[r_index2[j]]) {
+                        case BlockType::OTHER: break;
+                        case BlockType::MASTER: column += master_initial_index; break;
+                        case BlockType::SLAVE_INACTIVE: column += slave_inactive_initial_index; break;
+                        case BlockType::SLAVE_ACTIVE: column += slave_active_initial_index; break;
+                        default: continue; // The LM
+                    }
+                    contribution[i][column] += operator_value * r_values[j];
+                }
+            }
+        });
+
+        const std::size_t size = mKDispModified.size1();
+        std::vector<IndexType> ptr(size + 1, 0);
+        std::vector<IndexType> aux_index2;
+        std::vector<double> aux_val;
+        for (std::size_t i = 0; i < size; ++i) {
+            if (i >= slave_inactive_initial_index && i < slave_active_initial_index) {
+                for (const auto& [column, value] : contribution[i - slave_inactive_initial_index]) {
+                    aux_index2.push_back(column);
+                    aux_val.push_back(value);
+                }
+            }
+            ptr[i + 1] = aux_index2.size();
+        }
+        SparseMatrixType contribution_matrix(size, size);
+        SparseMatrixMultiplicationUtility::CreateSolutionMatrix(contribution_matrix, size, size, ptr.data(), aux_index2.data(), aux_val.data());
+        SparseMatrixMultiplicationUtility::MatrixAdd<SparseMatrixType, SparseMatrixType>(mKDispModified, contribution_matrix, - 1.0);
+    }
+
+    /**
+     * @brief This method inverts D when it couples different nodes, but without chains of couplings
+     * @details With the basis transformation of the quadratic dual LM the mid nodes are coupled with the corners, and the corners only
+     * with themselves. With D = Dd + N, where N contains the coefficients of different nodes, if N Dd^-1 N = 0 the inverse is
+     *      D^-1 = Dd^-1 - Dd^-1 N Dd^-1
+     * The distorted cuts, where the dual shape functions cannot be computed, couple the nodes in both directions, and are rejected.
+     * @param rA The matrix to be inverted
+     * @param rInverseA The inverse, which already contains the inverted diagonal computed by ComputeDiagonalByLumping
+     * @param rRowNodeIds The id of the node each row of rA belongs to
+     * @param rColNodeIds The id of the node each column of rA belongs to
+     * @return True if the inverse is exact. If not rInverseA is not modified
+     */
+    bool InvertNodesCoupledWithoutChains(
+        const SparseMatrixType& rA,
+        SparseMatrixType& rInverseA,
+        const IndexVectorType& rRowNodeIds,
+        const IndexVectorType& rColNodeIds
+        )
+    {
+        // Get access to A data
+        using MatrixIndexType = typename SparseMatrixType::index_array_type::value_type;
+        const std::size_t size_A = rA.size1();
+        const MatrixIndexType* index1 = rA.index1_data().begin();
+        const MatrixIndexType* index2 = rA.index2_data().begin();
+        const double* values = rA.value_data().begin();
+        const double* inverted_diagonal = rInverseA.value_data().begin();
+
+        // The scaled coefficients are Dd^-1 A, so the inverse is (I - Dd^-1 N) Dd^-1. Only the ones over the tolerance are considered
+        std::vector<std::vector<std::pair<IndexType, double>>> scaled_rows(size_A);
+        const bool is_nodal_block_diagonal = IndexPartition<std::size_t>(size_A).for_each<MinReduction<int>>([&](std::size_t i) {
+            for (std::size_t j = index1[i]; j < static_cast<std::size_t>(index1[i + 1]); ++j) {
+                const std::size_t column = index2[j];
+                const double scaled_value = inverted_diagonal[i] * values[j];
+                if (column != i && values[j] != 0.0) {
+                    if (rRowNodeIds[i] != rColNodeIds[column]) {
+                        scaled_rows[i].emplace_back(column, scaled_value);
+                    } else if (std::abs(scaled_value) > mDualLMOffNodeTolerance) {
+                        return 0; // The components of the node are coupled too
+                    }
+                }
+            }
+            return 1;
+        }) == 1;
+        if (!is_nodal_block_diagonal) return false;
+
+        // The square of Dd^-1 N must be zero
+        const double maximum_chain = IndexPartition<std::size_t>(size_A).for_each<MaxReduction<double>>([&](std::size_t i) {
+            double chain = 0.0;
+            for (const auto& [j, value_ij] : scaled_rows[i]) {
+                for (const auto& [k, value_jk] : scaled_rows[j]) {
+                    chain = std::max(chain, std::abs(value_ij * value_jk));
+                }
+            }
+            return chain;
+        });
+        if (maximum_chain > ChainTolerance) return false;
+
+        // Assemble the inverse
+        std::vector<IndexType> ptr(size_A + 1, 0);
+        std::vector<IndexType> aux_index2;
+        std::vector<double> aux_val;
+        for (std::size_t i = 0; i < size_A; ++i) {
+            scaled_rows[i].emplace_back(i, -1.0);
+            std::sort(scaled_rows[i].begin(), scaled_rows[i].end());
+            for (const auto& [column, value] : scaled_rows[i]) {
+                aux_index2.push_back(column);
+                aux_val.push_back(- value * inverted_diagonal[column]);
+            }
+            ptr[i + 1] = aux_index2.size();
+        }
+        SparseMatrixMultiplicationUtility::CreateSolutionMatrix(rInverseA, size_A, size_A, ptr.data(), aux_index2.data(), aux_val.data());
+
+        return true;
+    }
+
+    /**
      * @brief Checks if the degree of freedom belongs to a displacement DoF
      * @param rDoF The degree of freedom
      * @return True if the DoF corresponds with a displacement dof
      */
-    static inline bool IsDisplacementDof(const DofType& rDoF)
+    inline bool IsDisplacementDof(const DofType& rDoF) const
     {
         const auto& r_variable = rDoF.GetVariable();
+        if (mpTiedVariable != nullptr) { // Tying of a scalar or of a vector
+            return r_variable == *mpTiedVariable || (r_variable.IsComponent() && r_variable.GetSourceVariable() == *mpTiedVariable);
+        }
         if (r_variable == DISPLACEMENT_X ||
             r_variable == DISPLACEMENT_Y ||
             r_variable == DISPLACEMENT_Z) {
@@ -2312,9 +2597,12 @@ private:
      * @param rDoF The degree of freedom
      * @return True if the DoF corresponds with a LM dof
      */
-    static inline bool IsLMDof(const DofType& rDoF)
+    inline bool IsLMDof(const DofType& rDoF) const
     {
         const auto& r_variable = rDoF.GetVariable();
+        if (mMeshTying && r_variable == SCALAR_LAGRANGE_MULTIPLIER) {
+            return true;
+        }
         if (r_variable == VECTOR_LAGRANGE_MULTIPLIER_X ||
             r_variable == VECTOR_LAGRANGE_MULTIPLIER_Y ||
             r_variable == VECTOR_LAGRANGE_MULTIPLIER_Z) {
@@ -2339,6 +2627,8 @@ private:
             "check_dual_lm_condensation"     : true,
             "dual_lm_zero_row_tolerance"     : 1.0e-12,
             "dual_lm_off_node_tolerance" : 1.0e-6,
+            "allow_triangular_dual_lm"       : false,
+            "mesh_tying"                     : false,
             "echo_level"                     : 0
         }  )" );
 

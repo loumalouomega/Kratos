@@ -39,7 +39,7 @@ The Python layer of the application: the contact solvers (thin extensions of the
 | `auxiliary_methods_solvers.py` | functions | Shared implementation: default `contact_settings` (`AuxiliaryContactSettings`), variables and DoFs per `mortar_type` (`AuxiliaryAddVariables`, `AuxiliaryAddDofs`), strategy and linear-solver creation (`AuxiliaryNewton`, `AuxiliaryLineSearch`, `AuxiliaryCreateLinearSolver` with the `MixedULMLinearSolver` wrapping), buffer-size rule (frictional ⇒ ≥ 3). |
 | `contact_convergence_criteria_factory.py` | `ContactConvergenceCriteriaFactory` | Builds *user criterion* AND *mortar criterion* (`MortarAndConvergenceCriteria`) from `convergence_criterion` and `mortar_type`. |
 
-`mortar_type` values: `ALMContactFrictionless`, `ALMContactFrictionlessComponents`, `ALMContactFrictional` (+ `PureSlip`), `PenaltyContactFrictionless`, `PenaltyContactFrictional` (+ `PureSlip`), `ScalarMeshTying`, `ComponentsMeshTying`. They decide the nodal variables and DoFs, the active-set criterion and whether the `MixedULMLinearSolver` is inserted (vector multipliers only).
+`mortar_type` values: `ALMContactFrictionless`, `ALMContactFrictionlessComponents`, `ALMContactFrictional` (+ `PureSlip`), `PenaltyContactFrictionless`, `PenaltyContactFrictional` (+ `PureSlip`), `ScalarMeshTying`, `ComponentsMeshTying`. They decide the nodal variables and DoFs, the active-set criterion and whether the `MixedULMLinearSolver` is inserted (vector multipliers, and mesh tying with `condense_mesh_tying`).
 
 ## Processes
 

@@ -135,6 +135,69 @@ class TestQuadraticMeshTying(KratosUnittest.TestCase):
             if angle != 0.0:
                 self.assertLess(abs(moment[d]), 1.0e-10*reference)
 
+    def _condensation_test(self, slave_element, master_element, slave_divisions, master_divisions, variable_name = "DISPLACEMENT"):
+        """ The solution with the condensed LM must be the one of the saddle point system, for a non linear problem with a curved interface """
+        dimension = len(slave_divisions)
+        def mapping(xi, is_slave):
+            interface = 1.0 + 0.1*math.sin(2.5*xi[0]) + (0.05*math.cos(2.0*xi[1] + xi[0]) if dimension == 3 else 0.0)
+            x = xi[:]
+            x[-1] = interface + xi[-1]*(2.0 - interface) if is_slave else xi[-1]*interface
+            return x
+        def displacement(node):
+            x = [node.X0, node.Y0, node.Z0]
+            height = x[dimension - 1]/2.0
+            u = [0.03*height*(1.0 + x[0]), 0.02*height*x[0], 0.0]
+            u[dimension - 1] += 0.04*height*(1.0 - 0.5*x[0])
+            return u
+
+        lm_variable = KM.VECTOR_LAGRANGE_MULTIPLIER if variable_name == "DISPLACEMENT" else KM.SCALAR_LAGRANGE_MULTIPLIER
+        solutions = []
+        for condense in ("false", "true"):
+            solver_parameters = """{"contact_settings" : {"fallback_if_dual_lm_not_valid" : false, "condense_mesh_tying" : """ + condense + "}}"
+            analysis = self._create_analysis(dimension, False, variable_name, solver_parameters)
+            self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: mapping(xi, True), lambda xi: mapping(xi, False),
+                element_name = "TotalLagrangianElement", straight_sides = False)
+            self._impose_displacement(displacement)
+            if variable_name != "DISPLACEMENT": # The other components of the slave interface are not tied
+                for node in self.slave_interface:
+                    node.Fix(KM.DISPLACEMENT_X)
+            analysis.Run()
+            self.assertEqual("MixedULM" in str(analysis._GetSolver()._GetLinearSolver()) or "Mixed displacement" in str(analysis._GetSolver()._GetLinearSolver()), condense == "true")
+            u = [v for node in self.main_model_part.Nodes for v in node.GetSolutionStepValue(KM.DISPLACEMENT)]
+            lm = [node.GetSolutionStepValue(lm_variable) for node in self.slave_interface]
+            if variable_name == "DISPLACEMENT":
+                lm = [v for value in lm for v in value]
+            solutions.append((u, lm))
+
+        for values, reference in zip(solutions[1], solutions[0]):
+            norm = max(abs(v) for v in reference)
+            self.assertGreater(norm, 1.0e-4)
+            self.assertLess(max(abs(a - b) for a, b in zip(values, reference)), 1.0e-10*norm)
+
+    def test_condensation_line2(self):
+        self._condensation_test("2D4N", "2D4N", (5, 2), (4, 2))
+
+    def test_condensation_line3(self):
+        self._condensation_test("2D8N", "2D8N", (3, 1), (2, 1))
+
+    def test_condensation_line3_scalar(self):
+        self._condensation_test("2D8N", "2D8N", (3, 1), (2, 1), "DISPLACEMENT_Y")
+
+    def test_condensation_tri3(self):
+        self._condensation_test("3D4N", "3D4N", (3, 2, 1), (2, 3, 1))
+
+    def test_condensation_tri6(self):
+        self._condensation_test("3D10N", "3D10N", (3, 2, 1), (2, 3, 1))
+
+    def test_condensation_quad8(self):
+        self._condensation_test("3D20N", "3D20N", (3, 2, 1), (2, 3, 1))
+
+    def test_condensation_quad8_scalar(self):
+        self._condensation_test("3D20N", "3D20N", (3, 2, 1), (2, 3, 1), "DISPLACEMENT_Z")
+
+    def test_condensation_quad9(self):
+        self._condensation_test("3D27N", "3D27N", (3, 2, 1), (2, 3, 1))
+
     def test_translation_line3(self):
         self._rigid_motion_test("2D6N", "2D9N", (3, 1), (2, 1), 0.0)
 

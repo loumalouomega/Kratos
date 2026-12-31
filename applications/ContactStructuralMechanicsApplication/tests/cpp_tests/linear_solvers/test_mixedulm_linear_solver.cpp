@@ -1364,6 +1364,136 @@ KRATOS_TEST_CASE_IN_SUITE(MixedULMLinearSolverBrokenDualLMCheckDisabled, KratosC
 }
 
 /**
+* Checks that a triangular D is condensed exactly if it is allowed, and that a D with chains of couplings is always rejected
+*/
+KRATOS_TEST_CASE_IN_SUITE(MixedULMLinearSolverTriangularDualLM, KratosContactStructuralMechanicsFastSuite)
+{
+    Model this_model;
+    ModelPart& r_model_part = this_model.CreateModelPart("Main", 3);
+
+    Parameters parameters = Parameters(R"({"allow_triangular_dual_lm" : true})");
+    LinearSolverType::Pointer psolver = LinearSolverType::Pointer( new SkylineLUFactorizationSolverType() );
+    MixedULMLinearSolverType::Pointer pmixed_solver = Kratos::make_shared<MixedULMLinearSolverType>(psolver, parameters);
+
+    std::vector< Dof<double>::Pointer > DoF;
+    DofsArrayType Doftemp;
+    SetUpRealSystemModelPart(r_model_part, DoF, Doftemp);
+
+    const std::size_t system_size = 16;
+    CompressedMatrix A(system_size, system_size);
+    Vector ref_Dx = ZeroVector(system_size);
+    Vector Dx = ZeroVector(system_size);
+    Vector b = ZeroVector(system_size);
+
+    KRATOS_EXPECT_TRUE(ReadRealSystem(A, b));
+
+    // The coupling only in one direction
+    BreakDualLagrangeMultiplier(A);
+    psolver->Solve(A, ref_Dx, b);
+    pmixed_solver->ProvideAdditionalData(A, Dx, b, Doftemp, r_model_part);
+    KRATOS_EXPECT_TRUE(pmixed_solver->Solve(A, Dx, b));
+    KRATOS_EXPECT_TRUE(pmixed_solver->IsDualLMValid());
+    KRATOS_EXPECT_VECTOR_NEAR(Dx, ref_Dx, 1.0e-10 * norm_2(ref_Dx));
+
+    // The coupling in both directions
+    A(3, 9) = -5.0e10;
+    A(9, 3) = -5.0e10;
+    Dx.clear();
+    pmixed_solver->ProvideAdditionalData(A, Dx, b, Doftemp, r_model_part);
+    KRATOS_EXPECT_FALSE(pmixed_solver->Solve(A, Dx, b));
+    KRATOS_EXPECT_FALSE(pmixed_solver->IsDualLMValid());
+}
+
+/**
+* Checks the condensation with one corner node and two mid nodes in the slave side, where D has the structure of the quadratic dual LM
+*/
+KRATOS_TEST_CASE_IN_SUITE(MixedULMLinearSolverQuadraticDualLM, KratosContactStructuralMechanicsFastSuite)
+{
+    // The number of nodes: other, master, corner slave and mid slaves. The LM are the last DoFs of the slave nodes
+    constexpr std::size_t num_nodes = 5;
+    constexpr std::size_t system_size = 8;
+
+    // The mesh tying mode, with a scalar variable, does not use the flag ACTIVE of the nodes
+    for (const bool mesh_tying : {false, true}) {
+        const auto& r_variable = mesh_tying ? TEMPERATURE : DISPLACEMENT_X;
+        const auto& r_lm_variable = mesh_tying ? SCALAR_LAGRANGE_MULTIPLIER : VECTOR_LAGRANGE_MULTIPLIER_X;
+
+        for (const bool active_corner : {true, false}) {
+            Model this_model;
+            ModelPart& r_model_part = this_model.CreateModelPart("Main", 3);
+            r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+            r_model_part.AddNodalSolutionStepVariable(VECTOR_LAGRANGE_MULTIPLIER);
+            r_model_part.AddNodalSolutionStepVariable(TEMPERATURE);
+            r_model_part.AddNodalSolutionStepVariable(SCALAR_LAGRANGE_MULTIPLIER);
+            r_model_part.CreateNewProperties(1)->SetValue(TYING_VARIABLE, "TEMPERATURE");
+
+            DofsArrayType dofs;
+            std::vector<std::size_t> u_index(num_nodes), lm_index(num_nodes);
+            std::size_t counter = 0;
+            for (std::size_t i = 0; i < num_nodes; ++i) {
+                auto p_node = r_model_part.CreateNewNode(i + 1, 0.0, 0.0, 0.0);
+                p_node->Set(INTERFACE, i > 0);
+                p_node->Set(MASTER, i == 1);
+                p_node->Set(SLAVE, i > 1);
+                p_node->Set(ACTIVE, !mesh_tying && (i > 2 || (i == 2 && active_corner)));
+                p_node->AddDof(r_variable);
+                dofs.push_back(p_node->pGetDof(r_variable));
+                u_index[i] = counter++;
+                if (i > 1) {
+                    p_node->AddDof(r_lm_variable);
+                    dofs.push_back(p_node->pGetDof(r_lm_variable));
+                    lm_index[i] = counter++;
+                }
+            }
+            for (std::size_t i = 0; i < system_size; ++i) (dofs.begin() + i)->SetEquationId(i);
+
+            // A non-symmetric stiffness, and the blocks of D and M. The LM of the mid nodes are coupled with the corner
+            Matrix dense_A = ZeroMatrix(system_size, system_size);
+            for (std::size_t i = 0; i < num_nodes; ++i) {
+                for (std::size_t j = 0; j < num_nodes; ++j) {
+                    dense_A(u_index[i], u_index[j]) = i == j ? 10.0 + i : - 1.0/(1.0 + i + 2.0*j);
+                }
+            }
+            for (std::size_t i = 2; i < num_nodes; ++i) {
+                if (i == 2 && !active_corner) {
+                    dense_A(lm_index[i], lm_index[i]) = 1.0;
+                    continue;
+                }
+                std::vector<double> coefficients(num_nodes, 0.0);
+                coefficients[1] = -0.7 - 0.1*i;
+                coefficients[i] = 0.5 + 0.2*i;
+                if (i > 2) coefficients[2] = -0.3 + 0.02*i;
+                for (std::size_t j = 0; j < num_nodes; ++j) {
+                    dense_A(u_index[j], lm_index[i]) = coefficients[j];
+                    dense_A(lm_index[i], u_index[j]) = coefficients[j];
+                }
+            }
+            CompressedMatrix A(system_size, system_size);
+            Vector b(system_size);
+            for (std::size_t i = 0; i < system_size; ++i) {
+                b[i] = 1.0 + i;
+                for (std::size_t j = 0; j < system_size; ++j) {
+                    A.push_back(i, j, dense_A(i, j));
+                }
+            }
+
+            LinearSolverType::Pointer p_solver = LinearSolverType::Pointer( new SkylineLUFactorizationSolverType() );
+            Vector ref_Dx = ZeroVector(system_size);
+            p_solver->Solve(A, ref_Dx, b);
+
+            Parameters parameters = Parameters(R"({"allow_triangular_dual_lm" : true})");
+            parameters.AddEmptyValue("mesh_tying").SetBool(mesh_tying);
+            MixedULMLinearSolverType mixed_solver(p_solver, parameters);
+            Vector Dx = ZeroVector(system_size);
+            mixed_solver.ProvideAdditionalData(A, Dx, b, dofs, r_model_part);
+            KRATOS_EXPECT_EQ(mixed_solver.GetDisplacementDofs().size(), num_nodes);
+            KRATOS_EXPECT_TRUE(mixed_solver.Solve(A, Dx, b));
+            KRATOS_EXPECT_VECTOR_NEAR(Dx, ref_Dx, 1.0e-12);
+        }
+    }
+}
+
+/**
 * Checks that a FallbackLinearSolver recovers the right solution when the dual LM condensation is not valid
 */
 KRATOS_TEST_CASE_IN_SUITE(MixedULMLinearSolverFallback, KratosContactStructuralMechanicsFastSuite)

@@ -46,6 +46,7 @@ def  AuxiliaryContactSettings():
             "rescale_linear_solver"                                   : false,
             "use_mixed_ulm_solver"                                    : true,
             "fallback_if_dual_lm_not_valid"                           : true,
+            "condense_mesh_tying"                                     : false,
             "mixed_ulm_solver_parameters" :
             {
                 "solver_type"                    : "mixed_ulm_linear_solver",
@@ -54,7 +55,9 @@ def  AuxiliaryContactSettings():
                 "echo_level"                     : 0,
                 "check_dual_lm_condensation"     : true,
                 "dual_lm_zero_row_tolerance"     : 1.0e-12,
-                "dual_lm_off_node_tolerance" : 1.0e-6
+                "dual_lm_off_node_tolerance" : 1.0e-6,
+                "allow_triangular_dual_lm"       : false,
+                "mesh_tying"                     : false
             }
         }
     }
@@ -233,7 +236,8 @@ def  AuxiliaryCreateLinearSolver(main_model_part, settings, contact_settings, li
     if contact_settings["rescale_linear_solver"].GetBool():
         linear_solver = KM.ScalingSolver(linear_solver, False)
     mortar_type = contact_settings["mortar_type"].GetString()
-    if "ALMContactFrictional" in mortar_type or mortar_type == "ALMContactFrictionlessComponents":
+    condense_mesh_tying = "MeshTying" in mortar_type and contact_settings["condense_mesh_tying"].GetBool()
+    if "ALMContactFrictional" in mortar_type or mortar_type == "ALMContactFrictionlessComponents" or condense_mesh_tying:
         if contact_settings["use_mixed_ulm_solver"].GetBool():
             KM.Logger.PrintInfo("::[Contact Mechanical Solver]:: ", "Using MixedULMLinearSolver, definition of ALM parameters recommended")
             name_mixed_solver = contact_settings["mixed_ulm_solver_parameters"]["solver_type"].GetString()
@@ -267,6 +271,9 @@ def  AuxiliaryCreateLinearSolver(main_model_part, settings, contact_settings, li
                             amgcl_param["block_size"].SetInt(main_model_part.ProcessInfo[KM.DOMAIN_SIZE])
                             linear_solver_settings.RecursivelyValidateAndAssignDefaults(amgcl_param)
                             linear_solver = KM.AMGCLSolver(linear_solver_settings)
+                    if condense_mesh_tying:
+                        contact_settings["mixed_ulm_solver_parameters"]["mesh_tying"].SetBool(True)
+                        contact_settings["mixed_ulm_solver_parameters"]["allow_triangular_dual_lm"].SetBool(True)
                     mixed_ulm_solver = CSMA.MixedULMLinearSolver(linear_solver, contact_settings["mixed_ulm_solver_parameters"])
                     if not contact_settings["fallback_if_dual_lm_not_valid"].GetBool():
                         return mixed_ulm_solver
