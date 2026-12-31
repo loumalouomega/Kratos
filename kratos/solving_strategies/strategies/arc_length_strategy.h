@@ -16,11 +16,13 @@
 
 // System includes
 #include <iostream>
+#include <unordered_map>
 
 // External includes
 
 // Project includes
 #include "includes/define.h"
+#include "includes/key_hash.h"
 #include "solving_strategies/strategies/residualbased_newton_raphson_strategy.h"
 #include "solving_strategies/convergencecriterias/convergence_criteria.h"
 #include "utilities/builtin_timer.h"
@@ -239,6 +241,10 @@ class ArcLengthStrategy
         InitializeSystemVector(mpDxb);
         InitializeSystemVector(mpDxPred);
         SaveInitializeSystemVector(mpDxStep); // The previous step is needed in the prediction, zero in the first step
+        RestoreDofsHistory();
+
+        // The residual at the beginning of the step can be zero, so the reference of the criteria is the external force
+        this->mpConvergenceCriteria->InitializeSolutionStep(BaseType::GetModelPart(), this->mpBuilderAndSolver->GetDofSet(), *(this->mpA), *(this->mpDx), *mpf);
 
         KRATOS_CATCH("");
     }
@@ -261,6 +267,10 @@ class ArcLengthStrategy
             mRadius = mMaxRadiusFactor*mRadius_0;
         } else if (mRadius < mMinRadiusFactor*mRadius_0) {
             mRadius = mMinRadiusFactor*mRadius_0;
+        }
+
+        if (this->mReformDofSetAtEachStep) {
+            SaveDofsHistory(); // The base class clears the system vectors
         }
 
         BaseType::FinalizeSolutionStep();
@@ -500,6 +510,45 @@ class ArcLengthStrategy
             v.resize(this->mpBuilderAndSolver->GetEquationSystemSize(), true);
     }
 
+    /**
+     * @brief It saves the reference external forces and the increment of the step of each DoF
+     * @details The equation ids can change when the DoFs are reformed
+     */
+    void SaveDofsHistory()
+    {
+        const std::size_t system_size = this->mpBuilderAndSolver->GetEquationSystemSize();
+        mDofsHistory.clear();
+        for (const auto& r_dof : this->mpBuilderAndSolver->GetDofSet()) {
+            const std::size_t equation_id = r_dof.EquationId();
+            if (equation_id < system_size) {
+                mDofsHistory[{r_dof.Id(), r_dof.GetVariable().Key()}] = {TSparseSpace::GetValue(*mpf, equation_id), TSparseSpace::GetValue(*mpDxStep, equation_id)};
+            }
+        }
+    }
+
+    /**
+     * @brief It restores the values saved in SaveDofsHistory with the current equation ids. The new DoFs are zero
+     */
+    void RestoreDofsHistory()
+    {
+        if (mDofsHistory.empty()) {
+            return;
+        }
+
+        const std::size_t system_size = this->mpBuilderAndSolver->GetEquationSystemSize();
+        TSparseSpace::SetToZero(*mpf);
+        TSparseSpace::SetToZero(*mpDxStep);
+        for (const auto& r_dof : this->mpBuilderAndSolver->GetDofSet()) {
+            const std::size_t equation_id = r_dof.EquationId();
+            const auto it_history = mDofsHistory.find({r_dof.Id(), r_dof.GetVariable().Key()});
+            if (equation_id < system_size && it_history != mDofsHistory.end()) {
+                TSparseSpace::SetValue(*mpf, equation_id, it_history->second.first);
+                TSparseSpace::SetValue(*mpDxStep, equation_id, it_history->second.second);
+            }
+        }
+        mDofsHistory.clear();
+    }
+
     ///@}
     ///@name Operators
 
@@ -604,6 +653,9 @@ class ArcLengthStrategy
     std::vector<ModelPart*> mSubModelPartList; /// List of  SubModelParts associated to an external load
     std::vector<std::string> mVariableNames;   /// Name of the nodal variable associated to each SubModelPart
 
+    /// Values of mpf and mpDxStep for each DoF (node id and variable key), only used if the DoFs are reformed
+    using DofKeyType = std::pair<std::size_t, std::size_t>;
+    std::unordered_map<DofKeyType, std::pair<double, double>, PairHasher<std::size_t, std::size_t>> mDofsHistory;
 
     ///@}
     ///@name Private Operators

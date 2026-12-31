@@ -445,10 +445,7 @@ namespace Kratos
             }
         };
 
-        /**
-         * Checks that the arc-length strategy follows the path through the limit points
-         */
-        KRATOS_TEST_CASE_IN_SUITE(ArcLengthStrategyLimitPoints, KratosCoreFastSuite)
+        void TestArcLengthStrategyLimitPoints(ConvergenceCriteriaType::Pointer pCriteria, const bool ReformDofsAtEachStep)
         {
             Model current_model;
             ModelPart& r_model_part = current_model.CreateModelPart("Main", 2);
@@ -477,12 +474,13 @@ namespace Kratos
                 "loads_variable_list"      : ["PRESSURE"]
             })");
 
+            settings["reform_dofs_at_each_step"].SetBool(ReformDofsAtEachStep);
+
             auto p_solver = Kratos::make_shared<SkylineLUFactorizationSolverType>();
             auto p_scheme = Kratos::make_shared<ResidualBasedIncrementalUpdateStaticSchemeType>();
-            auto p_criteria = Kratos::make_shared<DisplacementCriteria<SparseSpaceType, LocalSpaceType>>(1.0e-10, 1.0e-10);
             auto p_builder_and_solver = Kratos::make_shared<ResidualBasedBlockBuilderAndSolverType>(p_solver);
-            ArcLengthStrategyType strategy(r_model_part, p_scheme, p_criteria, p_builder_and_solver, settings);
-            p_criteria->SetEchoLevel(0);
+            ArcLengthStrategyType strategy(r_model_part, p_scheme, pCriteria, p_builder_and_solver, settings);
+            pCriteria->SetEchoLevel(0);
             strategy.SetEchoLevel(0);
             strategy.Initialize();
 
@@ -498,6 +496,17 @@ namespace Kratos
                 const double expected_displacement = 0.06 * step;
                 KRATOS_EXPECT_NEAR(p_node->FastGetSolutionStepValue(DISPLACEMENT_X), expected_displacement, 1.0e-8);
                 KRATOS_EXPECT_NEAR(p_node->FastGetSolutionStepValue(PRESSURE), SnapThroughTestElement::InternalForce(expected_displacement), 1.0e-8);
+            }
+        }
+
+        /**
+         * Checks that the arc-length strategy follows the path through the limit points
+         */
+        KRATOS_TEST_CASE_IN_SUITE(ArcLengthStrategyLimitPoints, KratosCoreFastSuite)
+        {
+            for (const bool reform_dofs_at_each_step : {false, true}) {
+                TestArcLengthStrategyLimitPoints(Kratos::make_shared<DisplacementCriteria<SparseSpaceType, LocalSpaceType>>(1.0e-10, 1.0e-10), reform_dofs_at_each_step);
+                TestArcLengthStrategyLimitPoints(Kratos::make_shared<ResidualCriteriaType>(1.0e-10, 1.0e-10), reform_dofs_at_each_step);
             }
         }
 
