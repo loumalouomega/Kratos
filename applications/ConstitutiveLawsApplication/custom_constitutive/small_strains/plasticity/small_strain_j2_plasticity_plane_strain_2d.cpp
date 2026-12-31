@@ -262,7 +262,7 @@ Vector& SmallStrainJ2PlasticityPlaneStrain2D::CalculateValue(
     if (rThisVariable == STRAIN) {
         const Matrix& r_F = rParameterValues.GetDeformationGradientF();
         KRATOS_ERROR_IF(r_F.size1() != 2 || r_F.size2() != 2) << "SmallStrainJ2PlasticityPlaneStrain2DLaw needs a 2x2 deformation gradient, got "
-            << r_F.size1() << "x" << r_F.size2() << ". The Total and Updated Lagrangian elements consider any law with 4 strain components as axisymmetric, so they cannot be used with this law" << std::endl;
+            << r_F.size1() << "x" << r_F.size2() << ". It cannot be used with the axisymmetric Lagrangian elements" << std::endl;
 
         Vector in_plane_strain(3);
         ConstitutiveLawUtilities<3>::CalculateCauchyGreenStrain(rParameterValues, in_plane_strain);

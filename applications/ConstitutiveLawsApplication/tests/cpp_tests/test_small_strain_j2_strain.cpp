@@ -10,6 +10,7 @@
 #include "constitutive_laws_fast_suite.h"
 #include "constitutive_laws_application_variables.h"
 #include "geometries/tetrahedra_3d_4.h"
+#include "containers/model.h"
 #include "geometries/triangle_2d_3.h"
 #include "includes/kratos_components.h"
 #include "includes/mat_variables.h"
@@ -185,7 +186,7 @@ KRATOS_TEST_CASE_IN_SUITE(SmallStrainJ2PlasticityPlaneStrain2DStrainFromDeformat
 
 KRATOS_TEST_CASE_IN_SUITE(SmallStrainJ2PlasticityPlaneStrain2DRejectsAxisymmetricDeformationGradient, KratosConstitutiveLawsFastSuite)
 {
-    // The Lagrangian elements consider any law with 4 strain components as axisymmetric, and give a 3x3 F
+    // The axisymmetric Lagrangian elements give a 3x3 F
     auto p_law = KratosComponents<ConstitutiveLaw>::Get("SmallStrainJ2PlasticityPlaneStrain2DLaw").Clone();
     const Matrix F = IdentityMatrix(3);
     Vector strain = ZeroVector(4);
@@ -208,4 +209,52 @@ KRATOS_TEST_CASE_IN_SUITE(SmallStrainJ2PlasticityPlaneStrain2DInitialStrain, Kra
 {
     J2StrainTestUtilities::CheckInitialStrain("SmallStrainJ2PlasticityPlaneStrain2DLaw", 4);
 }
+
+// The Lagrangian elements must not consider a plane strain law with 4 strain components as axisymmetric
+KRATOS_TEST_CASE_IN_SUITE(SmallStrainJ2PlasticityPlaneStrain2DLagrangianElements, KratosConstitutiveLawsWithStructuralElementsSuite)
+{
+    for (const std::string element_name : {"TotalLagrangianElement2D4N", "UpdatedLagrangianElement2D4N", "TotalLagrangianQ1P0MixedElement2D4N"}) {
+        Model current_model;
+        auto& r_model_part = current_model.CreateModelPart("Main", 2);
+        r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+        r_model_part.AddNodalSolutionStepVariable(VOLUME_ACCELERATION);
+        r_model_part.CreateNewNode(1, 1.0, 0.0, 0.0);
+        r_model_part.CreateNewNode(2, 2.1, 0.1, 0.0);
+        r_model_part.CreateNewNode(3, 2.0, 1.0, 0.0);
+        r_model_part.CreateNewNode(4, 0.9, 1.2, 0.0);
+
+        std::vector<Element::Pointer> elements;
+        for (const std::string law_name : {"LinearElasticPlaneStrain2DLaw", "SmallStrainJ2PlasticityPlaneStrain2DLaw"}) {
+            const std::size_t id = elements.size() + 1;
+            auto p_properties = r_model_part.CreateNewProperties(id);
+            p_properties->SetValue(YOUNG_MODULUS, J2StrainTestUtilities::YoungModulus);
+            p_properties->SetValue(POISSON_RATIO, J2StrainTestUtilities::PoissonRatio);
+            p_properties->SetValue(YIELD_STRESS, 1.0e9); // Elastic
+            p_properties->SetValue(ISOTROPIC_HARDENING_MODULUS, 0.0);
+            p_properties->SetValue(EXPONENTIAL_SATURATION_YIELD_STRESS, 1.0e9);
+            p_properties->SetValue(HARDENING_EXPONENT, 1.0);
+            p_properties->SetValue(CONSTITUTIVE_LAW, KratosComponents<ConstitutiveLaw>::Get(law_name).Clone());
+            elements.push_back(r_model_part.CreateNewElement(element_name, id, {1, 2, 3, 4}, p_properties));
+            elements.back()->Initialize(r_model_part.GetProcessInfo());
+        }
+
+        const std::vector<std::pair<double, double>> displacements{{0.01, 0.02}, {-0.013, 0.017}, {0.021, -0.008}, {-0.004, 0.012}};
+        for (auto& r_node : r_model_part.Nodes()) {
+            auto& r_displacement = r_node.FastGetSolutionStepValue(DISPLACEMENT);
+            r_displacement[0] = displacements[r_node.Id() - 1].first;
+            r_displacement[1] = displacements[r_node.Id() - 1].second;
+            noalias(r_node.Coordinates()) = r_node.GetInitialPosition() + r_displacement;
+        }
+
+        std::vector<Matrix> lhs(2);
+        std::vector<Vector> rhs(2);
+        for (std::size_t i = 0; i < 2; ++i) {
+            elements[i]->CalculateLocalSystem(lhs[i], rhs[i], r_model_part.GetProcessInfo());
+        }
+        KRATOS_EXPECT_GT(norm_2(rhs[0]), 1.0);
+        KRATOS_EXPECT_VECTOR_RELATIVE_NEAR(rhs[1], rhs[0], 1.0e-8);
+        KRATOS_EXPECT_LT(norm_frobenius(lhs[1] - lhs[0]), 1.0e-8 * norm_frobenius(lhs[0]));
+    }
+}
+
 } // namespace Kratos::Testing
