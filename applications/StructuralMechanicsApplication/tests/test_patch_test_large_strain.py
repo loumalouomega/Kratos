@@ -944,7 +944,7 @@ class TestPatchTestLargeStrain(KratosUnittest.TestCase):
     def test_UL_2D_triangle_block(self):
         builder_type = "block_builder"
         linearize_on_old_iteration = False
-        self._UL_2D_triangle(builder_type, linearize_on_old_iteration,[5, 6] )
+        self._UL_2D_triangle(builder_type, linearize_on_old_iteration,[4, 4] )
 
     def test_UL_2D_triangle_linearized_on_old_iteration(self):
         builder_type = "block_builder"
@@ -954,7 +954,7 @@ class TestPatchTestLargeStrain(KratosUnittest.TestCase):
     def test_UL_2D_triangle_elimination(self):
         builder_type = "elimination_builder"
         linearize_on_old_iteration = False
-        self._UL_2D_triangle(builder_type, linearize_on_old_iteration,[5, 6] )
+        self._UL_2D_triangle(builder_type, linearize_on_old_iteration,[4, 4] )
 
     def _UL_2D_triangle_10N(self, builder_and_type, linearize_on_old_iteration,expected_iterations):
         dim = 2
@@ -1039,7 +1039,7 @@ class TestPatchTestLargeStrain(KratosUnittest.TestCase):
     def test_UL_2D_triangle_10N_block(self):
         builder_type = "block_builder"
         linearize_on_old_iteration = False
-        self._UL_2D_triangle_10N(builder_type, linearize_on_old_iteration,[6, 7] )
+        self._UL_2D_triangle_10N(builder_type, linearize_on_old_iteration,[5, 5] )
 
     def test_UL_2D_triangle_10N_linearized_on_old_iteration(self):
         builder_type = "block_builder"
@@ -1049,7 +1049,7 @@ class TestPatchTestLargeStrain(KratosUnittest.TestCase):
     def test_UL_2D_triangle_10N_elimination(self):
         builder_type = "elimination_builder"
         linearize_on_old_iteration = False
-        self._UL_2D_triangle_10N(builder_type, linearize_on_old_iteration,[6, 7] )
+        self._UL_2D_triangle_10N(builder_type, linearize_on_old_iteration,[5, 5] )
 
 
     def _UL_2D_triangle_15N(self, builder_and_type, linearize_on_old_iteration,expected_iterations):
@@ -1137,7 +1137,7 @@ class TestPatchTestLargeStrain(KratosUnittest.TestCase):
     def test_UL_2D_triangle_15N_block(self):
         builder_type = "block_builder"
         linearize_on_old_iteration = False
-        self._UL_2D_triangle_15N(builder_type, linearize_on_old_iteration,[6, 7] )
+        self._UL_2D_triangle_15N(builder_type, linearize_on_old_iteration,[5, 5] )
 
     def test_UL_2D_triangle_15N_linearized_on_old_iteration(self):
         builder_type = "block_builder"
@@ -1147,7 +1147,7 @@ class TestPatchTestLargeStrain(KratosUnittest.TestCase):
     def test_UL_2D_triangle_15N_elimination(self):
         builder_type = "elimination_builder"
         linearize_on_old_iteration = False
-        self._UL_2D_triangle_15N(builder_type, linearize_on_old_iteration,[6, 7] )
+        self._UL_2D_triangle_15N(builder_type, linearize_on_old_iteration,[5, 5] )
 
 
     def _UL_2D_quadrilateral(self, builder_and_type, linearize_on_old_iteration,expected_iterations):
@@ -1197,7 +1197,7 @@ class TestPatchTestLargeStrain(KratosUnittest.TestCase):
     def test_UL_2D_quadrilateral_block(self):
         builder_type = "block_builder"
         linearize_on_old_iteration = False
-        self._UL_2D_quadrilateral(builder_type, linearize_on_old_iteration, 11 )
+        self._UL_2D_quadrilateral(builder_type, linearize_on_old_iteration, 6 )
 
     def test_UL_2D_quadrilateral_linearized_on_old_iteration(self):
         builder_type = "block_builder"
@@ -1207,7 +1207,7 @@ class TestPatchTestLargeStrain(KratosUnittest.TestCase):
     def test_UL_2D_quadrilateral_elimination(self):
         builder_type = "elimination_builder"
         linearize_on_old_iteration = False
-        self._UL_2D_quadrilateral(builder_type, linearize_on_old_iteration,11 )
+        self._UL_2D_quadrilateral(builder_type, linearize_on_old_iteration,6 )
 
     def _UL_3D_hexa(self, builder_and_type, linearize_on_old_iteration, expected_iterations):
         dim = 3
@@ -1268,7 +1268,7 @@ class TestPatchTestLargeStrain(KratosUnittest.TestCase):
     def test_UL_3D_hexa_block(self):
         builder_type = "block_builder"
         linearize_on_old_iteration = False
-        self._UL_3D_hexa(builder_type, linearize_on_old_iteration,11 )
+        self._UL_3D_hexa(builder_type, linearize_on_old_iteration,6 )
 
     def test_UL_3D_hexa_linearized_on_old_iteration(self):
         builder_type = "block_builder"
@@ -1278,7 +1278,7 @@ class TestPatchTestLargeStrain(KratosUnittest.TestCase):
     def test_UL_3D_hexa_elimination(self):
         builder_type = "elimination_builder"
         linearize_on_old_iteration = False
-        self._UL_3D_hexa(builder_type, linearize_on_old_iteration,11 )
+        self._UL_3D_hexa(builder_type, linearize_on_old_iteration,6 )
 
     def __post_process(self, main_model_part):
         from gid_output_process import GiDOutputProcess

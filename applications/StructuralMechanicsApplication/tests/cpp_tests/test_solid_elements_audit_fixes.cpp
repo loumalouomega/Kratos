@@ -289,9 +289,7 @@ KRATOS_TEST_CASE_IN_SUITE(TotalLagrangianQ1P0MixedStiffnessMatrix, KratosStructu
 // The stiffness matrix must be the derivative of the internal forces
 KRATOS_TEST_CASE_IN_SUITE(AxisymLagrangianElementsStiffnessMatrix, KratosStructuralMechanicsFastSuite)
 {
-    // The linear elastic law does not give the exact tangent of the Cauchy stress used by the Updated Lagrangian element
-    const std::vector<std::pair<std::string, double>> elements_and_tolerances{{"AxisymTotalLagrangianElement2D4N", 1.0e-6}, {"AxisymUpdatedLagrangianElement2D4N", 0.05}};
-    for (const auto& [element_name, tolerance] : elements_and_tolerances) {
+    for (const std::string element_name : {"AxisymTotalLagrangianElement2D4N", "AxisymUpdatedLagrangianElement2D4N"}) {
         Model current_model;
         auto& r_model_part = current_model.CreateModelPart("ModelPart", 2);
         r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
@@ -343,7 +341,77 @@ KRATOS_TEST_CASE_IN_SUITE(AxisymLagrangianElementsStiffnessMatrix, KratosStructu
             noalias(column(numerical_lhs, j)) = (rhs_minus - rhs_plus) / (2.0 * perturbation);
         }
 
-        KRATOS_EXPECT_LT(norm_frobenius(lhs - numerical_lhs), tolerance * norm_frobenius(numerical_lhs));
+        KRATOS_EXPECT_LT(norm_frobenius(lhs - numerical_lhs), 1.0e-6 * norm_frobenius(numerical_lhs));
+    }
+}
+
+// Both formulations are equivalent, so they must give the same forces and stiffness matrix, also with large rotations
+KRATOS_TEST_CASE_IN_SUITE(UpdatedLagrangianElementsEquivalentToTotalLagrangian, KratosStructuralMechanicsFastSuite)
+{
+    struct TestCase {
+        std::string Prefix;
+        std::string Suffix;
+        std::string LawName;
+        bool Rotate;
+    };
+    const std::vector<TestCase> test_cases{
+        {"", "Element3D8N", "LinearElastic3DLaw", true},
+        {"", "Element2D4N", "LinearElasticPlaneStrain2DLaw", true},
+        {"", "Element2D4N", "LinearElasticPlaneStress2DLaw", true},
+        {"Axisym", "Element2D4N", "LinearElasticAxisym2DLaw", false}};
+
+    const std::vector<std::vector<double>> positions{
+        {1.0, 0.0, 0.0}, {2.1, 0.1, 0.0}, {2.0, 1.0, 0.1}, {0.9, 1.2, 0.0},
+        {1.1, 0.0, 1.0}, {2.0, 0.0, 1.1}, {2.0, 1.1, 1.0}, {1.0, 1.0, 0.9}};
+
+    for (const auto& r_case : test_cases) {
+        Model current_model;
+        auto& r_model_part = current_model.CreateModelPart("ModelPart", 2);
+        r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+        r_model_part.AddNodalSolutionStepVariable(VOLUME_ACCELERATION);
+
+        auto p_prop = r_model_part.CreateNewProperties(0);
+        p_prop->SetValue(YOUNG_MODULUS, 1.0e6);
+        p_prop->SetValue(POISSON_RATIO, 0.3);
+        p_prop->SetValue(THICKNESS, 0.5);
+        p_prop->SetValue(CONSTITUTIVE_LAW, KratosComponents<ConstitutiveLaw>::Get(r_case.LawName).Clone());
+
+        const std::size_t dimension = r_case.Suffix == "Element3D8N" ? 3 : 2;
+        std::vector<ModelPart::IndexType> ids;
+        for (std::size_t i = 0; i < (dimension == 3 ? 8 : 4); ++i) {
+            ids.push_back(i + 1);
+            r_model_part.CreateNewNode(i + 1, positions[i][0], positions[i][1], dimension == 3 ? positions[i][2] : 0.0);
+        }
+
+        const auto& r_pi = r_model_part.GetProcessInfo();
+        auto p_total = r_model_part.CreateNewElement(r_case.Prefix + "TotalLagrangian" + r_case.Suffix, 1, ids, p_prop);
+        auto p_updated = r_model_part.CreateNewElement(r_case.Prefix + "UpdatedLagrangian" + r_case.Suffix, 2, ids, p_prop);
+        p_total->Initialize(r_pi);
+        p_updated->Initialize(r_pi);
+
+        for (const bool rotate : {false, true}) {
+            if (rotate && !r_case.Rotate) continue;
+
+            for (auto& r_node : r_model_part.Nodes()) {
+                array_1d<double, 3> position = r_node.GetInitialPosition();
+                for (std::size_t d = 0; d < dimension; ++d) {
+                    position[d] += 0.03 * std::sin(1.0 + 2.3 * (dimension * r_node.Id() + d));
+                }
+                if (rotate) { // 90 degrees
+                    position = array_1d<double, 3>{-position[1], position[0], position[2]};
+                }
+                noalias(r_node.Coordinates()) = position;
+                noalias(r_node.FastGetSolutionStepValue(DISPLACEMENT)) = position - r_node.GetInitialPosition();
+            }
+
+            Matrix total_lhs, updated_lhs;
+            Vector total_rhs, updated_rhs;
+            p_total->CalculateLocalSystem(total_lhs, total_rhs, r_pi);
+            p_updated->CalculateLocalSystem(updated_lhs, updated_rhs, r_pi);
+            KRATOS_EXPECT_GT(norm_2(total_rhs), 1.0);
+            KRATOS_EXPECT_LT(norm_2(updated_rhs - total_rhs), 1.0e-9 * norm_2(total_rhs));
+            KRATOS_EXPECT_LT(norm_frobenius(updated_lhs - total_lhs), 1.0e-9 * norm_frobenius(total_lhs));
+        }
     }
 }
 

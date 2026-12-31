@@ -340,6 +340,28 @@ protected:
         ) override;
 
     /**
+     * @brief This functions updates the constitutive variables
+     * @details The small strain laws give the same stress for all the stress measures. It is the PK2 stress, as the strain is
+     * the Green-Lagrange one, so here it is converted to the Cauchy stress
+     * @param rThisKinematicVariables The kinematic variables to be calculated
+     * @param rThisConstitutiveVariables The constitutive variables
+     * @param rValues The CL parameters
+     * @param PointNumber The integration point considered
+     * @param IntegrationPoints The list of integration points
+     * @param ThisStressMeasure The stress measure considered
+     * @param IsElementRotated Whether the element has local axes
+     */
+    void CalculateConstitutiveVariables(
+        KinematicVariables& rThisKinematicVariables,
+        ConstitutiveVariables& rThisConstitutiveVariables,
+        ConstitutiveLaw::Parameters& rValues,
+        const IndexType PointNumber,
+        const GeometryType::IntegrationPointsArrayType& IntegrationPoints,
+        const ConstitutiveLaw::StressMeasure ThisStressMeasure,
+        const bool IsElementRotated
+        ) override;
+
+    /**
      * @brief This functions calculate the derivatives in the reference frame
      * @param J0 The jacobian in the reference configuration
      * @param InvJ0 The inverse of the jacobian in the reference configuration

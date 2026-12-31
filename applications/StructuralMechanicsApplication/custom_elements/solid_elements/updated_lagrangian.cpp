@@ -21,6 +21,40 @@
 
 namespace Kratos
 {
+namespace
+{
+/**
+ * @brief Matrix T that gives the Kirchhoff stress from the PK2 one in Voigt notation, F * S * F^T = T * S
+ * @param rF The deformation gradient. If it is 2x2 the out of plane component is 1
+ * @param StrainSize The size of the Voigt notation, 3 (xx, yy, xy), 4 (xx, yy, zz, xy) or 6 (xx, yy, zz, xy, yz, xz)
+ */
+Matrix CalculatePushForwardMatrix(
+    const Matrix& rF,
+    const std::size_t StrainSize
+    )
+{
+    BoundedMatrix<double, 3, 3> F = IdentityMatrix(3);
+    for (std::size_t i = 0; i < rF.size1(); ++i) {
+        for (std::size_t j = 0; j < rF.size2(); ++j) {
+            F(i, j) = rF(i, j);
+        }
+    }
+
+    constexpr std::size_t indices[6][2] = {{0, 0}, {1, 1}, {2, 2}, {0, 1}, {1, 2}, {0, 2}};
+    constexpr std::size_t indices_2d[3][2] = {{0, 0}, {1, 1}, {0, 1}};
+    const auto* p_indices = StrainSize == 3 ? indices_2d : indices;
+
+    Matrix push_forward(StrainSize, StrainSize);
+    for (std::size_t a = 0; a < StrainSize; ++a) {
+        const std::size_t i = p_indices[a][0], j = p_indices[a][1];
+        for (std::size_t b = 0; b < StrainSize; ++b) {
+            const std::size_t k = p_indices[b][0], l = p_indices[b][1];
+            push_forward(a, b) = F(i, k) * F(j, l) + (k != l ? F(i, l) * F(j, k) : 0.0);
+        }
+    }
+    return push_forward;
+}
+} // namespace
 
 //******************************CONSTRUCTOR*******************************************
 /***********************************************************************************/
@@ -345,6 +379,46 @@ void UpdatedLagrangian::CalculateKinematicVariables(
 
     // Calculating operator B
     this->CalculateB( rThisKinematicVariables.B, rThisKinematicVariables.DN_DX, strain_size, PointNumber );
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void UpdatedLagrangian::CalculateConstitutiveVariables(
+    KinematicVariables& rThisKinematicVariables,
+    ConstitutiveVariables& rThisConstitutiveVariables,
+    ConstitutiveLaw::Parameters& rValues,
+    const IndexType PointNumber,
+    const GeometryType::IntegrationPointsArrayType& IntegrationPoints,
+    const ConstitutiveLaw::StressMeasure ThisStressMeasure,
+    const bool IsElementRotated
+    )
+{
+    bool is_small_strain_law = false;
+    if (ThisStressMeasure == ConstitutiveLaw::StressMeasure_Cauchy) {
+        ConstitutiveLaw::Features law_features;
+        mConstitutiveLawVector[PointNumber]->GetLawFeatures(law_features);
+        is_small_strain_law = law_features.mOptions.Is(ConstitutiveLaw::INFINITESIMAL_STRAINS);
+    }
+
+    if (!is_small_strain_law) {
+        BaseType::CalculateConstitutiveVariables(rThisKinematicVariables, rThisConstitutiveVariables, rValues, PointNumber, IntegrationPoints, ThisStressMeasure, IsElementRotated);
+        return;
+    }
+
+    BaseType::CalculateConstitutiveVariables(rThisKinematicVariables, rThisConstitutiveVariables, rValues, PointNumber, IntegrationPoints, ConstitutiveLaw::StressMeasure_PK2, IsElementRotated);
+
+    // Matrix of the push-forward in Voigt notation. Faster than ConstitutiveLaw::PushForwardConstitutiveMatrix
+    const Matrix push_forward = CalculatePushForwardMatrix(rThisKinematicVariables.F, rThisConstitutiveVariables.StressVector.size());
+    const auto& r_options = rValues.GetOptions();
+    if (r_options.Is(ConstitutiveLaw::COMPUTE_STRESS)) {
+        const Vector pk2_stress = rThisConstitutiveVariables.StressVector;
+        noalias(rThisConstitutiveVariables.StressVector) = prod(push_forward, pk2_stress) / rThisKinematicVariables.detF;
+    }
+    if (r_options.Is(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR)) {
+        const Matrix aux = prod(push_forward, rThisConstitutiveVariables.D);
+        noalias(rThisConstitutiveVariables.D) = prod(aux, trans(push_forward)) / rThisKinematicVariables.detF;
+    }
 }
 
 /***********************************************************************************/
