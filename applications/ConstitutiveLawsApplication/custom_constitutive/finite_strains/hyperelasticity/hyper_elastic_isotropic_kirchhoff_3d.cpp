@@ -235,23 +235,11 @@ double& HyperElasticIsotropicKirchhoff3D::CalculateValue(
     const double young_modulus = material_properties[YOUNG_MODULUS];
     const double poisson_coefficient = material_properties[POISSON_RATIO];
 
-    // The LAME parameters
-    const double lame_lambda = (young_modulus * poisson_coefficient)/((1.0 + poisson_coefficient)*(1.0 - 2.0 * poisson_coefficient));
-    const double lame_mu = young_modulus/(2.0 * (1.0 + poisson_coefficient));
-
-    // We compute the right Cauchy-Green tensor (C):
     if (rThisVariable == STRAIN_ENERGY) {
-        CalculateGreenLagrangianStrain(rParameterValues,strain_vector);
-        const Matrix E_tensor=MathUtils<double>::StrainVectorToTensor(strain_vector);
-        const Matrix E_tensor_sq=prod(E_tensor,E_tensor);
-        double E_trace = 0.0;
-        double E_trace_sq = 0.0;
-        for (IndexType i = 0; i < E_tensor.size1();i++) {
-            E_trace     += E_tensor (i,i);
-            E_trace_sq  += E_tensor_sq(i,i);
-        }
-
-        rValue = 0.5 * lame_lambda * E_trace * E_trace  + 0.5 *lame_mu *E_trace_sq ;
+        this->CalculateGreenLagrangianStrain(rParameterValues, strain_vector);
+        Vector stress_vector(strain_vector.size());
+        this->CalculatePK2Stress(strain_vector, stress_vector, young_modulus, poisson_coefficient);
+        rValue = 0.5 * inner_prod(strain_vector, stress_vector); // Strain energy = 0.5*E:C:E
     }
 
     return( rValue );

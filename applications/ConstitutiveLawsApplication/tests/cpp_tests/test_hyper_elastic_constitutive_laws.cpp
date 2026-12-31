@@ -23,6 +23,9 @@
 
 // Application includes
 #include "constitutive_laws_application_variables.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_isotropic_kirchhoff_3d.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_isotropic_kirchhoff_plane_strain_2d.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_isotropic_kirchhoff_plane_stress_2d.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_isotropic_neo_hookean_3d.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_simo_taylor_neo_hookean_3d.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_isotropic_neo_hookean_plane_strain_2d.h"
@@ -273,6 +276,61 @@ KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawHyperElasticSimoTaylorNeoHookean3DAlman
     def_grad(1,0) = 1.0;
     def_grad(2,0) = 1.0;
     CheckAlmansiStrain(def_grad, Kratos::make_shared<HyperElasticSimoTaylorNeoHookean3D>());
+}
+
+/**
+ * The PK2 stress of the Saint Venant-Kirchhoff laws must be the derivative of the strain energy: F * S = dW/dF
+ */
+KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawHyperElasticIsotropicKirchhoffStrainEnergy, KratosConstitutiveLawsFastSuite)
+{
+    const std::vector<ConstitutiveLaw::Pointer> laws = {
+        Kratos::make_shared<HyperElasticIsotropicKirchhoff3D>(),
+        Kratos::make_shared<HyperElasticIsotropicKirchhoffPlaneStrain2D>(),
+        Kratos::make_shared<HyperElasticIsotropicKirchhoffPlaneStress2D>()
+    };
+    Properties material_properties;
+    material_properties.SetValue(YOUNG_MODULUS, 250.0);
+    material_properties.SetValue(POISSON_RATIO, 0.25);
+
+    for (const auto& p_law : laws) {
+        const std::size_t dimension = p_law->WorkingSpaceDimension();
+        const std::size_t strain_size = p_law->GetStrainSize();
+        const auto calculate_energy = [&](const Matrix& rF) {
+            Flags cl_options;
+            Vector strain = ZeroVector(strain_size);
+            ConstitutiveLaw::Parameters cl_parameters;
+            cl_parameters.SetOptions(cl_options);
+            cl_parameters.SetStrainVector(strain);
+            cl_parameters.SetDeterminantF(MathUtils<double>::Det(rF));
+            cl_parameters.SetDeformationGradientF(rF);
+            cl_parameters.SetMaterialProperties(material_properties);
+            double energy = 0.0;
+            p_law->CalculateValue(cl_parameters, STRAIN_ENERGY, energy);
+            return energy;
+        };
+
+        Matrix F(dimension, dimension);
+        for (std::size_t i = 0; i < dimension; ++i) {
+            for (std::size_t j = 0; j < dimension; ++j) {
+                F(i, j) = (i == j ? 1.0 : 0.0) + 0.05 * (i + 1) - 0.03 * j;
+            }
+        }
+        Vector stress = ZeroVector(strain_size);
+        Matrix constitutive_matrix = ZeroMatrix(strain_size, strain_size);
+        AuxiliaryHyperElasticConstitutiveLawTest(F, 250.0, 0.25, p_law, stress, constitutive_matrix);
+        const Matrix PK1 = prod(F, MathUtils<double>::StressVectorToTensor(stress));
+
+        const double delta = 1.0e-5;
+        for (std::size_t i = 0; i < dimension; ++i) {
+            for (std::size_t j = 0; j < dimension; ++j) {
+                Matrix F_plus = F, F_minus = F;
+                F_plus(i, j) += delta;
+                F_minus(i, j) -= delta;
+                KRATOS_EXPECT_NEAR(PK1(i, j), (calculate_energy(F_plus) - calculate_energy(F_minus)) / (2.0 * delta), 1.0e-6);
+            }
+        }
+        KRATOS_EXPECT_NEAR(calculate_energy(IdentityMatrix(dimension)), 0.0, 1.0e-12);
+    }
 }
 
 } // namespace Kratos::Testing
