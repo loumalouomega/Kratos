@@ -258,6 +258,51 @@ KRATOS_TEST_CASE_IN_SUITE(MortarSurfaceIntegrationPlanarOverlap, KratosCoreFastS
     });
 }
 
+/// The surfaces share an edge, except for the round-off errors. The derivatives must not amplify them
+KRATOS_TEST_CASE_IN_SUITE(MortarSurfaceIntegrationCoincidentEdges, KratosCoreFastSuite)
+{
+    using Utility = MortarSurfaceIntegrationUtility<9, 9>;
+    const Utility::Settings settings;
+    const std::array<Point2D, 4> corners = {{{0.0, 0.0}, {1.0, -0.1}, {1.3, 1.2}, {0.1, 0.8}}};
+    const auto slave = CreateSurface<9>(corners);
+    for (const double perturbation : {0.0, 1.0e-15, 1.0e-13, 3.0e-12, 1.0e-10}) {
+        // One of the edges of the master is rotated around its center
+        std::array<Point2D, 4> master_corners = {{{0.0, perturbation}, {1.0, -0.1 - perturbation}, {1.4, 1.3}, {0.05, 0.9}}};
+        const auto master = Transform(CreateSurface<9>(master_corners), [](double X, double Y, double) -> std::array<double, 3> { return {X, Y, 0.1}; });
+        Utility::DualData dual;
+        Utility::OperatorData operators;
+        KRATOS_EXPECT_TRUE(Utility::CalculatePairOperators(slave, master, settings, dual, operators));
+        KRATOS_EXPECT_NEAR(SumOfEntries(dual.De), PolygonArea({corners.begin(), corners.end()}), 1.0e-9);
+        for (IndexType i_dof = 0; i_dof < Utility::NumDofs; ++i_dof) {
+            KRATOS_EXPECT_LT(MaxSurfaceValue(operators.DeltaD[i_dof]), 10.0);
+            KRATOS_EXPECT_LT(MaxSurfaceValue(operators.DeltaM[i_dof]), 10.0);
+        }
+    }
+}
+
+/// Small surfaces far from the origin, where the round-off errors of the local coordinates are larger
+KRATOS_TEST_CASE_IN_SUITE(MortarSurfaceIntegrationFarFromOrigin, KratosCoreFastSuite)
+{
+    ForEachQuadraticPair([](auto Slave, auto Master) {
+        constexpr std::size_t num_nodes = decltype(Slave)::value, num_nodes_master = decltype(Master)::value;
+        using Utility = MortarSurfaceIntegrationUtility<num_nodes, num_nodes_master>;
+        const auto corners = CreatePairCorners<NumSurfaceCorners<num_nodes>>();
+        const auto calculate_area = [&](const double Size, const double Offset) {
+            const auto move = [&](double X, double Y, double Z) -> std::array<double, 3> { return {Size * X + Offset, Size * Y - Offset, Size * Z + Offset}; };
+            typename Utility::Settings settings;
+            settings.ComputeDerivatives = false;
+            std::vector<typename Utility::PointData> points;
+            KRATOS_EXPECT_TRUE(Utility::CalculateIntegrationPoints(Transform(CurveSurface(CreateSurface<num_nodes>(corners.first), 0.0, 1.0), move),
+                Transform(CurveSurface(CreateSurface<num_nodes_master>(corners.second), 0.05, 0.8), move), settings, points));
+            double area = 0.0;
+            for (const auto& r_point : points) area += r_point.Weight;
+            return area / (Size * Size);
+        };
+        const double reference = calculate_area(1.0, 0.0);
+        KRATOS_EXPECT_NEAR(calculate_area(1.0e-3, 100.0), reference, 1.0e-8 * reference);
+    });
+}
+
 /// Curved slave completely covered: the area converges with the order of the rule, and does not depend on the master
 KRATOS_TEST_CASE_IN_SUITE(MortarSurfaceIntegrationCurvedArea, KratosCoreFastSuite)
 {

@@ -347,6 +347,31 @@ KRATOS_TEST_CASE_IN_SUITE(MortarLineIntegrationOperatorProperties, KratosCoreFas
     }
 }
 
+/// Small lines far from the origin, where the round-off errors of the local coordinates are larger
+KRATOS_TEST_CASE_IN_SUITE(MortarLineIntegrationFarFromOrigin, KratosCoreFastSuite)
+{
+    const auto calculate_length = [](const double Size, const double Offset) {
+        auto slave = CreateLine<3>(0.0, 0.0, 2.0, 0.1, 0.06, 0.15);
+        auto master = CreateLine<3>(2.7, 0.3, 0.9, 0.2, 0.05, 0.05);
+        for (auto* p_line : {&slave, &master}) {
+            for (IndexType i = 0; i < 3; ++i) {
+                (*p_line)(i, 0) = Size * (*p_line)(i, 0) + Offset;
+                (*p_line)(i, 1) = Size * (*p_line)(i, 1) - Offset;
+            }
+        }
+        Utility33::DualData dual;
+        Utility33::OperatorData operators;
+        KRATOS_EXPECT_TRUE(ComputePair<Utility33>(slave, master, dual, operators));
+        double length = 0.0;
+        for (IndexType i = 0; i < 3; ++i) {
+            for (IndexType j = 0; j < 3; ++j) length += dual.De(i, j);
+        }
+        return length / Size;
+    };
+    const double reference = calculate_length(1.0, 0.0);
+    KRATOS_EXPECT_NEAR(calculate_length(1.0e-3, 100.0), reference, 1.0e-8 * reference);
+}
+
 /// A sliver is reported, instead of returning wrong dual shape functions
 KRATOS_TEST_CASE_IN_SUITE(MortarLineIntegrationSliver, KratosCoreFastSuite)
 {
@@ -354,7 +379,7 @@ KRATOS_TEST_CASE_IN_SUITE(MortarLineIntegrationSliver, KratosCoreFastSuite)
     Utility33::DualData dual;
     Utility33::OperatorData operators;
     KRATOS_EXPECT_TRUE(ComputePair<Utility33>(slave, CreateLine<3>(4.0, 0.0, 1.8, 0.0), dual, operators));
-    KRATOS_EXPECT_FALSE(ComputePair<Utility33>(slave, CreateLine<3>(4.0, 0.0, 1.998, 0.0), dual, operators));
+    KRATOS_EXPECT_FALSE(ComputePair<Utility33>(slave, CreateLine<3>(4.0, 0.0, 1.999995, 0.0), dual, operators));
     KRATOS_EXPECT_EQ(MaxValue(operators.D), 0.0);
     KRATOS_EXPECT_EQ(MaxValue(operators.M), 0.0);
 }

@@ -12,6 +12,7 @@
 
 // System includes
 #include <cmath>
+#include <limits>
 
 // External includes
 
@@ -84,6 +85,7 @@ bool SolveLocalCoordinate(TFunction&& rFunction, double& rXi)
     constexpr double divergence_limit = 10.0;
 
     rXi = 0.0;
+    double previous_increment = std::numeric_limits<double>::max();
     for (std::size_t i = 0; i < max_iterations; ++i) {
         const auto [f, df] = rFunction(rXi);
         const double increment = -f / df;
@@ -94,9 +96,11 @@ bool SolveLocalCoordinate(TFunction&& rFunction, double& rXi)
         if (std::abs(rXi) > divergence_limit) {
             return false;
         }
-        if (std::abs(increment) < 1.0e-13) {
+        // The round-off errors of the coordinates limit the accuracy on small lines far from the origin
+        if (std::abs(increment) < 1.0e-13 || (std::abs(increment) < 1.0e-8 && std::abs(increment) >= previous_increment)) {
             return true;
         }
+        previous_increment = std::abs(increment);
     }
     return false;
 }

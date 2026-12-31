@@ -13,6 +13,7 @@
 // System includes
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 // External includes
 
@@ -31,8 +32,10 @@ using Vector3 = array_1d<double, 3>;
 /// Smallest considered area of a cell, relative to the area of the slave subsegment
 constexpr double AreaTolerance = 1.0e-14;
 
-/// Tolerance for the vertices located on an edge, relative to the size of the edge
-constexpr double EdgeTolerance = 1.0e-12;
+/// Tolerance for the vertices located on an edge, relative to the size of the edge. Two edges that almost coincide are not
+/// intersected, because the derivatives of the intersection are proportional to the inverse of their distance. The part between
+/// them belongs to only one of the surfaces that share the edge, so nothing is lost or integrated twice
+constexpr double EdgeTolerance = 1.0e-6;
 
 /// Local coordinates of the nodes of the quad9, the first nodes are the ones of the quad4 and the quad8
 constexpr std::array<std::array<double, 2>, 9> QuadrilateralNodes = {{
@@ -358,12 +361,10 @@ void ClipPolygon(
         clipped.clear();
         for (std::size_t i = 0; i < rPolygon.size(); ++i) {
             const std::size_t j = (i + 1) % rPolygon.size();
-            const bool i_inside = distances[i] >= -tolerance;
-            const bool j_inside = distances[j] >= -tolerance;
-            if (i_inside) {
+            if (distances[i] >= -tolerance) { // Inside or on the edge
                 clipped.push_back(rPolygon[i]);
             }
-            if (i_inside != j_inside) {
+            if (std::min(distances[i], distances[j]) < -tolerance && std::max(distances[i], distances[j]) > tolerance) {
                 const double difference = distances[i] - distances[j];
                 const double factor = distances[i] / difference;
                 const Vector3 side = rPolygon[j].Value - rPolygon[i].Value;
@@ -412,6 +413,15 @@ inline bool InvertColumns(const Vector3& rA, const Vector3& rB, const Vector3& r
     return true;
 }
 
+/// Stopping criterion of the iterations. The round-off errors of the coordinates limit the accuracy on small surfaces far from the origin
+bool IsConverged(
+    const double Increment,
+    const double PreviousIncrement
+    )
+{
+    return Increment < 1.0e-13 || (Increment < 1.0e-8 && Increment >= PreviousIncrement);
+}
+
 /// Newton-Raphson to project a point to a surface along a direction, (A.26). The inverse of the matrix (A.28) is also given
 template<std::size_t TSize>
 bool ProjectToSurface(
@@ -427,6 +437,7 @@ bool ProjectToSurface(
     constexpr double divergence_limit = 10.0;
 
     rDistance = 0.0;
+    double previous_increment = std::numeric_limits<double>::max();
     for (std::size_t i = 0; i < max_iterations; ++i) {
         const SurfaceShapeFunctions<TSize> shape(rXi);
         const SurfaceTangents<TSize> surface(shape, rSurface);
@@ -442,9 +453,11 @@ bool ProjectToSurface(
         if (!(std::abs(rXi[0]) < divergence_limit && std::abs(rXi[1]) < divergence_limit)) {
             return false;
         }
-        if (std::abs(increment_xi) < 1.0e-13 && std::abs(increment_eta) < 1.0e-13) {
+        const double increment = std::max(std::abs(increment_xi), std::abs(increment_eta));
+        if (IsConverged(increment, previous_increment)) {
             return true;
         }
+        previous_increment = increment;
     }
     return false;
 }
@@ -580,6 +593,7 @@ bool MortarSurfaceIntegrationUtility<TNumNodes, TNumNodesMaster>::CalculateInteg
                     std::array<Vector3, 2> tangents;
                     std::array<Vector3, 3> inverse;
                     bool converged = false;
+                    double previous_increment = std::numeric_limits<double>::max();
                     for (IndexType iteration = 0; iteration < 30 && !converged; ++iteration) {
                         const SurfaceShapeFunctions<num_slave_vertices> shape(local);
                         Vector3 residual = plane_point;
@@ -596,7 +610,9 @@ bool MortarSurfaceIntegrationUtility<TNumNodes, TNumNodesMaster>::CalculateInteg
                         const double increment_2 = inner_prod(inverse[1], residual);
                         local[0] += increment_1;
                         local[1] += increment_2;
-                        converged = std::abs(increment_1) < 1.0e-13 && std::abs(increment_2) < 1.0e-13;
+                        const double increment = std::max(std::abs(increment_1), std::abs(increment_2));
+                        converged = IsConverged(increment, previous_increment);
+                        previous_increment = increment;
                     }
                     if (!converged) {
                         return false;
