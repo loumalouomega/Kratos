@@ -6,6 +6,7 @@ import KratosMultiphysics.KratosUnittest as KratosUnittest
 
 from test_perfect_plasticity_implementation_verification import TestPerfectPlasticityImplementationVerification
 from test_hyperelastic_potentials_generator import TestHyperelasticPotentialsGenerator
+from test_generic_hyperelastic_elements import TestGenericHyperelasticElements
 
 from test_factory import SimpleSmallDeformationPlasticityMCTest
 from test_factory import SimpleSmallDeformationPlasticityVMTest
@@ -80,6 +81,7 @@ def AssembleTestSuites():
     nightSuite.addTests(smallSuite)
 
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestPerfectPlasticityImplementationVerification]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestGenericHyperelasticElements]))
     nightSuite.addTest(SmallDeformationPlasticityTest('test_execution'))
     nightSuite.addTest(SimpleSmallDeformationPlasticityMCTest('test_execution'))
     nightSuite.addTest(SerialParallelRuleOfMixturesCubeDamageTest('test_execution'))

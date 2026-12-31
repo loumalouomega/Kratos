@@ -1,0 +1,187 @@
+import math
+
+import KratosMultiphysics
+import KratosMultiphysics.ConstitutiveLawsApplication
+import KratosMultiphysics.StructuralMechanicsApplication as StructuralMechanicsApplication
+import KratosMultiphysics.KratosUnittest as KratosUnittest
+
+# Two divisions of the unit cube (or square) in each direction
+DIVISIONS = 2
+
+# Division of an hexahedron in tetrahedra
+TETRAHEDRA = [(0, 1, 2, 6), (0, 2, 3, 6), (0, 3, 7, 6), (0, 7, 4, 6), (0, 4, 5, 6), (0, 5, 1, 6)]
+
+
+class TestGenericHyperelasticElements(KratosUnittest.TestCase):
+    """Large strain problems with the generic hyperelastic laws. The convergence of Newton-Raphson must be quadratic"""
+
+    PARAMETERS = {
+        "NeoHookeanDecoupled": '{"C10": 30.0, "BULK_MODULUS": 400.0}',
+        "MooneyRivlin": '{"C10": 30.0, "C01": 8.0, "BULK_MODULUS": 400.0}',
+        "Yeoh": '{"C10": 30.0, "C20": 4.0, "C30": 1.5, "BULK_MODULUS": 400.0}',
+        "HGO": '''{"C10": 30.0, "HGO_K1": 25.0, "HGO_K2": 0.6, "BULK_MODULUS": 400.0,
+                   "FIBER_DIRECTION_1": [0.8, 0.6, 0.0], "FIBER_DIRECTION_2": [0.8, -0.6, 0.0]}''',
+        "Ogden": '{"OGDEN_MU": [50.0, 8.0, 12.0], "OGDEN_ALPHA": [1.3, 5.0, -2.0], "BULK_MODULUS": 400.0}',
+    }
+
+    def _create_model_part(self, element_name, dimension, law_parameters, material_variables):
+        self.model = KratosMultiphysics.Model()
+        model_part = self.model.CreateModelPart("Main", 2)
+        model_part.ProcessInfo[KratosMultiphysics.DOMAIN_SIZE] = dimension
+        for variable in (KratosMultiphysics.DISPLACEMENT, KratosMultiphysics.REACTION, KratosMultiphysics.VOLUME_ACCELERATION):
+            model_part.AddNodalSolutionStepVariable(variable)
+        is_mixed = "Mixed" in element_name
+        if is_mixed:
+            model_part.AddNodalSolutionStepVariable(KratosMultiphysics.VOLUMETRIC_STRAIN)
+            model_part.AddNodalSolutionStepVariable(StructuralMechanicsApplication.REACTION_STRAIN)
+
+        # The material is given as in the materials file of an analysis
+        KratosMultiphysics.ReadMaterialsUtility(self.model).ReadMaterials(KratosMultiphysics.Parameters('''{
+            "properties" : [{
+                "model_part_name" : "Main",
+                "properties_id"   : 1,
+                "Material"        : {
+                    "constitutive_law" : ''' + law_parameters + ''',
+                    "Variables"        : ''' + material_variables + ''',
+                    "Tables"           : {}
+                }
+            }]
+        }'''))
+        properties = model_part.GetProperties(1)
+        if dimension == 2:
+            properties.SetValue(KratosMultiphysics.THICKNESS, 1.0)
+
+        # Structured mesh
+        n = DIVISIONS + 1
+        layers = n if dimension == 3 else 1
+        def node_id(i, j, k):
+            return 1 + i + n * (j + n * k)
+        for k in range(layers):
+            for j in range(n):
+                for i in range(n):
+                    model_part.CreateNewNode(node_id(i, j, k), i / DIVISIONS, j / DIVISIONS, k / DIVISIONS)
+        for k in range(max(layers - 1, 1)):
+            for j in range(DIVISIONS):
+                for i in range(DIVISIONS):
+                    face = [node_id(i, j, k), node_id(i + 1, j, k), node_id(i + 1, j + 1, k), node_id(i, j + 1, k)]
+                    cell = face + [node + n * n for node in face] if dimension == 3 else face
+                    connectivities = [cell]
+                    if element_name.endswith("3D4N"):
+                        connectivities = [[cell[node] for node in tetrahedron] for tetrahedron in TETRAHEDRA]
+                    for nodes in connectivities:
+                        model_part.CreateNewElement(element_name, model_part.NumberOfElements() + 1, nodes, properties)
+
+        # One side is clamped, and the opposite one is displaced
+        utility = KratosMultiphysics.VariableUtils()
+        components = [KratosMultiphysics.DISPLACEMENT_X, KratosMultiphysics.DISPLACEMENT_Y, KratosMultiphysics.DISPLACEMENT_Z]
+        reactions = [KratosMultiphysics.REACTION_X, KratosMultiphysics.REACTION_Y, KratosMultiphysics.REACTION_Z]
+        for component, reaction in zip(components, reactions):
+            utility.AddDof(component, reaction, model_part)
+        if is_mixed:
+            utility.AddDof(KratosMultiphysics.VOLUMETRIC_STRAIN, StructuralMechanicsApplication.REACTION_STRAIN, model_part)
+        for node in model_part.Nodes:
+            if node.X0 == 0.0 or node.X0 == 1.0:
+                for component in components:
+                    node.Fix(component)
+            elif dimension == 2:
+                node.Fix(KratosMultiphysics.DISPLACEMENT_Z)
+        return model_part
+
+    def _solve(self, model_part, displacement):
+        """Solves one step and returns the norm of the residual in each iteration"""
+        linear_solver = KratosMultiphysics.SkylineLUFactorizationSolver()
+        strategy = KratosMultiphysics.ResidualBasedNewtonRaphsonStrategy(
+            model_part,
+            KratosMultiphysics.ResidualBasedIncrementalUpdateStaticScheme(),
+            KratosMultiphysics.ResidualCriteria(1.0e-30, 1.0e-30),
+            KratosMultiphysics.ResidualBasedBlockBuilderAndSolver(linear_solver),
+            1,      # One iteration in each call, to get the residuals
+            False,  # Compute reactions
+            True,   # Reform the DOFs in each step
+            True)   # Move the mesh
+        strategy.SetEchoLevel(0)
+        strategy.Check()
+        model_part.CloneTimeStep(1.0)
+        model_part.ProcessInfo[KratosMultiphysics.STEP] = 1
+        for node in model_part.Nodes:
+            if node.X0 == 1.0:
+                node.SetSolutionStepValue(KratosMultiphysics.DISPLACEMENT, displacement)
+        strategy.Initialize()
+        strategy.InitializeSolutionStep()
+        strategy.Predict()
+        norms = []
+        while len(norms) < 15 and (not norms or norms[-1] > 1.0e-11 * norms[0]):
+            strategy.SolveSolutionStep()
+            norms.append(KratosMultiphysics.UblasSparseSpace().TwoNorm(strategy.GetSystemVector()))
+        strategy.FinalizeSolutionStep()
+        self.assertLess(norms[-1], 1.0e-11 * norms[0], msg=f"No convergence: {norms}")
+        return norms
+
+    def _check_quadratic_convergence(self, norms):
+        """The slope of log(r_k+1 / r_k) with respect to log(r_k / r_k-1) must be 2 in the last iterations"""
+        self.assertGreaterEqual(len(norms), 4, msg=f"{norms}")
+        slopes = [math.log(norms[k + 1] / norms[k]) / math.log(norms[k] / norms[k - 1]) for k in (-3, -2)]
+        # The last residual may be affected by the round-off, which only reduces the slope
+        self.assertGreater(max(slopes), 1.7, msg=f"{norms}")
+
+    def _displacements(self, model_part):
+        return [value for node in model_part.Nodes for value in node.GetSolutionStepValue(KratosMultiphysics.DISPLACEMENT)]
+
+    def _check_lagrangian_elements(self, geometry, dimension, law_type, displacement):
+        for potential, material_variables in self.PARAMETERS.items():
+            solutions = []
+            for formulation in ("TotalLagrangian", "UpdatedLagrangian"):
+                with self.subTest(potential=potential, formulation=formulation):
+                    model_part = self._create_model_part(
+                        formulation + "Element" + geometry, dimension,
+                        f'{{"name" : "GenericHyperElastic{potential}{law_type}Law"}}', material_variables)
+                    self._check_quadratic_convergence(self._solve(model_part, displacement))
+                    solutions.append(self._displacements(model_part))
+            # Both formulations are equivalent
+            self.assertVectorAlmostEqual(solutions[0], solutions[1], 9)
+
+    def test_hexahedra(self):
+        self._check_lagrangian_elements("3D8N", 3, "3D", [0.3, 0.1, 0.05])
+
+    def test_plane_strain(self):
+        self._check_lagrangian_elements("2D4N", 2, "PlaneStrain2D", [0.3, 0.1, 0.0])
+
+    def test_plane_stress(self):
+        self._check_lagrangian_elements("2D4N", 2, "PlaneStress2D", [0.3, 0.1, 0.0])
+
+    def test_factory(self):
+        """The law can be also created with the factory"""
+        solutions = []
+        for law_parameters in ('{"name" : "GenericHyperElasticYeoh3DLaw"}', '{"name" : "HyperElasticFactory", "potential" : "Yeoh", "law_type" : "3D"}'):
+            model_part = self._create_model_part("TotalLagrangianElement3D8N", 3, law_parameters, self.PARAMETERS["Yeoh"])
+            self._solve(model_part, [0.3, 0.1, 0.05])
+            solutions.append(self._displacements(model_part))
+        self.assertVectorAlmostEqual(solutions[0], solutions[1], 12)
+
+    def test_mixed_volumetric_strain_tetrahedra(self):
+        """The stabilization of this element depends on the constitutive matrix, so the convergence is not strictly
+        quadratic. It is compared with the one of the existing law with the same strain energy"""
+        def solve(law_name, material_variables):
+            model_part = self._create_model_part(
+                "TotalLagrangianMixedVolumetricStrainElement3D4N", 3, f'{{"name" : "{law_name}"}}', material_variables)
+            norms = self._solve(model_part, [0.1, 0.03, 0.02])
+            return len(norms), self._displacements(model_part)
+
+        # C10 = mu / 2
+        poisson_ratio = (3.0 * 400.0 - 2.0 * 60.0) / (2.0 * (3.0 * 400.0 + 60.0))
+        young_modulus = 2.0 * 60.0 * (1.0 + poisson_ratio)
+        reference_iterations, reference_solution = solve(
+            "HyperElasticSimoTaylorNeoHookean3DLaw", f'{{"YOUNG_MODULUS" : {young_modulus}, "POISSON_RATIO" : {poisson_ratio}}}')
+
+        iterations, solution = solve("GenericHyperElasticNeoHookeanDecoupled3DLaw", self.PARAMETERS["NeoHookeanDecoupled"])
+        self.assertLessEqual(iterations, reference_iterations)
+        self.assertVectorAlmostEqual(solution, reference_solution, 9)
+
+        for potential in ("MooneyRivlin", "Yeoh"):
+            with self.subTest(potential=potential):
+                iterations, _ = solve(f"GenericHyperElastic{potential}3DLaw", self.PARAMETERS[potential])
+                self.assertLessEqual(iterations, reference_iterations)
+
+
+if __name__ == "__main__":
+    KratosUnittest.main()
