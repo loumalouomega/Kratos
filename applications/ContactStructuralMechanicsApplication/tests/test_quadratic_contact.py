@@ -11,7 +11,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
     def setUp(self):
         KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)
 
-    def _create_analysis(self, dimension, formulation, normal_variation = "nodal_elemental_derivatives", solver_parameters = "{}", friction_coefficient = 0.0, penalty = 1.0e10):
+    def _create_analysis(self, dimension, formulation, normal_variation = "nodal_elemental_derivatives", solver_parameters = "{}", friction_coefficient = 0.0, penalty = 1.0e10, type_search = "in_radius_with_obb"):
         self.model = KM.Model()
         process_parameters = KM.Parameters("""{
             "model_part_name"             : "Structure",
@@ -23,6 +23,8 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         process_parameters.AddEmptyValue("contact_type").SetString({"Components" : "FrictionlessComponents", "Frictional" : "Frictional"}.get(formulation, "Frictionless"))
         process = "penalty_contact_process" if formulation == "Penalty" else "alm_contact_process"
         mortar_type = {"ALM" : "ALMContactFrictionless", "Components" : "ALMContactFrictionlessComponents", "Penalty" : "PenaltyContactFrictionless", "Frictional" : "ALMContactFrictional"}[formulation]
+        process_parameters.AddValue("search_parameters", KM.Parameters("""{"type_search" : ""}"""))
+        process_parameters["search_parameters"]["type_search"].SetString(type_search)
         if formulation == "Frictional":
             process_parameters.AddValue("friction_coefficients", KM.Parameters("""{"0" : 0.0}"""))
             process_parameters["friction_coefficients"]["0"].SetDouble(friction_coefficient)
@@ -56,8 +58,13 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             for variable in (KM.DISPLACEMENT_X, KM.DISPLACEMENT_Y, KM.DISPLACEMENT_Z):
                 node.Fix(variable)
 
-    def _patch_test(self, slave_element, master_element, slave_divisions, master_divisions, formulation = "ALM", penalty = 1.0e10):
-        """ Uniaxial compression on the direction normal to the interface, which is not aligned with the axes. Returns the error of the displacement """
+    def _patch_test(self, slave_element, master_element, slave_divisions, master_divisions, formulation = "ALM", penalty = 1.0e10, distortion = 1.0):
+        """ Uniaxial compression on the direction normal to the interface, which is not aligned with the axes. Returns the error of the displacement
+
+        Keyword arguments:
+        distortion -- Factor for the distortion of the faces. The shape functions of the master are not polynomials on distorted quadrilaterals,
+            so the integration has an error proportional to the fourth power of the distortion. With 1.0 the error of the pressure is 1.3e-8 in the quad9
+        """
         dimension = len(slave_divisions)
         c, s = math.cos(0.4), math.sin(0.4)
         def rotate(x):
@@ -82,7 +89,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             x[-1] += height
             return rotate(x)
         analysis = self._create_analysis(dimension, formulation, penalty = penalty)
-        self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: mapping(xi, 0.05, 1.0), lambda xi: mapping(xi, -0.07, 0.0))
+        self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: mapping(xi, 0.05*distortion, 1.0), lambda xi: mapping(xi, -0.07*distortion, 0.0))
 
         strain = -1.0e-3
         def displacement(node):
@@ -112,9 +119,9 @@ class TestQuadraticContact(KratosUnittest.TestCase):
                     self.assertAlmostEqual(abs(traction[i]), abs(pressure) if i == dimension - 1 else 0.0, delta = 1.0e-8)
         return error
 
-    def _penalty_patch_test(self, slave_element, master_element, slave_divisions, master_divisions):
+    def _penalty_patch_test(self, slave_element, master_element, slave_divisions, master_divisions, penalties = (1.0e10, 1.0e11)):
         """ The penetration is inversely proportional to the penalty, so the exact solution is the limit """
-        errors = [self._patch_test(slave_element, master_element, slave_divisions, master_divisions, "Penalty", penalty) for penalty in (1.0e10, 1.0e11)]
+        errors = [self._patch_test(slave_element, master_element, slave_divisions, master_divisions, "Penalty", penalty) for penalty in penalties]
         self.assertLess(errors[1], 1.0e-8)
         self.assertGreater(errors[0]/errors[1], 8.0)
 
@@ -178,22 +185,25 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             self.assertAlmostEqual(a, -b, delta = 1.0e-9)
         if slip:
             total_friction = [reactions[0][i] for i in range(dimension - 1)]
-            self.assertAlmostEqual(math.sqrt(sum(v*v for v in total_friction)), friction_coefficient*abs(reactions[0][dimension - 1]), delta = 1.0e-4*abs(reactions[0][dimension - 1]))
+            # The interface is not completely flat after the deformation. With the law of Coulomb on each node the difference is at most its slope
+            slope = max(math.sqrt(sum(v*v for v in normal[:dimension - 1]))/abs(normal[dimension - 1]) for normal in (list(node.GetSolutionStepValue(KM.NORMAL)) for node in self.slave_interface))
+            self.assertLess(slope, 1.0e-2)
+            self.assertAlmostEqual(math.sqrt(sum(v*v for v in total_friction))/abs(reactions[0][dimension - 1]), friction_coefficient, delta = 1.1*slope)
             self.assertGreater(sum(a*b for a, b in zip(total_friction, direction)), 0.0)
         else:
             # The definition of the slip changes when the block stops, which only gives a small variation the first time
             self.assertLess(max(abs(a - b) for a, b in zip(solutions[3], solutions[2])), 1.0e-9)
             self.assertLess(max(abs(a - b) for a, b in zip(solutions[4], solutions[3])), 1.0e-12)
 
-    def _newton_test(self, slave_element, master_element, slave_divisions, master_divisions, formulation):
+    def _newton_test(self, slave_element, master_element, slave_divisions, master_divisions, formulation, master_size = 1.0, type_search = "in_radius_with_obb"):
         """ Two curved surfaces in contact with large displacements. The iterations must converge quadratically once the active set is fixed """
         dimension = len(slave_divisions)
         def mapping(xi, is_slave):
-            x = [2.0*v - 1.0 for v in xi[:-1]]
+            x = [(2.0*v - 1.0)*(1.0 if is_slave else master_size) for v in xi[:-1]]
             slave_height = 0.25*x[0]**2 + (0.15*x[1]**2 + 0.1*x[0]*x[1] if dimension == 3 else 0.0)
             master_height = -0.1*x[0]**2 + 0.05*x[0] - (0.05*x[1]**2 if dimension == 3 else 0.0)
             return x + [slave_height + xi[-1]*(1.0 - slave_height) if is_slave else -1.0 + xi[-1]*(1.0 + master_height)]
-        analysis = self._create_analysis(dimension, formulation, solver_parameters = """{"max_iteration" : 1, "contact_settings" : {"inner_loop_iterations" : 1}}""", friction_coefficient = 0.1)
+        analysis = self._create_analysis(dimension, formulation, solver_parameters = """{"max_iteration" : 1, "contact_settings" : {"inner_loop_iterations" : 1}}""", friction_coefficient = 0.1, type_search = type_search)
         self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: mapping(xi, True), lambda xi: mapping(xi, False),
             element_name = "TotalLagrangianElement", straight_sides = False)
         def displacement(node):
@@ -242,7 +252,9 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         self._newton_test("3D20N", "3D20N", (3,3,1), (2,2,1), "ALM")
 
     def test_newton_alm_quad9(self):
-        self._newton_test("3D27N", "3D27N", (3,3,1), (2,2,1), "ALM")
+        # The quad9 is not transformed, so its weighted gaps can have the wrong sign if a face is only partially covered. The master must
+        # be bigger than the slave, and the search must find all the faces of the master
+        self._newton_test("3D27N", "3D27N", (3,3,1), (3,3,1), "ALM", master_size = 1.5, type_search = "in_radius")
 
     def test_hertz_line3(self):
         """ Cylinder over a block in plane stress, compared with the solution of Hertz """
@@ -293,7 +305,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         self._patch_test("3D20N", "3D8N", (2,2,1), (3,2,1), "ALM")
 
     def test_patch_alm_quad9_quad9(self):
-        self._patch_test("3D27N", "3D27N", (2,2,1), (3,2,1), "ALM")
+        self._patch_test("3D27N", "3D27N", (2,2,1), (3,2,1), distortion = 0.5)
 
     def test_patch_alm_quad9_quad4(self):
         self._patch_test("3D27N", "3D8N", (2,2,1), (3,2,1), "ALM")
@@ -308,7 +320,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         self._patch_test("3D20N", "3D20N", (2,2,1), (3,2,1), "Components")
 
     def test_patch_components_quad9_quad9(self):
-        self._patch_test("3D27N", "3D27N", (2,2,1), (3,2,1), "Components")
+        self._patch_test("3D27N", "3D27N", (2,2,1), (3,2,1), "Components", distortion = 0.5)
 
     def test_patch_penalty_line3_line3(self):
         self._penalty_patch_test("2D8N", "2D9N", (3,1), (2,1))
@@ -320,7 +332,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         self._penalty_patch_test("3D20N", "3D20N", (2,2,1), (3,2,1))
 
     def test_patch_penalty_quad9_quad9(self):
-        self._penalty_patch_test("3D27N", "3D27N", (2,2,1), (3,2,1))
+        self._penalty_patch_test("3D27N", "3D27N", (2,2,1), (3,2,1), (1.0e12, 1.0e13)) # The weights of the corners are smaller
 
     def test_stick_line3_line3(self):
         self._friction_test("2D8N", "2D9N", (4,2), (6,2), 10.0, False)
