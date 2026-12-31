@@ -672,6 +672,25 @@ KRATOS_TEST_CASE_IN_SUITE(SprismShear_IntegrationOrder, KratosStructuralMechanic
     }
 }
 
+// All the integration rules are exact for a homogeneous state
+KRATOS_TEST_CASE_IN_SUITE(SprismShear_IntegrationRules, KratosStructuralMechanicsFastSuite)
+{
+    const auto forces = [](const int IntegrationOrder) {
+        SprismPatch patch;
+        auto& r_element = patch.GetElement();
+        r_element.GetProperties().SetValue(INTEGRATION_ORDER, IntegrationOrder);
+        r_element.Initialize(patch.GetModelPart().GetProcessInfo());
+        patch.Deform([](const array_1d<double, 3>& rX) {
+            return MakePoint(1.02 * rX[0] + 0.01 * rX[1] + 0.03 * rX[2], rX[1] - 0.02 * rX[2], 0.99 * rX[2]);
+        });
+        return patch.InternalForces(r_element);
+    };
+    const Vector reference = forces(0);
+    for (int i = 1; i < 5; ++i) {
+        KRATOS_EXPECT_LT(RelativeError(forces(i), reference), 1.0e-10);
+    }
+}
+
 // T6: same nodal forces after renumbering the nodes and after rotating the mesh in its plane
 KRATOS_TEST_CASE_IN_SUITE(SprismShear_NumberingAndMeshRotation, KratosStructuralMechanicsFastSuite)
 {

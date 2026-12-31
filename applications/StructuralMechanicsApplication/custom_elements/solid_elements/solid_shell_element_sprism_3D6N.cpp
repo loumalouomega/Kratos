@@ -4354,13 +4354,13 @@ const PrismGaussLegendreIntegrationPointsInAxis4::IntegrationPointsArrayType& Pr
 {
     static constexpr double one_third = 1.0 / 3.0;
     static const IntegrationPointsArrayType s_integration_points{{
-        IntegrationPointType( one_third , one_third, 0.0254460438286207377369 , 0.0261224489795918367347 ),
+        IntegrationPointType( one_third , one_third, 0.0254460438286207377369 , 0.0323712415422174233177 ),
         IntegrationPointType( one_third , one_third, 0.1292344072003027800681 , 0.069926347872319166975  ),
         IntegrationPointType( one_third , one_third, 0.2970774243113014165467 , 0.09545751262627973624   ),
         IntegrationPointType( one_third , one_third, 0.5 , 0.1044897959183673469388 ),
         IntegrationPointType( one_third , one_third, 0.7029225756886985834533 , 0.09545751262627973624   ),
         IntegrationPointType( one_third , one_third, 0.8707655927996972199320 , 0.069926347872319166975  ),
-        IntegrationPointType( one_third , one_third, 0.9745539561713792622631 , 0.0261224489795918367347 )
+        IntegrationPointType( one_third , one_third, 0.9745539561713792622631 , 0.0323712415422174233177 )
     }};
     return s_integration_points;
 }
