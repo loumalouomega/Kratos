@@ -14,6 +14,9 @@
 #pragma once
 
 // System includes
+#include <cmath>
+#include <numeric>
+#include <type_traits>
 
 // External includes
 
@@ -60,6 +63,8 @@ namespace Kratos
  * Each layer has two integration points (Gauss-Legendre) through its thickness, which are exact for elastic layers.
  * The stresses of the top, middle and bottom surfaces are given in the axes of the shell. If the middle surface is between two layers, the
  * one of the upper layer is given.
+ * The values of the laws of the layers (e.g. PLASTIC_DISSIPATION or STRAIN_ENERGY) are averaged through the thickness. PLASTIC_STRAIN_VECTOR
+ * is given in the axes of the shell, but any other vector or matrix is averaged in the axes of each layer.
  * An initial strain can be given with 3 (membrane) or 8 (membrane, bending and shear) components, in the axes of the shell. An initial
  * stress is not supported.
  * @author Alejandro Cornejo
@@ -77,6 +82,10 @@ public:
 
     /// The definition of the CL base class
     using BaseType = ConstitutiveLaw;
+
+    /// The average of integer values is calculated with real numbers
+    template<class TDataType>
+    using AverageType = std::conditional_t<std::is_same_v<TDataType, int>, double, TDataType>;
 
     /// Unhide the base class SetValue overloads
     using BaseType::SetValue;
@@ -213,15 +222,34 @@ public:
     {
         KRATOS_TRY
 
-        TDataType ip_value;
+        const double total_thickness = std::accumulate(mThicknesses.begin(), mThicknesses.end(), 0.0);
+        AverageType<TDataType> average{};
+        bool has_value = false;
 
-            for (IndexType i = 0; i < mConstitutiveLaws.size(); ++i) {
-                if (mConstitutiveLaws[i]->Has(rThisVariable)) {
-                    mConstitutiveLaws[i]->GetValue(rThisVariable, ip_value);
-                    rValue += ip_value * mThicknesses[i / PointsPerLayer] / PointsPerLayer; // We integrate the value through the thickness, multiplying by the layer thickness
+        for (IndexType i = 0; i < mConstitutiveLaws.size(); ++i) {
+            if (mConstitutiveLaws[i]->Has(rThisVariable)) {
+                TDataType ip_value{};
+                mConstitutiveLaws[i]->GetValue(rThisVariable, ip_value);
+                if constexpr (std::is_same_v<TDataType, Vector>) {
+                    RotatePlasticStrainToShellAxes(rThisVariable, i / PointsPerLayer, ip_value);
+                }
+                const double weight = mThicknesses[i / PointsPerLayer] / (PointsPerLayer * total_thickness);
+                if (has_value) {
+                    average += weight * ip_value;
+                } else {
+                    average = weight * ip_value;
+                    has_value = true;
                 }
             }
+        }
 
+        if (has_value) {
+            if constexpr (std::is_same_v<TDataType, int>) {
+                rValue = static_cast<int>(std::lround(average));
+            } else {
+                rValue = average;
+            }
+        }
         return rValue;
 
         KRATOS_CATCH("Generic GetValue")
@@ -289,6 +317,9 @@ public:
             BoundedMatrix<double, 2, 2> T;
             BoundedMatrix<double, 3, 3> Tvoigt;
 
+            const double total_thickness = std::accumulate(mThicknesses.begin(), mThicknesses.end(), 0.0);
+            TDataType average = 0.0 * rValue;
+
             // We perform the integration through the thickness
             for (IndexType i_point = 0; i_point < number_of_laws; ++i_point) {
                 const IndexType i_layer = i_point / PointsPerLayer;
@@ -322,11 +353,24 @@ public:
                 if constexpr (std::is_same_v<TDataType, Matrix>) {
                     KRATOS_ERROR_IF(ip_value.size1() != rValue.size1() || ip_value.size2() != rValue.size2()) << "ThicknessIntegratedCompositeConstitutiveLaw: The variable " << rThisVariable.Name() << " is not supported" << std::endl;
                 }
-                rValue += ip_value * mThicknesses[i_layer] / PointsPerLayer; // We integrate the value through the thickness, multiplying by the layer thickness
+                if constexpr (std::is_same_v<TDataType, Vector>) {
+                    RotatePlasticStrainToShellAxes(rThisVariable, i_layer, ip_value);
+                }
+                const double weight = mThicknesses[i_layer] / (PointsPerLayer * total_thickness);
+                if (i_point == 0) {
+                    average = weight * ip_value;
+                } else {
+                    average += weight * ip_value;
+                }
             }
+            rValue = average;
 
+            // Reset some values
+            rValues.SetMaterialProperties(r_material_properties);
             r_strain_vector.resize(VoigtSize, false);
             noalias(r_strain_vector) = total_strain_vector;
+            r_stress_vector.resize(VoigtSize, false);
+            r_constitutive_matrix.resize(VoigtSize, VoigtSize, false);
 
             return rValue;
 
@@ -675,6 +719,18 @@ private:
         const double distance = 0.5 * mThicknesses[i_layer] / std::sqrt(3.0);
         return mZCoordinates[i_layer] + (PointIndex % PointsPerLayer == 0 ? -distance : distance);
     }
+
+    /**
+     * @brief This rotates PLASTIC_STRAIN_VECTOR from the axes of a layer to the ones of the shell. The other variables are not modified
+     * @param rThisVariable The variable
+     * @param LayerIndex The index of the layer
+     * @param rValue The value of the variable
+     */
+    void RotatePlasticStrainToShellAxes(
+        const Variable<Vector>& rThisVariable,
+        const IndexType LayerIndex,
+        Vector& rValue
+        ) const;
 
     /**
      * @brief This computes the in-plane stresses (XX, YY and XY) of a surface of the laminate, in the axes of the shell

@@ -452,4 +452,115 @@ KRATOS_TEST_CASE_IN_SUITE(ThicknessIntegratedCompositeConstitutiveLawSurfaceStre
     KRATOS_EXPECT_MATRIX_NEAR(stresses[1], expected_moment, tolerance);
 }
 
+KRATOS_TEST_CASE_IN_SUITE(ThicknessIntegratedConstitutiveLawsAverages, KratosConstitutiveLawsWithStructuralElementsSuite)
+{
+    auto p_node = [](const std::size_t Id, const double X, const double Y) { return Kratos::make_intrusive<Node>(Id, X, Y, 0.0); };
+    const Quadrilateral3D4<Node> geometry(p_node(1, 0.0, 0.0), p_node(2, 1.0, 0.0), p_node(3, 1.0, 1.0), p_node(4, 0.0, 1.0));
+    const double thickness = 0.1;
+    const ProcessInfo process_info;
+
+    // The layers have the same material, but different thicknesses and angles
+    auto create_properties = [&](const std::string& rLawName) {
+        auto p_properties = Kratos::make_shared<Properties>(0);
+        p_properties->SetValue(THICKNESS, thickness);
+        for (std::size_t i = 1; i < 3; ++i) {
+            auto p_layer = Kratos::make_shared<Properties>(i);
+            p_layer->SetValue(CONSTITUTIVE_LAW, KratosComponents<ConstitutiveLaw>::Get(rLawName).Clone());
+            p_layer->SetValue(YOUNG_MODULUS, 1000.0);
+            p_layer->SetValue(POISSON_RATIO, 0.3);
+            p_layer->SetValue(YIELD_STRESS, 1.0);
+            p_layer->SetValue(FRACTURE_ENERGY, 1.0e6);
+            p_layer->SetValue(HARDENING_CURVE, 3); // Perfect plasticity
+            p_properties->AddSubProperties(p_layer);
+        }
+        return p_properties;
+    };
+    const std::vector<ConstitutiveLaw::Pointer> laws{
+        Kratos::make_shared<ThicknessIntegratedIsotropicConstitutiveLaw>(5),
+        Kratos::make_shared<ThicknessIntegratedCompositeConstitutiveLaw>(std::vector<double>{-0.02, 0.03}, std::vector<double>{0.0, 30.0}, std::vector<double>{0.06, 0.04})};
+
+    Vector strain(8), stress(8);
+    Matrix D(8, 8);
+    auto calculate = [&](ConstitutiveLaw& rLaw, const Properties& rProperties, auto Function) {
+        ConstitutiveLaw::Parameters parameters(geometry, rProperties, process_info);
+        parameters.SetStrainVector(strain);
+        parameters.SetStressVector(stress);
+        parameters.SetConstitutiveMatrix(D);
+        parameters.GetOptions().Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, true);
+        parameters.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+        const Vector total_strain = strain;
+        Function(rLaw, parameters);
+        KRATOS_EXPECT_VECTOR_NEAR(strain, total_strain, 1.0e-16);
+        KRATOS_EXPECT_EQ(stress.size(), 8);
+        KRATOS_EXPECT_EQ(&parameters.GetMaterialProperties(), &rProperties);
+    };
+
+    // The strain energy is the work of the forces and moments, per unit of volume. The previous value of the output is not considered
+    const auto p_elastic_properties = create_properties("LinearElasticPlaneStress2DLaw");
+    const std::vector<double> membrane_strain{1.0e-3, -2.0e-4, 3.0e-4}, curvature{1.0e-2, 2.0e-3, -6.0e-3};
+    for (const auto& rp_law : laws) {
+        const auto p_law = rp_law->Clone();
+        p_law->InitializeMaterial(*p_elastic_properties, geometry, Vector(4));
+        for (const auto& [membrane, bending] : {std::pair{1.0, 0.0}, std::pair{0.0, 1.0}, std::pair{1.0, 1.0}}) {
+            strain.clear();
+            for (std::size_t i = 0; i < 3; ++i) {
+                strain[i] = membrane * membrane_strain[i];
+                strain[3 + i] = bending * curvature[i];
+            }
+            double energy = 7.0;
+            calculate(*p_law, *p_elastic_properties, [&](auto& rLaw, auto& rParameters) { rLaw.CalculateValue(rParameters, STRAIN_ENERGY, energy); });
+            calculate(*p_law, *p_elastic_properties, [&](auto& rLaw, auto& rParameters) { rLaw.CalculateMaterialResponseCauchy(rParameters); });
+            KRATOS_EXPECT_GT(energy, 0.0);
+            KRATOS_EXPECT_NEAR(energy, 0.5 * inner_prod(strain, stress) / thickness, 1.0e-14);
+        }
+    }
+
+    // Yielding, the yield strain is 1.0e-3
+    const auto p_plastic_properties = create_properties("SmallStrainIsotropicPlasticityPlaneStressVonMisesVonMises");
+    for (const double bending : {0.0, 1.0}) {
+        strain.clear();
+        if (bending == 0.0) {
+            strain[0] = 5.0e-3;
+            strain[2] = 2.0e-3;
+        } else {
+            strain[3] = 0.1;
+        }
+        std::vector<Vector> plastic_strains;
+        std::vector<double> equivalent_strains;
+        for (const auto& rp_law : laws) {
+            const auto p_law = rp_law->Clone();
+            p_law->InitializeMaterial(*p_plastic_properties, geometry, Vector(4));
+            calculate(*p_law, *p_plastic_properties, [&](auto& rLaw, auto& rParameters) {
+                rLaw.InitializeMaterialResponseCauchy(rParameters);
+                rLaw.CalculateMaterialResponseCauchy(rParameters);
+                rLaw.FinalizeMaterialResponseCauchy(rParameters);
+                stress.resize(8, false); // It is modified when finalizing
+                D.resize(8, 8, false);
+            });
+            double uniaxial_stress = 0.0, equivalent_strain = 0.0;
+            calculate(*p_law, *p_plastic_properties, [&](auto& rLaw, auto& rParameters) { rLaw.CalculateValue(rParameters, UNIAXIAL_STRESS, uniaxial_stress); });
+            calculate(*p_law, *p_plastic_properties, [&](auto& rLaw, auto& rParameters) { rLaw.CalculateValue(rParameters, EQUIVALENT_PLASTIC_STRAIN, equivalent_strain); });
+            if (bending == 0.0) {
+                KRATOS_EXPECT_NEAR(uniaxial_stress, 1.0, 1.0e-4);
+            }
+            KRATOS_EXPECT_TRUE(std::isfinite(equivalent_strain));
+            KRATOS_EXPECT_GT(equivalent_strain, 0.0);
+            equivalent_strains.push_back(equivalent_strain);
+
+            // The value does not depend on the previous one
+            Vector plastic_strain = ScalarVector(3, 7.0), new_plastic_strain = ZeroVector(3);
+            p_law->GetValue(PLASTIC_STRAIN_VECTOR, plastic_strain);
+            p_law->GetValue(PLASTIC_STRAIN_VECTOR, new_plastic_strain);
+            KRATOS_EXPECT_VECTOR_NEAR(plastic_strain, new_plastic_strain, 1.0e-16);
+            plastic_strains.push_back(plastic_strain);
+        }
+        // In tension the state is uniform, so the angles of the layers have no influence
+        if (bending == 0.0) {
+            KRATOS_EXPECT_GT(plastic_strains[0][0], 1.0e-3);
+            KRATOS_EXPECT_VECTOR_NEAR(plastic_strains[0], plastic_strains[1], 1.0e-8);
+            KRATOS_EXPECT_NEAR(equivalent_strains[0], equivalent_strains[1], 1.0e-8);
+        }
+    }
+}
+
 } // namespace Kratos::Testing

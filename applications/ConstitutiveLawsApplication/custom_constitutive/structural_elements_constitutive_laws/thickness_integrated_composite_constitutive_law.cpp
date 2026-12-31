@@ -322,6 +322,25 @@ Matrix& ThicknessIntegratedCompositeConstitutiveLaw::CalculateValue(
 /***********************************************************************************/
 /***********************************************************************************/
 
+void ThicknessIntegratedCompositeConstitutiveLaw::RotatePlasticStrainToShellAxes(
+    const Variable<Vector>& rThisVariable,
+    const IndexType LayerIndex,
+    Vector& rValue
+    ) const
+{
+    if (rThisVariable == PLASTIC_STRAIN_VECTOR) {
+        // The inverse of the rotation to the axes of the layer
+        BoundedMatrix<double, 2, 2> T;
+        BoundedMatrix<double, 3, 3> Tvoigt;
+        AdvancedConstitutiveLawUtilities<3>::CalculateRotationOperatorEuler1(-mEulerAngles[LayerIndex], T);
+        ConstitutiveLawUtilities<3>::CalculateRotationOperatorVoigt(T, Tvoigt);
+        rValue = prod(Tvoigt, rValue);
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 Vector ThicknessIntegratedCompositeConstitutiveLaw::CalculateSurfaceStress(
     ConstitutiveLaw::Parameters& rValues,
     const double RelativeHeight
