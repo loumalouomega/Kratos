@@ -61,6 +61,23 @@ class TestSymbolicGeneration(KratosUnittest.TestCase):
             committed = committed_file.read()
         self.assertTrue(compare_generated_conditions.Compare(committed, generated, samples=2, tolerance=1.0e-9, require_same_blocks=False))
 
+    def test_frictional_laws(self):
+        path = os.path.join(_AD_DIR, "frictional_laws")
+        if path not in sys.path:
+            sys.path.insert(0, path)
+        import generate_frictional_laws
+
+        # The C++ laws match their symbolic definition
+        self.assertTrue(generate_frictional_laws.Main([], log=lambda *args: None))
+
+        # A wrong implementation is detected
+        source_path = os.path.join(_APPLICATION_DIR, "custom_frictional_laws", "coulomb_frictional_law.cpp")
+        with open(source_path) as source_file:
+            source = source_file.read()
+        wrong_derivative = source.replace("rValues.DThresholdDNormalPressure = - mu;", "rValues.DThresholdDNormalPressure = mu;")
+        self.assertNotEqual(source, wrong_derivative)
+        self.assertGreater(generate_frictional_laws.Verify("CoulombFrictionalLaw", wrong_derivative), 1.0)
+
 
 if __name__ == "__main__":
     KratosUnittest.main()

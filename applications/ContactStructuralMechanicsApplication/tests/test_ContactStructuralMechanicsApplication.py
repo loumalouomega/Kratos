@@ -210,6 +210,7 @@ def AssembleTestSuites():
 
         # Test symbolic generation of the conditions (requires sympy)
         smallSuite.addTest(TTestSymbolicGeneration('test_alm_frictionless_2d2n'))
+        smallSuite.addTest(TTestSymbolicGeneration('test_frictional_laws'))
 
         # Mesh tying tests
         smallSuite.addTest(TSimplePatchTestTwoDMeshTying('test_execution'))
