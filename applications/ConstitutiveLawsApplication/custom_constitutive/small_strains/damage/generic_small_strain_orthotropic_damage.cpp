@@ -483,8 +483,12 @@ void GenericSmallStrainOrthotropicDamage<TConstLawIntegratorType>::CalculateDama
         return;
     }
 
+    // Only the tension part is considered, otherwise a strong compression damages the directions with a very small tension
+    array_1d<double, VoigtSize> tension_stress_vector, compression_stress_vector;
+    AdvancedConstitutiveLawUtilities<VoigtSize>::SpectralDecomposition(rPredictiveStressVector, tension_stress_vector, compression_stress_vector);
+
     double equivalent_stress;
-    TConstLawIntegratorType::YieldSurfaceType::CalculateEquivalentStress(rPredictiveStressVector, rStrainVector, equivalent_stress, rValues);
+    TConstLawIntegratorType::YieldSurfaceType::CalculateEquivalentStress(tension_stress_vector, rStrainVector, equivalent_stress, rValues);
     const double characteristic_length = AdvancedConstitutiveLawUtilities<VoigtSize>::CalculateCharacteristicLength(rValues.GetElementGeometry());
 
     for (unsigned int i = 0; i < Dimension; i++) {

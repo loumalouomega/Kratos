@@ -266,4 +266,26 @@ KRATOS_TEST_CASE_IN_SUITE(OrthotropicDamageUnloading, KratosConstitutiveLawsFast
     }
 }
 
+/**
+* Check that a very small lateral tension does not damage the material under a strong compression, and that there is no jump
+*/
+KRATOS_TEST_CASE_IN_SUITE(OrthotropicDamageCompressionWithSmallTension, KratosConstitutiveLawsFastSuite)
+{
+    const Tensor axes = IdentityMatrix(3);
+    for (const auto& r_criterion : OrthotropicCriteria) {
+        const array_1d<double, 3> elastic_stress{1.0e-3, 1.0e-3, -5.0};
+        OrthotropicDamageTester law(r_criterion);
+        law.CalculatePrincipal(elastic_stress, axes, true);
+        KRATOS_EXPECT_VECTOR_NEAR(law.CalculatePrincipal(elastic_stress, axes), elastic_stress, 1.0e-7);
+
+        // The stress changes in small steps if the lateral tension does
+        array_1d<double, 3> previous_stress = elastic_stress;
+        for (std::size_t i = 1; i <= 400; ++i) {
+            const array_1d<double, 3> stress = OrthotropicDamageTester(r_criterion).CalculatePrincipal(array_1d<double, 3>{0.01 * i, 0.0, -5.0}, axes);
+            KRATOS_EXPECT_NEAR(norm_2(stress - previous_stress), 0.0, 0.1) << r_criterion << i << std::endl;
+            previous_stress = stress;
+        }
+    }
+}
+
 } // namespace Kratos::Testing
