@@ -24,4 +24,9 @@
  */
 #define KRATOS_FOR_EACH_GENERIC_HYPERELASTIC_POTENTIAL(MACRO) \
     MACRO(SaintVenantKirchhoff)                               \
-    MACRO(NeoHookean)
+    MACRO(NeoHookean)                                         \
+    MACRO(NeoHookeanDecoupled)                                \
+    MACRO(MooneyRivlin)                                       \
+    MACRO(Yeoh)                                               \
+    MACRO(Gent)                                               \
+    MACRO(ArrudaBoyce)

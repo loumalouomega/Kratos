@@ -34,6 +34,8 @@ Ibar2 = J**sympy.Rational(-4, 3) * I2
 
 E, nu, K = sympy.symbols("young_modulus poisson_ratio bulk_modulus", positive=True)
 mu, lmbda = sympy.symbols("lame_mu lame_lambda", positive=True)
+C10, C01, C20, C30 = sympy.symbols("c10 c01 c20 c30", real=True)
+shear_modulus, Jm, lm = sympy.symbols("shear_modulus jm locking_stretch", positive=True)
 
 # Volumetric energies U(J). The potential selects one of them, "simo_taylor" is the usual choice
 VOLUMETRIC_ENERGIES = {
@@ -61,7 +63,14 @@ YOUNG_POISSON = {
 #   derived     Optional, auxiliary parameter -> expression of the previous ones
 #   checks      Optional, list of (parameter, comparison, bound) that must hold. The variables are always required and the initial moduli
 #               are always checked to be positive
+#   admissible  Optional, list of (expression of the invariants, message). The expression must be positive
 #   shear, bulk Initial moduli, "bulk" is only needed if there is no volumetric energy
+
+def arruda_boyce(first_invariant):
+    """Five terms expansion of the inverse Langevin function of the eight-chain model"""
+    coefficients = [sympy.Rational(*c) for c in ((1, 2), (1, 20), (11, 1050), (19, 7000), (519, 673750))]
+    return sum(c / lm**(2 * i - 2) * (first_invariant**i - 3**i) for i, c in enumerate(coefficients, 1))
+
 
 POTENTIALS = {
     "SaintVenantKirchhoff": {
@@ -77,6 +86,45 @@ POTENTIALS = {
         "shear": mu,
         "bulk": lmbda + 2 * mu / 3,
         **YOUNG_POISSON,
+    },
+    "NeoHookeanDecoupled": {
+        "brief": "Neo-Hookean potential with isochoric-volumetric split",
+        "energy": C10 * (Ibar1 - 3),
+        "volumetric": "simo_taylor",
+        "variables": {C10: "C10"},
+        "shear": 2 * C10,
+    },
+    "MooneyRivlin": {
+        "brief": "Two parameters Mooney-Rivlin potential with isochoric-volumetric split",
+        "energy": C10 * (Ibar1 - 3) + C01 * (Ibar2 - 3),
+        "volumetric": "simo_taylor",
+        "variables": {C10: "C10", C01: "C01"},
+        "shear": 2 * (C10 + C01),
+    },
+    "Yeoh": {
+        "brief": "Three parameters Yeoh potential with isochoric-volumetric split",
+        "energy": C10 * (Ibar1 - 3) + C20 * (Ibar1 - 3)**2 + C30 * (Ibar1 - 3)**3,
+        "volumetric": "simo_taylor",
+        "variables": {C10: "C10", C20: "C20", C30: "C30"},
+        "shear": 2 * C10,
+    },
+    "Gent": {
+        "brief": "Gent potential, with limited chain extensibility and isochoric-volumetric split",
+        "energy": -shear_modulus * Jm / 2 * sympy.log(1 - (Ibar1 - 3) / Jm),
+        "volumetric": "simo_taylor",
+        "variables": {shear_modulus: "SHEAR_MODULUS", Jm: "GENT_JM"},
+        "checks": [(Jm, ">", 0.0)],
+        "admissible": [(1 - (Ibar1 - 3) / Jm, "The stretch is beyond the locking limit of the Gent potential (GENT_JM)")],
+        "shear": shear_modulus,
+    },
+    "ArrudaBoyce": {
+        "brief": "Arruda-Boyce (eight-chain) potential, five terms expansion with isochoric-volumetric split",
+        "energy": shear_modulus * arruda_boyce(Ibar1),
+        "volumetric": "simo_taylor",
+        "variables": {shear_modulus: "SHEAR_MODULUS", lm: "ARRUDA_BOYCE_LOCKING_STRETCH"},
+        "checks": [(lm, ">", 0.0)],
+        # SHEAR_MODULUS is a parameter of the model, it is the initial shear modulus only when lm tends to infinity
+        "shear": 2 * shear_modulus * sympy.diff(arruda_boyce(I1), I1).subs(I1, 3),
     },
 }
 
@@ -186,9 +234,12 @@ def to_shifted_invariants(expression):
     return expression.subs(J, J_VALUE)
 
 
-def generate_code(outputs, parameters, indentation=" " * 8):
-    """Writes the C++ code of a list of (left hand side, expression in terms of the invariants)"""
-    expressions = [to_shifted_invariants(expression) for _, expression in outputs]
+def generate_code(outputs, parameters, admissible=(), indentation=" " * 8):
+    """Writes the C++ code of a list of (left hand side, expression in terms of the invariants). The admissible
+    expressions are checked before the outputs, but after the subexpressions"""
+    outputs = [("KRATOS_ERROR_IF_NOT(", expression, f' > 0.0) << "{message}" << std::endl;') for expression, message in admissible] + \
+              [(lhs + " ", expression, ";") for lhs, expression in outputs]
+    expressions = [to_shifted_invariants(expression) for _, expression, _ in outputs]
 
     # The expanded version is better for the polynomials, the original one for everything else
     def eliminate(candidates):
@@ -207,7 +258,7 @@ def generate_code(outputs, parameters, indentation=" " * 8):
     as_members = {p: sympy.Symbol("rParameters." + member_name(p)) for p in parameters}
     lines = [f"const double {symbol} = {code};" for symbol, code, _ in PRELUDE if symbol in used]
     lines += [f"const double {symbol} = {printer.doprint(e.subs(as_members))};" for symbol, e in subexpressions]
-    lines += [f"{lhs} {printer.doprint(e.subs(as_members))};" for (lhs, _), e in zip(outputs, reduced)]
+    lines += [f"{before}{printer.doprint(e.subs(as_members))}{after}" for (before, _, after), e in zip(outputs, reduced)]
     return "\n".join(indentation + line for line in lines)
 
 
@@ -262,7 +313,8 @@ def generate_potential(name, data, template):
     n = len(invariants)
     outputs = [(f"rdW[{a}] =", sympy.diff(energy, invariants[a])) for a in range(n)]
     outputs += [(f"rd2W({a}, {b}) =", sympy.diff(energy, invariants[a], invariants[b])) for a in range(n) for b in range(a, n)]
-    derivatives = generate_code(outputs, parameters)
+    admissible = data.get("admissible", ())
+    derivatives = generate_code(outputs, parameters, admissible)
     derivatives += "".join(f"\n{' ' * 8}rd2W({b}, {a}) = rd2W({a}, {b});" for a in range(n) for b in range(a + 1, n))
 
     def indent(lines, spaces=8):
@@ -281,7 +333,7 @@ def generate_potential(name, data, template):
         "CHECK": indent(check),
         "INITIAL_SHEAR_MODULUS": generate_code([("return", data["shear"])], parameters),
         "INITIAL_BULK_MODULUS": generate_code([("return", bulk)], parameters),
-        "STRAIN_ENERGY": generate_code([("return", energy)], parameters),
+        "STRAIN_ENERGY": generate_code([("return", energy)], parameters, admissible),
         "DERIVATIVES": derivatives,
     }
     return re.sub(r"@([A-Z0-9_]+)@", lambda match: replacements[match.group(1)], template)

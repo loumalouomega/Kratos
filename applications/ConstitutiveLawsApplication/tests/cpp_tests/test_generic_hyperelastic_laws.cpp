@@ -30,6 +30,7 @@
 #include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_potentials.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_factory.h"
 #include "custom_utilities/hyperelastic_invariants_utilities.h"
+#include "custom_utilities/tangent_operator_calculator_utility.h"
 #include "tests/cpp_tests/constitutive_laws_fast_suite.h"
 
 namespace Kratos::Testing
@@ -144,6 +145,23 @@ public:
         }
     }
 
+    Matrix Rotation()
+    {
+        // Product of three rotations around the axes
+        Matrix rotation = IdentityMatrix(3);
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            const double angle = Number(-3.0, 3.0);
+            const std::size_t i = (axis + 1) % 3;
+            const std::size_t j = (axis + 2) % 3;
+            Matrix axis_rotation = IdentityMatrix(3);
+            axis_rotation(i, i) = axis_rotation(j, j) = std::cos(angle);
+            axis_rotation(i, j) = -std::sin(angle);
+            axis_rotation(j, i) = std::sin(angle);
+            rotation = Matrix(prod(axis_rotation, rotation));
+        }
+        return rotation;
+    }
+
 private:
     std::mt19937 mGenerator{12345};
 };
@@ -228,6 +246,90 @@ void CompareWithExistingLaw(
         }
         ExpectNear(CalculateValue(*p_generic, properties, f, CONSTITUTIVE_MATRIX_PK2), CalculateValue(*p_existing, properties, f, CONSTITUTIVE_MATRIX_PK2), tolerance, ReferenceModulus);
     }
+}
+
+/// The potentials with their initial moduli for the properties of the tests
+struct PotentialData
+{
+    std::string Name;
+    double ShearModulus;
+    double BulkModulus;
+};
+
+/// Properties with the parameters of all the potentials
+Properties AllProperties()
+{
+    auto properties = YoungPoissonProperties();
+    properties.SetValue(C10, 30.0);
+    properties.SetValue(C01, 12.0);
+    properties.SetValue(C20, -2.0);
+    properties.SetValue(C30, 0.8);
+    properties.SetValue(SHEAR_MODULUS, 80.0);
+    properties.SetValue(GENT_JM, 20.0);
+    properties.SetValue(ARRUDA_BOYCE_LOCKING_STRETCH, 2.0);
+    properties.SetValue(BULK_MODULUS, 400.0);
+    return properties;
+}
+
+std::vector<PotentialData> AllPotentials()
+{
+    const auto properties = AllProperties();
+    std::vector<PotentialData> data;
+#define KRATOS_ADD_POTENTIAL_DATA(TPotentialName) {                                                              \
+        const auto parameters = TPotentialName##Potential::GetParameters(properties);                            \
+        data.push_back({#TPotentialName, TPotentialName##Potential::InitialShearModulus(parameters), TPotentialName##Potential::InitialBulkModulus(parameters)}); \
+    }
+    KRATOS_FOR_EACH_GENERIC_HYPERELASTIC_POTENTIAL(KRATOS_ADD_POTENTIAL_DATA)
+#undef KRATOS_ADD_POTENTIAL_DATA
+    return data;
+}
+
+/// Fourth order central difference
+template<class TFunction>
+auto NumericalDerivative(TFunction&& rFunction, const double Step)
+{
+    return (8.0 * (rFunction(Step) - rFunction(-Step)) - (rFunction(2.0 * Step) - rFunction(-2.0 * Step))) / (12.0 * Step);
+}
+
+/// The PK2 stress as S = F^-1 dW/dF
+Vector NumericalStress(ConstitutiveLaw& rLaw, const Properties& rProperties, const Matrix& rF)
+{
+    const std::size_t dimension = rF.size1();
+    Matrix pk1_stress(dimension, dimension);
+    for (std::size_t i = 0; i < dimension; ++i) {
+        for (std::size_t j = 0; j < dimension; ++j) {
+            pk1_stress(i, j) = NumericalDerivative([&](const double Step) {
+                Matrix f = rF;
+                f(i, j) += Step;
+                return CalculateValue(rLaw, rProperties, f, STRAIN_ENERGY);
+            }, 1.0e-3);
+        }
+    }
+    Matrix inverse_f(dimension, dimension);
+    double det_f;
+    MathUtils<double>::InvertMatrix(rF, inverse_f, det_f);
+    return MathUtils<double>::StressTensorToVector(prod(inverse_f, pk1_stress), rLaw.GetStrainSize());
+}
+
+/// The material tangent as dS/dE
+Matrix NumericalTangent(ConstitutiveLaw& rLaw, const Properties& rProperties, const Vector& rStrain)
+{
+    const std::size_t strain_size = rStrain.size();
+    Matrix tangent(strain_size, strain_size);
+    for (std::size_t j = 0; j < strain_size; ++j) {
+        const auto stress = [&](const double Step) {
+            Vector strain = rStrain;
+            strain[j] += Step;
+            return Vector(CalculateResponseFromStrain(rLaw, rProperties, strain).Stress);
+        };
+        constexpr double step = 1.0e-4;
+        const Vector stress_1 = stress(step) - stress(-step);
+        const Vector stress_2 = stress(2.0 * step) - stress(-2.0 * step);
+        for (std::size_t i = 0; i < strain_size; ++i) {
+            tangent(i, j) = (8.0 * stress_1[i] - stress_2[i]) / (12.0 * step);
+        }
+    }
+    return tangent;
 }
 
 } // namespace
@@ -470,6 +572,229 @@ KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticInterface, KratosConstitutiveLawsFa
     KRATOS_EXPECT_EXCEPTION_IS_THROWN(p_law->Check(wrong_properties, geometry, process_info), "POISSON_RATIO is not defined for the NeoHookean potential");
     wrong_properties.SetValue(POISSON_RATIO, 0.5);
     KRATOS_EXPECT_EXCEPTION_IS_THROWN(p_law->Check(wrong_properties, geometry, process_info), "POISSON_RATIO must be < 0.5");
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticStressIsTheGradientOfTheStrainEnergy, KratosConstitutiveLawsFastSuite)
+{
+    const auto properties = AllProperties();
+    for (const auto& r_potential : AllPotentials()) {
+        for (const std::string law_type : {"3D", "PlaneStrain2D"}) {
+            RandomDeformation random;
+            const auto p_law = CreateLaw("GenericHyperElastic" + r_potential.Name + law_type + "Law");
+            for (std::size_t sample = 0; sample < 10; ++sample) {
+                const Matrix f = random.DeformationGradient(p_law->WorkingSpaceDimension());
+                ExpectNear(CalculateResponse(*p_law, properties, f).Stress, NumericalStress(*p_law, properties, f), 1.0e-8, r_potential.ShearModulus);
+            }
+        }
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticTangentIsTheGradientOfTheStress, KratosConstitutiveLawsFastSuite)
+{
+    const auto properties = AllProperties();
+    for (const auto& r_potential : AllPotentials()) {
+        for (const std::string law_type : {"3D", "PlaneStrain2D"}) {
+            RandomDeformation random;
+            const auto p_law = CreateLaw("GenericHyperElastic" + r_potential.Name + law_type + "Law");
+            for (std::size_t sample = 0; sample < 10; ++sample) {
+                const Matrix f = random.DeformationGradient(p_law->WorkingSpaceDimension());
+                auto response = CalculateResponse(*p_law, properties, f);
+                const Matrix tangent = response.Tangent;
+                ExpectNear(tangent, NumericalTangent(*p_law, properties, response.Strain), 1.0e-8, r_potential.ShearModulus);
+
+                // Major symmetry, the minor ones are implicit in the Voigt notation
+                const Matrix transposed_tangent = trans(tangent);
+                KRATOS_EXPECT_MATRIX_NEAR(tangent, transposed_tangent, 1.0e-13 * norm_frobenius(tangent));
+
+                // Perturbation utility of the application
+                CallLaw(*p_law, properties, f, true, response, [&](ConstitutiveLaw::Parameters& rValues) {
+                    p_law->CalculateMaterialResponsePK2(rValues);
+                    TangentOperatorCalculatorUtility::CalculateTangentTensor(rValues, p_law.get(), ConstitutiveLaw::StressMeasure_PK2);
+                });
+                ExpectNear(tangent, response.Tangent, 1.0e-5, r_potential.ShearModulus);
+            }
+        }
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticSpatialTangent, KratosConstitutiveLawsFastSuite)
+{
+    // The spatial constitutive matrices must be the push-forward of the material one, computed here with the core utility
+    const auto properties = AllProperties();
+    RandomDeformation random;
+    for (const auto& r_potential : AllPotentials()) {
+        for (const std::string law_type : {"3D", "PlaneStrain2D"}) {
+            const auto p_law = CreateLaw("GenericHyperElastic" + r_potential.Name + law_type + "Law");
+            const Matrix f = random.DeformationGradient(p_law->WorkingSpaceDimension());
+            Matrix reference = CalculateResponse(*p_law, properties, f).Tangent;
+            p_law->PushForwardConstitutiveMatrix(reference, f);
+            ExpectNear(CalculateResponse(*p_law, properties, f, ConstitutiveLaw::StressMeasure_Kirchhoff).Tangent, reference, 1.0e-12, r_potential.BulkModulus);
+            ExpectNear(CalculateValue(*p_law, properties, f, CONSTITUTIVE_MATRIX_KIRCHHOFF), reference, 1.0e-12, r_potential.BulkModulus);
+            reference /= MathUtils<double>::Det(f);
+            ExpectNear(CalculateResponse(*p_law, properties, f, ConstitutiveLaw::StressMeasure_Cauchy).Tangent, reference, 1.0e-12, r_potential.BulkModulus);
+        }
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticUndeformedConfiguration, KratosConstitutiveLawsFastSuite)
+{
+    const auto properties = AllProperties();
+    for (const auto& r_potential : AllPotentials()) {
+        const auto p_law = CreateLaw("GenericHyperElastic" + r_potential.Name + "3DLaw");
+        const auto response = CalculateResponse(*p_law, properties, IdentityMatrix(3));
+        KRATOS_EXPECT_NEAR(norm_2(response.Stress), 0.0, 1.0e-13 * r_potential.ShearModulus);
+        KRATOS_EXPECT_NEAR(CalculateValue(*p_law, properties, IdentityMatrix(3), STRAIN_ENERGY), 0.0, 1.0e-13 * r_potential.ShearModulus);
+
+        // Hooke's law
+        const double lame_lambda = r_potential.BulkModulus - 2.0 * r_potential.ShearModulus / 3.0;
+        Matrix elastic_matrix = ZeroMatrix(6, 6);
+        for (std::size_t i = 0; i < 6; ++i) {
+            elastic_matrix(i, i) = i < 3 ? 2.0 * r_potential.ShearModulus : r_potential.ShearModulus;
+            for (std::size_t j = 0; j < 3 && i < 3; ++j) elastic_matrix(i, j) += lame_lambda;
+        }
+        ExpectNear(response.Tangent, elastic_matrix, 1.0e-13, r_potential.ShearModulus);
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticObjectivity, KratosConstitutiveLawsFastSuite)
+{
+    const auto properties = AllProperties();
+    RandomDeformation random;
+    for (const auto& r_potential : AllPotentials()) {
+        const auto p_law = CreateLaw("GenericHyperElastic" + r_potential.Name + "3DLaw");
+        for (std::size_t sample = 0; sample < 10; ++sample) {
+            const Matrix f = random.DeformationGradient(3);
+            const Matrix q = random.Rotation();
+            const Matrix q_f = prod(q, f);
+            const auto reference = CalculateResponse(*p_law, properties, f);
+            const auto rotated = CalculateResponse(*p_law, properties, q_f);
+            ExpectNear(rotated.Stress, reference.Stress, 1.0e-12, r_potential.BulkModulus);
+            ExpectNear(rotated.Tangent, reference.Tangent, 1.0e-12, r_potential.BulkModulus);
+
+            const Matrix cauchy = MathUtils<double>::StressVectorToTensor(CalculateValue(*p_law, properties, f, CAUCHY_STRESS_VECTOR));
+            const Matrix rotated_cauchy = prod(q, Matrix(prod(cauchy, trans(q))));
+            ExpectNear(MathUtils<double>::StressVectorToTensor(CalculateValue(*p_law, properties, q_f, CAUCHY_STRESS_VECTOR)), rotated_cauchy, 1.0e-12, r_potential.BulkModulus);
+        }
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticMooneyRivlinIncompressibleLimit, KratosConstitutiveLawsFastSuite)
+{
+    // Analytical solutions of the incompressible Mooney-Rivlin material, recovered with a large bulk modulus
+    const double c10 = 0.3;
+    const double c01 = 0.1;
+    Properties properties;
+    properties.SetValue(C10, c10);
+    properties.SetValue(C01, c01);
+    properties.SetValue(BULK_MODULUS, 1.0e4);
+    const auto p_law = CreateLaw("GenericHyperElasticMooneyRivlin3DLaw");
+    constexpr double tolerance = 1.0e-3;
+
+    // Diagonal deformation gradient with the free stretch such that the stress in the direction 3 is zero
+    const auto nominal_stress = [&](const std::function<Matrix(double)>& rDeformation, double FreeStretch) {
+        const auto free_stress = [&](const double Stretch) {return CalculateValue(*p_law, properties, rDeformation(Stretch), PK2_STRESS_VECTOR)[2];};
+        for (std::size_t iteration = 0; iteration < 20; ++iteration) {
+            const double derivative = (free_stress(FreeStretch + 1.0e-6) - free_stress(FreeStretch - 1.0e-6)) / 2.0e-6;
+            FreeStretch -= free_stress(FreeStretch) / derivative;
+        }
+        KRATOS_EXPECT_NEAR(free_stress(FreeStretch), 0.0, 1.0e-10);
+        const Matrix f = rDeformation(FreeStretch);
+        return f(0, 0) * CalculateValue(*p_law, properties, f, PK2_STRESS_VECTOR)[0];
+    };
+    const auto diagonal = [](const double L1, const double L2, const double L3) {
+        Matrix f = ZeroMatrix(3, 3);
+        f(0, 0) = L1;
+        f(1, 1) = L2;
+        f(2, 2) = L3;
+        return f;
+    };
+
+    for (const double stretch : {0.6, 0.9, 1.1, 1.5, 2.0}) {
+        const double uniaxial = nominal_stress([&](const double L) {return diagonal(stretch, L, L);}, 1.0 / std::sqrt(stretch));
+        const double uniaxial_reference = 2.0 * (stretch - std::pow(stretch, -2)) * (c10 + c01 / stretch);
+        KRATOS_EXPECT_RELATIVE_NEAR(uniaxial, uniaxial_reference, tolerance);
+
+        const double equibiaxial = nominal_stress([&](const double L) {return diagonal(stretch, stretch, L);}, 1.0 / (stretch * stretch));
+        const double equibiaxial_reference = 2.0 * (stretch - std::pow(stretch, -5)) * (c10 + c01 * stretch * stretch);
+        KRATOS_EXPECT_RELATIVE_NEAR(equibiaxial, equibiaxial_reference, tolerance);
+    }
+
+    for (const double gamma : {0.1, 0.5, 1.0}) {
+        Matrix f = IdentityMatrix(3);
+        f(0, 1) = gamma;
+        KRATOS_EXPECT_RELATIVE_NEAR(CalculateValue(*p_law, properties, f, CAUCHY_STRESS_VECTOR)[3], 2.0 * (c10 + c01) * gamma, tolerance);
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticNeoHookeanDecoupledMatchesSimoTaylorLaw, KratosConstitutiveLawsFastSuite)
+{
+    // Same strain energy with C10 = mu / 2 and K = lambda + 2 mu / 3
+    const auto existing_properties = YoungPoissonProperties();
+    Properties properties;
+    properties.SetValue(C10, 0.5 * ReferenceModulus);
+    properties.SetValue(BULK_MODULUS, 210.0 / (3.0 * (1.0 - 2.0 * 0.3)));
+    const auto p_generic = CreateLaw("GenericHyperElasticNeoHookeanDecoupled3DLaw");
+    const auto p_existing = CreateLaw("HyperElasticSimoTaylorNeoHookean3DLaw");
+
+    RandomDeformation random;
+    for (std::size_t sample = 0; sample < 50; ++sample) {
+        const Matrix f = random.DeformationGradient(3);
+        for (const auto measure : StressMeasures) {
+            const auto generic = CalculateResponse(*p_generic, properties, f, measure);
+            const auto existing = CalculateResponse(*p_existing, existing_properties, f, measure);
+            ExpectNear(generic.Stress, existing.Stress, 1.0e-12, ReferenceModulus);
+            ExpectNear(generic.Strain, existing.Strain, 1.0e-12, 1.0);
+            // The Kirchhoff and Cauchy constitutive matrices of the existing law are the ones of HyperElastic3DLaw, not the
+            // push-forward of its PK2 constitutive matrix. See GenericHyperElasticSpatialTangent for the generic law
+            if (measure == ConstitutiveLaw::StressMeasure_PK1 || measure == ConstitutiveLaw::StressMeasure_PK2) {
+                ExpectNear(generic.Tangent, existing.Tangent, 1.0e-12, ReferenceModulus);
+            }
+        }
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticGentLockingLimit, KratosConstitutiveLawsFastSuite)
+{
+    Properties properties;
+    properties.SetValue(SHEAR_MODULUS, 1.0);
+    properties.SetValue(GENT_JM, 1.0);
+    properties.SetValue(BULK_MODULUS, 10.0);
+    const auto p_law = CreateLaw("GenericHyperElasticGent3DLaw");
+
+    // Isochoric uniaxial stretch, I1 - 3 = stretch^2 + 2 / stretch - 3 is 0.5833 for 1.5 and 2.0 for 2.0
+    const auto uniaxial = [](const double Stretch) {
+        Matrix f = IdentityMatrix(3);
+        f(0, 0) = Stretch;
+        f(1, 1) = f(2, 2) = 1.0 / std::sqrt(Stretch);
+        return f;
+    };
+    KRATOS_EXPECT_GT(CalculateValue(*p_law, properties, uniaxial(1.5), STRAIN_ENERGY), 0.0);
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(CalculateValue(*p_law, properties, uniaxial(2.0), STRAIN_ENERGY), "beyond the locking limit of the Gent potential");
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(CalculateResponse(*p_law, properties, uniaxial(2.0)), "beyond the locking limit of the Gent potential");
 }
 
 } // namespace Kratos::Testing
