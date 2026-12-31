@@ -328,6 +328,7 @@ public:
         MatrixType Bm(strain_size, system_size);
         MatrixType B_bs_smoothed(strain_size, system_size);
         CalculateSmoothedBendingShearB(B_bs_smoothed, area, local_coords_1, local_coords_2, local_coords_3); // constant for all points
+        const double material_angle = GetMaterialOrientationAngle(rotation_matrix);
 
         for (SizeType i_point = 0; i_point < r_integration_points.size(); ++i_point) {
             zeta1 = r_integration_points[i_point].X();
@@ -337,6 +338,7 @@ public:
             CalculateBmTriangle(Bm, area, local_coords_1, local_coords_2, local_coords_3, zeta1, zeta2, zeta3);
 
             noalias(B) = Bm + B_bs_smoothed;
+            RotateBToMaterialAxes(B, material_angle);
 
             // We compute the strain at the integration point
             noalias(gen_strain_vector) = prod(B, nodal_values);
@@ -407,6 +409,29 @@ public:
     void CalculateRotationMatrixGlobalToLocal(
         bounded_3_matrix& rRotationMatrix,
         const bool UseInitialConfiguration
+    ) const;
+
+    /**
+     * @brief This method returns the angle from the first axis of the element to the material axis 1
+     * @details In order of priority: LOCAL_MATERIAL_AXIS_1, MATERIAL_ORIENTATION_ANGLE, LOCAL_AXIS_1 and the default direction of the other shells
+     * @param rRotationMatrix The axes of the element in the initial configuration
+     */
+    double GetMaterialOrientationAngle(const bounded_3_matrix& rRotationMatrix) const;
+
+    /**
+     * @brief This method rotates the strains given by B from the axes of the element to the material ones
+     */
+    void RotateBToMaterialAxes(
+        MatrixType& rB,
+        const double Angle
+    ) const;
+
+    /**
+     * @brief This method computes the material axes, in the current configuration if the element is corotational
+     */
+    void CalculateMaterialAxes(
+        bounded_3_matrix& rMaterialAxes,
+        const double Angle
     ) const;
 
     /**

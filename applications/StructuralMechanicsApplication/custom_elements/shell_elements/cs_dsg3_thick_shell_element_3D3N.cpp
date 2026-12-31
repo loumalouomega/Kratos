@@ -134,17 +134,26 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::CalculateOnIntegrationPoints(
         rVariable == SHELL_STRESS_MIDDLE_SURFACE) {
         // In these cases we need to rotate the gen. stress tensor to the global coordinate system
 
-        if constexpr (is_corotational) {
-            const auto local_system = mpCoordinateTransformation->CreateLocalCoordinateSystemForOutput();
-            for (auto& r_tensor : rOutput) {
-                RotateTensorToGlobal(r_tensor, local_system.Orientation());
+        // The tensors are given in the material axes
+        bounded_3_matrix rotation_matrix;
+        CalculateRotationMatrixGlobalToLocal(rotation_matrix, true);
+        const double angle = GetMaterialOrientationAngle(rotation_matrix);
+        if (rVariable == SHELL_SHEAR) {
+            // This one is not a tensor, it stores the YZ and XZ shear forces in the diagonal
+            const double c = std::cos(angle);
+            const double s = std::sin(angle);
+            for (auto& r_shear : rOutput) {
+                const double shear_yz = r_shear(0, 0);
+                const double shear_xz = r_shear(1, 1);
+                r_shear(0, 0) = c * shear_yz + s * shear_xz;
+                r_shear(1, 1) = c * shear_xz - s * shear_yz;
             }
+            CalculateMaterialAxes(rotation_matrix, 0.0);
         } else {
-            bounded_3_matrix rotation_matrix;
-            CalculateRotationMatrixGlobalToLocal(rotation_matrix, true);
-            for (IndexType i = 0; i < number_of_integration_points; ++i) {
-                RotateTensorToGlobal<bounded_3_matrix>(rOutput[i], rotation_matrix);
-            }
+            CalculateMaterialAxes(rotation_matrix, angle);
+        }
+        for (auto& r_tensor : rOutput) {
+            RotateTensorToGlobal<bounded_3_matrix>(r_tensor, rotation_matrix);
         }
     }
 
@@ -171,6 +180,15 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::CalculateOnIntegrationPoints(
     if (rVariable == LOCAL_AXIS_1 || rVariable == LOCAL_AXIS_2 || rVariable == LOCAL_AXIS_3) {
         bounded_3_matrix rotation_matrix;
         CalculateRotationMatrixGlobalToLocal(rotation_matrix, true);
+        if (this->Has(LOCAL_AXIS_1)) {
+            // The prescribed axis, projected on the element
+            const array_3 axis_3 = row(rotation_matrix, 2);
+            array_3 axis_1 = this->GetValue(LOCAL_AXIS_1);
+            axis_1 -= inner_prod(axis_1, axis_3) * axis_3;
+            axis_1 /= norm_2(axis_1);
+            noalias(row(rotation_matrix, 0)) = axis_1;
+            noalias(row(rotation_matrix, 1)) = MathUtils<double>::CrossProduct(axis_3, axis_1);
+        }
         IndexType axis_index = 0;
         if (rVariable == LOCAL_AXIS_2) {
             axis_index = 1;
@@ -179,6 +197,14 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::CalculateOnIntegrationPoints(
         }
         for (IndexType i = 0; i < number_of_integration_points; ++i) {
             noalias(rOutput[i]) = row(rotation_matrix, axis_index);
+        }
+    } else if (rVariable == LOCAL_MATERIAL_AXIS_1 || rVariable == LOCAL_MATERIAL_AXIS_2 || rVariable == LOCAL_MATERIAL_AXIS_3) {
+        bounded_3_matrix rotation_matrix;
+        CalculateRotationMatrixGlobalToLocal(rotation_matrix, true);
+        CalculateMaterialAxes(rotation_matrix, GetMaterialOrientationAngle(rotation_matrix));
+        const IndexType axis_index = (rVariable == LOCAL_MATERIAL_AXIS_1) ? 0 : (rVariable == LOCAL_MATERIAL_AXIS_2) ? 1 : 2;
+        for (auto& r_axis : rOutput) {
+            noalias(r_axis) = row(rotation_matrix, axis_index);
         }
     }
 
@@ -344,30 +370,15 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::CalculateRotationMatrixGlobal
         noalias(aux_2) = r_geometry[2].Coordinates();
     }
 
-    if (this->Has(LOCAL_AXIS_1)) {
-        array_3 edge_12 = aux_1 - aux_0;
-        array_3 edge_13 = aux_2 - aux_0;
-        array_3 normal = MathUtils<double>::CrossProduct(edge_12, edge_13);
-        const double norm_normal = norm_2(normal);
-
-        KRATOS_DEBUG_ERROR_IF_NOT(norm_normal > 0.0) << "Zero area for CSDSG3ThickShellElement3D3N " << this->Id() << std::endl;
-        normal /= norm_normal;
-        noalias(v1) = this->GetValue(LOCAL_AXIS_1); // We assume that the user has set a unit vector
-        noalias(v2) = MathUtils<double>::CrossProduct(normal, v1);
-        const double norm_v2 = norm_2(v2);
-        KRATOS_DEBUG_ERROR_IF_NOT(norm_v2 > 0.0) << "Zero length local axis 2 for CSDSG3ThickShellElement3D3N " << this->Id() << std::endl;
-        v2 /= norm_v2;
-    } else {
-        noalias(v1) = aux_1 - aux_0;
-        const double norm_v1 = norm_2(v1);
-        KRATOS_DEBUG_ERROR_IF_NOT(norm_v1 > 0.0) << "Zero length local axis 1 for CSDSG3ThickShellElement3D3N " << this->Id() << std::endl;
-        v1 /= norm_v1;
-        noalias(v2) = aux_2 - aux_0;
-        v2 -= inner_prod(v1, v2) * v1; // v2 orthogonal to v1
-        const double norm_v2 = norm_2(v2);
-        KRATOS_DEBUG_ERROR_IF_NOT(norm_v2 > 0.0) << "Zero length local axis 2 for CSDSG3ThickShellElement3D3N " << this->Id() << std::endl;
-        v2 /= norm_v2;
-    }
+    noalias(v1) = aux_1 - aux_0;
+    const double norm_v1 = norm_2(v1);
+    KRATOS_DEBUG_ERROR_IF_NOT(norm_v1 > 0.0) << "Zero length local axis 1 for CSDSG3ThickShellElement3D3N " << this->Id() << std::endl;
+    v1 /= norm_v1;
+    noalias(v2) = aux_2 - aux_0;
+    v2 -= inner_prod(v1, v2) * v1; // v2 orthogonal to v1
+    const double norm_v2 = norm_2(v2);
+    KRATOS_DEBUG_ERROR_IF_NOT(norm_v2 > 0.0) << "Zero length local axis 2 for CSDSG3ThickShellElement3D3N " << this->Id() << std::endl;
+    v2 /= norm_v2;
     noalias(v3) = MathUtils<double>::CrossProduct(v1, v2);
 
     row(rRotationMatrix, 0) = v1;
@@ -375,6 +386,96 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::CalculateRotationMatrixGlobal
     row(rRotationMatrix, 2) = v3;
 
     KRATOS_CATCH("CSDSG3ThickShellElement3D3N::CalculateRotationMatrixGlobalToLocal")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template <bool IS_COROTATIONAL>
+double CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::GetMaterialOrientationAngle(
+    const bounded_3_matrix& rRotationMatrix
+) const
+{
+    KRATOS_TRY
+
+    array_3 material_axis;
+    if (this->Has(LOCAL_MATERIAL_AXIS_1)) {
+        noalias(material_axis) = this->GetValue(LOCAL_MATERIAL_AXIS_1);
+    } else if (this->Has(MATERIAL_ORIENTATION_ANGLE)) {
+        return this->GetValue(MATERIAL_ORIENTATION_ANGLE);
+    } else if (this->Has(LOCAL_AXIS_1)) {
+        noalias(material_axis) = this->GetValue(LOCAL_AXIS_1);
+    } else {
+        // Default direction, the same one as in BaseShellElement
+        array_3 global_z = ZeroVector(3);
+        global_z[2] = 1.0;
+        const array_3 normal = row(rRotationMatrix, 2);
+        noalias(material_axis) = MathUtils<double>::CrossProduct(global_z, normal);
+        if (inner_prod(material_axis, material_axis) < 1.0e-12) {
+            noalias(material_axis) = ZeroVector(3);
+            material_axis[0] = 1.0;
+        }
+    }
+
+    // Only the projection of the axis on the element is relevant
+    const array_3 local_axis = prod(rRotationMatrix, material_axis);
+    KRATOS_DEBUG_ERROR_IF_NOT(std::hypot(local_axis[0], local_axis[1]) > 0.0) << "The material axis is normal to the CSDSG3ThickShellElement3D3N " << this->Id() << std::endl;
+    return std::atan2(local_axis[1], local_axis[0]);
+
+    KRATOS_CATCH("CSDSG3ThickShellElement3D3N::GetMaterialOrientationAngle")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template <bool IS_COROTATIONAL>
+void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::RotateBToMaterialAxes(
+    MatrixType& rB,
+    const double Angle
+) const
+{
+    const double c = std::cos(Angle);
+    const double s = std::sin(Angle);
+
+    for (IndexType col = 0; col < rB.size2(); ++col) {
+        for (IndexType i = 0; i < 6; i += 3) { // Membrane and bending
+            const double xx = rB(i, col);
+            const double yy = rB(i + 1, col);
+            const double xy = rB(i + 2, col);
+            rB(i, col) = c * c * xx + s * s * yy + s * c * xy;
+            rB(i + 1, col) = s * s * xx + c * c * yy - s * c * xy;
+            rB(i + 2, col) = 2.0 * s * c * (yy - xx) + (c * c - s * s) * xy;
+        }
+        const double yz = rB(6, col);
+        const double xz = rB(7, col);
+        rB(6, col) = c * yz - s * xz;
+        rB(7, col) = c * xz + s * yz;
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template <bool IS_COROTATIONAL>
+void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::CalculateMaterialAxes(
+    bounded_3_matrix& rMaterialAxes,
+    const double Angle
+) const
+{
+    KRATOS_TRY
+
+    if constexpr (is_corotational) {
+        noalias(rMaterialAxes) = mpCoordinateTransformation->CreateLocalCoordinateSystemForOutput().Orientation();
+    } else {
+        CalculateRotationMatrixGlobalToLocal(rMaterialAxes, true);
+    }
+
+    const array_3 axis_1 = row(rMaterialAxes, 0);
+    const array_3 axis_2 = row(rMaterialAxes, 1);
+    noalias(row(rMaterialAxes, 0)) = std::cos(Angle) * axis_1 + std::sin(Angle) * axis_2;
+    noalias(row(rMaterialAxes, 1)) = std::cos(Angle) * axis_2 - std::sin(Angle) * axis_1;
+
+    KRATOS_CATCH("CSDSG3ThickShellElement3D3N::CalculateMaterialAxes")
 }
 
 /***********************************************************************************/
@@ -592,26 +693,26 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::CalculateBbendingShearTriangl
     rB(5, 15) = y21;
     rB(5, 16) = x21;
 
-    // Shear components
+    // Shear components, in the order of the constitutive laws: YZ, XZ
     // Bs1
-    rB(6, 2) = y21 + y13;
-    rB(6, 4) = Area;
-    rB(7, 2) = x31 + x12;
-    rB(7, 3) = -Area;
+    rB(7, 2) = y21 + y13;
+    rB(7, 4) = Area;
+    rB(6, 2) = x31 + x12;
+    rB(6, 3) = -Area;
     // Bs2
-    rB(6, 8) = y31;
-    rB(6, 9) = y12 * y31 * 0.5;
-    rB(6, 10) = x21 * y31 * 0.5;
-    rB(7, 8) = x13;
-    rB(7, 9) = y21 * x31 * 0.5;
-    rB(7, 10) = x12 * x31 * 0.5;
+    rB(7, 8) = y31;
+    rB(7, 9) = y12 * y31 * 0.5;
+    rB(7, 10) = x21 * y31 * 0.5;
+    rB(6, 8) = x13;
+    rB(6, 9) = y21 * x31 * 0.5;
+    rB(6, 10) = x12 * x31 * 0.5;
     // Bs3
-    rB(6, 14) = y12;
-    rB(6, 15) = y21 * y31 * 0.5;
-    rB(6, 16) = y12 * x31 * 0.5;
-    rB(7, 14) = x21;
-    rB(7, 15) = x12 * y31 * 0.5;
-    rB(7, 16) = x21 * x31 * 0.5;
+    rB(7, 14) = y12;
+    rB(7, 15) = y21 * y31 * 0.5;
+    rB(7, 16) = y12 * x31 * 0.5;
+    rB(6, 14) = x21;
+    rB(6, 15) = x12 * y31 * 0.5;
+    rB(6, 16) = x21 * x31 * 0.5;
 
     rB *= aux_prod;
 
@@ -904,6 +1005,7 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::CalculateLocalSystem(
     MatrixType Bm(strain_size, system_size);
     MatrixType B_bs_smoothed(strain_size, system_size);
     CalculateSmoothedBendingShearB(B_bs_smoothed, area, local_coords_1, local_coords_2, local_coords_3); // constant for all points
+    const double material_angle = GetMaterialOrientationAngle(rotation_matrix);
 
     for (SizeType i_point = 0; i_point < r_integration_points.size(); ++i_point) {
         zeta1 = r_integration_points[i_point].X();
@@ -914,6 +1016,7 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::CalculateLocalSystem(
         CalculateBmTriangle(Bm, area, local_coords_1, local_coords_2, local_coords_3, zeta1, zeta2, zeta3);
 
         noalias(B) = Bm + B_bs_smoothed;
+        RotateBToMaterialAxes(B, material_angle);
 
         // We compute the strain at the integration point
         noalias(gen_strain_vector) = prod(B, nodal_values);
@@ -1001,6 +1104,7 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::CalculateLeftHandSide(
     MatrixType Bm(strain_size, system_size);
     MatrixType B_bs_smoothed(strain_size, system_size);
     CalculateSmoothedBendingShearB(B_bs_smoothed, area, local_coords_1, local_coords_2, local_coords_3); // constant for all points
+    const double material_angle = GetMaterialOrientationAngle(rotation_matrix);
 
     for (SizeType i_point = 0; i_point < r_integration_points.size(); ++i_point) {
         zeta1 = r_integration_points[i_point].X();
@@ -1011,6 +1115,7 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::CalculateLeftHandSide(
         CalculateBmTriangle(Bm, area, local_coords_1, local_coords_2, local_coords_3, zeta1, zeta2, zeta3);
 
         noalias(B) = Bm + B_bs_smoothed;
+        RotateBToMaterialAxes(B, material_angle);
 
         // We compute the strain at the integration point
         noalias(gen_strain_vector) = prod(B, nodal_values);
@@ -1093,6 +1198,7 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::CalculateRightHandSide(
     MatrixType Bm(strain_size, system_size);
     MatrixType B_bs_smoothed(strain_size, system_size);
     CalculateSmoothedBendingShearB(B_bs_smoothed, area, local_coords_1, local_coords_2, local_coords_3); // constant for all points
+    const double material_angle = GetMaterialOrientationAngle(rotation_matrix);
 
     for (SizeType i_point = 0; i_point < r_integration_points.size(); ++i_point) {
         zeta1 = r_integration_points[i_point].X();
@@ -1103,6 +1209,7 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::CalculateRightHandSide(
         CalculateBmTriangle(Bm, area, local_coords_1, local_coords_2, local_coords_3, zeta1, zeta2, zeta3);
 
         noalias(B) = Bm + B_bs_smoothed;
+        RotateBToMaterialAxes(B, material_angle);
 
         // We compute the strain at the integration point
         noalias(gen_strain_vector) = prod(B, nodal_values);
@@ -1250,6 +1357,7 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::FinalizeSolutionStep(
         MatrixType Bm(strain_size, system_size);
         MatrixType B_bs_smoothed(strain_size, system_size);
         CalculateSmoothedBendingShearB(B_bs_smoothed, area, local_coords_1, local_coords_2, local_coords_3); // constant for all points
+        const double material_angle = GetMaterialOrientationAngle(rotation_matrix);
 
         for (SizeType i_point = 0; i_point < r_integration_points.size(); ++i_point) {
             zeta1 = r_integration_points[i_point].X();
@@ -1258,6 +1366,7 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::FinalizeSolutionStep(
 
             CalculateBmTriangle(Bm, area, local_coords_1, local_coords_2, local_coords_3, zeta1, zeta2, zeta3);
             noalias(B) = Bm + B_bs_smoothed;
+            RotateBToMaterialAxes(B, material_angle);
 
             // We compute the strain at the integration point
             noalias(gen_strain_vector) = prod(B, nodal_values);
@@ -1328,6 +1437,7 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::InitializeSolutionStep(
         MatrixType Bm(strain_size, system_size);
         MatrixType B_bs_smoothed(strain_size, system_size);
         CalculateSmoothedBendingShearB(B_bs_smoothed, area, local_coords_1, local_coords_2, local_coords_3); // constant for all points
+        const double material_angle = GetMaterialOrientationAngle(rotation_matrix);
 
         for (SizeType i_point = 0; i_point < r_integration_points.size(); ++i_point) {
             zeta1 = r_integration_points[i_point].X();
@@ -1336,6 +1446,7 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::InitializeSolutionStep(
 
             CalculateBmTriangle(Bm, area, local_coords_1, local_coords_2, local_coords_3, zeta1, zeta2, zeta3);
             noalias(B) = Bm + B_bs_smoothed;
+            RotateBToMaterialAxes(B, material_angle);
 
             // We compute the strain at the integration point
             noalias(gen_strain_vector) = prod(B, nodal_values);
