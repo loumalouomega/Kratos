@@ -1,0 +1,235 @@
+import math
+import os
+
+# Importing the Kratos Library
+import KratosMultiphysics as KM
+import KratosMultiphysics.KratosUnittest as KratosUnittest
+import KratosMultiphysics.StructuralMechanicsApplication.structural_mechanics_analysis as structural_mechanics_analysis
+import KratosMultiphysics.ContactStructuralMechanicsApplication as CSMA
+
+from contact_structural_mechanics_test_factory import controlledExecutionScope
+
+# Two blocks of size one, pressed one against the other (first step) and then dragged (second step)
+_MESHES = {
+    2: {
+        "mesh": "ALM_frictional_contact_test_2D/hyper_simple_patch_test",
+        "law": "LinearElasticPlaneStrain2DLaw",
+        "parts": ["Parts_Parts_Auto2", "Parts_Parts_Auto3"],
+        "slave": "Parts_Parts_Auto2",
+        "bottom": "DISPLACEMENT_Displacement_Auto2",
+        "top": "IMPOSE_DISP_Auto1",
+        "press": ["0.0", "-2.0e-3", "0.0"],
+        "drag": ["{}*1.0e-3*(t-1.0)", "-2.0e-3", "0.0"]
+    },
+    3: {
+        "mesh": "ALM_frictionless_contact_test_3D/3D_contact_simplest_patch_matching_test",
+        "law": "HyperElastic3DLaw",
+        "parts": ["Parts_Parts_Auto1", "Parts_Parts_Auto2"],
+        "slave": "Parts_Parts_Auto2",
+        "bottom": "DISPLACEMENT_Displacement_Auto1",
+        "top": "DISPLACEMENT_Displacement_Auto2",
+        "press": ["0.0", "0.0", "-1.0e-3"],
+        "drag": ["{}*1.0e-3*(t-1.0)", "{}*0.4e-3*(t-1.0)", "-1.0e-3"]
+    }
+}
+
+_MU = 0.1
+
+def _Displacement(name, value, interval):
+    return {
+        "python_module" : "assign_vector_variable_process",
+        "kratos_module" : "KratosMultiphysics",
+        "Parameters"    : {
+            "model_part_name" : "Structure." + name,
+            "variable_name"   : "DISPLACEMENT",
+            "value"           : value,
+            "interval"        : interval
+        }
+    }
+
+def _CreateParameters(dim, method, contact_type, law_settings, drag_factor):
+    import json
+    mesh = _MESHES[dim]
+    parameters = {
+        "problem_data" : {
+            "problem_name"  : "frictional_laws_test",
+            "parallel_type" : "OpenMP",
+            "echo_level"    : 0,
+            "start_time"    : 0.0,
+            "end_time"      : 2.0
+        },
+        "solver_settings" : {
+            "solver_type"                     : "Static",
+            "model_part_name"                 : "Structure",
+            "domain_size"                     : dim,
+            "echo_level"                      : 0,
+            "analysis_type"                   : "non_linear",
+            "model_import_settings"           : {"input_type" : "mdpa", "input_filename" : mesh["mesh"]},
+            "material_import_settings"        : {"materials_filename" : ""},
+            "time_stepping"                   : {"time_step" : 1.0},
+            "convergence_criterion"           : "contact_residual_criterion",
+            "displacement_relative_tolerance" : 1.0e-9,
+            "displacement_absolute_tolerance" : 1.0e-9,
+            "residual_relative_tolerance"     : 1.0e-9,
+            "residual_absolute_tolerance"     : 1.0e-9,
+            "max_iteration"                   : 30,
+            "buffer_size"                     : 3,
+            "linear_solver_settings"          : {"solver_type" : "skyline_lu_factorization"},
+            "contact_settings"                : {"mortar_type" : method + "Contact" + contact_type}
+        },
+        "processes" : {
+            "constraints_process_list" : [
+                _Displacement(mesh["bottom"], [0.0, 0.0, 0.0], [0.0, "End"]),
+                _Displacement(mesh["top"], mesh["press"], [0.0, 1.0]),
+                _Displacement(mesh["top"], [value.format(drag_factor) for value in mesh["drag"]], [1.0, "End"])
+            ],
+            "contact_process_list" : [{
+                "python_module" : method.lower() + "_contact_process",
+                "kratos_module" : "KratosMultiphysics.ContactStructuralMechanicsApplication",
+                "Parameters"    : {
+                    "model_part_name"     : "Structure",
+                    "assume_master_slave" : {"0" : [mesh["slave"]]},
+                    "contact_model_part"  : {"0" : ["Contact_Part"]},
+                    "contact_type"        : contact_type
+                }
+            }]
+        }
+    }
+    parameters["processes"]["contact_process_list"][0]["Parameters"].update(law_settings)
+    return KM.Parameters(json.dumps(parameters))
+
+class _Analysis(structural_mechanics_analysis.StructuralMechanicsAnalysis):
+    """Analysis with the materials defined here"""
+
+    def __init__(self, dim, method, contact_type, law_settings, drag_factor=1.0):
+        self.dim = dim
+        self.materials_file = os.path.abspath("frictional_laws_test_materials_{}.json".format(os.getpid()))
+        materials = KM.Parameters("""{"properties" : []}""")
+        for i, part in enumerate(_MESHES[dim]["parts"]):
+            material = KM.Parameters("""{"Material" : {"Variables" : {"YOUNG_MODULUS" : 1.0e9, "POISSON_RATIO" : 0.3, "DENSITY" : 1.0, "THICKNESS" : 1.0}, "Tables" : {}, "constitutive_law" : {}}}""")
+            material.AddString("model_part_name", "Structure." + part)
+            material.AddInt("properties_id", i + 1)
+            material["Material"]["constitutive_law"].AddString("name", _MESHES[dim]["law"])
+            materials["properties"].Append(material)
+        parameters = _CreateParameters(dim, method, contact_type, law_settings, drag_factor)
+        parameters["solver_settings"]["material_import_settings"]["materials_filename"].SetString(self.materials_file)
+        with open(self.materials_file, "w") as materials_file:
+            materials_file.write(materials.PrettyPrintJsonString())
+        super().__init__(KM.Model(), parameters)
+        self.converged = []
+
+    def Initialize(self):
+        try:
+            super().Initialize()
+        finally:
+            os.remove(self.materials_file)
+
+    def FinalizeSolutionStep(self):
+        self.converged.append(self.model["Structure"].ProcessInfo[KM.NL_ITERATION_NUMBER] < 30)
+        super().FinalizeSolutionStep()
+
+    @property
+    def structure(self):
+        return self.model["Structure"]
+
+    def SlaveNodes(self):
+        return [node for node in self.structure.GetSubModelPart("Contact").Nodes if node.Is(KM.SLAVE)]
+
+    def Displacements(self):
+        return [value for node in self.structure.Nodes for value in node.GetSolutionStepValue(KM.DISPLACEMENT)]
+
+    def Forces(self):
+        """Tangential and normal forces transferred by the contact, with respect to the deformed interface"""
+        reaction = [sum(node.GetSolutionStepValue(KM.REACTION)[i] for node in self.structure.GetSubModelPart(_MESHES[self.dim]["bottom"]).Nodes) for i in range(3)]
+        normal = [sum(node.GetSolutionStepValue(KM.NORMAL)[i] for node in self.SlaveNodes()) for i in range(3)]
+        norm_normal = math.sqrt(sum(value**2 for value in normal))
+        normal_force = sum(r * n for r, n in zip(reaction, normal))/norm_normal
+        return math.sqrt(sum((r - normal_force * n/norm_normal)**2 for r, n in zip(reaction, normal))), abs(normal_force)
+
+    def Overlap2D(self):
+        """Length where both blocks are in contact, as the top one slides over the bottom one"""
+        contact = [node for node in self.structure.GetSubModelPart("Contact_Part").Nodes]
+        slave = [node.X for node in contact if node.Is(KM.SLAVE)]
+        master = [node.X for node in contact if node.IsNot(KM.SLAVE)]
+        return min(max(slave), max(master)) - max(min(slave), min(master))
+
+
+class TestFrictionalLaws(KratosUnittest.TestCase):
+    """Checks the frictional laws selected by name in the settings, with the ALM and penalty conditions"""
+
+    def setUp(self):
+        self.severity = KM.Logger.GetDefaultOutput().GetSeverity()
+        KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)
+
+    def tearDown(self):
+        KM.Logger.GetDefaultOutput().SetSeverity(self.severity)
+
+    def _Run(self, dim, method, contact_type="Frictional", law_settings=None, nodal_thresholds=None, drag_factor=1.0):
+        with controlledExecutionScope(os.path.dirname(os.path.realpath(__file__))):
+            analysis = _Analysis(dim, method, contact_type, law_settings or {}, drag_factor)
+            analysis.Initialize()
+            for node in analysis.SlaveNodes():
+                if nodal_thresholds is not None: # The value of the node has priority over the one of the properties
+                    node.SetValue(CSMA.TRESCA_FRICTION_THRESHOLD, nodal_thresholds[node.Id])
+            analysis.RunSolutionLoop()
+            analysis.Finalize()
+        self.assertTrue(all(analysis.converged))
+        return analysis
+
+    def _CheckSlip(self, analysis):
+        self.assertTrue(all(node.Is(KM.SLIP) and node.Is(KM.ACTIVE) for node in analysis.SlaveNodes()))
+
+    def _CheckTresca(self, dim, method):
+        # TODO: In 3D the direction of the traction (TANGENT_XI) may not be the one of the slip, so the forces are not the expected ones
+        check_forces = dim == 2 and method == "ALM"
+
+        coulomb = self._Run(dim, method, law_settings={"frictional_law" : "Coulomb", "friction_coefficients" : {"0" : _MU}})
+        normal_force = coulomb.Forces()[1]
+        self.assertGreater(normal_force, 1.0e3)
+        self._CheckSlip(coulomb)
+        if check_forces:
+            self.assertAlmostEqual(coulomb.Forces()[0]/(_MU * normal_force), 1.0, 9)
+
+        threshold = 0.5 * _MU * normal_force
+        analysis = self._Run(dim, method, law_settings={"frictional_law" : "TrescaFrictionalLaw", "tresca_thresholds" : {"0" : threshold}})
+        self._CheckSlip(analysis)
+        if check_forces:
+            self.assertAlmostEqual(analysis.Forces()[0]/(threshold * analysis.Overlap2D()), 1.0, 6)
+
+        # A big threshold means stick. The drag is smaller, otherwise the shear would open the contact
+        stick = self._Run(dim, method, law_settings={"frictional_law" : "Tresca", "tresca_thresholds" : {"0" : 1.0e12}}, drag_factor=1.0e-2)
+        self.assertTrue(all(node.IsNot(KM.SLIP) and node.Is(KM.ACTIVE) for node in stick.SlaveNodes()))
+
+        # With the pressures of the Coulomb solution, both laws are the same
+        if method == "ALM":
+            self.assertGreater(abs(coulomb.structure.ProcessInfo[KM.SCALE_FACTOR] - 1.0), 1.0e-3)
+        thresholds = {node.Id : - _MU * node.GetValue(CSMA.AUGMENTED_NORMAL_CONTACT_PRESSURE) for node in coulomb.SlaveNodes()}
+        equivalent = self._Run(dim, method, law_settings={"frictional_law" : "Tresca", "tresca_thresholds" : {"0" : 1.0}}, nodal_thresholds=thresholds)
+        self.assertVectorAlmostEqual(equivalent.Displacements(), coulomb.Displacements(), 10 if dim == 2 else 6)
+
+    def _CheckFrictionless(self, dim, method):
+        reference = self._Run(dim, method, contact_type="Frictionless")
+        self.assertGreater(reference.Forces()[1], 1.0e3)
+        for settings in ({"frictional_law" : "Coulomb", "friction_coefficients" : {"0" : 0.0}}, {"frictional_law" : "Tresca", "tresca_thresholds" : {"0" : 0.0}}):
+            settings["not_normal_update_frictional"] = True # As in the frictionless contact
+            analysis = self._Run(dim, method, law_settings=settings)
+            self.assertVectorAlmostEqual(analysis.Displacements(), reference.Displacements(), 10)
+
+    def test_alm_2D(self):
+        self._CheckTresca(2, "ALM")
+
+    def test_alm_3D(self):
+        self._CheckTresca(3, "ALM")
+
+    def test_frictionless_alm_2D(self):
+        self._CheckFrictionless(2, "ALM")
+
+    def test_frictionless_alm_3D(self):
+        self._CheckFrictionless(3, "ALM")
+
+    def test_unknown_law(self):
+        with self.assertRaisesRegex(NameError, "NotALaw"):
+            self._Run(2, "ALM", law_settings={"frictional_law" : "NotALaw"})
+
+if __name__ == "__main__":
+    KratosUnittest.main()

@@ -20,6 +20,10 @@ The RHS does not depend on the derivatives of the normal, so it is generated onl
 geometry (``TNormalVariation = false``); the ``true`` specialisation forwards to it. The LHS
 is generated for both. Everything is assembled in memory and written once.
 
+The frictional law is not known by the generator: the threshold is an input of the generated code,
+as well as its derivatives with respect to the normal pressure and the slip norm (see
+``SymbolSet.Threshold``). The laws are defined in ``frictional_laws/``.
+
 The functionals themselves (the physics) live in the family scripts / notebooks next to
 this module: ``functional(symbols, node, branch) -> sympy expression``.
 """
@@ -111,7 +115,7 @@ _LHS_SIGNATURE = (
 _RHS_PARAMETERS_FRICTIONAL = (
     "    PairedCondition* pCondition,\n"
     "    const MortarBaseConditionMatrices& rPreviousMortarOperators,\n"
-    "    const array_1d<double, TNumNodes>& mu,\n"
+    "    const array_1d<double, TNumNodes>& ThresholdValue,\n"
     "    Vector& rLocalRHS,\n"
 )
 
@@ -146,7 +150,7 @@ _RHS_FORWARDER_FRICTIONAL = (
     "    {class_name}<TDim,TNumNodes, false, TNumNodesMaster>::StaticCalculateLocalRHS(\n"
     "      pCondition,\n"
     "      rPreviousMortarOperators,\n"
-    "      mu,\n"
+    "      ThresholdValue,\n"
     "      rLocalRHS,\n"
     "      rMortarConditionMatrices,\n"
     "      rDerivativeData,\n"
@@ -183,13 +187,13 @@ class FamilySpec:
     lm_kind -- Lagrange multiplier DoFs: ``"scalar"`` (``LAGRANGE_MULTIPLIER_CONTACT_PRESSURE``),
                ``"vector"`` (``VECTOR_LAGRANGE_MULTIPLIER``) or ``"none"`` (penalty).
     frictional -- Whether the family carries the frictional quantities (tangent, previous
-                  operators, friction coefficient) and the static RHS receives them.
+                  operators, threshold of the frictional law) and the static RHS receives them.
     branch_layout -- Key of ``BRANCH_LAYOUTS``.
     preamble_values -- C++ declarations shared by the LHS and the RHS bodies, written with the
                        placeholders ``TDim``, ``TNumNodes``, ``TNumNodesMaster`` and
                        ``{previous_operators}`` (``mPreviousMortarOperators`` in the member LHS,
                        ``rPreviousMortarOperators`` in the static RHS).
-    preamble_lhs_only -- Declarations that exist only in the LHS (operator derivatives, friction coefficient).
+    preamble_lhs_only -- Declarations that exist only in the LHS (operator derivatives, frictional law).
     preamble_common_tail -- Declarations emitted after the LHS-only block in both bodies
                             (the objective/non-objective switch), with ``{condition}`` being
                             ``this`` or ``pCondition``.
@@ -287,7 +291,11 @@ class SymbolSet:
         self.PenaltyParameter = csu.DefineVector("PenaltyParameter", nnodes)
         self.ScaleFactor = sympy.Symbol("ScaleFactor", positive=True)
         if frictional:
-            self.mu = csu.DefineVector("mu", nnodes)
+            self.ThresholdValue = csu.DefineVector("ThresholdValue", nnodes)
+            self.DThresholdDNormalPressure = csu.DefineVector("DThresholdDNormalPressure", nnodes)
+            self.DThresholdDSlipNorm = csu.DefineVector("DThresholdDSlipNorm", nnodes)
+            self.SlipDirection = csu.DefineMatrix("SlipDirection", nnodes, dim)
+            self.threshold_derivatives = {}  # filled by Threshold()
             self.TangentFactor = sympy.Symbol("TangentFactor", positive=True)
             self.delta_time = sympy.Symbol("delta_time", positive=True)
 
@@ -385,6 +393,25 @@ class SymbolSet:
         self.testfunc = sympy.Matrix(testfunc)
         self.number_dof = len(dofs)
 
+    def Threshold(self, node, normal_pressure, slip):
+        """Threshold of the frictional law in a slave node, for the given augmented normal pressure and slip.
+
+        The law is unknown here, so the threshold is an undefined function of the DoFs. Its derivatives
+        are the ones of the chain rule
+
+            ds/dq = DThresholdDNormalPressure * dp/dq + DThresholdDSlipNorm * SlipDirection . dslip/dq
+
+        where ``DThreshold*`` are supplied at run time by the law and ``SlipDirection = slip/||slip||``, which
+        is supplied too in order to be zero (and not a division by zero) without slip.
+        """
+        threshold = csu.DefineDofDependencyScalar(self.ThresholdValue[node], list(self.dofs))
+        self.replacement[threshold] = self.ThresholdValue[node]
+        for dof in self.dofs:
+            self.threshold_derivatives[sympy.Derivative(threshold, dof)] = (
+                self.DThresholdDNormalPressure[node] * sympy.diff(normal_pressure, dof)
+                + self.DThresholdDSlipNorm[node] * self.SlipDirection.row(node).dot(sympy.diff(slip, dof)))
+        return threshold
+
 
 def _Indent(block, spaces):
     """Indent every non-empty line of ``block`` by ``spaces``."""
@@ -418,6 +445,8 @@ def _ComputeBranch(symbols, functional, node, branch, do_simplifications, mode, 
     if do_simplifications:
         rv[0, 0] = sympy.simplify(rv[0, 0])
     rhs, lhs = csu.Compute_RHS_and_LHS(rv, symbols.testfunc, symbols.dofs, False)
+    if symbols.frictional:  # before the replacement of the operators, as the chain rule contains their derivatives
+        lhs = lhs.xreplace(symbols.threshold_derivatives)
     lhs = csu.ReplaceDependenciesBySymbols(lhs, symbols.replacement)
     rhs = csu.ReplaceDependenciesBySymbols(rhs, symbols.replacement)
     lhs_out = csu.OutputMatrix_CollectingFactorsNonZero(lhs, "lhs", mode, 1)
@@ -465,7 +494,7 @@ def GenerateSpecialisation(spec, functional, dim, nnodes, nnodes_master, normal_
     lhs_text = _BANNER + "\n" + _LHS_SIGNATURE.format(class_name=spec.class_name)
     lhs_text += spec.preamble_values.replace("{previous_operators}", previous_operators)
     lhs_text += spec.preamble_lhs_only
-    lhs_text += spec.preamble_common_tail.replace("{condition}", "this")
+    lhs_text += spec.preamble_common_tail.replace("{condition}", "this").replace("{previous_operators}", previous_operators)
     if normal_variation:
         lhs_text += _DELTA_NORMAL_LINE
     lhs_text += _AssembleBranches(spec, nnodes, lhs_blocks)
@@ -479,7 +508,7 @@ def GenerateSpecialisation(spec, functional, dim, nnodes, nnodes_master, normal_
     else:
         rhs_text += _RHS_BODY_START
         rhs_text += spec.preamble_values.replace("{previous_operators}", "rPreviousMortarOperators")
-        rhs_text += spec.preamble_common_tail.replace("{condition}", "pCondition")
+        rhs_text += spec.preamble_common_tail.replace("{condition}", "pCondition").replace("{previous_operators}", "rPreviousMortarOperators")
         rhs_text += _AssembleBranches(spec, nnodes, rhs_blocks)
         rhs_text += "}\n"
 
@@ -596,8 +625,12 @@ _ALM_FRICTIONAL_LHS_ONLY = (
     "    const array_1d<BoundedMatrix<double, TNumNodes, TNumNodesMaster>, SIZEDERIVATIVES2>& DeltaMOperator = rMortarConditionMatrices.DeltaMOperator;\n"
     "    const array_1d<BoundedMatrix<double, TNumNodes, TNumNodes>, SIZEDERIVATIVES2>& DeltaDOperator = rMortarConditionMatrices.DeltaDOperator;\n"
     "\n"
-    "    // We get the friction coefficient\n"
-    "    const array_1d<double, TNumNodes> mu = GetFrictionCoefficient();\n"
+    "    // The threshold of the frictional law, and its derivatives\n"
+    "    const auto threshold_data = this->CalculateFrictionalThreshold(rMortarConditionMatrices, rDerivativeData, rCurrentProcessInfo);\n"
+    "    const array_1d<double, TNumNodes>& ThresholdValue = threshold_data.ThresholdValue;\n"
+    "    const array_1d<double, TNumNodes>& DThresholdDNormalPressure = threshold_data.DThresholdDNormalPressure;\n"
+    "    const array_1d<double, TNumNodes>& DThresholdDSlipNorm = threshold_data.DThresholdDSlipNorm;\n"
+    "    const BoundedMatrix<double, TNumNodes, TDim>& SlipDirection = threshold_data.SlipDirection;\n"
     "\n"
 )
 
@@ -605,10 +638,7 @@ _OBJECTIVE_SWITCH = (
     "//    // The delta time\n"
     "//    const double delta_time = rCurrentProcessInfo[DELTA_TIME];\n"
     "\n"
-    "    const double OperatorThreshold = rCurrentProcessInfo[OPERATOR_THRESHOLD];\n"
-    "    const double norm_delta_M = norm_frobenius(MOperator - MOperatorold);\n"
-    "    const double norm_delta_D = norm_frobenius(DOperator - DOperatorold);\n"
-    "    const bool is_objetive = (norm_delta_D > OperatorThreshold && norm_delta_M > OperatorThreshold) ? true : false;\n"
+    "    const bool is_objetive = IsObjectiveSlip(rMortarConditionMatrices, {previous_operators}, rCurrentProcessInfo);\n"
     "    {condition}->Set(MODIFIED, !is_objetive);\n"
     "\n"
 )

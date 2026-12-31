@@ -165,8 +165,6 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
                 self.pure_slip = True
             else:
                 self.pure_slip = False
-            if self.frictional_law != "CoulombFrictionalLaw":
-                raise NotImplementedError("The frictional law {} is not supported yet by the mortar conditions".format(self.frictional_law))
         else:
             self.is_frictional = False
             self.pure_slip = False

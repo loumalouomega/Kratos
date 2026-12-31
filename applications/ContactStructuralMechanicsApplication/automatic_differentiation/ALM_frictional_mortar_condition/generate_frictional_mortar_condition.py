@@ -29,8 +29,9 @@ def frictional_functional(s, node, branch):
         augmented_lm = (s.ScaleFactor * s.LM.row(node) + s.PenaltyParameter[node] * s.NormalGap[node] * s.NormalSlave.row(node))
 
         if branch in ("slip_objective", "slip_non_objective"):
-            # Coulomb limit: the tangential multiplier is driven to -mu * p_n * tau
-            augmented_tangent_contact_pressure = - s.mu[node] * augmented_normal_contact_pressure * s.TangentSlave.row(node)
+            # The tangential multiplier is driven to the threshold of the frictional law: s(p_n, ||slip||) * tau
+            tangent_slip = s.TangentSlipObjective if branch == "slip_objective" else s.TangentSlipNonObjective
+            augmented_tangent_contact_pressure = s.Threshold(node, augmented_normal_contact_pressure, tangent_slip.row(node)) * s.TangentSlave.row(node)
             rv_galerkin -= s.ScaleFactor**2 / s.PenaltyParameter[node] * (s.wLMTangent.row(node).dot(s.LMTangent.row(node) - augmented_tangent_contact_pressure / s.ScaleFactor))
         else:
             # Stick: the tangential slip is constrained to zero and augments the multiplier

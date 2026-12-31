@@ -116,6 +116,9 @@ class PenaltyContactProcess(alm_contact_process.ALMContactProcess):
         # Construct the base process.
         super().__init__(Model, self.contact_settings)
 
+        if self.is_frictional and self.frictional_law != "CoulombFrictionalLaw":
+            raise NotImplementedError("The frictional law {} is not supported yet by the penalty conditions".format(self.frictional_law))
+
     def ExecuteInitialize(self):
         """ This method is executed at the beginning to initialize the process
 

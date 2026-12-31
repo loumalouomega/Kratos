@@ -1,0 +1,305 @@
+// KRATOS    ______            __             __  _____ __                  __                   __
+//          / ____/___  ____  / /_____ ______/ /_/ ___// /________  _______/ /___  ___________ _/ /
+//         / /   / __ \/ __ \/ __/ __ `/ ___/ __/\__ \/ __/ ___/ / / / ___/ __/ / / / ___/ __ `/ / 
+//        / /___/ /_/ / / / / /_/ /_/ / /__/ /_ ___/ / /_/ /  / /_/ / /__/ /_/ /_/ / /  / /_/ / /  
+//        \____/\____/_/ /_/\__/\__,_/\___/\__//____/\__/_/   \__,_/\___/\__/\__,_/_/   \__,_/_/  MECHANICS
+//
+//  License:         BSD License
+//                   license: ContactStructuralMechanicsApplication/license.txt
+//
+//  Main authors:    Vicente Mataix Ferrandiz
+//
+
+// System includes
+#include <cmath>
+
+// External includes
+
+// Project includes
+#include "containers/model.h"
+#include "geometries/line_2d_2.h"
+#include "geometries/triangle_3d_3.h"
+#include "geometries/quadrilateral_3d_4.h"
+#include "tests/cpp_tests/contact_structural_mechanics_fast_suite.h"
+#include "tests/cpp_tests/frictional_laws/slip_weakening_test_frictional_law.h"
+#include "contact_structural_mechanics_application_variables.h"
+#include "custom_frictional_laws/coulomb_frictional_law.h"
+#include "custom_frictional_laws/tresca_frictional_law.h"
+#include "custom_conditions/ALM_frictional_mortar_contact_condition.h"
+
+namespace Kratos::Testing
+{
+namespace
+{
+
+/// States of the slave nodes
+enum class NodalState { INACTIVE, STICK, SLIP };
+
+/// Reproducible values in [-1, 1]
+double Sample(int& rSeed)
+{
+    ++rSeed;
+    return std::sin(12.9898 * rSeed + 0.5) * std::cos(4.1414 * rSeed * rSeed);
+}
+
+/// Exposes the local contributions of the condition, in order to define directly the mortar operators and their derivatives
+template<class TCondition>
+class LocalSystemTestCondition
+    : public TCondition
+{
+public:
+    using OperatorsType = typename TCondition::MortarConditionMatrices;
+    using DataType = typename TCondition::DerivativeDataType;
+
+    LocalSystemTestCondition(
+        Geometry<Node>::Pointer pSlave,
+        Properties::Pointer pProperties,
+        Geometry<Node>::Pointer pMaster
+        ) : TCondition(1, pSlave, pProperties, pMaster)
+    {
+    }
+
+    using TCondition::CalculateLocalLHS;
+    using TCondition::CalculateLocalRHS;
+    using TCondition::GetActiveInactiveValue;
+    using TCondition::mPreviousMortarOperators;
+};
+
+template<std::size_t TDim>
+Geometry<Node>::Pointer CreateGeometry(
+    ModelPart& rModelPart,
+    const std::size_t NumberOfNodes,
+    const std::size_t FirstId,
+    const double Height
+    )
+{
+    const array_1d<double, 4> x{0.0, 1.0, 1.1, 0.1};
+    const array_1d<double, 4> y{0.0, 0.0, 1.0, 0.9};
+    PointerVector<Node> nodes;
+    for (std::size_t i = 0; i < NumberOfNodes; ++i) {
+        nodes.push_back(TDim == 2 ? rModelPart.CreateNewNode(FirstId + i, x[i], Height, 0.0) : rModelPart.CreateNewNode(FirstId + i, x[i], y[i], Height));
+    }
+    if (TDim == 2) return Kratos::make_shared<Line2D2<Node>>(nodes);
+    if (NumberOfNodes == 3) return Kratos::make_shared<Triangle3D3<Node>>(nodes);
+    return Kratos::make_shared<Quadrilateral3D4<Node>>(nodes);
+}
+
+/**
+ * @brief It compares the LHS of the condition with the central differences of its RHS
+ * @details The mortar operators (and the normals with TNormalVariation) are linear functions of the displacements. The unknowns are all of the order of one
+ * @return The maximum error, relative to the maximum term of the LHS
+ */
+template<class TCondition, std::size_t TDim, std::size_t TNumNodes, bool TNormalVariation, std::size_t TNumNodesMaster>
+double ComputeTangentError(
+    FrictionalLaw::Pointer pLaw,
+    const std::array<NodalState, 4>& rStates,
+    const bool ObjectiveSlip,
+    const double SlipFactor = 1.0
+    )
+{
+    using ConditionType = LocalSystemTestCondition<TCondition>;
+    constexpr std::size_t size = TCondition::MatrixSize;
+    constexpr std::size_t size_displacements = TDim * (TNumNodes + TNumNodesMaster);
+
+    int seed = 0;
+
+    Model current_model;
+    ModelPart& r_model_part = current_model.CreateModelPart("Main", 3);
+    r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+    r_model_part.AddNodalSolutionStepVariable(NORMAL);
+    r_model_part.AddNodalSolutionStepVariable(VECTOR_LAGRANGE_MULTIPLIER);
+    r_model_part.AddNodalSolutionStepVariable(WEIGHTED_SLIP);
+
+    auto p_properties = r_model_part.CreateNewProperties(1);
+    p_properties->SetValue(FRICTIONAL_LAW, pLaw);
+    p_properties->SetValue(FRICTION_COEFFICIENT, 0.3);
+    p_properties->SetValue(TRESCA_FRICTION_THRESHOLD, 0.7);
+
+    auto& r_process_info = r_model_part.GetProcessInfo();
+    r_process_info[OPERATOR_THRESHOLD] = ObjectiveSlip ? -1.0 : 1.0e6;
+
+    ConditionType condition(CreateGeometry<TDim>(r_model_part, TNumNodes, 1, 0.0), p_properties, CreateGeometry<TDim>(r_model_part, TNumNodesMaster, 11, 0.0));
+    auto& r_slave = condition.GetParentGeometry();
+
+    // Base state
+    typename ConditionType::OperatorsType base_operators;
+    typename ConditionType::DataType base_data;
+    BoundedMatrix<double, TNumNodes, TDim> base_lm;
+    base_data.ScaleFactor = 1.7;
+    base_data.TangentFactor = 0.4;
+    for (std::size_t i = 0; i < TNumNodes; ++i) {
+        base_data.PenaltyParameter[i] = 1.3 + 0.2 * i;
+        array_1d<double, 3> normal = ZeroVector(3);
+        for (std::size_t k = 0; k < TDim; ++k) normal[k] = 0.3 * Sample(seed) + (k == TDim - 1 ? 1.0 : 0.0);
+        normal /= norm_2(normal);
+        array_1d<double, 3> tangent = ZeroVector(3);
+        for (std::size_t k = 0; k < TDim; ++k) tangent[k] = Sample(seed);
+        tangent -= inner_prod(tangent, normal) * normal;
+        tangent /= norm_2(tangent);
+        for (std::size_t k = 0; k < TDim; ++k) {
+            base_data.X1(i, k) = r_slave[i].Coordinates()[k];
+            base_data.u1(i, k) = 0.3 * Sample(seed);
+            base_data.u1old(i, k) = 0.3 * Sample(seed);
+            base_data.NormalSlave(i, k) = normal[k];
+            base_lm(i, k) = - 2.0 * normal[k] + 0.5 * tangent[k];
+        }
+        r_slave[i].FastGetSolutionStepValue(NORMAL) = normal;
+        r_slave[i].SetValue(TANGENT_XI, tangent);
+        r_slave[i].SetValue(DYNAMIC_FACTOR, 1.0);
+        r_slave[i].Set(ACTIVE, rStates[i] != NodalState::INACTIVE);
+        r_slave[i].Set(SLIP, rStates[i] == NodalState::SLIP);
+    }
+    for (std::size_t i = 0; i < TNumNodesMaster; ++i) {
+        for (std::size_t k = 0; k < TDim; ++k) {
+            base_data.X2(i, k) = condition.GetPairedGeometry()[i].Coordinates()[k];
+            base_data.u2(i, k) = 0.3 * Sample(seed);
+            base_data.u2old(i, k) = 0.3 * Sample(seed);
+        }
+    }
+    for (std::size_t i = 0; i < TNumNodes * TDim; ++i) {
+        for (std::size_t j = 0; j < TNumNodes; ++j) for (std::size_t k = 0; k < TDim; ++k) base_data.DeltaNormalSlave[i](j, k) = TNormalVariation ? 0.2 * Sample(seed) : 0.0;
+    }
+    const auto fill = [&seed](auto& rMatrix, const double Diagonal, const double Factor) {
+        for (std::size_t i = 0; i < rMatrix.size1(); ++i) for (std::size_t j = 0; j < rMatrix.size2(); ++j) rMatrix(i, j) = (i == j ? Diagonal : 0.0) + Factor * Sample(seed);
+    };
+    fill(base_operators.DOperator, 0.5, 0.05);
+    fill(base_operators.MOperator, 0.5, 0.05);
+    for (std::size_t i = 0; i < size_displacements; ++i) {
+        fill(base_operators.DeltaDOperator[i], 0.0, 0.2);
+        fill(base_operators.DeltaMOperator[i], 0.0, 0.2);
+    }
+
+    // The previous step. Without slip factor, there is no slip at all in the base state
+    fill(condition.mPreviousMortarOperators.DOperator, 0.5, 0.05);
+    fill(condition.mPreviousMortarOperators.MOperator, 0.5, 0.05);
+    if (SlipFactor == 0.0) {
+        noalias(condition.mPreviousMortarOperators.DOperator) = base_operators.DOperator;
+        noalias(condition.mPreviousMortarOperators.MOperator) = base_operators.MOperator;
+        noalias(base_data.u1old) = base_data.u1;
+        noalias(base_data.u2old) = base_data.u2;
+    }
+
+    // The state for a given perturbation of one unknown. ORDER - [ MASTER, SLAVE, LAMBDA ]
+    auto operators = base_operators;
+    auto data = base_data;
+    const auto set_state = [&](const std::size_t Index, const double Perturbation) {
+        operators = base_operators;
+        data = base_data;
+        auto lm = base_lm;
+        if (Index < size_displacements) {
+            const bool is_master = Index < TNumNodesMaster * TDim;
+            const std::size_t local_index = is_master ? Index : Index - TNumNodesMaster * TDim;
+            if (is_master) {
+                data.u2(local_index/TDim, local_index%TDim) += Perturbation;
+            } else {
+                data.u1(local_index/TDim, local_index%TDim) += Perturbation;
+                noalias(data.NormalSlave) += Perturbation * base_data.DeltaNormalSlave[local_index];
+            }
+            // The derivatives are ordered as [ SLAVE, MASTER ]
+            const std::size_t delta_index = is_master ? local_index + TNumNodes * TDim : local_index;
+            noalias(operators.DOperator) += Perturbation * base_operators.DeltaDOperator[delta_index];
+            noalias(operators.MOperator) += Perturbation * base_operators.DeltaMOperator[delta_index];
+        } else {
+            const std::size_t local_index = Index - size_displacements;
+            lm(local_index/TDim, local_index%TDim) += Perturbation;
+        }
+        for (std::size_t i = 0; i < TNumNodes; ++i) {
+            auto& r_lm = r_slave[i].FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER);
+            for (std::size_t k = 0; k < TDim; ++k) r_lm[k] = lm(i, k);
+        }
+    };
+
+    const auto active_inactive = condition.GetActiveInactiveValue(r_slave);
+
+    // The analytic one
+    Matrix lhs = ZeroMatrix(size, size);
+    set_state(0, 0.0);
+    condition.CalculateLocalLHS(lhs, operators, data, active_inactive, r_process_info);
+
+    // The numerical one
+    const double delta = 1.0e-6;
+    double error = 0.0;
+    Vector rhs_plus(size), rhs_minus(size);
+    for (std::size_t j = 0; j < size; ++j) {
+        set_state(j, delta);
+        condition.CalculateLocalRHS(rhs_plus, operators, data, active_inactive, r_process_info);
+        set_state(j, -delta);
+        condition.CalculateLocalRHS(rhs_minus, operators, data, active_inactive, r_process_info);
+        for (std::size_t i = 0; i < size; ++i) {
+            const double difference = std::abs(lhs(i, j) + (rhs_plus[i] - rhs_minus[i])/(2.0 * delta));
+            if (!std::isfinite(difference)) return difference;
+            error = std::max(error, difference);
+        }
+    }
+
+    return error/norm_inf(lhs);
+}
+
+/// Checks all the combinations of laws, states and slip definitions
+template<class TCondition, std::size_t TDim, std::size_t TNumNodes, bool TNormalVariation, std::size_t TNumNodesMaster>
+void CheckTangent(const bool HasNonObjectiveSlip)
+{
+    using NS = NodalState;
+    const std::vector<std::array<NodalState, 4>> states {
+        {NS::INACTIVE, NS::INACTIVE, NS::INACTIVE, NS::INACTIVE},
+        {NS::STICK, NS::STICK, NS::STICK, NS::STICK},
+        {NS::SLIP, NS::SLIP, NS::SLIP, NS::SLIP},
+        {NS::SLIP, NS::STICK, NS::INACTIVE, NS::SLIP}
+    };
+    const std::vector<FrictionalLaw::Pointer> laws {
+        Kratos::make_shared<CoulombFrictionalLaw>(),
+        Kratos::make_shared<TrescaFrictionalLaw>(),
+        Kratos::make_shared<SlipWeakeningTestFrictionalLaw>()
+    };
+
+    for (const auto& p_law : laws) {
+        for (std::size_t i_state = 0; i_state < states.size(); ++i_state) {
+            for (const bool objective : {true, false}) {
+                if (!objective && !HasNonObjectiveSlip) continue;
+                const double error = ComputeTangentError<TCondition, TDim, TNumNodes, TNormalVariation, TNumNodesMaster>(p_law, states[i_state], objective);
+                EXPECT_LT(error, 1.0e-6) << p_law->Info() << " " << TDim << "D" << TNumNodes << "N" << TNumNodesMaster << "N. State: " << i_state << " Objective: " << objective << " Normal variation: " << TNormalVariation;
+            }
+        }
+    }
+}
+
+template<template<std::size_t, std::size_t, bool, std::size_t> class TCondition, bool TNormalVariation>
+void CheckTangentAllGeometries(const bool HasNonObjectiveSlip)
+{
+    CheckTangent<TCondition<2, 2, TNormalVariation, 2>, 2, 2, TNormalVariation, 2>(HasNonObjectiveSlip);
+    CheckTangent<TCondition<3, 3, TNormalVariation, 3>, 3, 3, TNormalVariation, 3>(HasNonObjectiveSlip);
+    CheckTangent<TCondition<3, 4, TNormalVariation, 4>, 3, 4, TNormalVariation, 4>(HasNonObjectiveSlip);
+    CheckTangent<TCondition<3, 3, TNormalVariation, 4>, 3, 3, TNormalVariation, 4>(HasNonObjectiveSlip);
+    CheckTangent<TCondition<3, 4, TNormalVariation, 3>, 3, 4, TNormalVariation, 3>(HasNonObjectiveSlip);
+}
+
+} // namespace
+
+/**
+* Checks the tangent matrix of the ALM frictional conditions
+*/
+KRATOS_TEST_CASE_IN_SUITE(ALMFrictionalConditionTangent, KratosContactStructuralMechanicsFastSuite)
+{
+    CheckTangentAllGeometries<AugmentedLagrangianMethodFrictionalMortarContactCondition, false>(true);
+}
+
+KRATOS_TEST_CASE_IN_SUITE(ALMFrictionalConditionTangentNormalVariation, KratosContactStructuralMechanicsFastSuite)
+{
+    CheckTangentAllGeometries<AugmentedLagrangianMethodFrictionalMortarContactCondition, true>(true);
+}
+
+/**
+* Checks that without slip there are no NaN, and the tangent is still the right one if the law does not depend on the slip
+*/
+KRATOS_TEST_CASE_IN_SUITE(FrictionalConditionTangentZeroSlip, KratosContactStructuralMechanicsFastSuite)
+{
+    using ALMType = AugmentedLagrangianMethodFrictionalMortarContactCondition<3, 4, false, 4>;
+    const std::array<NodalState, 4> slip {NodalState::SLIP, NodalState::SLIP, NodalState::SLIP, NodalState::SLIP};
+
+    KRATOS_EXPECT_LT((ComputeTangentError<ALMType, 3, 4, false, 4>(Kratos::make_shared<CoulombFrictionalLaw>(), slip, true, 0.0)), 1.0e-6);
+    KRATOS_EXPECT_LT((ComputeTangentError<ALMType, 3, 4, false, 4>(Kratos::make_shared<CoulombFrictionalLaw>(), slip, false, 0.0)), 1.0e-6);
+    // The norm of the slip is not differentiable without slip, so only the lack of NaN is checked
+    KRATOS_EXPECT_TRUE(std::isfinite(ComputeTangentError<ALMType, 3, 4, false, 4>(Kratos::make_shared<SlipWeakeningTestFrictionalLaw>(), slip, true, 0.0)));
+}
+
+} // namespace Kratos::Testing

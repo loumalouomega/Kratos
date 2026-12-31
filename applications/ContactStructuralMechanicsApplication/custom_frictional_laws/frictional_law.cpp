@@ -89,25 +89,6 @@ void FrictionalLaw::CalculateThreshold(Values& rValues) const
 /***********************************************************************************/
 /***********************************************************************************/
 
-void FrictionalLaw::CalculateAugmentedThreshold(
-    Values& rValues,
-    const double ScaleFactor
-    ) const
-{
-    const double augmented_normal_pressure = rValues.NormalPressure;
-    rValues.NormalPressure = augmented_normal_pressure/ScaleFactor;
-
-    this->CalculateThreshold(rValues);
-
-    // NOTE: DThresholdDNormalPressure does not change, as both threshold and pressure are scaled
-    rValues.NormalPressure = augmented_normal_pressure;
-    rValues.Threshold *= ScaleFactor;
-    rValues.DThresholdDSlipNorm *= ScaleFactor;
-}
-
-/***********************************************************************************/
-/***********************************************************************************/
-
 bool FrictionalLaw::IsFrictionless(
     const Node& rNode,
     const Properties* pProperties,

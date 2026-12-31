@@ -80,7 +80,7 @@ public:
 
     /**
      * @brief Data of one slave node exchanged between the law and its callers
-     * @details NormalPressure and Threshold are tractions, that means that the augmented quantities of the ALM formulation must be divided by the scale factor, see CalculateAugmentedThreshold
+     * @details NormalPressure and Threshold are tractions. In the ALM formulation NormalPressure is the augmented pressure (SCALE_FACTOR times the Lagrange multiplier plus the penalty term), not the Lagrange multiplier
      */
     struct Values
     {
@@ -180,17 +180,6 @@ public:
      * @param rValues The data of the node, both input and output
      */
     virtual void CalculateThreshold(Values& rValues) const;
-
-    /**
-     * @brief This method computes the threshold in terms of augmented quantities
-     * @details The augmented pressures of the ALM formulation are ScaleFactor times a traction, therefore s_aug(p_aug) = ScaleFactor * s(p_aug/ScaleFactor). In formulations without scale factor (penalty) it must be 1
-     * @param rValues The data of the node. NormalPressure is the augmented one, and it is preserved
-     * @param ScaleFactor The scale factor of the formulation
-     */
-    void CalculateAugmentedThreshold(
-        Values& rValues,
-        const double ScaleFactor
-        ) const;
 
     /**
      * @brief This method tells if the node cannot transfer any tangential traction, whatever its pressure and its slip

@@ -99,12 +99,6 @@ KRATOS_TEST_CASE_IN_SUITE(CoulombFrictionalLawThreshold, KratosContactStructural
     KRATOS_EXPECT_DOUBLE_EQ(values.DThresholdDNormalPressure, -0.3);
     KRATOS_EXPECT_DOUBLE_EQ(values.DThresholdDSlipNorm, 0.0);
     KRATOS_EXPECT_FALSE(law.IsFrictionless(*p_node, p_properties.get(), r_process_info));
-
-    // The scale factor does not affect to a law proportional to the pressure
-    law.CalculateAugmentedThreshold(values, 1.0e3);
-    KRATOS_EXPECT_RELATIVE_NEAR(values.Threshold, 3.0, 1.0e-14);
-    KRATOS_EXPECT_DOUBLE_EQ(values.DThresholdDNormalPressure, -0.3);
-    KRATOS_EXPECT_DOUBLE_EQ(values.NormalPressure, -10.0);
 }
 
 /**
@@ -130,10 +124,6 @@ KRATOS_TEST_CASE_IN_SUITE(TrescaFrictionalLawThreshold, KratosContactStructuralM
         KRATOS_EXPECT_DOUBLE_EQ(values.DThresholdDNormalPressure, 0.0);
         KRATOS_EXPECT_DOUBLE_EQ(values.DThresholdDSlipNorm, 0.0);
     }
-
-    // The threshold is a traction: the augmented one is scaled
-    law.CalculateAugmentedThreshold(values, 1.0e3);
-    KRATOS_EXPECT_DOUBLE_EQ(values.Threshold, 5.0e3);
 }
 
 /**

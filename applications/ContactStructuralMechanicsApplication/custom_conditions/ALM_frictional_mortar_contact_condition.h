@@ -18,6 +18,7 @@
 
 // Project includes
 #include "custom_utilities/contact_utilities.h"
+#include "custom_utilities/frictional_threshold_utilities.h"
 #include "custom_conditions/mortar_contact_condition.h"
 
 namespace Kratos
@@ -279,7 +280,7 @@ public:
      * @brief Calculates the local contibution of the RHS
      * @param pCondition The condition pointer
      * @param rPreviousMortarOperators The previous mortar operators
-     * @param mu The friction coefficients
+     * @param ThresholdValue The threshold of the frictional law in each node
      * @param rLocalRHS The local RHS to compute
      * @param rMortarConditionMatrices The mortar operators to be considered
      * @param rDerivativeData The class containing all the derivatives uses to compute the jacobian
@@ -288,7 +289,7 @@ public:
     static void StaticCalculateLocalRHS(
         PairedCondition* pCondition,
         const MortarBaseConditionMatrices& rPreviousMortarOperators,
-        const array_1d<double, TNumNodes>& mu,
+        const array_1d<double, TNumNodes>& ThresholdValue,
         Vector& rLocalRHS,
         const MortarConditionMatrices& rMortarConditionMatrices,
         const DerivativeDataType& rDerivativeData,
@@ -381,8 +382,6 @@ protected:
 
     MortarBaseConditionMatrices mPreviousMortarOperators; /// These are the mortar operators from the previous converged step, necessary for a consistent definition of the slip
 
-    // TODO: Define the "CL" or friction law to compute this. Or do it nodally
-
     ///@}
     ///@name Protected Operators
     ///@{
@@ -450,22 +449,39 @@ protected:
     }
 
     /**
-     * @brief This method returns a vector containing the friction coefficients
-     * @return The friction coefficient corresponding to each node
+     * @brief This method evaluates the frictional law in the slave nodes in slip
+     * @param rMortarConditionMatrices The current mortar operators
+     * @param rDerivativeData The class containing the kinematics of the condition
+     * @param rCurrentProcessInfo The current process information
+     * @return The threshold corresponding to each node, and its derivatives
      */
-    array_1d<double, TNumNodes> GetFrictionCoefficient()
+    typename FrictionalThresholdUtilities<TDim, TNumNodes, TNumNodesMaster>::ThresholdData CalculateFrictionalThreshold(
+        const MortarConditionMatrices& rMortarConditionMatrices,
+        const DerivativeDataType& rDerivativeData,
+        const ProcessInfo& rCurrentProcessInfo
+        ) const
     {
-        // The friction coefficient
-        array_1d<double, TNumNodes> friction_coeffient_vector;
-        auto& r_geometry = this->GetParentGeometry();
+        const bool is_objective_slip = IsObjectiveSlip(rMortarConditionMatrices, mPreviousMortarOperators, rCurrentProcessInfo);
+        return FrictionalThresholdUtilities<TDim, TNumNodes, TNumNodesMaster>::template CalculateThreshold<true>(this->GetParentGeometry(), this->GetProperties(), rCurrentProcessInfo, rMortarConditionMatrices, mPreviousMortarOperators, rDerivativeData, is_objective_slip);
+    }
 
-        for (std::size_t i_node = 0; i_node < TNumNodes; ++i_node) {
-            friction_coeffient_vector[i_node] = r_geometry[i_node].GetValue(FRICTION_COEFFICIENT);
-        }
-
-        // TODO: Define the "CL" or friction law to compute this
-
-        return friction_coeffient_vector;
+    /**
+     * @brief This method tells if the slip is computed with the increment of the mortar operators (objective), or with the increment of the displacements
+     * @param rMortarConditionMatrices The current mortar operators
+     * @param rPreviousMortarOperators The mortar operators from the previous converged step
+     * @param rCurrentProcessInfo The current process information
+     * @return True if both operators have changed
+     */
+    static bool IsObjectiveSlip(
+        const MortarConditionMatrices& rMortarConditionMatrices,
+        const MortarBaseConditionMatrices& rPreviousMortarOperators,
+        const ProcessInfo& rCurrentProcessInfo
+        )
+    {
+        const double operator_threshold = rCurrentProcessInfo[OPERATOR_THRESHOLD];
+        const double norm_delta_M = norm_frobenius(rMortarConditionMatrices.MOperator - rPreviousMortarOperators.MOperator);
+        const double norm_delta_D = norm_frobenius(rMortarConditionMatrices.DOperator - rPreviousMortarOperators.DOperator);
+        return norm_delta_D > operator_threshold && norm_delta_M > operator_threshold;
     }
 
     ///@}

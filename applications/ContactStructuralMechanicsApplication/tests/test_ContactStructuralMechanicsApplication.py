@@ -20,6 +20,7 @@ sys.path.insert(0, GetFilePath('../../../kratos/tests/'))
 from test_process_factory import TestProcessFactory                          as TTestProcessFactory
 from test_check_normals_process import TestCheckNormals                      as TTestCheckNormals
 from test_symbolic_generation import TestSymbolicGeneration                   as TTestSymbolicGeneration
+from test_frictional_laws import TestFrictionalLaws                          as TTestFrictionalLaws
 from test_double_curvature_integration import TestDoubleCurvatureIntegration as TTestDoubleCurvatureIntegration
 from test_dynamic_search import TestDynamicSearch                            as TTestDynamicSearch
 from test_mortar_mapper import TestMortarMapperCore                          as TTestMortarMapperCore
@@ -211,6 +212,15 @@ def AssembleTestSuites():
         # Test symbolic generation of the conditions (requires sympy)
         smallSuite.addTest(TTestSymbolicGeneration('test_alm_frictionless_2d2n'))
         smallSuite.addTest(TTestSymbolicGeneration('test_frictional_laws'))
+
+        # Test the frictional laws
+        smallSuite.addTest(TTestFrictionalLaws('test_alm_2D'))
+        if has_CL_application:
+            smallSuite.addTest(TTestFrictionalLaws('test_alm_3D'))
+        smallSuite.addTest(TTestFrictionalLaws('test_frictionless_alm_2D'))
+        if has_CL_application:
+            smallSuite.addTest(TTestFrictionalLaws('test_frictionless_alm_3D'))
+        smallSuite.addTest(TTestFrictionalLaws('test_unknown_law'))
 
         # Mesh tying tests
         smallSuite.addTest(TSimplePatchTestTwoDMeshTying('test_execution'))
@@ -426,6 +436,7 @@ def AssembleTestSuites():
               ### STANDALONE
               TTestProcessFactory,
               TTestSymbolicGeneration,
+              TTestFrictionalLaws,
               TTestDoubleCurvatureIntegration,
               TTestDynamicSearch,
               TTestMortarMapperCore,

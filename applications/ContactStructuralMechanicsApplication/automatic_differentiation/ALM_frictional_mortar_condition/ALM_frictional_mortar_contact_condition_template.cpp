@@ -159,7 +159,7 @@ void AugmentedLagrangianMethodFrictionalMortarContactCondition<TDim,TNumNodes,TN
     const ProcessInfo& rCurrentProcessInfo
     )
 {
-    StaticCalculateLocalRHS(this, mPreviousMortarOperators, GetFrictionCoefficient(), rLocalRHS, rMortarConditionMatrices, rDerivativeData, rActiveInactive, rCurrentProcessInfo);
+    StaticCalculateLocalRHS(this, mPreviousMortarOperators, CalculateFrictionalThreshold(rMortarConditionMatrices, rDerivativeData, rCurrentProcessInfo).ThresholdValue, rLocalRHS, rMortarConditionMatrices, rDerivativeData, rActiveInactive, rCurrentProcessInfo);
 }
 
 /***************************** BEGIN AD REPLACEMENT ********************************/
@@ -271,6 +271,10 @@ int AugmentedLagrangianMethodFrictionalMortarContactCondition<TDim,TNumNodes,TNo
 
     // Base class checks for positive Jacobian and Id > 0
     int ierr = BaseType::Check(rCurrentProcessInfo);
+    if(ierr != 0) return ierr;
+
+    // The parameters of the frictional law
+    ierr = FrictionalLaw::pGetLaw(this->GetProperties())->Check(this->GetProperties(), rCurrentProcessInfo);
     if(ierr != 0) return ierr;
 
     // Check that the element's nodes contain all required SolutionStepData and Degrees of freedom

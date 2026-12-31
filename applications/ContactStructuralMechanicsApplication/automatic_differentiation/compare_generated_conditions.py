@@ -119,8 +119,29 @@ def BuildInputs(dim, nnodes, nnodes_master, seed):
         "LMNormal": [rng.uniform(0.5, 1.5) for _ in range(nnodes)],
         "mu": [rng.uniform(0.1, 0.9) for _ in range(nnodes)],
         "ScaleFactor": rng.uniform(0.5, 1.5), "TangentFactor": rng.uniform(0.5, 1.5),
+        "SlipDirection": _Matrix(nnodes, dim, rng),
     }
     return inputs
+
+
+def AddCoulombThreshold(inputs, class_name, dim, nnodes, nnodes_master):
+    """Add the threshold of the frictional law and its derivatives, being the law Coulomb with the
+    coefficient ``mu`` of the inputs. A file with the threshold as input is then comparable with one that
+    has the Coulomb law embedded (``-mu * p`` with ``p`` the augmented normal pressure)."""
+    range_dim = range(dim)
+    x1 = [[inputs["X1"][i, k] + inputs["u1"][i, k] for k in range_dim] for i in range(nnodes)]
+    x2 = [[inputs["X2"][i, k] + inputs["u2"][i, k] for k in range_dim] for i in range(nnodes_master)]
+    normal = inputs["NormalSlave"]
+    pressure = []
+    for node in range(nnodes):
+        relative_position = [sum(inputs["DOperator"][node, j] * x1[j][k] for j in range(nnodes)) - sum(inputs["MOperator"][node, j] * x2[j][k] for j in range(nnodes_master)) for k in range_dim]
+        value = - inputs["PenaltyParameter"][node] * sum(relative_position[k] * normal[node, k] for k in range_dim)
+        if class_name.startswith("AugmentedLagrangianMethod"):
+            value += inputs["ScaleFactor"] * sum(inputs["LM"][node, k] * normal[node, k] for k in range_dim)
+        pressure.append(value)
+    inputs["ThresholdValue"] = [- inputs["mu"][node] * pressure[node] for node in range(nnodes)]
+    inputs["DThresholdDNormalPressure"] = [- inputs["mu"][node] for node in range(nnodes)]
+    inputs["DThresholdDSlipNorm"] = [0.0] * nnodes
 
 
 def Evaluate(block, inputs):
@@ -154,9 +175,10 @@ def Compare(old_text, new_text, samples=3, tolerance=1.0e-9, verbose=False, requ
     for key in sorted(keys_old & keys_new):
         if key[-1] == "FORWARDER":
             continue
-        _, dim, nnodes, _, nnodes_master, _, _, _ = key
+        class_name, dim, nnodes, _, nnodes_master, _, _, _ = key
         for sample in range(samples):
             inputs = BuildInputs(dim, nnodes, nnodes_master, 1000 * sample + 7)
+            AddCoulombThreshold(inputs, class_name, dim, nnodes, nnodes_master)
             lhs_old, rhs_old = Evaluate(old_blocks[key], inputs)
             lhs_new, rhs_new = Evaluate(new_blocks[key], inputs)
             for label, a, b in (("LHS", lhs_old, lhs_new), ("RHS", rhs_old, rhs_new)):
