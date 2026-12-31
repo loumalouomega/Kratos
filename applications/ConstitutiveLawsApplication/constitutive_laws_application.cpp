@@ -45,6 +45,12 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticPlaneStrain2DLaw", mHyperElasticIsotropicNeoHookeanPlaneStrain2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticSimoTaylorNeoHookean3DLaw", mHyperElasticSimoTaylorNeoHookean3D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticSimoTaylorNeoHookeanPlaneStrain2DLaw", mHyperElasticSimoTaylorNeoHookeanPlaneStrain2D);
+#define KRATOS_REGISTER_GENERIC_HYPERELASTIC_LAWS(TPotentialName) \
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("GenericHyperElastic" #TPotentialName "3DLaw", mGenericHyperElastic##TPotentialName##3D); \
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("GenericHyperElastic" #TPotentialName "PlaneStrain2DLaw", mGenericHyperElastic##TPotentialName##PlaneStrain2D);
+    KRATOS_FOR_EACH_GENERIC_HYPERELASTIC_POTENTIAL(KRATOS_REGISTER_GENERIC_HYPERELASTIC_LAWS)
+#undef KRATOS_REGISTER_GENERIC_HYPERELASTIC_LAWS
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticFactory", mHyperElasticFactory);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainJ2PlasticityPlaneStrain2DLaw", mSmallStrainJ2PlasticityPlaneStrain2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainJ2Plasticity3DLaw", mSmallStrainJ2Plasticity3D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainIsotropicDamagePlaneStrain2DLaw", mSmallStrainIsotropicDamagePlaneStrain2D);

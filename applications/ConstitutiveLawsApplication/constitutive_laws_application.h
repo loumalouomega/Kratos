@@ -38,6 +38,10 @@
 #include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_isotropic_neo_hookean_plane_strain_2d.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_simo_taylor_neo_hookean_3d.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_simo_taylor_neo_hookean_plane_strain_2d.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_law_3d.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_law_plane_strain_2d.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_potentials.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/hyper_elastic_factory.h"
 #include "custom_constitutive/small_strains/linear/linear_elastic_orthotropic_2D_law.h"
 #include "custom_constitutive/small_strains/plasticity/small_strain_j2_plasticity_plane_strain_2d.h"
 #include "custom_constitutive/small_strains/plasticity/small_strain_j2_plasticity_3d.h"
@@ -294,6 +298,12 @@ private:
     const HyperElasticIsotropicNeoHookeanPlaneStrain2D  mHyperElasticIsotropicNeoHookeanPlaneStrain2D;
     const HyperElasticSimoTaylorNeoHookean3D mHyperElasticSimoTaylorNeoHookean3D;
     const HyperElasticSimoTaylorNeoHookeanPlaneStrain2D mHyperElasticSimoTaylorNeoHookeanPlaneStrain2D;
+#define KRATOS_DECLARE_GENERIC_HYPERELASTIC_LAWS(TPotentialName) \
+    const GenericHyperElasticLaw3D<TPotentialName##Potential> mGenericHyperElastic##TPotentialName##3D; \
+    const GenericHyperElasticLawPlaneStrain2D<TPotentialName##Potential> mGenericHyperElastic##TPotentialName##PlaneStrain2D;
+    KRATOS_FOR_EACH_GENERIC_HYPERELASTIC_POTENTIAL(KRATOS_DECLARE_GENERIC_HYPERELASTIC_LAWS)
+#undef KRATOS_DECLARE_GENERIC_HYPERELASTIC_LAWS
+    const HyperElasticFactory mHyperElasticFactory;
     const LinearElasticOrthotropic2DLaw mLinearElasticOrthotropic2DLaw;
 
     const SmallStrainJ2Plasticity3D mSmallStrainJ2Plasticity3D;

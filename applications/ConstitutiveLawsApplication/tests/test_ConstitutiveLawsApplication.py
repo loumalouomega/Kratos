@@ -5,6 +5,7 @@ import KratosMultiphysics
 import KratosMultiphysics.KratosUnittest as KratosUnittest
 
 from test_perfect_plasticity_implementation_verification import TestPerfectPlasticityImplementationVerification
+from test_hyperelastic_potentials_generator import TestHyperelasticPotentialsGenerator
 
 from test_factory import SimpleSmallDeformationPlasticityMCTest
 from test_factory import SimpleSmallDeformationPlasticityVMTest
@@ -71,6 +72,7 @@ def AssembleTestSuites():
     smallSuite.addTest(ThicknessIntegratedShellConstitutiveLawTest('test_execution'))
     smallSuite.addTest(ThicknessIntegratedShellCompositeConstitutiveLawTest('test_execution'))
     smallSuite.addTest(PlaneStressJ2Plasticity('test_execution'))
+    smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestHyperelasticPotentialsGenerator]))
 
 
     # Create a test suit with the selected tests (Nightly tests):
