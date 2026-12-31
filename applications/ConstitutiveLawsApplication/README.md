@@ -15,7 +15,7 @@ The application includes tests to check the proper functioning of the applicatio
     * *Hyperelastic laws*
         * Neo-Hookean
         * Kirchhoff
-        * Generic laws with SymPy generated strain energies: Saint Venant-Kirchhoff, Neo-Hookean, Mooney-Rivlin, Yeoh, Gent, Arruda-Boyce, Holzapfel-Gasser-Ogden and Ogden, see [below](#-generic-hyperelastic-laws)
+        * Generic laws with SymPy generated strain energies: Saint Venant-Kirchhoff, Neo-Hookean, Mooney-Rivlin, Yeoh, Gent, Arruda-Boyce, Holzapfel-Gasser-Ogden and Ogden, see [below](#-generic-hyperelastic-laws). They have a [thermal version](#thermal-laws)
     * *Small displacement isotropic plasticity laws (just 3D)*
         * Combining:
             * Yield surfaces:
@@ -143,6 +143,56 @@ Notes:
 - In plane stress the Cauchy stress refers to the undeformed thickness, as the updated Lagrangian elements need. This is the same convention of `KirchhoffSaintVenantPlaneStress2DLaw`. The true Cauchy stress is this one divided by the stretch of the thickness.
 - The Kirchhoff and Cauchy responses give the Almansi strain, and the PK1 and PK2 ones the Green-Lagrange strain.
 
+### Thermal laws
+
+The laws `GenericThermalHyperElastic<Potential><Type>Law` consider the thermal expansion, for all the potentials and types above. They follow the multiplicative decomposition of the deformation gradient described in section 2 of [1], $F = F_e F_\theta$, with an isotropic thermal part $F_\theta = \vartheta I$:
+
+| | Expression |
+|:--|:--|
+| Thermal stretch | $\vartheta = \exp \int_{\theta_0}^{\theta} \alpha\, d\theta$ |
+| Elastic strain | $E_e = \frac{1}{\vartheta^2} \left(E - \frac{\vartheta^2 - 1}{2} I\right)$ |
+| Strain energy per unit of undeformed volume | $\vartheta^3\, W(E_e, \theta)$ |
+| PK2 stress and constitutive tensor | $S = \vartheta \frac{\partial W}{\partial E_e}$, $\frac{\partial S}{\partial E} = \frac{1}{\vartheta} \frac{\partial^2 W}{\partial E_e^2}$ |
+
+They need the nodal variable `TEMPERATURE` and these properties, in addition to the ones of the potential:
+- `REFERENCE_TEMPERATURE`, $\theta_0$. It can be also set in the geometry of the elements.
+- `THERMAL_EXPANSION_COEFFICIENT`, $\alpha$. If it depends on the temperature, a table for `TEMPERATURE` is enough, without an accessor. The table must have the instantaneous coefficient, not the mean one from the reference temperature.
+
+The parameters of the potential can depend on the temperature with a table and its accessor, except `OGDEN_MU` and `OGDEN_ALPHA`. For example:
+
+```json
+"Material" : {
+    "constitutive_law" : {"name" : "GenericThermalHyperElasticMooneyRivlin3DLaw"},
+    "Variables"        : {"C10" : 0.3e6, "C01" : 0.08e6, "BULK_MODULUS" : 40.0e6, "REFERENCE_TEMPERATURE" : 20.0},
+    "Tables"           : {
+        "TEMPERATURE_vs_C10" : {
+            "input_variable"  : "TEMPERATURE",
+            "output_variable" : "C10",
+            "data"            : [[0.0, 0.3e6], [100.0, 0.2e6]]
+        },
+        "TEMPERATURE_vs_ALPHA" : {
+            "input_variable"  : "TEMPERATURE",
+            "output_variable" : "THERMAL_EXPANSION_COEFFICIENT",
+            "data"            : [[0.0, 1.6e-4], [100.0, 2.0e-4]]
+        }
+    },
+    "accessors"        : {
+        "accessor_C10" : {
+            "accessor_type" : "table_accessor",
+            "properties"    : {
+                "table_input_variable"      : "TEMPERATURE",
+                "table_output_variable"     : "C10",
+                "table_input_variable_type" : "node_historical"
+            }
+        }
+    }
+}
+```
+
+With `HyperElasticFactory`, add the key `"thermal" : true`. The laws can be used with the `ThermoMechanicallyCoupled` solver of the `ConvectionDiffusionApplication`. The strain given as a result is the total one, and the deformation does not affect the temperature.
+
+[1] V.A. Lubarda, *Constitutive theories based on the multiplicative decomposition of deformation gradient: Thermoelasticity, elastoplasticity, and biomechanics*. Applied Mechanics Reviews 57(2), 95-108 (2004). DOI: 10.1115/1.1591000
+
 ### Adding a potential
 
 As an example, these are the steps to add the potential of Isihara, $C_{10} (\bar{I}_1 - 3) + C_{20} (\bar{I}_1 - 3)^2 + C_{01} (\bar{I}_2 - 3) + U$:
@@ -165,7 +215,7 @@ As an example, these are the steps to add the potential of Isihara, $C_{10} (\ba
     python3 python_scripts/symbolic_generation/hyperelastic_potentials/generate_hyperelastic_potentials.py
     ```
 
-3. Add one line to the list in [`generic_hyper_elastic_potentials.h`](custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_potentials.h). It instantiates, registers, exposes to Python and tests the four laws:
+3. Add one line to the list in [`generic_hyper_elastic_potentials.h`](custom_constitutive/finite_strains/hyperelasticity/generic_hyper_elastic_potentials.h). It instantiates, registers, exposes to Python and tests the four laws and their thermal versions:
 
     ```cpp
     MACRO(Isihara, GenericHyperElasticLaw3D)

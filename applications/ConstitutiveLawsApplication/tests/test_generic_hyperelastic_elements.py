@@ -28,7 +28,7 @@ class TestGenericHyperelasticElements(KratosUnittest.TestCase):
         self.model = KratosMultiphysics.Model()
         model_part = self.model.CreateModelPart("Main", 2)
         model_part.ProcessInfo[KratosMultiphysics.DOMAIN_SIZE] = dimension
-        for variable in (KratosMultiphysics.DISPLACEMENT, KratosMultiphysics.REACTION, KratosMultiphysics.VOLUME_ACCELERATION):
+        for variable in (KratosMultiphysics.DISPLACEMENT, KratosMultiphysics.REACTION, KratosMultiphysics.VOLUME_ACCELERATION, KratosMultiphysics.TEMPERATURE):
             model_part.AddNodalSolutionStepVariable(variable)
         is_mixed = "Mixed" in element_name
         if is_mixed:
@@ -111,7 +111,7 @@ class TestGenericHyperelasticElements(KratosUnittest.TestCase):
         model_part.ProcessInfo[KratosMultiphysics.STEP] = step
         max_x = max(node.X0 for node in model_part.Nodes)
         for node in model_part.Nodes:
-            if node.X0 == max_x:
+            if displacement is not None and node.X0 == max_x:
                 node.SetSolutionStepValue(KratosMultiphysics.DISPLACEMENT, displacement)
         strategy.InitializeSolutionStep()
         strategy.Predict()
@@ -196,6 +196,71 @@ class TestGenericHyperelasticElements(KratosUnittest.TestCase):
                 initial_volume = 1.0 / DIVISIONS**3
                 pressure = -bulk_modulus * (geometry.Volume() / initial_volume - 1.0)
                 self.assertAlmostEqual(element.GetValue(KratosMultiphysics.PRESSURE), pressure, delta=1.0e-6 * bulk_modulus)
+
+    def _set_temperature(self, model_part, function):
+        for node in model_part.Nodes:
+            node.SetSolutionStepValue(KratosMultiphysics.TEMPERATURE, function(node))
+
+    def _thermal_parameters(self, potential):
+        return self.PARAMETERS[potential].rstrip()[:-1] + ', "THERMAL_EXPANSION_COEFFICIENT": 4.0e-4, "REFERENCE_TEMPERATURE": 20.0}'
+
+    def test_thermal_free_expansion(self):
+        """With a uniform temperature all the lengths are multiplied by the thermal stretch, without stresses"""
+        for element, dimension, law_type, inner_radius in (
+                ("LagrangianElement3D8N", 3, "3D", 0.0),
+                ("LagrangianElement2D4N", 2, "PlaneStress2D", 0.0),
+                ("LagrangianElement2D4N", 2, "Axisymmetric2D", 0.5)):
+            for formulation in ("Total", "Updated"):
+                for potential in self.PARAMETERS:
+                    with self.subTest(law_type=law_type, formulation=formulation, potential=potential):
+                        model_part = self._create_model_part(
+                            ("Axisym" if law_type == "Axisymmetric2D" else "") + formulation + element, dimension,
+                            f'{{"name" : "GenericThermalHyperElastic{potential}{law_type}Law"}}', self._thermal_parameters(potential), inner_radius)
+
+                        # Only the symmetry conditions. The axisymmetric domain is free in the radial direction
+                        for node in model_part.Nodes:
+                            node.Free(KratosMultiphysics.DISPLACEMENT_X)
+                            node.Free(KratosMultiphysics.DISPLACEMENT_Y)
+                            if node.X0 == 0.0:
+                                node.Fix(KratosMultiphysics.DISPLACEMENT_X)
+                            if node.Y0 == 0.0:
+                                node.Fix(KratosMultiphysics.DISPLACEMENT_Y)
+                            if dimension == 3 and node.Z0 != 0.0:
+                                node.Free(KratosMultiphysics.DISPLACEMENT_Z)
+                            else:
+                                node.Fix(KratosMultiphysics.DISPLACEMENT_Z)
+
+                        for step, temperature in enumerate((270.0, 520.0), 1):
+                            self._set_temperature(model_part, lambda node: temperature)
+                            self._solve(model_part, None, step)
+                            stretch = math.exp(4.0e-4 * (temperature - 20.0))
+                            for node in model_part.Nodes:
+                                displacement = node.GetSolutionStepValue(KratosMultiphysics.DISPLACEMENT)
+                                self.assertVectorAlmostEqual(displacement, [(stretch - 1.0) * x for x in (node.X0, node.Y0, node.Z0)], 9)
+                            for element_i in model_part.Elements:
+                                for stress in element_i.CalculateOnIntegrationPoints(KratosMultiphysics.PK2_STRESS_VECTOR, model_part.ProcessInfo):
+                                    self.assertLess(max(abs(component) for component in stress), 1.0e-6)
+
+    def test_thermal_clamped(self):
+        """Non-uniform temperature with imposed displacements, in two steps"""
+        for element, dimension, law_type, inner_radius in (
+                ("LagrangianElement3D8N", 3, "3D", 0.0),
+                ("LagrangianElement2D4N", 2, "PlaneStrain2D", 0.0),
+                ("LagrangianElement2D4N", 2, "PlaneStress2D", 0.0),
+                ("LagrangianElement2D4N", 2, "Axisymmetric2D", 0.5)):
+            for potential in self.PARAMETERS:
+                solutions = []
+                for formulation in ("Total", "Updated"):
+                    with self.subTest(law_type=law_type, formulation=formulation, potential=potential):
+                        model_part = self._create_model_part(
+                            ("Axisym" if law_type == "Axisymmetric2D" else "") + formulation + element, dimension,
+                            f'{{"name" : "HyperElasticFactory", "potential" : "{potential}", "law_type" : "{law_type}", "thermal" : true}}',
+                            self._thermal_parameters(potential), inner_radius)
+                        for step in (1, 2):
+                            self._set_temperature(model_part, lambda node: 20.0 + step * (100.0 + 100.0 * node.X0 - 150.0 * node.Y0))
+                            self._check_quadratic_convergence(self._solve(model_part, [0.1 * step, 0.05 * step, 0.0], step))
+                        solutions.append(self._displacements(model_part))
+                self.assertVectorAlmostEqual(solutions[0], solutions[1], 9)
 
     def test_factory(self):
         """The law can be also created with the factory"""
