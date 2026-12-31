@@ -10,6 +10,7 @@
 //
 
 // System includes
+#include <algorithm>
 
 // External includes
 
@@ -35,6 +36,12 @@ constexpr double SideCoordinates[4][2] = {{-1.0, 0.0}, {0.0, -1.0}, {1.0, 0.0}, 
 
 /// Local direction of the sides: xi = 0, eta = 1
 constexpr std::size_t SideDirection[4] = {1, 0, 1, 0};
+
+/// Default stabilization factors
+constexpr double DefaultStabilization = 0.15;
+
+/// Integral of the square of the linear shear strains on the face. This is the value used in the paper, the exact one is 1/3
+constexpr double ShearStabilizationIntegral = 4.0 / 9.0;
 
 std::size_t RuleIndex(const GeometryData::IntegrationMethod ThisMethod)
 {
@@ -178,6 +185,7 @@ Element::Pointer SolidShellElementSsolag3D8N::Clone(
         constitutive_laws.push_back(rp_law->Clone());
     }
     p_new_elem->SetConstitutiveLawVector(constitutive_laws);
+    p_new_elem->mElasticStrainRatios = mElasticStrainRatios;
 
     return p_new_elem;
 
@@ -200,6 +208,47 @@ void SolidShellElementSsolag3D8N::Initialize(const ProcessInfo& rCurrentProcessI
     }
 
     BaseType::Initialize(rCurrentProcessInfo);
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::FinalizeSolutionStep(const ProcessInfo& rCurrentProcessInfo)
+{
+    KRATOS_TRY
+
+    BaseType::FinalizeSolutionStep(rCurrentProcessInfo);
+
+    // PLASTIC_STRAIN_VECTOR is defined in the ConstitutiveLawsApplication, which depends on this one
+    const std::string variable_name = "PLASTIC_STRAIN_VECTOR";
+    if (!KratosComponents<Variable<Vector>>::Has(variable_name)) {
+        return;
+    }
+    const auto& r_plastic_strain_variable = KratosComponents<Variable<Vector>>::Get(variable_name);
+    if (!mConstitutiveLawVector[0]->Has(r_plastic_strain_variable)) {
+        return;
+    }
+
+    AssumedStrains assumed_strains;
+    CalculateAssumedStrains(assumed_strains);
+    noalias(mElasticStrainRatios) = ZeroVector(2);
+    const auto integration_points = this->IntegrationPoints(mThisIntegrationMethod);
+    Vector plastic_strain;
+    for (IndexType i_point = 0; i_point < integration_points.size(); ++i_point) {
+        const double zeta = integration_points[i_point].Z();
+        const double shear_strain = 0.5 * (1.0 - zeta) * assumed_strains.Faces[0].CMembrane[2] + 0.5 * (1.0 + zeta) * assumed_strains.Faces[1].CMembrane[2];
+        double ratio = 1.0;
+        if (std::abs(shear_strain) > 1.0e-12) {
+            mConstitutiveLawVector[i_point]->GetValue(r_plastic_strain_variable, plastic_strain);
+            ratio = std::clamp(1.0 - plastic_strain[3] / shear_strain, 0.0, 1.0);
+        }
+        // The weights of the points, divided by the area of the plane, add up to 2. The functions of each face have an integral of 1
+        const double weight = 0.25 * integration_points[i_point].Weight();
+        mElasticStrainRatios[0] += 0.5 * (1.0 - zeta) * weight * ratio;
+        mElasticStrainRatios[1] += 0.5 * (1.0 + zeta) * weight * ratio;
+    }
 
     KRATOS_CATCH("")
 }
@@ -373,6 +422,12 @@ int SolidShellElementSsolag3D8N::Check(const ProcessInfo& rCurrentProcessInfo) c
     // The local axes are always the ones of the element
     KRATOS_ERROR_IF(this->Has(LOCAL_AXIS_1) || this->Has(LOCAL_AXIS_2)) << "SolidShellElementSsolag3D8N " << this->Id() << " does not support LOCAL_AXIS_1 and LOCAL_AXIS_2" << std::endl;
 
+    // The stabilization uses the elastic constants
+    const auto& r_properties = GetProperties();
+    KRATOS_ERROR_IF_NOT(r_properties.Has(YOUNG_MODULUS) && r_properties.Has(POISSON_RATIO)) << "SolidShellElementSsolag3D8N " << this->Id() << " needs YOUNG_MODULUS and POISSON_RATIO for the stabilization" << std::endl;
+    KRATOS_ERROR_IF(r_properties.Has(MEMBRANE_STABILIZATION_SSOLAG_ELEMENT) && r_properties[MEMBRANE_STABILIZATION_SSOLAG_ELEMENT] < 0.0) << "MEMBRANE_STABILIZATION_SSOLAG_ELEMENT is negative" << std::endl;
+    KRATOS_ERROR_IF(r_properties.Has(SHEAR_STABILIZATION_SSOLAG_ELEMENT) && r_properties[SHEAR_STABILIZATION_SSOLAG_ELEMENT] < 0.0) << "SHEAR_STABILIZATION_SSOLAG_ELEMENT is negative" << std::endl;
+
     // The strains are given to the constitutive law with the deformation gradient
     ConstitutiveLaw::Features law_features;
     GetProperties().GetValue(CONSTITUTIVE_LAW)->GetLawFeatures(law_features);
@@ -486,6 +541,97 @@ void SolidShellElementSsolag3D8N::CalculateAll(
                 noalias(reduced_Kg) += side_shear * outer_prod(r_side.NormalDerivatives, r_side.TangentDerivatives);
             }
         }
+        MathUtils<double>::ExpandAndAddReducedMatrix(rLeftHandSideMatrix, reduced_Kg, 3);
+    }
+
+    CalculateAndAddStabilization(rLeftHandSideMatrix, rRightHandSideVector, assumed_strains, CalculateStiffnessMatrixFlag, CalculateResidualVectorFlag);
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+array_1d<double, 2> SolidShellElementSsolag3D8N::CalculateStabilizationModuli() const
+{
+    const auto& r_properties = GetProperties();
+    const double membrane_factor = r_properties.Has(MEMBRANE_STABILIZATION_SSOLAG_ELEMENT) ? r_properties[MEMBRANE_STABILIZATION_SSOLAG_ELEMENT] : DefaultStabilization;
+    const double shear_factor = r_properties.Has(SHEAR_STABILIZATION_SSOLAG_ELEMENT) ? r_properties[SHEAR_STABILIZATION_SSOLAG_ELEMENT] : DefaultStabilization;
+    const double young_modulus = r_properties[YOUNG_MODULUS];
+    const double shear_modulus = 0.5 * young_modulus / (1.0 + r_properties[POISSON_RATIO]);
+
+    Matrix DN_De;
+    BoundedMatrix<double, 3, 3> J0;
+    CalculateReferenceJacobian(0.0, 0.0, 0.0, DN_De, J0);
+    const double det_J0 = MathUtils<double>::Det(J0);
+
+    array_1d<double, 2> moduli;
+    moduli[0] = det_J0 * young_modulus * membrane_factor;
+    moduli[1] = det_J0 * shear_modulus * shear_factor;
+    return moduli;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::CalculateAndAddStabilization(
+    MatrixType& rLeftHandSideMatrix,
+    VectorType& rRightHandSideVector,
+    const AssumedStrains& rAssumedStrains,
+    const bool CalculateStiffnessMatrixFlag,
+    const bool CalculateResidualVectorFlag
+    ) const
+{
+    KRATOS_TRY
+
+    const array_1d<double, 2> moduli = CalculateStabilizationModuli();
+    Matrix reduced_Kg = ZeroMatrix(8, 8);
+
+    for (IndexType i_face = 0; i_face < 2; ++i_face) {
+        const auto& r_face = rAssumedStrains.Faces[i_face];
+
+        // Membrane part, from the difference between C12 at the sides and its average on the face
+        for (const auto& r_side : r_face.SidePoints) {
+            const double stiffness = 4.0 * mElasticStrainRatios[i_face] * moduli[0] * r_side.Weight;
+            const double force = stiffness * (r_side.C12 - r_face.CMembrane[2]);
+            const array_1d<double, 24> B = r_side.B12 - row(r_face.BMembrane, 2);
+            if (CalculateResidualVectorFlag) {
+                noalias(rRightHandSideVector) -= force * B;
+            }
+            if (CalculateStiffnessMatrixFlag) {
+                noalias(rLeftHandSideMatrix) += stiffness * outer_prod(B, B);
+                // The forces of the sides of a face add up to zero, so the average has no geometric stiffness
+                const auto& r_DN = r_side.InPlaneDerivatives;
+                for (IndexType i = 0; i < 4; ++i) {
+                    for (IndexType j = 0; j < 4; ++j) {
+                        reduced_Kg(4 * i_face + i, 4 * i_face + j) += force * (r_DN(i, 0) * r_DN(j, 1) + r_DN(i, 1) * r_DN(j, 0));
+                    }
+                }
+            }
+        }
+
+        // Transverse shear part, from the difference between opposite sides: D - B along xi, C - A along eta
+        for (IndexType i_direction = 0; i_direction < 2; ++i_direction) {
+            const auto& r_first_side = r_face.SidePoints[1 - i_direction];
+            const auto& r_second_side = r_face.SidePoints[3 - i_direction];
+            const array_1d<double, 2> local_components = column(r_face.CovariantToLocal, i_direction);
+            const double stiffness = ShearStabilizationIntegral * moduli[1] * inner_prod(local_components, local_components);
+            const double force = stiffness * (r_second_side.CovariantShear - r_first_side.CovariantShear);
+            const array_1d<double, 24> B = r_second_side.BCovariantShear - r_first_side.BCovariantShear;
+            if (CalculateResidualVectorFlag) {
+                noalias(rRightHandSideVector) -= force * B;
+            }
+            if (CalculateStiffnessMatrixFlag) {
+                noalias(rLeftHandSideMatrix) += stiffness * outer_prod(B, B);
+                noalias(reduced_Kg) += force * outer_prod(r_second_side.TangentDerivatives, r_second_side.NormalDerivatives);
+                noalias(reduced_Kg) += force * outer_prod(r_second_side.NormalDerivatives, r_second_side.TangentDerivatives);
+                noalias(reduced_Kg) -= force * outer_prod(r_first_side.TangentDerivatives, r_first_side.NormalDerivatives);
+                noalias(reduced_Kg) -= force * outer_prod(r_first_side.NormalDerivatives, r_first_side.TangentDerivatives);
+            }
+        }
+    }
+
+    if (CalculateStiffnessMatrixFlag) {
         MathUtils<double>::ExpandAndAddReducedMatrix(rLeftHandSideMatrix, reduced_Kg, 3);
     }
 
@@ -623,7 +769,9 @@ void SolidShellElementSsolag3D8N::CalculateFaceStrains(
         }
         rFace.CMembrane[0] += det_J_plane * inner_prod(f1, f1);
         rFace.CMembrane[1] += det_J_plane * inner_prod(f2, f2);
-        rFace.CMembrane[2] += det_J_plane * inner_prod(f1, f2);
+        r_side.C12 = inner_prod(f1, f2);
+        rFace.CMembrane[2] += det_J_plane * r_side.C12;
+        noalias(r_side.B12) = ZeroVector(24);
         for (IndexType i = 0; i < 4; ++i) {
             const double N1 = r_side.InPlaneDerivatives(i, 0);
             const double N2 = r_side.InPlaneDerivatives(i, 1);
@@ -631,7 +779,8 @@ void SolidShellElementSsolag3D8N::CalculateFaceStrains(
                 const IndexType index = 3 * (first_node + i) + j;
                 rFace.BMembrane(0, index) += det_J_plane * N1 * f1[j];
                 rFace.BMembrane(1, index) += det_J_plane * N2 * f2[j];
-                rFace.BMembrane(2, index) += det_J_plane * (N1 * f2[j] + N2 * f1[j]);
+                r_side.B12[index] = N1 * f2[j] + N2 * f1[j];
+                rFace.BMembrane(2, index) += det_J_plane * r_side.B12[index];
             }
         }
 
@@ -641,9 +790,11 @@ void SolidShellElementSsolag3D8N::CalculateFaceStrains(
         noalias(r_side.NormalDerivatives) = CalculateNormalDerivatives(DN_De, J0, axes);
         const array_1d<double, 3> ft = prod(trans(rCurrentPosition), r_side.TangentDerivatives);
         const array_1d<double, 3> f3 = prod(trans(rCurrentPosition), r_side.NormalDerivatives);
-        covariant_shear[direction] += 0.5 * inner_prod(ft, f3);
+        r_side.CovariantShear = inner_prod(ft, f3);
+        covariant_shear[direction] += 0.5 * r_side.CovariantShear;
         for (IndexType i = 0; i < 24; ++i) {
-            covariant_B(direction, i) += 0.5 * (r_side.TangentDerivatives[i / 3] * f3[i % 3] + r_side.NormalDerivatives[i / 3] * ft[i % 3]);
+            r_side.BCovariantShear[i] = r_side.TangentDerivatives[i / 3] * f3[i % 3] + r_side.NormalDerivatives[i / 3] * ft[i % 3];
+            covariant_B(direction, i) += 0.5 * r_side.BCovariantShear[i];
         }
     }
 
@@ -738,6 +889,7 @@ void SolidShellElementSsolag3D8N::CalculateKinematicVariables(
 void SolidShellElementSsolag3D8N::save(Serializer& rSerializer) const
 {
     KRATOS_SERIALIZE_SAVE_BASE_CLASS(rSerializer, BaseSolidElement);
+    rSerializer.save("ElasticStrainRatios", mElasticStrainRatios);
 }
 
 /***********************************************************************************/
@@ -746,6 +898,7 @@ void SolidShellElementSsolag3D8N::save(Serializer& rSerializer) const
 void SolidShellElementSsolag3D8N::load(Serializer& rSerializer)
 {
     KRATOS_SERIALIZE_LOAD_BASE_CLASS(rSerializer, BaseSolidElement);
+    rSerializer.load("ElasticStrainRatios", mElasticStrainRatios);
 }
 
 } // namespace Kratos

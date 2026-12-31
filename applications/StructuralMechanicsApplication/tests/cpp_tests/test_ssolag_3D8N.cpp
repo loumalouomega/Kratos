@@ -21,6 +21,7 @@
 #include "includes/stream_serializer.h"
 #include "structural_mechanics_fast_suite.h"
 #include "structural_mechanics_application_variables.h"
+#include "custom_constitutive/elastic_isotropic_3d.h"
 #include "custom_elements/solid_elements/solid_shell_element_ssolag_3D8N.h"
 
 // Own namespace, as the unity builds join this file with other tests that use the same names
@@ -36,6 +37,7 @@ class SsolagProbe
 {
 public:
     using SolidShellElementSsolag3D8N::SolidShellElementSsolag3D8N;
+    using SolidShellElementSsolag3D8N::SetConstitutiveLawVector;
 
     /// C13 and C23 on the requested face
     Vector ShearC(const std::size_t FaceIndex) const
@@ -77,7 +79,32 @@ public:
             const double trace = e(0, 0) + e(1, 1) + e(2, 2);
             energy += points[i].Weight() * variables.detJ0 * (0.5 * lambda * trace * trace + mu * std::pow(norm_frobenius(e), 2));
         }
+        return energy + StabilizationEnergy();
+    }
+
+    /// Equations (40) and (67) of the paper
+    double StabilizationEnergy() const
+    {
+        AssumedStrains strains;
+        CalculateAssumedStrains(strains);
+        const auto moduli = CalculateStabilizationModuli();
+        double energy = 0.0;
+        for (std::size_t i = 0; i < 2; ++i) {
+            const auto& r_face = strains.Faces[i];
+            const auto& r_sides = r_face.SidePoints;
+            for (const auto& r_side : r_sides) {
+                energy += 0.5 * 4.0 * mElasticStrainRatios[i] * moduli[0] * r_side.Weight * std::pow(r_side.C12 - r_face.CMembrane[2], 2);
+            }
+            const Matrix metric = prod(trans(r_face.CovariantToLocal), r_face.CovariantToLocal);
+            energy += 0.5 * 4.0 / 9.0 * moduli[1] * (metric(0, 0) * std::pow(r_sides[3].CovariantShear - r_sides[1].CovariantShear, 2)
+                + metric(1, 1) * std::pow(r_sides[2].CovariantShear - r_sides[0].CovariantShear, 2));
+        }
         return energy;
+    }
+
+    const array_1d<double, 2>& ElasticStrainRatios() const
+    {
+        return mElasticStrainRatios;
     }
 };
 
@@ -112,7 +139,9 @@ public:
         const std::vector<std::array<std::size_t, 4>>& rQuadrilaterals,
         const double Young = 1.0e6,
         const double Poisson = 0.3,
-        const int IntegrationOrder = 0
+        const int IntegrationOrder = 0,
+        const double MembraneStabilization = 0.15,
+        const double ShearStabilization = 0.15
         )
         : mrModelPart(mModel.CreateModelPart("Mesh", 2))
     {
@@ -124,6 +153,8 @@ public:
         p_properties->SetValue(POISSON_RATIO, Poisson);
         p_properties->SetValue(DENSITY, 2.0);
         p_properties->SetValue(INTEGRATION_ORDER, IntegrationOrder);
+        p_properties->SetValue(MEMBRANE_STABILIZATION_SSOLAG_ELEMENT, MembraneStabilization);
+        p_properties->SetValue(SHEAR_STABILIZATION_SSOLAG_ELEMENT, ShearStabilization);
         p_properties->SetValue(CONSTITUTIVE_LAW, KratosComponents<ConstitutiveLaw>::Get("LinearElastic3DLaw").Clone());
 
         for (std::size_t i = 0; i < rNodes.size(); ++i) {
@@ -246,8 +277,9 @@ std::vector<double> StiffnessEigenvalues(SsolagMesh& rMesh)
 // T1: r = dW/du
 KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_EnergyConsistency, KratosStructuralMechanicsFastSuite)
 {
-    for (int order = 0; order < 5; ++order) {
-        SsolagMesh mesh(DistortedElement(), {{0, 1, 2, 3}}, 1.0e6, 0.3, order);
+    for (int order = 0; order < 6; ++order) {
+        const double stabilization = order < 5 ? 0.15 : 0.0;
+        SsolagMesh mesh(DistortedElement(), {{0, 1, 2, 3}}, 1.0e6, 0.3, order % 5, stabilization, stabilization);
         mesh.Deform(GeneralState);
         auto& r_element = mesh.GetElement();
         const double h = 1.0e-6;
@@ -268,33 +300,42 @@ KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_EnergyConsistency, KratosStructuralMechanic
     }
 }
 
-// T2: K = dr/du
-KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_TangentConsistency, KratosStructuralMechanicsFastSuite)
+/// Compares the stiffness with the central differences of the internal forces
+void CheckTangent(SsolagMesh& rMesh)
 {
-    SsolagMesh mesh(DistortedElement(), {{0, 1, 2, 3}});
-    mesh.Deform(GeneralState);
-    auto& r_element = mesh.GetElement();
+    auto& r_element = rMesh.GetElement();
+    const auto& r_process_info = rMesh.GetModelPart().GetProcessInfo();
     const double h = 1.0e-6;
 
     Matrix k, k_system;
     Vector r_system;
-    r_element.CalculateLeftHandSide(k, mesh.GetModelPart().GetProcessInfo());
-    r_element.CalculateLocalSystem(k_system, r_system, mesh.GetModelPart().GetProcessInfo());
+    r_element.CalculateLeftHandSide(k, r_process_info);
+    r_element.CalculateLocalSystem(k_system, r_system, r_process_info);
     KRATOS_EXPECT_LT(RelativeError(k_system, k), 1.0e-14);
-    KRATOS_EXPECT_LT(RelativeError(-r_system, mesh.InternalForces(r_element)), 1.0e-14);
+    KRATOS_EXPECT_LT(RelativeError(-r_system, rMesh.InternalForces(r_element)), 1.0e-14);
 
     Matrix k_numerical(24, 24);
     for (std::size_t i = 0; i < 24; ++i) {
-        double& r_u = mesh.Displacement(r_element, i);
+        double& r_u = rMesh.Displacement(r_element, i);
         const double u0 = r_u;
         r_u = u0 + h;
-        const Vector r_plus = mesh.InternalForces(r_element);
+        const Vector r_plus = rMesh.InternalForces(r_element);
         r_u = u0 - h;
-        const Vector r_minus = mesh.InternalForces(r_element);
+        const Vector r_minus = rMesh.InternalForces(r_element);
         r_u = u0;
         column(k_numerical, i) = (r_plus - r_minus) / (2.0 * h);
     }
     KRATOS_EXPECT_LT(RelativeError(k, k_numerical), 1.0e-6);
+}
+
+// T2: K = dr/du. The last factors make the stabilization the main part of the stiffness
+KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_TangentConsistency, KratosStructuralMechanicsFastSuite)
+{
+    for (const double stabilization : {0.0, 0.15, 100.0}) {
+        SsolagMesh mesh(DistortedElement(), {{0, 1, 2, 3}}, 1.0e6, 0.3, 0, stabilization, stabilization);
+        mesh.Deform(GeneralState);
+        CheckTangent(mesh);
+    }
 }
 
 // T3: a rigid rotation does not change the strains and rotates the forces
@@ -386,18 +427,19 @@ KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_HomogeneousState, KratosStructuralMechanics
     }
 }
 
-// T6: same nodal forces after renumbering the nodes and after rotating the mesh in its plane
+// T6: same nodal forces after renumbering the nodes and after rotating the mesh in its plane.
+// The membrane stabilization uses the 12 component in axes that follow the first side, so it changes with the numbering
 KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_NumberingAndMeshRotation, KratosStructuralMechanicsFastSuite)
 {
     // Forces by node, back in the axes of the original mesh
-    const auto nodal_forces = [](const std::size_t Shift, const double Angle) {
+    const auto nodal_forces = [](const std::size_t Shift, const double Angle, const double MembraneStabilization) {
         const Matrix rotation = RotationMatrix(MakePoint(0.0, 0.0, 1.0), Angle);
         auto nodes = DistortedElement();
         for (auto& r_node : nodes) {
             const array_1d<double, 3> x = prod(rotation, r_node);
             r_node = x;
         }
-        SsolagMesh mesh(nodes, {{Shift % 4, (Shift + 1) % 4, (Shift + 2) % 4, (Shift + 3) % 4}});
+        SsolagMesh mesh(nodes, {{Shift % 4, (Shift + 1) % 4, (Shift + 2) % 4, (Shift + 3) % 4}}, 1.0e6, 0.3, 0, MembraneStabilization);
         mesh.Deform([&rotation](const array_1d<double, 3>& rX) {
             const array_1d<double, 3> x_original = prod(trans(rotation), rX);
             const array_1d<double, 3> x = prod(rotation, GeneralState(x_original));
@@ -415,43 +457,44 @@ KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_NumberingAndMeshRotation, KratosStructuralM
         return result;
     };
 
-    const Vector reference = nodal_forces(0, 0.0);
-    KRATOS_EXPECT_LT(RelativeError(nodal_forces(1, 0.0), reference), 1.0e-10);
-    KRATOS_EXPECT_LT(RelativeError(nodal_forces(2, 0.0), reference), 1.0e-10);
-    KRATOS_EXPECT_LT(RelativeError(nodal_forces(3, 0.0), reference), 1.0e-10);
-    KRATOS_EXPECT_LT(RelativeError(nodal_forces(0, 0.6), reference), 1.0e-10);
+    const Vector reference = nodal_forces(0, 0.0, 0.0);
+    KRATOS_EXPECT_LT(RelativeError(nodal_forces(1, 0.0, 0.0), reference), 1.0e-10);
+    KRATOS_EXPECT_LT(RelativeError(nodal_forces(2, 0.0, 0.0), reference), 1.0e-10);
+    KRATOS_EXPECT_LT(RelativeError(nodal_forces(3, 0.0, 0.0), reference), 1.0e-10);
+
+    const Vector stabilized_reference = nodal_forces(0, 0.0, 0.15);
+    KRATOS_EXPECT_LT(RelativeError(nodal_forces(0, 0.6, 0.15), stabilized_reference), 1.0e-10);
 }
 
 // Eigenvalues of the unit cube in the nearly incompressible limit, section 4.2 of the paper
 KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_Eigenvalues, KratosStructuralMechanicsFastSuite)
 {
-    SsolagMesh mesh({MakePoint(0.0, 0.0, 0.0), MakePoint(1.0, 0.0, 0.0), MakePoint(1.0, 1.0, 0.0), MakePoint(0.0, 1.0, 0.0),
-                     MakePoint(0.0, 0.0, 1.0), MakePoint(1.0, 0.0, 1.0), MakePoint(1.0, 1.0, 1.0), MakePoint(0.0, 1.0, 1.0)}, {{0, 1, 2, 3}}, 1.0, 0.499999);
-    const auto eigenvalues = StiffnessEigenvalues(mesh);
-    KRATOS_EXPECT_NEAR(eigenvalues[23], 250.0e3, 1.0);
-
-    // Six rigid body modes, and seven modes that need the stabilization
-    SsolagMesh distorted_mesh(DistortedElement(), {{0, 1, 2, 3}});
-    const auto distorted_eigenvalues = StiffnessEigenvalues(distorted_mesh);
-    for (std::size_t i = 0; i < 24; ++i) {
-        const double ratio = std::abs(distorted_eigenvalues[i]) / distorted_eigenvalues[23];
-        if (i < 13) {
-            KRATOS_EXPECT_LT(ratio, 1.0e-12);
-        } else {
-            KRATOS_EXPECT_GT(ratio, 1.0e-8);
-        }
+    const std::vector<array_1d<double, 3>> cube = {MakePoint(0.0, 0.0, 0.0), MakePoint(1.0, 0.0, 0.0), MakePoint(1.0, 1.0, 0.0), MakePoint(0.0, 1.0, 0.0),
+                                                   MakePoint(0.0, 0.0, 1.0), MakePoint(1.0, 0.0, 1.0), MakePoint(1.0, 1.0, 1.0), MakePoint(0.0, 1.0, 1.0)};
+    for (const double stabilization : {0.05, 0.15, 0.5}) {
+        SsolagMesh mesh(cube, {{0, 1, 2, 3}}, 1.0, 0.499999, 0, stabilization, stabilization);
+        KRATOS_EXPECT_NEAR(StiffnessEigenvalues(mesh)[23], 250.0e3, 1.0);
     }
+
+    // Number of null eigenvalues. There are 6 rigid body modes, the others are spurious
+    const auto null_eigenvalues = [](const double MembraneStabilization, const double ShearStabilization) {
+        SsolagMesh mesh(DistortedElement(), {{0, 1, 2, 3}}, 1.0e6, 0.3, 0, MembraneStabilization, ShearStabilization);
+        const auto eigenvalues = StiffnessEigenvalues(mesh);
+        return std::count_if(eigenvalues.begin(), eigenvalues.end(), [&eigenvalues](const double Value) {return std::abs(Value) < 1.0e-10 * eigenvalues[23];});
+    };
+    KRATOS_EXPECT_EQ(null_eigenvalues(0.15, 0.15), 6);
+    KRATOS_EXPECT_EQ(null_eigenvalues(0.0, 0.0), 13);
 }
 
 // Membrane patch test, section 4.1.1 of the paper. The displacements are 1000 times smaller, to compare with the linear solution
-KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_MembranePatch, KratosStructuralMechanicsFastSuite)
+void CheckMembranePatch(const double Stabilization)
 {
     const double plane[8][2] = {{0.0, 0.0}, {0.24, 0.0}, {0.24, 0.12}, {0.0, 0.12}, {0.04, 0.02}, {0.18, 0.03}, {0.16, 0.08}, {0.08, 0.08}};
     std::vector<array_1d<double, 3>> nodes;
     for (std::size_t i = 0; i < 16; ++i) {
         nodes.push_back(MakePoint(plane[i % 8][0], plane[i % 8][1], i < 8 ? -0.0005 : 0.0005));
     }
-    SsolagMesh mesh(nodes, {{0, 1, 5, 4}, {1, 2, 6, 5}, {2, 3, 7, 6}, {3, 0, 4, 7}, {4, 5, 6, 7}}, 1.0e6, 0.25);
+    SsolagMesh mesh(nodes, {{0, 1, 5, 4}, {1, 2, 6, 5}, {2, 3, 7, 6}, {3, 0, 4, 7}, {4, 5, 6, 7}}, 1.0e6, 0.25, 0, Stabilization, Stabilization);
     auto& r_model_part = mesh.GetModelPart();
 
     // In-plane displacements imposed in the contour, and z displacements in the lower face
@@ -521,6 +564,70 @@ KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_MembranePatch, KratosStructuralMechanicsFas
             KRATOS_EXPECT_NEAR(r_stress[5], 0.0, 1.0e-5);
         }
     }
+}
+
+KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_MembranePatch, KratosStructuralMechanicsFastSuite)
+{
+    CheckMembranePatch(0.0);
+    CheckMembranePatch(0.15);
+}
+
+/// Elastic law which says that a part of the in-plane shear strain is plastic, different at each point
+class PlasticStrainLaw
+    : public ElasticIsotropic3D
+{
+public:
+    ConstitutiveLaw::Pointer Clone() const override
+    {
+        return Kratos::make_shared<PlasticStrainLaw>(*this);
+    }
+
+    bool Has(const Variable<Vector>& rVariable) override
+    {
+        return rVariable.Name() == "PLASTIC_STRAIN_VECTOR";
+    }
+
+    Vector& GetValue(const Variable<Vector>& rVariable, Vector& rValue) override
+    {
+        rValue = ZeroVector(6);
+        rValue[3] = PlasticShear;
+        return rValue;
+    }
+
+    double PlasticShear = 0.0;
+};
+
+// Reduction of the membrane stabilization with the plastic strains, equation (45) of the paper
+KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_PlasticReduction, KratosStructuralMechanicsFastSuite)
+{
+    static const Variable<Vector> plastic_strain("PLASTIC_STRAIN_VECTOR");
+    if (!KratosComponents<Variable<Vector>>::Has("PLASTIC_STRAIN_VECTOR")) {
+        KratosComponents<Variable<Vector>>::Add("PLASTIC_STRAIN_VECTOR", plastic_strain);
+    }
+
+    SsolagMesh mesh(DistortedElement(), {{0, 1, 2, 3}});
+    mesh.Deform(GeneralState);
+    auto& r_element = mesh.GetElement();
+    const auto& r_process_info = mesh.GetModelPart().GetProcessInfo();
+    r_element.FinalizeSolutionStep(r_process_info);
+    KRATOS_EXPECT_DOUBLE_EQ(r_element.ElasticStrainRatios()[0], 1.0); // The elastic law has no plastic strains
+
+    // 60 % and 20 % of plastic strain in the points zeta = -+ 1/sqrt(3)
+    const double plastic_parts[2] = {0.6, 0.2};
+    std::vector<ConstitutiveLaw::Pointer> laws;
+    for (std::size_t i = 0; i < 2; ++i) {
+        auto p_law = Kratos::make_shared<PlasticStrainLaw>();
+        p_law->PlasticShear = plastic_parts[i] * r_element.LawC(i)(0, 1);
+        laws.push_back(p_law);
+    }
+    r_element.SetConstitutiveLawVector(laws);
+    r_element.FinalizeSolutionStep(r_process_info);
+    const double near = 0.5 * (1.0 + 1.0 / std::sqrt(3.0));
+    KRATOS_EXPECT_NEAR(r_element.ElasticStrainRatios()[0], 0.4 * near + 0.8 * (1.0 - near), 1.0e-10);
+    KRATOS_EXPECT_NEAR(r_element.ElasticStrainRatios()[1], 0.8 * near + 0.4 * (1.0 - near), 1.0e-10);
+    CheckTangent(mesh);
+
+    KratosComponents<Variable<Vector>>::Remove("PLASTIC_STRAIN_VECTOR");
 }
 
 KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_MassMatrix, KratosStructuralMechanicsFastSuite)

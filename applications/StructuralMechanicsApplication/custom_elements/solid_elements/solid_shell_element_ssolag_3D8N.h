@@ -39,6 +39,10 @@ namespace Kratos
  *   Therefore the Green-Lagrange strains, the PK2 stresses and the constitutive matrix are in local axes, while the Cauchy stresses are in global axes.
  * - The in-plane Jacobian is J_ij = t_i * dX/dxi_j, so the covariant components are transformed to the local axes with its inverse transposed.
  *
+ * MEMBRANE_STABILIZATION_SSOLAG_ELEMENT and SHEAR_STABILIZATION_SSOLAG_ELEMENT (in the properties) are the factors of the hourglass stabilization, 0.15 by default as in the paper.
+ * They multiply YOUNG_MODULUS and the shear modulus. The stiffness has also the geometric part of the stabilization, which is not in the paper.
+ * The membrane stabilization only uses the 12 component, so it depends (slightly, in distorted elements) on which side is the first one.
+ *
  * INTEGRATION_ORDER (in the properties) chooses the number of points across the thickness, as in the SPRISM element: 0, 1, 2, 3, 4 give 2, 3, 5, 7, 11 points. The default is 2 points.
  * @author Vicente Mataix Ferrandiz
  */
@@ -115,6 +119,12 @@ public:
      * @param rCurrentProcessInfo The current process info instance
      */
     void Initialize(const ProcessInfo& rCurrentProcessInfo) override;
+
+    /**
+     * @brief Updates the constitutive laws and the reduction of the membrane stabilization due to the plastic strains
+     * @param rCurrentProcessInfo The current process info instance
+     */
+    void FinalizeSolutionStep(const ProcessInfo& rCurrentProcessInfo) override;
 
     /**
      * @brief The points across the thickness are not provided by the geometry
@@ -214,6 +224,10 @@ protected:
         BoundedMatrix<double, 4, 2> InPlaneDerivatives;                 /// Derivatives along t1 and t2 (nodes of the face)
         array_1d<double, 8> TangentDerivatives;                         /// Derivatives along the side
         array_1d<double, 8> NormalDerivatives;                          /// Derivatives along t3
+        double C12 = 0.0;                                               /// In-plane shear component of C
+        double CovariantShear = 0.0;                                    /// Covariant transverse shear component of C along the side
+        array_1d<double, 24> B12;                                       /// Derivatives of C12
+        array_1d<double, 24> BCovariantShear;                           /// Derivatives of CovariantShear
     };
 
     /// Modified components of C on a face, and their derivatives with respect to the displacements
@@ -292,6 +306,34 @@ protected:
         const IndexType PointNumber
         ) const;
 
+    /**
+     * @brief Adds the hourglass stabilization
+     * @param rLeftHandSideMatrix The LHS
+     * @param rRightHandSideVector The RHS
+     * @param rAssumedStrains The assumed strains
+     * @param CalculateStiffnessMatrixFlag The flag to set if compute the LHS
+     * @param CalculateResidualVectorFlag The flag to set if compute the RHS
+     */
+    void CalculateAndAddStabilization(
+        MatrixType& rLeftHandSideMatrix,
+        VectorType& rRightHandSideVector,
+        const AssumedStrains& rAssumedStrains,
+        const bool CalculateStiffnessMatrixFlag,
+        const bool CalculateResidualVectorFlag
+        ) const;
+
+    /**
+     * @brief The elastic constants of the stabilization: J0 * E * MEMBRANE_STABILIZATION and J0 * G * SHEAR_STABILIZATION
+     */
+    array_1d<double, 2> CalculateStabilizationModuli() const;
+
+    ///@}
+    ///@name Protected member Variables
+    ///@{
+
+    /// Elastic part of the in-plane shear strain on each face, which reduces the membrane stabilization. From the last converged step
+    array_1d<double, 2> mElasticStrainRatios = ScalarVector(2, 1.0);
+
     ///@}
 
 private:
@@ -334,7 +376,7 @@ private:
 
     friend class Serializer;
 
-    // The integration order is saved by the base class, as the integration method
+    // The integration order is saved by the base class, as the integration method. The stabilization factors are always read from the properties
     void save(Serializer& rSerializer) const override;
 
     void load(Serializer& rSerializer) override;
