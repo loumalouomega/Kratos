@@ -150,13 +150,13 @@ def CreateThermalSolver(mesh, rho=1.0, cp=1.0, k=1.0, settings="{}"):
 
 
 def AdvanceThermal(solver, u, dt, n_steps, tableau, monitor=None):
-    """Constant time step integration with a constant nodal velocity (None for pure conduction)."""
+    """Constant time step integration with a constant nodal velocity (None for pure conduction). The fixed values go from old to new."""
     xp = cfd_utils.xp
     u_el = None
     if u is not None:
         u_el = xp.take(xp.asarray(u, dtype=cfd_utils.PRECISION), solver.connectivity, axis=0)
-    for _ in range(n_steps):
-        solver.BeginSubstep(u_el, dt, 1.0, 1.0, tableau)
+    for step in range(n_steps):
+        solver.BeginSubstep(u_el, dt, step / n_steps, (step + 1) / n_steps, tableau)
         for i in range(len(tableau[1])):
             solver.ComputeStageTemperature(i)
             solver.EvaluateStage(i, u_el)
@@ -165,6 +165,10 @@ def AdvanceThermal(solver, u, dt, n_steps, tableau, monitor=None):
         if monitor is not None:
             monitor(solver)
     return cfd_utils.asnumpy(solver.T)
+
+
+def Report(name, value):
+    KM.Logger.PrintInfo("VectorizedThermalTests", f"{name}: {value}")
 
 
 def Slopes(errors, sizes):

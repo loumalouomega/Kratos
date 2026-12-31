@@ -8,13 +8,9 @@ from KratosMultiphysics.FluidDynamicsApplication.vectorized_cfd_stage import Vec
 from KratosMultiphysics.FluidDynamicsApplication.vectorized_thermal_stage import VectorizedThermalStage
 
 from vectorized_thermal_test_utilities import (
-    HAS_CUPY, HAS_COMPILER, BackendScope, KernelShimScope, SimplicialMesh, CreateThermalSolver, AdvanceThermal, Slopes)
+    HAS_CUPY, HAS_COMPILER, BackendScope, KernelShimScope, SimplicialMesh, CreateThermalSolver, AdvanceThermal, Slopes, Report)
 
 RK_ORDERS = {"FE": 1, "RK2": 2, "SSPRK3": 3, "RK4": 4}
-
-
-def Report(name, value):
-    KM.Logger.PrintInfo("VectorizedThermalTests", f"{name}: {value}")
 
 
 class _ThermalSolverTests:

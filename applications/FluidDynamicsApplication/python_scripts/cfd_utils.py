@@ -570,6 +570,198 @@ extern "C" __global__ void scalar_stabilization(
                                        (dn, a_elemental, beta, mass_matrix, out, n_elem))
 
 
+_CROSSWIND_DIFFUSION_KERNELS = {}
+
+
+def _apply_crosswind_diffusion_gpu(dn, grad, u_mean, conductivity, out):
+    """Fused out[e,i] = k[e] * DN[e,i,k] * (grad[e,k] - u[e,k] * (u[e]·grad[e]) / |u[e]|^2)."""
+    _require_contiguous(dn, grad, u_mean, conductivity, out)
+    n_elem, n_node, n_dim = dn.shape
+    dtype_name = "float" if grad.dtype.itemsize == 4 else "double"
+    key = (dtype_name, n_node, n_dim)
+    if key not in _CROSSWIND_DIFFUSION_KERNELS:
+        import cupy as cp
+        source = r"""
+extern "C" __global__ void crosswind_diffusion(
+    const DTYPE* __restrict__ DN,
+    const DTYPE* __restrict__ grad,
+    const DTYPE* __restrict__ u,
+    const DTYPE* __restrict__ conductivity,
+    DTYPE* __restrict__ out,
+    int n_elem)
+{
+    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    const int i = idx % N_NODE;
+    const int e = idx / N_NODE;
+    if (e >= n_elem) return;
+    DTYPE u_grad = 0;
+    DTYPE u_u = 0;
+    #pragma unroll
+    for (int k = 0; k < N_DIM; ++k) {
+        u_grad += u[e * N_DIM + k] * grad[e * N_DIM + k];
+        u_u += u[e * N_DIM + k] * u[e * N_DIM + k];
+    }
+    const DTYPE factor = u_u > 0 ? u_grad / u_u : 0;
+    DTYPE value = 0;
+    #pragma unroll
+    for (int k = 0; k < N_DIM; ++k) {
+        value += DN[(e * N_NODE + i) * N_DIM + k] * (grad[e * N_DIM + k] - factor * u[e * N_DIM + k]);
+    }
+    out[e * N_NODE + i] = conductivity[e] * value;
+}
+"""
+        source = (source.replace("DTYPE", dtype_name)
+                        .replace("N_NODE", str(n_node))
+                        .replace("N_DIM", str(n_dim)))
+        _CROSSWIND_DIFFUSION_KERNELS[key] = cp.RawKernel(source, "crosswind_diffusion")
+    n_threads = n_elem * n_node
+    _CROSSWIND_DIFFUSION_KERNELS[key](((n_threads + 255) // 256,), (256,),
+                                      (dn, grad, u_mean, conductivity, out, n_elem))
+
+
+_TRANSPORT_MATRIX_KERNELS = {}
+
+
+def _compute_transport_matrix_gpu(dn, u_elemental, capacity, conductivity, mass_matrix, conservative, out):
+    """Fused out[e,i,j] = -(c[e]*sum_m M[i,m]*(u[e,m]·DN[e,j]) + c[e]*div(u)[e]*M[i,j] + k[e]*DN[e,i]·DN[e,j])."""
+    _require_contiguous(dn, u_elemental, capacity, conductivity, mass_matrix, out)
+    n_elem, n_node, n_dim = dn.shape
+    dtype_name = "float" if dn.dtype.itemsize == 4 else "double"
+    key = (dtype_name, n_node, n_dim)
+    if key not in _TRANSPORT_MATRIX_KERNELS:
+        import cupy as cp
+        source = r"""
+extern "C" __global__ void transport_matrix(
+    const DTYPE* __restrict__ DN,
+    const DTYPE* __restrict__ u,
+    const DTYPE* __restrict__ capacity,
+    const DTYPE* __restrict__ conductivity,
+    const DTYPE* __restrict__ M,
+    DTYPE* __restrict__ out,
+    int conservative,
+    int n_elem)
+{
+    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    const int j = idx % N_NODE;
+    const int i = (idx / N_NODE) % N_NODE;
+    const int e = idx / (N_NODE * N_NODE);
+    if (e >= n_elem) return;
+    const DTYPE* dn = DN + e * N_NODE * N_DIM;
+    const DTYPE* vel = u + e * N_NODE * N_DIM;
+    DTYPE convection = 0;
+    DTYPE divergence = 0;
+    #pragma unroll
+    for (int m = 0; m < N_NODE; ++m) {
+        DTYPE u_dn = 0;
+        #pragma unroll
+        for (int k = 0; k < N_DIM; ++k) {
+            u_dn += vel[m * N_DIM + k] * dn[j * N_DIM + k];
+            divergence += vel[m * N_DIM + k] * dn[m * N_DIM + k];
+        }
+        convection += M[i * N_NODE + m] * u_dn;
+    }
+    if (conservative) convection += divergence * M[i * N_NODE + j];
+    DTYPE diffusion = 0;
+    #pragma unroll
+    for (int k = 0; k < N_DIM; ++k) diffusion += dn[i * N_DIM + k] * dn[j * N_DIM + k];
+    out[idx] = -(capacity[e] * convection + conductivity[e] * diffusion);
+}
+"""
+        source = (source.replace("DTYPE", dtype_name)
+                        .replace("N_NODE", str(n_node))
+                        .replace("N_DIM", str(n_dim)))
+        _TRANSPORT_MATRIX_KERNELS[key] = cp.RawKernel(source, "transport_matrix")
+    n_threads = n_elem * n_node * n_node
+    _TRANSPORT_MATRIX_KERNELS[key](((n_threads + 255) // 256,), (256,),
+                                   (dn, u_elemental, capacity, conductivity, mass_matrix, out, int(conservative), n_elem))
+
+
+# Row-wise FCT kernels. One thread handles one CSR row (node), so no atomics are needed. 'tr' is the position of
+# the transposed entry, K the transport operator (C dT/dt = K T) and Mc the consistent capacity matrix.
+_FCT_KERNEL_SOURCE = r"""
+static __device__ inline DTYPE diffusion_coefficient(const DTYPE k_ij, const DTYPE k_ji)
+{
+    DTYPE d = 0;
+    if (-k_ij > d) d = -k_ij;
+    if (-k_ji > d) d = -k_ji;
+    return d;
+}
+
+extern "C" __global__ void fct_low_order(
+    const int* __restrict__ indptr, const int* __restrict__ indices, const int* __restrict__ tr,
+    const DTYPE* __restrict__ K, const DTYPE* __restrict__ T,
+    DTYPE* __restrict__ high, DTYPE* __restrict__ low, int n_rows)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n_rows) return;
+    DTYPE galerkin = 0;
+    DTYPE diffusion = 0;
+    for (int p = indptr[i]; p < indptr[i + 1]; ++p) {
+        const int j = indices[p];
+        galerkin += K[p] * T[j];
+        if (j != i) diffusion += diffusion_coefficient(K[p], K[tr[p]]) * (T[j] - T[i]);
+    }
+    high[i] = galerkin;
+    low[i] = galerkin + diffusion;
+}
+
+extern "C" __global__ void fct_limiter(
+    const int* __restrict__ indptr, const int* __restrict__ indices, const int* __restrict__ tr,
+    const DTYPE* __restrict__ K, const DTYPE* __restrict__ Mc,
+    const DTYPE* __restrict__ T, const DTYPE* __restrict__ rate, const DTYPE* __restrict__ T_low,
+    const DTYPE* __restrict__ C_dt, DTYPE* __restrict__ R_plus, DTYPE* __restrict__ R_minus, int n_rows)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n_rows) return;
+    DTYPE P_plus = 0, P_minus = 0, T_max = T_low[i], T_min = T_low[i];
+    for (int p = indptr[i]; p < indptr[i + 1]; ++p) {
+        const int j = indices[p];
+        if (j == i) continue;
+        const DTYPE f = Mc[p] * (rate[i] - rate[j]) + diffusion_coefficient(K[p], K[tr[p]]) * (T[i] - T[j]);
+        if (f > 0) P_plus += f; else P_minus += f;
+        if (T_low[j] > T_max) T_max = T_low[j];
+        if (T_low[j] < T_min) T_min = T_low[j];
+    }
+    const DTYPE Q_plus = C_dt[i] * (T_max - T_low[i]);
+    const DTYPE Q_minus = C_dt[i] * (T_min - T_low[i]);
+    R_plus[i] = P_plus > Q_plus ? Q_plus / P_plus : 1;
+    R_minus[i] = P_minus < Q_minus ? Q_minus / P_minus : 1;
+}
+
+extern "C" __global__ void fct_correction(
+    const int* __restrict__ indptr, const int* __restrict__ indices, const int* __restrict__ tr,
+    const DTYPE* __restrict__ K, const DTYPE* __restrict__ Mc,
+    const DTYPE* __restrict__ T, const DTYPE* __restrict__ rate,
+    const DTYPE* __restrict__ R_plus, const DTYPE* __restrict__ R_minus,
+    DTYPE* __restrict__ out, int n_rows)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n_rows) return;
+    DTYPE value = 0;
+    for (int p = indptr[i]; p < indptr[i + 1]; ++p) {
+        const int j = indices[p];
+        if (j == i) continue;
+        const DTYPE f = Mc[p] * (rate[i] - rate[j]) + diffusion_coefficient(K[p], K[tr[p]]) * (T[i] - T[j]);
+        const DTYPE a = f > 0 ? R_plus[i] : R_minus[i];
+        const DTYPE b = f > 0 ? R_minus[j] : R_plus[j];
+        value += (a < b ? a : b) * f;
+    }
+    out[i] = value;
+}
+"""
+_FCT_KERNELS = {}
+
+
+def _run_fct_kernel_gpu(name, dtype, n_rows, args):
+    dtype_name = "float" if dtype.itemsize == 4 else "double"
+    key = (name, dtype_name)
+    if key not in _FCT_KERNELS:
+        import cupy as cp
+        _FCT_KERNELS[key] = cp.RawKernel(_FCT_KERNEL_SOURCE.replace("DTYPE", dtype_name), name)
+    _require_contiguous(*args)
+    _FCT_KERNELS[key](((n_rows + 255) // 256,), (256,), (*args, n_rows))
+
+
 class CFDUtils:
 
     def __init__(self):
@@ -1536,6 +1728,117 @@ class CFDUtils:
             self._pool.Release(self.TMP_B)
 
         return out
+
+    def ComputeCrosswindDiffusion(self, DN, grad, u_mean, conductivity, out=None):
+        """
+        Compute (∇w, k (I - û⊗û) ∇T) with elementwise constant k, û = u/|u| and ∇T.
+
+        Parameters
+        ----------
+        DN : (n_elem, n_node, n_dim)
+        grad : (n_elem, n_dim)
+        u_mean : (n_elem, n_dim)
+        conductivity : (n_elem,)
+        out : ndarray, optional
+            Pre-allocated output array of shape (n_elem, n_node). The volume must be applied externally.
+        """
+        if out is None:
+            out = xp.empty(DN.shape[:2], dtype=grad.dtype)
+
+        if USE_CUPY:
+            _apply_crosswind_diffusion_gpu(DN, grad, u_mean, conductivity, out)
+        else:
+            u_u = xp.sum(u_mean * u_mean, axis=1)
+            u_grad = xp.sum(u_mean * grad, axis=1)
+            factor = xp.divide(u_grad, u_u, out=xp.zeros_like(u_u), where=u_u > 0.0)
+            flux = grad - factor[:, None] * u_mean
+            flux *= conductivity[:, None]
+            xp.matmul(DN, flux[:, :, None], out=out[:, :, None])
+
+        return out
+
+    def ComputeTransportMatrix(self, DN, u_elemental, capacity, conductivity, conservative, out=None):
+        """
+        Compute the elemental Galerkin matrices K of C·dT/dt = K·T for a scalar transport equation:
+
+            K_ij = -(N_i, c·u·∇N_j) - (N_i, c·N_j·∇·u) - (∇N_i, k·∇N_j)
+
+        where the ∇·u term is only added if 'conservative'. The volume must be applied externally.
+
+        Parameters
+        ----------
+        DN, u_elemental : (n_elem, n_node, n_dim)
+        capacity, conductivity : (n_elem,)
+        out : ndarray, optional
+            Pre-allocated output array of shape (n_elem, n_node, n_node).
+        """
+        n_elem, n_node, n_dim = DN.shape
+        if out is None:
+            out = xp.empty((n_elem, n_node, n_node), dtype=DN.dtype)
+
+        M_e = self.GetElementalMassMatrix(n_dim)
+        if USE_CUPY:
+            _compute_transport_matrix_gpu(DN, u_elemental, capacity, conductivity, M_e, conservative, out)
+        else:
+            DN_t = DN.swapaxes(1, 2)
+            xp.matmul(M_e, xp.matmul(u_elemental, DN_t), out=out)
+            if conservative:
+                out += self.ComputeElementalDivergence(DN, u_elemental)[:, None, None] * M_e
+            out *= capacity[:, None, None]
+            out += conductivity[:, None, None] * xp.matmul(DN, DN_t)
+            xp.negative(out, out=out)
+
+        return out
+
+    def ComputeFCTLowOrderRate(self, graph, K, T):
+        """
+        Return K·T and (K + D)·T, with the discrete upwinding D: d_ij = max(-k_ij, 0, -k_ji), d_ii = -sum_j d_ij.
+
+        graph is a (indptr, indices, rows, transposed) tuple describing a CSR matrix with symmetric pattern:
+        'rows' has the row of each entry and 'transposed' the position of the entry (j,i).
+        """
+        indptr, indices, rows, transposed = graph
+        n_rows = indptr.shape[0] - 1
+        if USE_CUPY:
+            high, low = xp.empty(n_rows, dtype=T.dtype), xp.empty(n_rows, dtype=T.dtype)
+            _run_fct_kernel_gpu("fct_low_order", T.dtype, n_rows, (indptr, indices, transposed, K, T, high, low))
+        else:
+            high = xp.add.reduceat(K * T[indices], indptr[:-1])
+            D = xp.maximum(xp.maximum(-K, -K[transposed]), 0.0)
+            # The diagonal does not contribute because T_j - T_i = 0
+            low = high + xp.add.reduceat(D * (T[indices] - T[rows]), indptr[:-1])
+        return high, low
+
+    def ComputeFCTCorrection(self, graph, K, M_c, T, rate, T_low, C_dt):
+        """
+        Return the limited antidiffusive nodal contributions sum_j alpha_ij·f_ij, with the raw fluxes
+
+            f_ij = m_ij·(dT_i/dt - dT_j/dt) + d_ij·(T_i - T_j)
+
+        and the Zalesak limiter alpha_ij that keeps T_low + sum_j(alpha_ij·f_ij)/C_dt inside the local bounds of T_low.
+
+        M_c is the consistent capacity matrix (CSR values) and C_dt the lumped capacity divided by the time step.
+        """
+        indptr, indices, rows, transposed = graph
+        n_rows = indptr.shape[0] - 1
+        if USE_CUPY:
+            R_plus, R_minus, out = (xp.empty(n_rows, dtype=T.dtype) for _ in range(3))
+            _run_fct_kernel_gpu("fct_limiter", T.dtype, n_rows, (indptr, indices, transposed, K, M_c, T, rate, T_low, C_dt, R_plus, R_minus))
+            _run_fct_kernel_gpu("fct_correction", T.dtype, n_rows, (indptr, indices, transposed, K, M_c, T, rate, R_plus, R_minus, out))
+            return out
+
+        starts = indptr[:-1]
+        D = xp.maximum(xp.maximum(-K, -K[transposed]), 0.0)
+        f = M_c * (rate[rows] - rate[indices]) + D * (T[rows] - T[indices]) # zero in the diagonal
+        P_plus = xp.add.reduceat(xp.maximum(f, 0.0), starts)
+        P_minus = xp.add.reduceat(xp.minimum(f, 0.0), starts)
+        T_neighbours = T_low[indices]
+        Q_plus = C_dt * (xp.maximum.reduceat(T_neighbours, starts) - T_low)
+        Q_minus = C_dt * (xp.minimum.reduceat(T_neighbours, starts) - T_low)
+        R_plus = xp.divide(Q_plus, P_plus, out=xp.ones_like(P_plus), where=P_plus > Q_plus)
+        R_minus = xp.divide(Q_minus, P_minus, out=xp.ones_like(P_minus), where=P_minus < Q_minus)
+        alpha = xp.where(f > 0.0, xp.minimum(R_plus[rows], R_minus[indices]), xp.minimum(R_minus[rows], R_plus[indices]))
+        return xp.add.reduceat(alpha * f, starts)
 
     def ComputeDivDivStabilization(self, N: np.array, DN: np.ndarray, u_elemental : np.ndarray, Pi_div_elemental: np.ndarray, out=None):
         """

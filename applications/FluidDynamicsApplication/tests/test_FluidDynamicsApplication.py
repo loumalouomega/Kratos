@@ -73,6 +73,7 @@ from test_cfd_utils import TestCFDUtils, TestCFDUtilsMisc, TestRobustCG
 from test_vectorized_cfd_stage import TestVectorizedCFDStageHelpers
 from vectorized_fluid_dynamics_analysis_test import VectorizedFluidDynamicsAnalysisTestOpenMP
 import test_vectorized_thermal_solver
+import test_vectorized_thermal_boundedness
 if HAS_CUPY:
     from vectorized_fluid_dynamics_analysis_test import VectorizedFluidDynamicsAnalysisTestGPU
 
@@ -120,7 +121,7 @@ def AssembleTestSuites():
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestRobustCG]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestVectorizedCFDStageHelpers]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestBufferPoolNumPy]))
-    smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([test_vectorized_thermal_solver.TestButcherTableaus, test_vectorized_thermal_solver.TestVectorizedThermalStage]))
+    smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([test_vectorized_thermal_solver.TestButcherTableaus, test_vectorized_thermal_solver.TestVectorizedThermalStage, test_vectorized_thermal_boundedness.TestVectorizedThermalFCTStage]))
     if HAS_CUPY:
         smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestBufferPoolCuPy]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([ApplyMassFlowProcessTest]))
@@ -169,7 +170,12 @@ def AssembleTestSuites():
         test_vectorized_thermal_solver.TestVectorizedThermalSolverOpenMP,
         test_vectorized_thermal_solver.TestVectorizedThermalSolverGPU,
         test_vectorized_thermal_solver.TestVectorizedThermalParityGPU,
-        test_vectorized_thermal_solver.TestVectorizedThermalKernelSources]))
+        test_vectorized_thermal_solver.TestVectorizedThermalKernelSources,
+        test_vectorized_thermal_boundedness.TestVectorizedThermalFCTOpenMP,
+        test_vectorized_thermal_boundedness.TestVectorizedThermalFCTGPU,
+        test_vectorized_thermal_boundedness.TestVectorizedThermalDiscontinuityCapturing,
+        test_vectorized_thermal_boundedness.TestVectorizedThermalBoundednessParityGPU,
+        test_vectorized_thermal_boundedness.TestVectorizedThermalBoundednessKernels]))
     if HAS_CUPY:
         nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([VectorizedFluidDynamicsAnalysisTestGPU]))
 

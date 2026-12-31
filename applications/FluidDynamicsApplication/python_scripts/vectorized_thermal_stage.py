@@ -136,7 +136,7 @@ class VectorizedThermalStage(analysis_stage.AnalysisStage):
         has_velocity = bool(xp.any(u_old != 0.0)) or bool(xp.any(u_new != 0.0))
         velocity = lambda factor: (1.0 - factor) * u_old + factor * u_new if has_velocity else None
 
-        max_dt = min(self.dt, solver.ComputeDiffusiveDeltaTime())
+        max_dt = min(self.dt, *(solver.ComputeDiffusiveDeltaTime(u if has_velocity else None) for u in (u_old, u_new)))
         if has_velocity:
             rho_conv = max(float(xp.max(solver.ComputeConvectiveSpectralRadius(u))) for u in (u_old, u_new))
             max_dt = min(max_dt, self.max_cfl / rho_conv)

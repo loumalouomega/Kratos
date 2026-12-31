@@ -33,6 +33,11 @@ class VectorizedThermalSolver:
         self.stefan_boltzmann = settings["stefan_boltzmann_constant"].GetDouble()
         self.check_bounds = settings["temperature_bounds"]["check"].GetBool()
         self.bounds_tolerance = settings["temperature_bounds"]["tolerance"].GetDouble()
+        self.discontinuity_capturing = settings["discontinuity_capturing"].GetBool()
+        self.C_dc = settings["discontinuity_capturing_constant"].GetDouble()
+        self.fct = settings["fct"].GetBool()
+        if self.fct and (self.discontinuity_capturing or self.dynamic_subscales):
+            raise ValueError("'fct' replaces the subscale stabilization: it cannot be combined with 'discontinuity_capturing' or 'dynamic_subscales'.")
 
         self.cfd_utils = cfd_utils.CFDUtils()
         precision = cfd_utils.PRECISION
@@ -42,6 +47,9 @@ class VectorizedThermalSolver:
         self.h = xp.asarray(h, dtype=precision)
         self.n_nodes = n_nodes
         self.n_elem, self.n_in_el, self.dim = self.DN.shape
+
+        # NumPy assembles several times faster with flat indices of its native integer type
+        self.assembly_indices = self.connectivity.ravel().astype(xp.int64)
 
         # Material properties are stored per element
         self.rho_cp = xp.full(self.n_elem, rho * cp, dtype=precision)
@@ -71,6 +79,9 @@ class VectorizedThermalSolver:
             self.subscale = xp.zeros((self.n_elem, self.n_in_el), dtype=precision)
             self.subscale_new = xp.zeros((self.n_elem, self.n_in_el), dtype=precision)
 
+        if self.fct:
+            self._InitializeFCT()
+
         nn = self.n_elem * self.n_in_el
         self.pool = python_pool.BufferPool(sizes=[nn, nn, nn * self.dim], xp=xp, dtype=precision)
 
@@ -90,6 +101,9 @@ class VectorizedThermalSolver:
             "conservative_form" : true,
             "reference_temperature" : 0.0,
             "dynamic_subscales" : false,
+            "discontinuity_capturing" : false,
+            "discontinuity_capturing_constant" : 0.7,
+            "fct" : false,
             "stefan_boltzmann_constant" : 5.670374419e-8,
             "temperature_bounds" : {
                 "check" : true,
@@ -179,10 +193,19 @@ class VectorizedThermalSolver:
         u_mean = self.cfd_utils.ComputeElementalMean(u_el)
         return xp.max(xp.abs(xp.matmul(self.DN, u_mean[:, :, None])[:, :, 0]), axis=1)
 
-    def ComputeDiffusiveDeltaTime(self):
-        """Maximum time step given by the Fourier number and by the (explicit) Robin and radiation loads."""
-        rate = float(xp.max(self.k / (self.rho_cp * self.h**2)))
+    def ComputeDiffusiveDeltaTime(self, u_el=None):
+        """
+        Maximum time step given by the Fourier number and by the (explicit) Robin and radiation loads.
+
+        With discontinuity capturing or FCT it also depends on the velocity.
+        """
+        rate = self.k / (self.rho_cp * self.h**2)
+        if self.discontinuity_capturing and u_el is not None:
+            rate += self._ComputeMaximumCapturingConductivity(self.cfd_utils.ComputeElementalMean(u_el)) / (self.rho_cp * self.h**2)
+        rate = float(xp.max(rate))
         max_dt = self.max_fourier / rate if rate > 0.0 else math.inf
+        if self.fct:
+            max_dt = min(max_dt, self._ComputeFCTDeltaTime(u_el))
         for f in self.faces:
             if f["h"] != 0.0 or f["emissivity_sigma"] != 0.0:
                 nodes = f["nodes"]
@@ -191,6 +214,9 @@ class VectorizedThermalSolver:
                 rate = h_eff * float(xp.max(f["area"] * self.inv_lumped_capacity[nodes]))
                 max_dt = min(max_dt, self.max_fourier / rate)
         return max_dt
+
+    def _Assemble(self, elemental_values, out):
+        self.cfd_utils.AssembleVector(self.assembly_indices, elemental_values.ravel(), out)
 
     # ------------------------------------------------------------------
     # Spatial terms
@@ -217,7 +243,7 @@ class VectorizedThermalSolver:
         self.pool.Release(conv)
         contribution *= self.volumes[:, None]
         self.xi.fill(0.0)
-        self.cfd_utils.AssembleVector(self.connectivity, contribution, self.xi)
+        self._Assemble(contribution, self.xi)
         self.pool.Release(contribution)
         self.xi *= self.inv_lumped_volume
         xp.take(self.xi, self.connectivity, axis=0, out=self.xi_el)
@@ -230,6 +256,9 @@ class VectorizedThermalSolver:
         """
         shape = (self.n_elem, self.n_in_el)
         T_el = xp.take(T, self.connectivity, axis=0, out=self.T_el)
+
+        if u_el is not None and self.discontinuity_capturing:
+            capturing_term = self._ComputeDiscontinuityCapturing(T_el, u_el)
 
         # -(∇w, k∇T)
         res = self.cfd_utils.ApplyLaplacian(self.DN, T_el, out=self.pool.Get(0, shape))
@@ -257,22 +286,27 @@ class VectorizedThermalSolver:
             res -= self.cfd_utils.ComputeConvectiveContribution(conv)
             self.pool.Release(conv)
 
+            if self.discontinuity_capturing:
+                res -= capturing_term
+
         res *= self.volumes[:, None]
         if self.source is not None:
             res += self.source
 
         out.fill(0.0)
-        self.cfd_utils.AssembleVector(self.connectivity, res, out)
+        self._Assemble(res, out)
         self.pool.Release(res)
+        self._AddBoundaryLoads(T, out)
+        return out
 
-        # Boundary loads at the current temperature. Nodes are unique within each boundary
+    def _AddBoundaryLoads(self, T, out):
+        """Add the lumped boundary loads evaluated at the given temperature. Nodes are unique within each boundary."""
         for f in self.faces:
             T_face = T[f["nodes"]]
             q = f["h"] * (T_face - f["T_inf"]) + f["heat_flux"]
             if f["emissivity_sigma"] != 0.0:
                 q += f["emissivity_sigma"] * (T_face**4 - f["T_inf"]**4)
             out[f["nodes"]] -= f["area"] * q
-        return out
 
     def _ComputeSubscale(self, beta):
         """theta'^{n+1} = (rho*cp/dt + 1/tau)^{-1}·(rho*cp*theta'^n/dt - beta), stored at the nodes of each element."""
@@ -281,6 +315,104 @@ class VectorizedThermalSolver:
         self.subscale_new -= beta
         self.subscale_new /= inertia + (1.0 / self.tau)[:, None]
         return self.subscale_new
+
+    # ------------------------------------------------------------------
+    # Discontinuity capturing: crosswind dissipation (Codina, 1993)
+    # ------------------------------------------------------------------
+    def _ComputeMaximumCapturingConductivity(self, u_mean):
+        """Upper bound of k_dc: 0.5*C_dc*h*rho*cp*|u|, which is its value if the residual were the whole convective term."""
+        return 0.5 * self.C_dc * self.h * self.rho_cp * xp.linalg.norm(u_mean, axis=1)
+
+    def _ComputeDiscontinuityCapturing(self, T_el, u_el):
+        """
+        (∇w, k_dc (I - û⊗û) ∇T), with k_dc = 0.5*C_dc*h*|R_e|/|∇T| evaluated (frozen) at the current stage.
+
+        R_e is the projected residual rho*cp*u·∇T - xi. The complete convective term would not vanish with the
+        mesh size where the solution is smooth but unsteady, making the method first order everywhere.
+        The bound of k_dc makes it possible to include it in the Fourier number before knowing its value.
+        """
+        grad_T = self.cfd_utils.ComputeElementalGradient(self.DN, T_el)
+        residual = self._ComputeConvectiveOperator(T_el, u_el, self.pool.Get(0, T_el.shape))
+        residual -= self.xi_el
+        residual_norm = xp.mean(xp.abs(residual), axis=1)
+        self.pool.Release(residual)
+
+        u_mean = self.cfd_utils.ComputeElementalMean(u_el)
+        k_dc = 0.5 * self.C_dc * self.h * residual_norm
+        k_dc /= xp.maximum(xp.linalg.norm(grad_T, axis=1), xp.finfo(k_dc.dtype).tiny)
+        k_dc = xp.minimum(k_dc, self._ComputeMaximumCapturingConductivity(u_mean))
+        return self.cfd_utils.ComputeCrosswindDiffusion(self.DN, grad_T, u_mean, k_dc)
+
+    # ------------------------------------------------------------------
+    # Flux-corrected transport: linearized FEM-FCT (Kuzmin, 2009)
+    # ------------------------------------------------------------------
+    def _InitializeFCT(self):
+        """Build the CSR graph (with the position of the transposed entries) and the consistent capacity matrix."""
+        conn = self.connectivity.astype(xp.int64)
+        n_in_el = self.n_in_el
+        keys = (conn[:, :, None] * self.n_nodes + conn[:, None, :]).ravel()
+        unique_keys, self.fct_csr_indices = xp.unique(keys, return_inverse=True)
+        self.fct_csr_indices = self.fct_csr_indices.ravel()
+        rows, columns = unique_keys // self.n_nodes, unique_keys % self.n_nodes
+        indptr = xp.zeros(self.n_nodes + 1, dtype=xp.int64)
+        indptr[1:] = xp.cumsum(xp.bincount(rows, minlength=self.n_nodes))
+        # The pattern is symmetric, so sorting the (j,i) keys gives the permutation between (i,j) and (j,i)
+        transposed = xp.argsort(columns * self.n_nodes + rows)
+        self.fct_graph = tuple(a.astype(xp.int32) for a in (indptr, columns, rows, transposed))
+
+        M_e = self.cfd_utils.GetElementalMassMatrix(self.dim)
+        self.fct_capacity = xp.zeros(unique_keys.shape[0], dtype=cfd_utils.PRECISION)
+        capacity_el = (self.rho_cp * self.volumes)[:, None, None] * M_e
+        self.cfd_utils.AssembleVector(self.fct_csr_indices, capacity_el.reshape(self.n_elem * n_in_el**2), self.fct_capacity)
+
+    def _ComputeFCTOperator(self, u_el):
+        if u_el is None:
+            u_el = xp.zeros_like(self.DN)
+        K_el = self.cfd_utils.ComputeTransportMatrix(self.DN, u_el, self.rho_cp, self.k, self.conservative_form)
+        K_el *= self.volumes[:, None, None]
+        K = xp.zeros_like(self.fct_capacity)
+        self.cfd_utils.AssembleVector(self.fct_csr_indices, K_el.ravel(), K)
+        return K
+
+    def _ComputeFCTDeltaTime(self, u_el):
+        """Largest time step for which the forward Euler low order solution satisfies the maximum principle."""
+        K = self._ComputeFCTOperator(u_el)
+        indptr, columns, rows, transposed = self.fct_graph
+        off_diagonal = K + xp.maximum(xp.maximum(-K, -K[transposed]), 0.0)
+        off_diagonal[rows == columns] = 0.0
+        row_sum = xp.zeros(self.n_nodes, dtype=cfd_utils.PRECISION)
+        self.cfd_utils.AssembleVector(rows, off_diagonal, row_sum)
+        rate = float(xp.max(row_sum * self.inv_lumped_capacity))
+        return 1.0 / rate if rate > 0.0 else math.inf
+
+    def _ComputeFCTForwardEuler(self, T, u_el, time_factor, out):
+        """
+        One bounded forward Euler step of size dt from T: low order prediction plus limited antidiffusion.
+
+        time_factor is the position inside the user time step at the end of the forward Euler step.
+        """
+        # The operator acts on T - T_ref, see the note about the reference temperature in ComputeResidual
+        T_rel = T - self.reference_temperature
+        K = self._ComputeFCTOperator(u_el)
+        high, low = self.cfd_utils.ComputeFCTLowOrderRate(self.fct_graph, K, T_rel)
+        loads = xp.zeros_like(T)
+        if self.source is not None:
+            self._Assemble(self.source, loads)
+        self._AddBoundaryLoads(T, loads)
+
+        T_low = T_rel + self.dt * self.inv_lumped_capacity * (low + loads)
+        rate = self.inv_lumped_capacity * (high + loads)
+        # The residual of a fixed node is its reaction: the fluxes and the bounds need the imposed evolution instead
+        self.ApplyDirichlet(T_low, time_factor)
+        T_low[self.fixed_nodes] -= self.reference_temperature
+        t_0, t_1 = self.time_factors
+        rate[self.fixed_nodes] = (self.T_fixed_new - self.T_fixed_old) * ((t_1 - t_0) / self.dt)
+        correction = self.cfd_utils.ComputeFCTCorrection(
+            self.fct_graph, K, self.fct_capacity, T_rel, rate, T_low, self.lumped_capacity / self.dt)
+        out[:] = T_low + self.dt * self.inv_lumped_capacity * correction
+        out += self.reference_temperature
+        # The next stage is a combination of bounded states only if the fixed values are already imposed here
+        self.ApplyDirichlet(out, time_factor)
 
     # ------------------------------------------------------------------
     # Runge-Kutta substep
@@ -294,29 +426,47 @@ class VectorizedThermalSolver:
         self.dt = dt
         self.time_factors = (time_factor_old, time_factor_new)
         self.A, self.b, self.c = tableau
+        if self.fct and tuple(self.c) != (0.0, 1.0, 0.5):
+            raise ValueError("'fct' requires the SSPRK3 time scheme.")
         if len(self.k_rk) != len(self.b):
             self.k_rk = [xp.empty(self.n_nodes, dtype=cfd_utils.PRECISION) for _ in self.b]
-        if u_el is not None:
+        if u_el is not None and not self.fct:
             self.ComputeTau(self.ComputeConvectiveSpectralRadius(u_el), dt)
             self.ComputeProjection(self.T, u_el)
 
     def ComputeStageTemperature(self, i):
         self.T_stage[:] = self.T
-        for j, a_ij in enumerate(self.A[i]):
-            if a_ij != 0.0:
-                self.T_stage += (self.dt * a_ij) * self.k_rk[j]
+        if self.fct:
+            # Convex combinations of forward Euler steps (Shu-Osher form of SSPRK3), stored in k_rk. The stage
+            # times and values are those of the Butcher form, so the velocity can still be advanced with the latter
+            if i > 0:
+                weight = (1.0, 0.25)[i - 1]
+                self.T_stage *= 1.0 - weight
+                self.T_stage += weight * self.k_rk[i - 1]
+        else:
+            for j, a_ij in enumerate(self.A[i]):
+                if a_ij != 0.0:
+                    self.T_stage += (self.dt * a_ij) * self.k_rk[j]
         t_0, t_1 = self.time_factors
         self.ApplyDirichlet(self.T_stage, t_0 + self.c[i] * (t_1 - t_0))
         return self.T_stage
 
     def EvaluateStage(self, i, u_el):
+        if self.fct:
+            t_0, t_1 = self.time_factors
+            self._ComputeFCTForwardEuler(self.T_stage, u_el, t_0 + min(self.c[i] + 1.0, 1.0) * (t_1 - t_0), self.k_rk[i])
+            return
         self.ComputeResidual(self.T_stage, u_el, self.k_rk[i])
         self.k_rk[i] *= self.inv_lumped_capacity
 
     def FinalizeSubstep(self, u_el):
         self.T_new[:] = self.T
-        for b_i, k_i in zip(self.b, self.k_rk):
-            self.T_new += (self.dt * b_i) * k_i
+        if self.fct:
+            self.T_new /= 3.0
+            self.T_new += (2.0 / 3.0) * self.k_rk[2]
+        else:
+            for b_i, k_i in zip(self.b, self.k_rk):
+                self.T_new += (self.dt * b_i) * k_i
         self.ApplyDirichlet(self.T_new, self.time_factors[1])
         if self.dynamic_subscales and u_el is not None:
             T_el = xp.take(self.T_new, self.connectivity, axis=0, out=self.T_el)
@@ -353,6 +503,8 @@ class VectorizedThermalSolver:
         """
         if u_el is not None:
             self.ComputeProjection(self.T, u_el)
+            if self.fct: # Near the wall the reaction is that of the stabilized scheme, which needs tau
+                self.ComputeTau(self.ComputeConvectiveSpectralRadius(u_el), dt_step)
         residual = self.ComputeResidual(self.T, u_el, xp.empty(self.n_nodes, dtype=cfd_utils.PRECISION))
         reactions = xp.zeros(self.n_nodes, dtype=cfd_utils.PRECISION)
         rate = (self.T_fixed_new - self.T_fixed_old) / dt_step
