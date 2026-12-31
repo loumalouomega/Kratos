@@ -20,7 +20,7 @@ The application implements **mortar (segment-to-segment) contact and mesh tying 
 - **Mesh tying conditions based on the mortar formulation** (dual Lagrange multipliers, generic tied variable, optional static condensation)
 - **Augmented Lagrangian contact conditions based on the mortar formulation**
     * *Frictionless formulation* with a scalar multiplier (contact pressure) or a vector multiplier (*components* formulation, condensable)
-    * *Frictional formulation* (Coulomb and Tresca laws, objective slip increment, pure-slip option)
+    * *Frictional formulation* (Coulomb, Tresca and capped Coulomb laws, objective slip increment, pure-slip option)
     * *Axisymmetric* 2D variants
     * *Normal variation* (`NV`) variants with the derivatives of the normals in the tangent
 - **Penalty contact conditions based on the mortar formulation**
@@ -33,7 +33,7 @@ The application implements **mortar (segment-to-segment) contact and mesh tying 
 - **Contact search** with KD-tree / octree broad phase, oriented bounding boxes (separating axis theorem), mortar-consistent gap, dynamic search
 - **Strategies, processes, builder-and-solvers, convergence criteria and a mixed U–LM linear solver** (static condensation of the dual multipliers) used by the contact formulation
 - **Adaptive remeshing** strategies for contact (Hessian and SPR-error metrics with MMG, requires the `MeshingApplication`)
-- **Frictional laws** (Coulomb and Tresca, selected by name)
+- **Frictional laws** (Coulomb, Tresca, and Coulomb with cohesion and maximum threshold, selected by name)
 - **+120 Python tests** (small / nightly / validation, including validation benchmarks) **and 91 C++ tests**
 
 ## 🧭 Formulations at a glance
@@ -42,8 +42,8 @@ The application implements **mortar (segment-to-segment) contact and mesh tying 
 |---|---|---|---|---|---|
 | ALM, scalar multiplier | `ALMContactFrictionless` | `alm_contact_process` (`Frictionless`) | 1 per slave node | – | 2D, 3D, axisym |
 | ALM, vector multiplier | `ALMContactFrictionlessComponents` | `alm_contact_process` (`FrictionlessComponents`) | dim per slave node | – | 2D, 3D |
-| ALM frictional | `ALMContactFrictional[PureSlip]` | `alm_contact_process` (`Frictional[PureSlip]`) | dim per slave node | Coulomb, Tresca | 2D, 3D, axisym |
-| Penalty | `PenaltyContactFrictionless`, `PenaltyContactFrictional[PureSlip]` | `penalty_contact_process`, `explicit_penalty_contact_process` | none | Coulomb, Tresca | 2D, 3D, axisym |
+| ALM frictional | `ALMContactFrictional[PureSlip]` | `alm_contact_process` (`Frictional[PureSlip]`) | dim per slave node | Coulomb, Tresca, CappedCoulomb | 2D, 3D, axisym |
+| Penalty | `PenaltyContactFrictionless`, `PenaltyContactFrictional[PureSlip]` | `penalty_contact_process`, `explicit_penalty_contact_process` | none | Coulomb, Tresca, CappedCoulomb | 2D, 3D, axisym |
 | MPC contact | – (`mpc_contact_settings`) | `mpc_contact_process` | none (constraints) | Coulomb | 2D, 3D |
 | Mesh tying | `ScalarMeshTying`, `ComponentsMeshTying` | `mesh_tying_process` | tied components per slave node | – | 2D, 3D |
 
@@ -122,7 +122,7 @@ The theory is developed in Chapter 4 of the *PhD thesis* authored by [Vicente Ma
 | `custom_linear_solvers/` | `MixedULMLinearSolver`: static condensation of the dual multipliers |
 | `custom_processes/` | Contact search (KD-tree / octree + OBB, simple / advanced activation, MPC variant), normal gap and normal check, ALM initialisation, penalty adaptation, dynamic factor, SPR error |
 | `custom_utilities/` | Contact, active-set, self-contact, derivative, explicit-contribution and interface utilities |
-| `custom_frictional_laws/` | `FrictionalLaw`, Coulomb, Tresca |
+| `custom_frictional_laws/` | `FrictionalLaw`, Coulomb, Tresca, CappedCoulomb |
 | `custom_master_slave_constraints/` | `ContactMasterSlaveConstraint` (MPC route) |
 | `custom_python/` | pybind11 bindings and `ProcessFactoryUtility` |
 | `python_scripts/` | Contact solvers (static, implicit, explicit, MPC, adaptive remeshing), contact processes (ALM, penalty, explicit penalty, MPC, mesh tying), criteria factory, sympy helpers |

@@ -7,6 +7,7 @@ A frictional law gives the maximum tangential traction (threshold) of a slave no
 | `FrictionalLaw` | – | base class | – |
 | `CoulombFrictionalLaw` (default) | `CoulombFrictionalLaw` | $s = -\mu\,p_n$ | `FRICTION_COEFFICIENT` |
 | `TrescaFrictionalLaw` | `TrescaFrictionalLaw` | $s = \tau_{max}$ | `TRESCA_FRICTION_THRESHOLD` |
+| `CappedCoulombFrictionalLaw` | `CappedCoulombFrictionalLaw` | $s = \min(c - \mu\,p_n,\ \tau_{max})$ | `FRICTION_COEFFICIENT`, `FRICTION_COHESION`, `TRESCA_FRICTION_THRESHOLD` (mandatory) |
 
 $p_n$ is negative in compression, like in the rest of the application.
 
@@ -39,12 +40,21 @@ By name in the settings of the contact process, with or without the suffix `Fric
 "tresca_thresholds" : {"0" : 1.0e6}
 ```
 
+```json
+"frictional_law"        : "CappedCoulomb",
+"friction_coefficients" : {"0" : 0.3},
+"friction_cohesions"    : {"0" : 1.0e5},
+"tresca_thresholds"     : {"0" : 1.0e6}
+```
+
+In `CappedCoulomb` the cohesion $c$ is optional (zero by default) and the maximum threshold $\tau_{max}$ is mandatory. The cohesion only acts while there is contact, it does not resist the opening.
+
 Or in the properties of the pair, which have priority: `properties[CSMA.FRICTIONAL_LAW] = CSMA.CreateFrictionalLaw("TrescaFrictionalLaw")`. Two laws cannot meet in one node. The MPC contact only supports Coulomb.
 
 ## Adding a law
 
 1. Derive from `FrictionalLaw` and override `Clone`, `CalculateThreshold`, `IsFrictionless`, `Check`, `Info`, and `FinalizeNodeState` if it has history.
-2. Register it in `KratosContactStructuralMechanicsApplication::Register()` with `KRATOS_REGISTER_FRICTIONAL_LAW` (and add it to `DeregisterFrictionalLaws`), and expose it in `custom_python/add_custom_frictional_laws_to_python.cpp`.
+2. Register it in `KratosContactStructuralMechanicsApplication::Register()` with `KRATOS_REGISTER_FRICTIONAL_LAW`, and expose it in `custom_python/add_custom_frictional_laws_to_python.cpp`.
 3. Add its symbolic definition to [`automatic_differentiation/frictional_laws`](../automatic_differentiation/frictional_laws/generate_frictional_laws.py), which prints the C++ statements and verifies the implementation.
 
 `tests/cpp_tests/frictional_laws/slip_weakening_test_frictional_law.h` is a complete example that depends on the slip and has state.

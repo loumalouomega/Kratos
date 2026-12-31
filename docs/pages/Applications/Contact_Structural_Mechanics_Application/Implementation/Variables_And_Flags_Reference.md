@@ -76,7 +76,8 @@ The two residual variables exist only because `VariableUtils().AddDof(variable, 
 | `PARENT_ELEMENT` | `Element::Pointer` | C-val | Element attached to a skin condition (intended for mesh tying with static condensation) | `AssignParentElementConditionsProcess` (`assign_parent_element_conditions_process.cpp:72`) | nobody else in the application |
 | `MAX_GAP_THRESHOLD` | `double` | PI | Gap above which the explicit penalty is re-scaled | `ExplicitPenaltyContactProcess` (`explicit_penalty_contact_process.py:134-137`, from `advance_explicit_parameters.max_gap_threshold` or the mean `NODAL_H`) | `ComputeDynamicFactorProcess` |
 | `FRICTIONAL_LAW` | `FrictionalLaw::Pointer` | Prop, N-val | Frictional law of a pair, transferred to its nodes | contact processes or user (properties), `ALMFastInit` (nodes) | `FrictionalLaw::GetLaw` ([Frictional laws and MPC constraint](Frictional_Laws_And_MPC_Constraint.html)) |
-| `TRESCA_FRICTION_THRESHOLD` | `double` | Prop, N-val or PI | Constant tangential threshold of the Tresca law | contact processes or user (properties), `ALMFastInit` (nodes) | `TrescaFrictionalLaw` (node, then properties, then process info) |
+| `TRESCA_FRICTION_THRESHOLD` | `double` | Prop, N-val or PI | Constant tangential threshold of the Tresca law, and maximum threshold of the capped Coulomb law | contact processes or user (properties), `ALMFastInit` (nodes) | `TrescaFrictionalLaw`, `CappedCoulombFrictionalLaw` (node, then properties, then process info) |
+| `FRICTION_COHESION` | `double` | Prop, N-val or PI | Tangential threshold without normal pressure | contact processes or user (properties), `ALMFastInit` (nodes) | `CappedCoulombFrictionalLaw` (node, then properties, then process info) |
 
 > **Note.** Two variables (`TANGENT_SLIP`, `PARENT_ELEMENT`) are registered but have no consumer in the current code base. They are kept for compatibility.
 

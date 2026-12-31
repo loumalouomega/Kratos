@@ -79,6 +79,7 @@ void ALMFastInit::Execute()
         block_for_each(r_nodes_array, [&](Node& rNode) {
             rNode.SetValue(FRICTION_COEFFICIENT, 0.0);
             rNode.SetValue(TRESCA_FRICTION_THRESHOLD, 0.0);
+            rNode.SetValue(FRICTION_COHESION, 0.0);
             rNode.SetValue(FRICTIONAL_LAW, nullptr);
             rNode.SetValue(NODAL_AREA, 0.0);
         });
@@ -113,6 +114,14 @@ void ALMFastInit::Execute()
                         AtomicAdd(r_tresca_threshold, tresca_threshold);
                     }
                 }
+
+                if (p_prop->Has(FRICTION_COHESION)) {
+                    const double cohesion = p_prop->GetValue(FRICTION_COHESION);
+                    for (auto& r_node : r_geom) {
+                        double& r_cohesion = r_node.GetValue(FRICTION_COHESION);
+                        AtomicAdd(r_cohesion, cohesion);
+                    }
+                }
             });
 
             // The law cannot be averaged, so it must be unique in each node. NOTE: Not in parallel, as the nodes are shared between conditions
@@ -133,6 +142,7 @@ void ALMFastInit::Execute()
             double& friction_coefficient = rNode.GetValue(FRICTION_COEFFICIENT);
             friction_coefficient /= rNode.GetValue(NODAL_AREA);
             rNode.GetValue(TRESCA_FRICTION_THRESHOLD) /= rNode.GetValue(NODAL_AREA);
+            rNode.GetValue(FRICTION_COHESION) /= rNode.GetValue(NODAL_AREA);
         });
     }
 

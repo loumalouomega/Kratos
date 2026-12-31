@@ -14,7 +14,7 @@ This page groups two small but self-contained parts of the application. The firs
 
 ### Hierarchy and interface
 
-`FrictionalLaw` (`frictional_law.{h,cpp}`) is the base class, not templated. `CoulombFrictionalLaw` and `TrescaFrictionalLaw` derive from it. They are registered in `KratosComponents` (and in the serializer and the registry) with `KRATOS_REGISTER_FRICTIONAL_LAW`, so they can be found by name.
+`FrictionalLaw` (`frictional_law.{h,cpp}`) is the base class, not templated. `CoulombFrictionalLaw`, `TrescaFrictionalLaw` and `CappedCoulombFrictionalLaw` derive from it. They are registered in `KratosComponents` (and in the serializer and the registry) with `KRATOS_REGISTER_FRICTIONAL_LAW`, so they can be found by name.
 
 | Method | Behavior |
 |---|---|
@@ -34,6 +34,12 @@ The parameters are looked for in the node, then in the properties and finally in
 
 with $$\mu$$ = `FRICTION_COEFFICIENT` and $$\tau_{max}$$ = `TRESCA_FRICTION_THRESHOLD` (thesis eqs. 4.1 and 4.45a). In the ALM conditions $$p_n = \bar{\lambda}_n = k\,\lambda_n + \varepsilon\,\tilde{g}_n$$, which is the contact traction: the scale factor $$k$$ only scales the unknown $$\lambda_n$$. The Coulomb law recovers the threshold of the thesis (eq. 4.76), $$\mathscr{F} = -\mu\,\bar{\lambda}_n$$, and in the Tresca law $$\mathscr{F} = \tau_{max}$$ is compared with the augmented tangential traction.
 
+### Coulomb with cohesion and maximum threshold
+
+<p align="center">$$s_{CappedCoulomb} = \min\left(c - \mu\,p_n,\ \tau_{max}\right)$$</p>
+
+with $$c$$ = `FRICTION_COHESION` (zero by default) and $$\tau_{max}$$ = `TRESCA_FRICTION_THRESHOLD`, which is mandatory. Without cohesion it is the Coulomb-Orowan law of metal forming, where the friction cannot exceed the shear strength of the material. The derivative with respect to the pressure is $$-\mu$$ below the maximum and zero above it. Coulomb ($$c = 0$$, $$\tau_{max}\to\infty$$) and Tresca ($$c \geq \tau_{max}$$) are particular cases. The cohesion only acts in the active nodes: it is not an adhesion, so it does not resist the opening of the contact.
+
 ### Who calls the law
 
 | Caller | Pressure and slip |
@@ -52,11 +58,11 @@ where the derivatives of $$\mathscr{F}$$ and the slip direction (zero without sl
 
 ### Selection
 
-The key `frictional_law` of the contact processes accepts the registered name or the name without the suffix (`"Coulomb"`, `"Tresca"`). The process assigns the law and its parameters (`friction_coefficients`, `tresca_thresholds`) to the properties of each pair, unless they are already defined there. `ALMFastInit` transfers them to the nodes: the parameters are averaged between the conditions of the node, and the law must be unique.
+The key `frictional_law` of the contact processes accepts the registered name or the name without the suffix (`"Coulomb"`, `"Tresca"`, `"CappedCoulomb"`). The process assigns the law and its parameters (`friction_coefficients`, `tresca_thresholds`, `friction_cohesions`) to the properties of each pair, unless they are already defined there. `ALMFastInit` transfers them to the nodes: the parameters are averaged between the conditions of the node, and the law must be unique.
 
 ### Python
 
-`CoulombFrictionalLaw`, `TrescaFrictionalLaw`, `HasFrictionalLaw(name)`, `CreateFrictionalLaw(name)` and the variable `FRICTIONAL_LAW`, that can be assigned to `Properties`. The names with suffix of the previous templated classes (`CoulombFrictionalLaw2D2N`, `TrescaFrictionalLaw3D4NNV`, …) are aliases.
+`CoulombFrictionalLaw`, `TrescaFrictionalLaw`, `CappedCoulombFrictionalLaw`, `HasFrictionalLaw(name)`, `CreateFrictionalLaw(name)` and the variable `FRICTIONAL_LAW`, that can be assigned to `Properties`. The names with suffix of the previous templated classes (`CoulombFrictionalLaw2D2N`, `TrescaFrictionalLaw3D4NNV`, …) are aliases.
 
 ### Limitations
 
@@ -172,7 +178,7 @@ The tests of this route are in `tests/mpc_contact_tests/` (`beam_contact_static_
 
 | Item | Value |
 |---|---|
-| Frictional law classes | `FrictionalLaw`, `CoulombFrictionalLaw`, `TrescaFrictionalLaw` |
+| Frictional law classes | `FrictionalLaw`, `CoulombFrictionalLaw`, `TrescaFrictionalLaw`, `CappedCoulombFrictionalLaw` |
 | Python names | The same, plus aliases with the suffixes of the conditions |
 | Coulomb threshold | $$-\mu\,\bar{\lambda}_n$$ |
 | Tresca threshold | $$\tau_{max}$$ |

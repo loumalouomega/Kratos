@@ -22,6 +22,7 @@
 #include "custom_frictional_laws/frictional_law.h"
 #include "custom_frictional_laws/tresca_frictional_law.h"
 #include "custom_frictional_laws/coulomb_frictional_law.h"
+#include "custom_frictional_laws/capped_coulomb_frictional_law.h"
 
 namespace Kratos::Python
 {
@@ -51,6 +52,9 @@ void  AddCustomFrictionalLawsToPython(pybind11::module& m)
     .def(py::init<>())
     ;
     py::class_<CoulombFrictionalLaw, typename CoulombFrictionalLaw::Pointer, FrictionalLaw>(m, "CoulombFrictionalLaw")
+    .def(py::init<>())
+    ;
+    py::class_<CappedCoulombFrictionalLaw, typename CappedCoulombFrictionalLaw::Pointer, FrictionalLaw>(m, "CappedCoulombFrictionalLaw")
     .def(py::init<>())
     ;
 

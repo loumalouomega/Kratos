@@ -164,6 +164,7 @@ void InterfacePreprocessCondition::CheckAndCreateProperties(ModelPart& rInterfac
                 }
                 if (mrMainModelPart.Is(SLIP)) { // Only in frictional contact cases
                     CopyProperties(p_prop, p_new_prop, TRESCA_FRICTION_THRESHOLD, false);
+                    CopyProperties(p_prop, p_new_prop, FRICTION_COHESION, false);
                     CopyProperties(p_prop, p_new_prop, FRICTIONAL_LAW, false);
                 }
                 CopyProperties(p_prop, p_new_prop, THICKNESS, false);
@@ -281,6 +282,7 @@ std::unordered_map<IndexType, Properties::Pointer> InterfacePreprocessCondition:
             CopyProperties(p_original_prop, p_new_prop, FRICTION_COEFFICIENT);
         }
         CopyProperties(p_original_prop, p_new_prop, TRESCA_FRICTION_THRESHOLD, false);
+        CopyProperties(p_original_prop, p_new_prop, FRICTION_COHESION, false);
         CopyProperties(p_original_prop, p_new_prop, FRICTIONAL_LAW, false);
         CopyProperties(p_original_prop, p_new_prop, THICKNESS, false);
         CopyProperties(p_original_prop, p_new_prop, YOUNG_MODULUS);

@@ -227,6 +227,12 @@ def AssembleTestSuites():
         if has_CL_application:
             smallSuite.addTest(TTestFrictionalLaws('test_frictionless_penalty_3D'))
         smallSuite.addTest(TTestFrictionalLaws('test_unknown_law'))
+        smallSuite.addTest(TTestFrictionalLaws('test_capped_coulomb_alm_2D'))
+        smallSuite.addTest(TTestFrictionalLaws('test_capped_coulomb_penalty_2D'))
+        if has_CL_application:
+            smallSuite.addTest(TTestFrictionalLaws('test_capped_coulomb_alm_3D'))
+            smallSuite.addTest(TTestFrictionalLaws('test_capped_coulomb_penalty_3D'))
+        smallSuite.addTest(TTestFrictionalLaws('test_capped_coulomb_without_maximum_threshold'))
 
         # Mesh tying tests
         smallSuite.addTest(TSimplePatchTestTwoDMeshTying('test_execution'))

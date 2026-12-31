@@ -66,6 +66,7 @@ Multi-interface example (two independent contacts, the second frictional-ready):
     "contact_property_ids"          : {"0": 0,"1": 0,"2": 0,"3": 0,"4": 0,"5": 0,"6": 0,"7": 0,"8": 0,"9": 0},
     "friction_coefficients"         : {"0": 0.0,"1": 0.0,"2": 0.0,"3": 0.0,"4": 0.0,"5": 0.0,"6": 0.0,"7": 0.0,"8": 0.0,"9": 0.0},
     "tresca_thresholds"             : {"0": 0.0,"1": 0.0,"2": 0.0,"3": 0.0,"4": 0.0,"5": 0.0,"6": 0.0,"7": 0.0,"8": 0.0,"9": 0.0},
+    "friction_cohesions"            : {"0": 0.0,"1": 0.0,"2": 0.0,"3": 0.0,"4": 0.0,"5": 0.0,"6": 0.0,"7": 0.0,"8": 0.0,"9": 0.0},
     "contact_type"                  : "Frictionless",
     "not_normal_update_frictional"  : false,
     "interval"                      : [0.0,"End"],
@@ -136,8 +137,9 @@ Multi-interface example (two independent contacts, the second frictional-ready):
 | `contact_type` | `Frictionless` (default), `FrictionlessComponents`, `Frictional`, `FrictionalPureSlip` (+ optional suffix `WithNormalUpdate`) | Scalar-multiplier ALM (thesis §4.3.3.2.1), vector-multiplier ALM (§4.3.3.2.2, condensable, needed by the `MixedULMLinearSolver`), Coulomb frictional ALM (§4.3.4). `PureSlip` forces every active node into the slip state (`pure_slip` of the criteria). |
 | `not_normal_update_frictional` | bool, `false` | Frictional problems update the normals every iteration by default (`WithNormalUpdate` is appended to the contact type); set to `true` to keep the normals of the beginning of the step. |
 | `normal_variation` | `no_derivatives_computation` (default), `elemental_derivatives`, `nodal_elemental_derivatives`, `no_derivatives_computation_with_normal_update` (upper-case spellings accepted) | How the slave normals enter the linearisation (`CONSIDER_NORMAL_VARIATION`, enum `NormalDerivativesComputation`). `nodal_elemental_derivatives` selects the `NV` conditions, whose generated tangent includes $$\Delta\mathbf{n}$$ (thesis §4.6.1.4, §4.6.2.4); the others only decide whether the paired normal is refreshed each iteration. |
-| `frictional_law` | `Coulomb` (default), `Tresca`, or the registered name of other law | Law of all the pairs of the process, unless the properties of the pair already have a `FRICTIONAL_LAW`. See [Frictional laws and MPC constraint](../Implementation/Frictional_Laws_And_MPC_Constraint.html). |
-| `tresca_thresholds` | `{"0": 0.0, …, "9": 0.0}` | Maximum tangential traction of each pair (`TRESCA_FRICTION_THRESHOLD`), in units of stress. Only with the Tresca law. |
+| `frictional_law` | `Coulomb` (default), `Tresca`, `CappedCoulomb` (Coulomb with cohesion and maximum threshold), or the registered name of other law | Law of all the pairs of the process, unless the properties of the pair already have a `FRICTIONAL_LAW`. See [Frictional laws and MPC constraint](../Implementation/Frictional_Laws_And_MPC_Constraint.html). |
+| `tresca_thresholds` | `{"0": 0.0, …, "9": 0.0}` | Maximum tangential traction of each pair (`TRESCA_FRICTION_THRESHOLD`), in units of stress. Only with the laws `Tresca` and `CappedCoulomb`. The latter requires a positive value. |
+| `friction_cohesions` | `{"0": 0.0, …, "9": 0.0}` | Threshold without normal pressure of each pair (`FRICTION_COHESION`), in units of stress. Only with the law `CappedCoulomb`. |
 | `alternative_formulations.axisymmetric` | bool, `false` | Uses the `…Axisym…` conditions (2D only; integrates with $$2\pi r / t$$, `THICKNESS` from the properties). Not available for `FrictionlessComponents`. |
 | `interval` | `[0.0, "End"]` | Time interval in which the process is active; outside it the conditions are deactivated. |
 

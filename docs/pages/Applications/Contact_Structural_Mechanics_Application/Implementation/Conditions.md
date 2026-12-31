@@ -357,7 +357,7 @@ The conditions are configured indirectly: the Python processes push values into 
 | `ProcessInfo` | `INTERACTION` flag | `MPCMortarContactCondition::InitializeNonLinearIteration` | Rebuild the constraint every iteration |
 | Nodal non-historical (slave) | `INITIAL_PENALTY` (core) | `DerivativeData::Initialize` (`mortar_classes.h:709`) → `PenaltyParameter[i]` | Nodal penalty $$\varepsilon_i$$ (set by `ALMFastInit` / `ALMVariablesCalculationProcess`, adapted by `AALMAdaptPenaltyValueProcess`) |
 | Nodal non-historical (slave) | `DYNAMIC_FACTOR` | generated code (`GetVariableVector(slave, DYNAMIC_FACTOR)`) | Factor multiplying the displacement equations in dynamics (`ComputeDynamicFactorProcess`) |
-| Nodal non-historical (slave) | `FRICTIONAL_LAW`, `FRICTION_COEFFICIENT` (core), `TRESCA_FRICTION_THRESHOLD` | `CalculateFrictionalThreshold()`, MPC RHS | Frictional law and its parameters |
+| Nodal non-historical (slave) | `FRICTIONAL_LAW`, `FRICTION_COEFFICIENT` (core), `TRESCA_FRICTION_THRESHOLD`, `FRICTION_COHESION` | `CalculateFrictionalThreshold()`, MPC RHS | Frictional law and its parameters |
 | Nodal non-historical (slave) | `NODAL_PAUX`, `NODAL_AREA` | MPC `UpdateConstraint*` | Weights of the constraint rows and normalization of `WEIGHTED_GAP` |
 | Nodal historical (slave) | `NORMAL`, `DISPLACEMENT` (buffer 0, 1, 2), `LAGRANGE_MULTIPLIER_CONTACT_PRESSURE` or `VECTOR_LAGRANGE_MULTIPLIER`, `WEIGHTED_GAP`, `WEIGHTED_SLIP` | `DerivativeData`, generated code, explicit contributions | The unknowns and the integrated gap/slip; the frictional families need a buffer size of 3 because `u1old = u(1) - u(2)` |
 | Condition value | `NORMAL` | `CalculateConditionSystem` (l. 302) | Slave face normal for the projection |

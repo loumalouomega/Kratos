@@ -25,6 +25,7 @@
 #include "tests/cpp_tests/frictional_laws/slip_weakening_test_frictional_law.h"
 #include "contact_structural_mechanics_application_variables.h"
 #include "custom_frictional_laws/coulomb_frictional_law.h"
+#include "custom_frictional_laws/capped_coulomb_frictional_law.h"
 #include "custom_frictional_laws/tresca_frictional_law.h"
 #include "custom_conditions/ALM_frictional_mortar_contact_condition.h"
 #include "custom_conditions/penalty_frictional_mortar_contact_condition.h"
@@ -116,6 +117,7 @@ double ComputeTangentError(
     p_properties->SetValue(FRICTIONAL_LAW, pLaw);
     p_properties->SetValue(FRICTION_COEFFICIENT, 0.3);
     p_properties->SetValue(TRESCA_FRICTION_THRESHOLD, 0.7);
+    p_properties->SetValue(FRICTION_COHESION, 0.1);
 
     auto& r_process_info = r_model_part.GetProcessInfo();
     r_process_info[OPERATOR_THRESHOLD] = ObjectiveSlip ? -1.0 : 1.0e6;
@@ -271,6 +273,7 @@ void CheckTangent(const bool HasNonObjectiveSlip)
     const std::vector<FrictionalLaw::Pointer> laws {
         Kratos::make_shared<CoulombFrictionalLaw>(),
         Kratos::make_shared<TrescaFrictionalLaw>(),
+        Kratos::make_shared<CappedCoulombFrictionalLaw>(),
         Kratos::make_shared<SlipWeakeningTestFrictionalLaw>()
     };
 

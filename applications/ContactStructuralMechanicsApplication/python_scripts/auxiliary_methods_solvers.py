@@ -303,7 +303,7 @@ def  AuxiliaryCreateLinearSolver(main_model_part, settings, contact_settings, li
         return linear_solver
 
 def  AuxiliaryFrictionalLawName(name):
-    # The laws can be given with the registered name or without the suffix (Coulomb, Tresca)
+    # The laws can be given with the registered name or without the suffix (Coulomb, Tresca, CappedCoulomb)
     for law_name in (name, name + "FrictionalLaw"):
         if CSMA.HasFrictionalLaw(law_name):
             return law_name
@@ -316,7 +316,7 @@ def  AuxiliaryPureSlipCheck(model_part, default_law_name = "CoulombFrictionalLaw
         if prop.Has(CSMA.FRICTIONAL_LAW):
             if not prop[CSMA.FRICTIONAL_LAW].IsFrictionless(prop, model_part.ProcessInfo):
                 return False
-        elif prop.Has(KM.FRICTION_COEFFICIENT) or prop.Has(CSMA.TRESCA_FRICTION_THRESHOLD):
+        elif prop.Has(KM.FRICTION_COEFFICIENT) or prop.Has(CSMA.TRESCA_FRICTION_THRESHOLD) or prop.Has(CSMA.FRICTION_COHESION):
             if not default_law.IsFrictionless(prop, model_part.ProcessInfo):
                 return False
     return True

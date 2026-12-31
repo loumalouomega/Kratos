@@ -69,6 +69,7 @@ KRATOS_CREATE_VARIABLE( double, MAX_GAP_THRESHOLD )                             
 /* Frictional laws */
 KRATOS_CREATE_VARIABLE( FrictionalLaw::Pointer, FRICTIONAL_LAW )                  // The frictional law considered
 KRATOS_CREATE_VARIABLE( double, TRESCA_FRICTION_THRESHOLD )                       // The threshold value for Tresca frictional contact
+KRATOS_CREATE_VARIABLE( double, FRICTION_COHESION )                               // The threshold without normal pressure
 
 // Geometric tolerances
 KRATOS_CREATE_VARIABLE( double, INTEGRATION_OVER_TOTAL_AREA_TOLERANCE )           // The factor multiplying the problem length in mortar contact conditions to consider the integration over total area

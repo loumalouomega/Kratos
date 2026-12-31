@@ -22,6 +22,7 @@
 // Application includes
 #include "contact_structural_mechanics_application_variables.h"
 #include "custom_frictional_laws/coulomb_frictional_law.h"
+#include "custom_frictional_laws/capped_coulomb_frictional_law.h"
 #include "custom_frictional_laws/tresca_frictional_law.h"
 #include "tests/cpp_tests/contact_structural_mechanics_fast_suite.h"
 #include "tests/cpp_tests/frictional_laws/slip_weakening_test_frictional_law.h"
@@ -127,6 +128,46 @@ KRATOS_TEST_CASE_IN_SUITE(TrescaFrictionalLawThreshold, KratosContactStructuralM
 }
 
 /**
+* Checks the threshold of the Coulomb law with cohesion and maximum threshold
+*/
+KRATOS_TEST_CASE_IN_SUITE(CappedCoulombFrictionalLawThreshold, KratosContactStructuralMechanicsFastSuite)
+{
+    Model this_model;
+    ModelPart& r_model_part = this_model.CreateModelPart("Main");
+    auto p_node = r_model_part.CreateNewNode(1, 0.0, 0.0, 0.0);
+    auto& r_process_info = r_model_part.GetProcessInfo();
+
+    const CappedCoulombFrictionalLaw law;
+    FrictionalLaw::Values values(*p_node, nullptr, r_process_info);
+    const auto check = [&](const double Pressure, const double Threshold, const double Derivative) {
+        values.NormalPressure = Pressure;
+        law.CalculateThreshold(values);
+        KRATOS_EXPECT_DOUBLE_EQ(values.Threshold, Threshold);
+        KRATOS_EXPECT_DOUBLE_EQ(values.DThresholdDNormalPressure, Derivative);
+        KRATOS_EXPECT_DOUBLE_EQ(values.DThresholdDSlipNorm, 0.0);
+    };
+
+    // There is friction with friction coefficient or cohesion, but always with a maximum threshold
+    p_node->SetValue(TRESCA_FRICTION_THRESHOLD, 5.0);
+    KRATOS_EXPECT_TRUE(law.IsFrictionless(*p_node, nullptr, r_process_info));
+    p_node->SetValue(FRICTION_COHESION, 2.0);
+    KRATOS_EXPECT_FALSE(law.IsFrictionless(*p_node, nullptr, r_process_info));
+    check(-1.0e6, 2.0, 0.0);
+    p_node->SetValue(FRICTION_COEFFICIENT, 0.1);
+    p_node->SetValue(FRICTION_COHESION, 0.0);
+    KRATOS_EXPECT_FALSE(law.IsFrictionless(*p_node, nullptr, r_process_info));
+    check(-10.0, 1.0, -0.1); // As Coulomb
+    p_node->SetValue(FRICTION_COHESION, 2.0);
+    check(0.0, 2.0, -0.1);
+    check(-10.0, 3.0, -0.1);
+    check(-29.0, 4.9, -0.1);
+    check(-31.0, 5.0, 0.0); // As Tresca
+    check(-1.0e6, 5.0, 0.0);
+    p_node->SetValue(TRESCA_FRICTION_THRESHOLD, 0.0);
+    KRATOS_EXPECT_TRUE(law.IsFrictionless(*p_node, nullptr, r_process_info));
+}
+
+/**
 * Checks the threshold obtained from a condition
 */
 KRATOS_TEST_CASE_IN_SUITE(FrictionalLawGetThresholdValue, KratosContactStructuralMechanicsFastSuite)
@@ -158,9 +199,11 @@ KRATOS_TEST_CASE_IN_SUITE(FrictionalLawDerivatives, KratosContactStructuralMecha
     auto p_node = r_model_part.CreateNewNode(1, 0.0, 0.0, 0.0);
     p_node->SetValue(FRICTION_COEFFICIENT, 0.35);
     p_node->SetValue(TRESCA_FRICTION_THRESHOLD, 42.0);
+    p_node->SetValue(FRICTION_COHESION, 1.5);
 
     CheckFrictionalLawDerivatives(CoulombFrictionalLaw(), *p_node, r_model_part.GetProcessInfo());
     CheckFrictionalLawDerivatives(TrescaFrictionalLaw(), *p_node, r_model_part.GetProcessInfo());
+    CheckFrictionalLawDerivatives(CappedCoulombFrictionalLaw(), *p_node, r_model_part.GetProcessInfo());
     CheckFrictionalLawDerivatives(SlipWeakeningTestFrictionalLaw(), *p_node, r_model_part.GetProcessInfo());
 }
 
@@ -171,21 +214,31 @@ KRATOS_TEST_CASE_IN_SUITE(FrictionalLawCheck, KratosContactStructuralMechanicsFa
 {
     const CoulombFrictionalLaw coulomb_law;
     const TrescaFrictionalLaw tresca_law;
+    const CappedCoulombFrictionalLaw capped_law;
     ProcessInfo process_info;
     Properties properties(1);
 
     KRATOS_EXPECT_EQ(coulomb_law.Check(properties, process_info), 0);
     KRATOS_EXPECT_EXCEPTION_IS_THROWN(tresca_law.Check(properties, process_info), "TRESCA_FRICTION_THRESHOLD is not defined");
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(capped_law.Check(properties, process_info), "is not defined");
 
     properties.SetValue(FRICTION_COEFFICIENT, 0.3);
     properties.SetValue(TRESCA_FRICTION_THRESHOLD, 10.0);
     KRATOS_EXPECT_EQ(coulomb_law.Check(properties, process_info), 0);
     KRATOS_EXPECT_EQ(tresca_law.Check(properties, process_info), 0);
+    KRATOS_EXPECT_EQ(capped_law.Check(properties, process_info), 0);
+
+    properties.SetValue(TRESCA_FRICTION_THRESHOLD, 0.0);
+    KRATOS_EXPECT_EQ(tresca_law.Check(properties, process_info), 0);
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(capped_law.Check(properties, process_info), "must be positive");
+    properties.SetValue(FRICTION_COHESION, -1.0);
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(capped_law.Check(properties, process_info), "FRICTION_COHESION is negative");
 
     properties.SetValue(FRICTION_COEFFICIENT, -0.3);
     properties.SetValue(TRESCA_FRICTION_THRESHOLD, -10.0);
     KRATOS_EXPECT_EXCEPTION_IS_THROWN(coulomb_law.Check(properties, process_info), "FRICTION_COEFFICIENT is negative");
     KRATOS_EXPECT_EXCEPTION_IS_THROWN(tresca_law.Check(properties, process_info), "TRESCA_FRICTION_THRESHOLD is negative");
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(capped_law.Check(properties, process_info), "FRICTION_COEFFICIENT is negative");
 }
 
 /**
@@ -193,7 +246,7 @@ KRATOS_TEST_CASE_IN_SUITE(FrictionalLawCheck, KratosContactStructuralMechanicsFa
 */
 KRATOS_TEST_CASE_IN_SUITE(FrictionalLawRegistration, KratosContactStructuralMechanicsFastSuite)
 {
-    for (const std::string name : {"CoulombFrictionalLaw", "TrescaFrictionalLaw"}) {
+    for (const std::string name : {"CoulombFrictionalLaw", "TrescaFrictionalLaw", "CappedCoulombFrictionalLaw"}) {
         KRATOS_EXPECT_TRUE(KratosComponents<FrictionalLaw>::Has(name));
         const auto& r_prototype = KratosComponents<FrictionalLaw>::Get(name);
         const auto p_law = r_prototype.Clone();
@@ -214,22 +267,28 @@ KRATOS_TEST_CASE_IN_SUITE(FrictionalLawRegistration, KratosContactStructuralMech
 */
 KRATOS_TEST_CASE_IN_SUITE(FrictionalLawSerialization, KratosContactStructuralMechanicsFastSuite)
 {
-    Properties coulomb_properties(1), tresca_properties(2);
+    Properties coulomb_properties(1), tresca_properties(2), capped_properties(3);
     coulomb_properties.SetValue(FRICTIONAL_LAW, Kratos::make_shared<CoulombFrictionalLaw>());
     tresca_properties.SetValue(FRICTIONAL_LAW, Kratos::make_shared<TrescaFrictionalLaw>());
     tresca_properties.SetValue(TRESCA_FRICTION_THRESHOLD, 3.0);
+    capped_properties.SetValue(FRICTIONAL_LAW, Kratos::make_shared<CappedCoulombFrictionalLaw>());
+    capped_properties.SetValue(FRICTION_COHESION, 4.0);
 
     StreamSerializer serializer;
     serializer.save("coulomb", coulomb_properties);
     serializer.save("tresca", tresca_properties);
+    serializer.save("capped", capped_properties);
 
-    Properties loaded_coulomb_properties, loaded_tresca_properties;
+    Properties loaded_coulomb_properties, loaded_tresca_properties, loaded_capped_properties;
     serializer.load("coulomb", loaded_coulomb_properties);
     serializer.load("tresca", loaded_tresca_properties);
+    serializer.load("capped", loaded_capped_properties);
 
     KRATOS_EXPECT_EQ(loaded_coulomb_properties.GetValue(FRICTIONAL_LAW)->Info(), "CoulombFrictionalLaw");
     KRATOS_EXPECT_EQ(loaded_tresca_properties.GetValue(FRICTIONAL_LAW)->Info(), "TrescaFrictionalLaw");
     KRATOS_EXPECT_DOUBLE_EQ(loaded_tresca_properties.GetValue(TRESCA_FRICTION_THRESHOLD), 3.0);
+    KRATOS_EXPECT_EQ(loaded_capped_properties.GetValue(FRICTIONAL_LAW)->Info(), "CappedCoulombFrictionalLaw");
+    KRATOS_EXPECT_DOUBLE_EQ(loaded_capped_properties.GetValue(FRICTION_COHESION), 4.0);
 }
 
 } // namespace Kratos::Testing

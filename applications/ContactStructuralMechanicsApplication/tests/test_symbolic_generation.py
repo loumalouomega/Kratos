@@ -78,6 +78,15 @@ class TestSymbolicGeneration(KratosUnittest.TestCase):
         self.assertNotEqual(source, wrong_derivative)
         self.assertGreater(generate_frictional_laws.Verify("CoulombFrictionalLaw", wrong_derivative), 1.0)
 
+        # Both branches of a law with a condition are checked
+        source_path = os.path.join(_APPLICATION_DIR, "custom_frictional_laws", "capped_coulomb_frictional_law.cpp")
+        with open(source_path) as source_file:
+            source = source_file.read()
+        for wrong_branch in ("? mu : 0.0;", "? - mu : 1.0;"):
+            wrong_derivative = source.replace("? - mu : 0.0;", wrong_branch)
+            self.assertNotEqual(source, wrong_derivative)
+            self.assertGreater(generate_frictional_laws.Verify("CappedCoulombFrictionalLaw", wrong_derivative), 0.5)
+
 
 if __name__ == "__main__":
     KratosUnittest.main()

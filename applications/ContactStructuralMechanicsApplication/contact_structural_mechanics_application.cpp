@@ -177,6 +177,7 @@ void KratosContactStructuralMechanicsApplication::Register()
     /* Frictional laws */
     KRATOS_REGISTER_VARIABLE( FRICTIONAL_LAW )                                        // The frictional law considered
     KRATOS_REGISTER_VARIABLE( TRESCA_FRICTION_THRESHOLD )                             // The threshold value for Tresca frictional contact
+    KRATOS_REGISTER_VARIABLE( FRICTION_COHESION )                                     // The threshold without normal pressure
 
     /* Geometric tolerances */
     KRATOS_REGISTER_VARIABLE( INTEGRATION_OVER_TOTAL_AREA_TOLERANCE )                 // The factor multiplying the problem length in mortar contact conditions to consider the integration over total area
@@ -267,6 +268,7 @@ void KratosContactStructuralMechanicsApplication::Register()
     // Register frictional laws
     KRATOS_REGISTER_FRICTIONAL_LAW("CoulombFrictionalLaw", mCoulombFrictionalLaw);
     KRATOS_REGISTER_FRICTIONAL_LAW("TrescaFrictionalLaw", mTrescaFrictionalLaw);
+    KRATOS_REGISTER_FRICTIONAL_LAW("CappedCoulombFrictionalLaw", mCappedCoulombFrictionalLaw);
 }
 
 /***********************************************************************************/

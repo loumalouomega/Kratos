@@ -46,6 +46,7 @@
 /* FRICTIONAL LAWS */
 #include "custom_frictional_laws/coulomb_frictional_law.h"
 #include "custom_frictional_laws/tresca_frictional_law.h"
+#include "custom_frictional_laws/capped_coulomb_frictional_law.h"
 
 namespace Kratos
 {
@@ -299,6 +300,7 @@ private:
     /// Frictional laws
     const CoulombFrictionalLaw mCoulombFrictionalLaw;
     const TrescaFrictionalLaw mTrescaFrictionalLaw;
+    const CappedCoulombFrictionalLaw mCappedCoulombFrictionalLaw;
 
     ///@}
     ///@name Private Operators

@@ -53,6 +53,11 @@ class LawDefinition:
         return {name: sympy.Symbol(name, nonnegative=True) for name in self.parameters}
 
 
+def _Minimum(a, b):
+    """Minimum of two expressions. The derivative of ``sympy.Min`` contains Heaviside functions, the one of this does not"""
+    return sympy.Piecewise((a, a < b), (b, True))
+
+
 LAWS = {
     # s = - mu * p, linear in the pressure (p < 0 in compression)
     "CoulombFrictionalLaw": LawDefinition(
@@ -64,6 +69,11 @@ LAWS = {
         source_file="tresca_frictional_law.cpp",
         parameters=("TRESCA_FRICTION_THRESHOLD",),
         threshold=lambda p, slip, parameters: parameters["TRESCA_FRICTION_THRESHOLD"]),
+    # s = min(c - mu * p, maximum threshold)
+    "CappedCoulombFrictionalLaw": LawDefinition(
+        source_file="capped_coulomb_frictional_law.cpp",
+        parameters=("FRICTION_COEFFICIENT", "FRICTION_COHESION", "TRESCA_FRICTION_THRESHOLD"),
+        threshold=lambda p, slip, parameters: _Minimum(parameters["FRICTION_COHESION"] - parameters["FRICTION_COEFFICIENT"] * p, parameters["TRESCA_FRICTION_THRESHOLD"])),
 }
 
 
@@ -85,7 +95,8 @@ def GenerateStatements(law):
 
 def ReadImplementation(source, class_name):
     """Read ``class_name::CalculateThreshold`` and return ``evaluate(parameters, p, slip)``, that runs
-    its statements. Only declarations of ``const double`` and assignments of the outputs are supported,
+    its statements. Only declarations of ``const double`` and assignments of the outputs are supported
+    (the value can be a single ``condition ? a : b``),
     anything else raises an error (so nothing is silently ignored)."""
     match = re.search(r"void " + class_name + r"::CalculateThreshold\(Values& rValues\) const\n\{\n(.*?)\n\}", source, re.S)
     if match is None:
@@ -99,6 +110,7 @@ def ReadImplementation(source, class_name):
             raise RuntimeError("{}: unsupported statement '{}'".format(class_name, statement))
         expression = re.sub(r"GetParameter\((\w+), rValues\.mrNode, rValues\.mpProperties, rValues\.mrCurrentProcessInfo\)", r"\1", assignment.group(3))
         expression = expression.replace("rValues.", "").replace("std::", "")
+        expression = re.sub(r"^([^?:]+)\?([^?:]+):([^?:]+)$", r"(\2) if (\1) else (\3)", expression)
         statements.append((assignment.group(1) or assignment.group(2), compile(expression, class_name, "eval")))
 
     functions = {name: getattr(sympy, name) for name in ("exp", "log", "sqrt", "tanh", "tan", "atan")}

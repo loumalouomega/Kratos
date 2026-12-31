@@ -223,10 +223,58 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
         equivalent = self._Run(dim, method, law_settings={"frictional_law" : "Tresca", "tresca_thresholds" : {"0" : 1.0}}, nodal_thresholds=thresholds)
         self.assertVectorAlmostEqual(equivalent.Displacements(), coulomb.Displacements(), 6 if dim == 3 and method == "Penalty" else 10)
 
+    def _CheckCappedCoulomb(self, dim, method):
+        def capped_settings(friction_coefficient, cohesion, maximum_threshold):
+            return {"frictional_law" : "CappedCoulomb", "friction_coefficients" : {"0" : friction_coefficient}, "friction_cohesions" : {"0" : cohesion}, "tresca_thresholds" : {"0" : maximum_threshold}}
+
+        # Without reaching the maximum threshold and without cohesion it is Coulomb
+        coulomb = self._Run(dim, method, law_settings={"frictional_law" : "Coulomb", "friction_coefficients" : {"0" : _MU}})
+        self._CheckSlip(coulomb)
+        analysis = self._Run(dim, method, law_settings=capped_settings(_MU, 0.0, 1.0e12))
+        self.assertVectorAlmostEqual(analysis.Displacements(), coulomb.Displacements(), 10)
+
+        # If the maximum threshold is always reached it is Tresca
+        threshold = 0.25 * _MU * coulomb.Forces()[1]
+        tresca = self._Run(dim, method, law_settings={"frictional_law" : "Tresca", "tresca_thresholds" : {"0" : threshold}})
+        self._CheckSlip(tresca)
+        analysis = self._Run(dim, method, law_settings=capped_settings(_MU, 10.0 * threshold, threshold)) # The cohesion is bigger, as the pressure of a pair may be slightly positive
+        self.assertVectorAlmostEqual(analysis.Displacements(), tresca.Displacements(), 10)
+
+        # Only with cohesion it is Tresca too
+        analysis = self._Run(dim, method, law_settings=capped_settings(0.0, threshold, 1.0e12))
+        self.assertVectorAlmostEqual(analysis.Displacements(), tresca.Displacements(), 10)
+
+        # Cohesion and friction coefficient: both forces are added
+        analysis = self._Run(dim, method, law_settings=capped_settings(0.5 * _MU, threshold, 1.0e12))
+        self._CheckSlip(analysis)
+        if method == "ALM":
+            self._CheckMultipliers(analysis, lambda pressure: threshold + 0.5 * _MU * pressure)
+        if dim == 2 or method == "Penalty":
+            tangent_force, normal_force = analysis.Forces()
+            self.assertAlmostEqual(tangent_force/(threshold * analysis.Overlap() + 0.5 * _MU * normal_force), 1.0, 6 if dim == 2 else 4)
+
+        # The maximum threshold is only reached in the nodes with more pressure
+        if dim == 3 and method == "ALM":
+            pressures = [abs(analysis.Multipliers(node)[0]) * analysis.structure.ProcessInfo[KM.SCALE_FACTOR] for node in analysis.SlaveNodes()]
+            maximum_threshold = threshold + 0.5 * _MU * 0.5 * (min(pressures) + max(pressures))
+            analysis = self._Run(dim, method, law_settings=capped_settings(0.5 * _MU, threshold, maximum_threshold))
+            self._CheckSlip(analysis)
+            self._CheckMultipliers(analysis, lambda pressure: min(threshold + 0.5 * _MU * pressure, maximum_threshold))
+            capped = [threshold + 0.5 * _MU * abs(analysis.Multipliers(node)[0]) * analysis.structure.ProcessInfo[KM.SCALE_FACTOR] > maximum_threshold for node in analysis.SlaveNodes()]
+            self.assertTrue(any(capped) and not all(capped))
+
+    def _CheckMultipliers(self, analysis, threshold):
+        """Checks that the tangential traction of the nodes is the threshold of the law"""
+        scale_factor = analysis.structure.ProcessInfo[KM.SCALE_FACTOR]
+        for node in analysis.SlaveNodes():
+            normal_multiplier, tangent_multiplier = analysis.Multipliers(node)
+            traction = scale_factor * math.sqrt(sum(value**2 for value in tangent_multiplier))
+            self.assertAlmostEqual(traction/threshold(scale_factor * abs(normal_multiplier)), 1.0, 6)
+
     def _CheckFrictionless(self, dim, method):
         reference = self._Run(dim, method, contact_type="Frictionless")
         self.assertGreater(reference.Forces()[1], 1.0e3)
-        for settings in ({"frictional_law" : "Coulomb", "friction_coefficients" : {"0" : 0.0}}, {"frictional_law" : "Tresca", "tresca_thresholds" : {"0" : 0.0}}):
+        for settings in ({"frictional_law" : "Coulomb", "friction_coefficients" : {"0" : 0.0}}, {"frictional_law" : "Tresca", "tresca_thresholds" : {"0" : 0.0}}, {"frictional_law" : "CappedCoulomb", "tresca_thresholds" : {"0" : 1.0e12}}):
             settings["not_normal_update_frictional"] = True # As in the frictionless contact
             analysis = self._Run(dim, method, law_settings=settings)
             self.assertVectorAlmostEqual(analysis.Displacements(), reference.Displacements(), 10)
@@ -242,6 +290,22 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
 
     def test_penalty_3D(self):
         self._CheckTresca(3, "Penalty")
+
+    def test_capped_coulomb_alm_2D(self):
+        self._CheckCappedCoulomb(2, "ALM")
+
+    def test_capped_coulomb_alm_3D(self):
+        self._CheckCappedCoulomb(3, "ALM")
+
+    def test_capped_coulomb_penalty_2D(self):
+        self._CheckCappedCoulomb(2, "Penalty")
+
+    def test_capped_coulomb_penalty_3D(self):
+        self._CheckCappedCoulomb(3, "Penalty")
+
+    def test_capped_coulomb_without_maximum_threshold(self):
+        with self.assertRaisesRegex(RuntimeError, "must be positive"):
+            self._Run(2, "ALM", law_settings={"frictional_law" : "CappedCoulomb", "friction_coefficients" : {"0" : _MU}})
 
     def test_frictionless_alm_2D(self):
         self._CheckFrictionless(2, "ALM")

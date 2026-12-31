@@ -389,7 +389,7 @@ which corresponds to `convert_chain_int_int` in the generator. Because the gener
 
 ### Friction coefficient and frictional laws (Coulomb and Tresca)
 
-The threshold $$\mathscr{F}$$ is given by the `FrictionalLaw` of the node (`custom_frictional_laws/`), selected with the JSON key `frictional_law`. `CoulombFrictionalLaw` gives $$-\mu\bar{\lambda}_n$$, i.e. $$\mathscr{F}_{ALM}$$ of (4.76) with the sign of (4.72b), and `TrescaFrictionalLaw` the constant-threshold law of eq. (4.1). `ALMContactProcess` fills the parameters from the dictionaries `friction_coefficients` and `tresca_thresholds` (one value per contact pair `"0"`…`"9"`), stored in the property of the pair and transferred to the nodes. The generated conditions receive the threshold and its derivatives as inputs, so they are valid for any law that depends on the normal pressure and on the norm of the slip. See [Frictional laws and MPC constraint](../Implementation/Frictional_Laws_And_MPC_Constraint.html).
+The threshold $$\mathscr{F}$$ is given by the `FrictionalLaw` of the node (`custom_frictional_laws/`), selected with the JSON key `frictional_law`. `CoulombFrictionalLaw` gives $$-\mu\bar{\lambda}_n$$, i.e. $$\mathscr{F}_{ALM}$$ of (4.76) with the sign of (4.72b), and `TrescaFrictionalLaw` the constant-threshold law of eq. (4.1). `CappedCoulombFrictionalLaw` adds a cohesion and a maximum threshold to Coulomb, $$\min(c-\mu\bar{\lambda}_n, \tau_{max})$$. `ALMContactProcess` fills the parameters from the dictionaries `friction_coefficients`, `tresca_thresholds` and `friction_cohesions` (one value per contact pair `"0"`…`"9"`), stored in the property of the pair and transferred to the nodes. The generated conditions receive the threshold and its derivatives as inputs, so they are valid for any law that depends on the normal pressure and on the norm of the slip. See [Frictional laws and MPC constraint](../Implementation/Frictional_Laws_And_MPC_Constraint.html).
 
 ### Penalty frictional counterpart
 
@@ -457,8 +457,9 @@ All keys live in the `Parameters` of `alm_contact_process` (identical in `penalt
 |---|---|---|---|
 | `contact_type` | `"Frictionless"` | process | `"Frictional"`, `"FrictionalWithNormalUpdate"`, `"FrictionalPureSlip"` select the frictional conditions and criteria |
 | `friction_coefficients` | `{"0": 0.0, …, "9": 0.0}` | `FRICTION_COEFFICIENT` (property → nodes) | $$\mu$$ per contact pair |
-| `frictional_law` | `"Coulomb"` | `FRICTIONAL_LAW` (property → nodes) | Law of the threshold, `"Coulomb"` or `"Tresca"` |
-| `tresca_thresholds` | `{"0": 0.0, …, "9": 0.0}` | `TRESCA_FRICTION_THRESHOLD` (property → nodes) | Tresca threshold per contact pair |
+| `frictional_law` | `"Coulomb"` | `FRICTIONAL_LAW` (property → nodes) | Law of the threshold, `"Coulomb"`, `"Tresca"` or `"CappedCoulomb"` |
+| `tresca_thresholds` | `{"0": 0.0, …, "9": 0.0}` | `TRESCA_FRICTION_THRESHOLD` (property → nodes) | Tresca threshold per contact pair, or maximum threshold with `"CappedCoulomb"` |
+| `friction_cohesions` | `{"0": 0.0, …, "9": 0.0}` | `FRICTION_COHESION` (property → nodes) | Cohesion per contact pair, only with `"CappedCoulomb"` |
 | `not_normal_update_frictional` | `false` | process | disable the automatic `WithNormalUpdate` |
 | `tangent_factor` | `2.5e-2` (`1.0e-3` penalty, `1.0e-1` MPC) | `TANGENT_FACTOR` | $$\kappa = \varepsilon_\tau / \varepsilon_n$$ |
 | `operator_threshold` | `1.0e-3` | `OPERATOR_THRESHOLD` | objective / non-objective slip switch |
