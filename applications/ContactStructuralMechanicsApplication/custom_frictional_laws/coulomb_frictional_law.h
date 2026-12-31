@@ -17,44 +17,23 @@
 // External includes
 
 // Project includes
-#include "custom_frictional_laws/frictional_law_with_derivative.h"
+#include "custom_frictional_laws/frictional_law.h"
 
 namespace Kratos
 {
-///@name Kratos Globals
-///@{
 
-///@}
-///@name Type Definitions
-///@{
-
-///@}
-///@name  Enum's
-///@{
-
-///@}
-///@name  Functions
-///@{
-
-///@}
 ///@name Kratos Classes
 ///@{
 
 /**
  * @class CoulombFrictionalLaw
  * @ingroup ContactStructuralMechanicsApplication
- * @brief This class defines the Coulomb frictional laws
- * @details This class defines the most typical friction model
+ * @brief This class defines the Coulomb frictional law
+ * @details The threshold is proportional to the normal pressure: s = - FRICTION_COEFFICIENT * p, with p negative in compression
  * @author Vicente Mataix Ferrandiz
- * @tparam TDim The dimension of work
- * @tparam TNumNodes The number of nodes of the slave
- * @tparam TFrictional If we are solving a frictional or frictionless problem
- * @tparam TNormalVariation If we are consider normal variation
- * @tparam TNumNodesMaster The number of nodes of the master
  */
-template< std::size_t TDim, std::size_t TNumNodes, bool TNormalVariation, std::size_t TNumNodesMaster = TNumNodes>
 class KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) CoulombFrictionalLaw
-    : public FrictionalLawWithDerivative<TDim,TNumNodes,TNormalVariation, TNumNodesMaster>
+    : public FrictionalLaw
 {
 public:
 
@@ -62,93 +41,50 @@ public:
     ///@{
 
     /// Base class definition
-    using BaseType = FrictionalLawWithDerivative<TDim,TNumNodes,TNormalVariation, TNumNodesMaster>;
-
-    /// Definition of the derivative data
-    using DerivativeDataType = typename BaseType::DerivativeDataType;
-
-    /// The definition of the mortar operators
-    using MortarConditionMatrices = typename BaseType::MortarConditionMatrices;
-
-    /// Index type definition
-    using IndexType= std::size_t;
-
-    /// Size type definition
-    using SizeType = std::size_t;
-
-    /// Zero tolerance
-    static constexpr double ZeroTolerance = std::numeric_limits<double>::epsilon();
+    using BaseType = FrictionalLaw;
 
     /// Counted pointer of CoulombFrictionalLaw
     KRATOS_CLASS_POINTER_DEFINITION( CoulombFrictionalLaw );
 
     ///@}
-    ///@name Life Cycle
-    ///@{
-
-    /**
-     * @brief Default constructor
-     */
-    CoulombFrictionalLaw()
-    {
-    }
-
-    ///Copy constructor  (not really required)
-    CoulombFrictionalLaw(const CoulombFrictionalLaw& rhs)
-    {
-    }
-
-    /// Destructor.
-    ~CoulombFrictionalLaw()
-    {
-    }
-
-    ///@}
-    ///@name Operators
-    ///@{
-
-    ///@}
     ///@name Operations
     ///@{
+
     /**
-     * @brief This method computes the threshold value considered for computing friction
-     * @param rNode The node where the threshold value is obtained
-     * @param rCondition The condition where the friction is computed
-     * @param rCurrentProcessInfo The current instance of the process info
+     * @brief This method creates a copy of the law
+     * @return A pointer to the new law
      */
-    double GetThresholdValue(
+    FrictionalLaw::Pointer Clone() const override;
+
+    /**
+     * @brief This method computes the threshold and its derivatives
+     * @param rValues The data of the node, both input and output
+     */
+    void CalculateThreshold(Values& rValues) const override;
+
+    /**
+     * @brief This method tells if the node cannot transfer any tangential traction
+     * @param rNode The node to check
+     * @param pProperties The properties of the paired condition, it can be null
+     * @param rCurrentProcessInfo The current instance of the process info
+     * @return True if FRICTION_COEFFICIENT is zero
+     */
+    bool IsFrictionless(
         const Node& rNode,
-        const PairedCondition& rCondition,
+        const Properties* pProperties,
         const ProcessInfo& rCurrentProcessInfo
-        ) override;
+        ) const override;
 
     /**
-     * @brief This method computes the threshold derivative value considered for computing friction
-     * @param rNode The node where the threshold derivative value is obtained
-     * @param rCondition The condition where the friction is computed
+     * @brief This method checks the parameters of the law
+     * @param rMaterialProperties The properties to check
      * @param rCurrentProcessInfo The current instance of the process info
-     * @param rDerivativeData The reference to the derivative database
-     * @param rMortarConditionMatrices The container of the mortar operators
-     * @param IndexDerivative The derivative index
-     * @param IndexNode The corresponding node index on the condition geometry
+     * @return 0 if everything is correct
      */
-    double GetDerivativeThresholdValue(
-        const Node& rNode,
-        const PairedCondition& rCondition,
-        const ProcessInfo& rCurrentProcessInfo,
-        const DerivativeDataType& rDerivativeData,
-        const MortarConditionMatrices& rMortarConditionMatrices,
-        const IndexType IndexDerivative,
-        const IndexType IndexNode
-        ) override;
-
-    ///@}
-    ///@name Access
-    ///@{
-
-    ///@}
-    ///@name Inquiry
-    ///@{
+    int Check(
+        const Properties& rMaterialProperties,
+        const ProcessInfo& rCurrentProcessInfo
+        ) const override;
 
     ///@}
     ///@name Input and output
@@ -160,74 +96,8 @@ public:
         return "CoulombFrictionalLaw";
     }
 
-    /// Print information about this object.
-    void PrintInfo(std::ostream& rOStream) const override
-    {
-        rOStream << Info() << std::endl;
-    }
-
-    /// Print object's data.
-    void PrintData(std::ostream& rOStream) const override
-    {
-        rOStream << Info() << std::endl;
-    }
-
     ///@}
-    ///@name Friends
-    ///@{
-
-    ///@}
-protected:
-
-    ///@name Protected static Member Variables
-    ///@{
-
-    ///@}
-    ///@name Protected member Variables
-    ///@{
-
-    ///@}
-    ///@name Protected Operators
-    ///@{
-
-    ///@}
-    ///@name Protected Operations
-    ///@{
-
-    ///@}
-    ///@name Protected  Access
-    ///@{
-
-    ///@}
-    ///@name Protected Inquiry
-    ///@{
-
-    ///@}
-    ///@name Protected LifeCycle
-    ///@{
-    ///@}
-
 private:
-    ///@name Static Member Variables
-    ///@{
-    ///@}
-    ///@name Member Variables
-    ///@{
-
-    ///@}
-    ///@name Private Operators
-    ///@{
-
-    ///@}
-    ///@name Private Operations
-    ///@{
-
-    ///@}
-    ///@name Private  Access
-    ///@{
-    ///@}
-
-    ///@}
     ///@name Serialization
     ///@{
 
@@ -244,24 +114,7 @@ private:
     }
 
     ///@}
-    ///@name Private Inquiry
-    ///@{
-    ///@}
-
-    ///@name Unaccessible methods
-    ///@{
-    ///@}
 }; // Class CoulombFrictionalLaw
-
-///@}
-
-///@name Type Definitions
-///@{
-
-
-///@}
-///@name Input and output
-///@{
 
 ///@}
 

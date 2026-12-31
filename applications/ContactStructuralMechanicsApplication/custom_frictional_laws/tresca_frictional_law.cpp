@@ -15,61 +15,54 @@
 // External includes
 
 // Project includes
+#include "includes/variables.h"
 #include "contact_structural_mechanics_application_variables.h"
 #include "custom_frictional_laws/tresca_frictional_law.h"
 
 namespace Kratos
 {
-template< std::size_t TDim, std::size_t TNumNodes, bool TNormalVariation, std::size_t TNumNodesMaster>
-double TrescaFrictionalLaw<TDim,TNumNodes,TNormalVariation, TNumNodesMaster>::GetThresholdValue(
+FrictionalLaw::Pointer TrescaFrictionalLaw::Clone() const
+{
+    return Kratos::make_shared<TrescaFrictionalLaw>(*this);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void TrescaFrictionalLaw::CalculateThreshold(Values& rValues) const
+{
+    const double tresca_threshold = GetParameter(TRESCA_FRICTION_THRESHOLD, rValues.mrNode, rValues.mpProperties, rValues.mrCurrentProcessInfo);
+
+    rValues.Threshold = tresca_threshold;
+    rValues.DThresholdDNormalPressure = 0.0;
+    rValues.DThresholdDSlipNorm = 0.0;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+bool TrescaFrictionalLaw::IsFrictionless(
     const Node& rNode,
-    const PairedCondition& rCondition,
+    const Properties* pProperties,
     const ProcessInfo& rCurrentProcessInfo
-    )
+    ) const
 {
-    const auto& r_properties = rCondition.GetProperties();
-    if (r_properties.Has(TRESCA_FRICTION_THRESHOLD)) {
-        return r_properties.GetValue(TRESCA_FRICTION_THRESHOLD);
-    } else if (rNode.Has(TRESCA_FRICTION_THRESHOLD)) {
-        return rNode.GetValue(TRESCA_FRICTION_THRESHOLD);
-    } else if (rCurrentProcessInfo.Has(TRESCA_FRICTION_THRESHOLD)) {
-        return rCurrentProcessInfo.GetValue(TRESCA_FRICTION_THRESHOLD);
-    }
-
-    return 0.0;
+    return GetParameter(TRESCA_FRICTION_THRESHOLD, rNode, pProperties, rCurrentProcessInfo) < ZeroTolerance;
 }
 
 /***********************************************************************************/
 /***********************************************************************************/
 
-template< std::size_t TDim, std::size_t TNumNodes, bool TNormalVariation, std::size_t TNumNodesMaster>
-double TrescaFrictionalLaw<TDim,TNumNodes,TNormalVariation, TNumNodesMaster>::GetDerivativeThresholdValue(
-    const Node& rNode,
-    const PairedCondition& rCondition,
-    const ProcessInfo& rCurrentProcessInfo,
-    const DerivativeDataType& rDerivativeData,
-    const MortarConditionMatrices& rMortarConditionMatrices,
-    const IndexType IndexDerivative,
-    const IndexType IndexNode
-    )
+int TrescaFrictionalLaw::Check(
+    const Properties& rMaterialProperties,
+    const ProcessInfo& rCurrentProcessInfo
+    ) const
 {
-    // Threshold is constant, derivative is always zero
-    return 0.0;
+    KRATOS_ERROR_IF_NOT(rMaterialProperties.Has(TRESCA_FRICTION_THRESHOLD) || rCurrentProcessInfo.Has(TRESCA_FRICTION_THRESHOLD)) << "TrescaFrictionalLaw: TRESCA_FRICTION_THRESHOLD is not defined in the properties " << rMaterialProperties.Id() << " nor in the process info" << std::endl;
+    KRATOS_ERROR_IF(rMaterialProperties.Has(TRESCA_FRICTION_THRESHOLD) && rMaterialProperties.GetValue(TRESCA_FRICTION_THRESHOLD) < 0.0) << "TrescaFrictionalLaw: TRESCA_FRICTION_THRESHOLD is negative in the properties " << rMaterialProperties.Id() << ": " << rMaterialProperties.GetValue(TRESCA_FRICTION_THRESHOLD) << std::endl;
+    KRATOS_ERROR_IF(rCurrentProcessInfo.Has(TRESCA_FRICTION_THRESHOLD) && rCurrentProcessInfo.GetValue(TRESCA_FRICTION_THRESHOLD) < 0.0) << "TrescaFrictionalLaw: TRESCA_FRICTION_THRESHOLD is negative in the process info: " << rCurrentProcessInfo.GetValue(TRESCA_FRICTION_THRESHOLD) << std::endl;
+
+    return BaseType::Check(rMaterialProperties, rCurrentProcessInfo);
 }
-
-/***********************************************************************************/
-/***********************************************************************************/
-
-template class TrescaFrictionalLaw<2, 2, false, 2>;
-template class TrescaFrictionalLaw<3, 3, false, 3>;
-template class TrescaFrictionalLaw<3, 4, false, 4>;
-template class TrescaFrictionalLaw<3, 3, false, 4>;
-template class TrescaFrictionalLaw<3, 4, false, 3>;
-template class TrescaFrictionalLaw<2, 2, true,  2>;
-template class TrescaFrictionalLaw<3, 3, true,  3>;
-template class TrescaFrictionalLaw<3, 4, true,  4>;
-template class TrescaFrictionalLaw<3, 3, true,  4>;
-template class TrescaFrictionalLaw<3, 4, true,  3>;
 
 }  // namespace Kratos.
-

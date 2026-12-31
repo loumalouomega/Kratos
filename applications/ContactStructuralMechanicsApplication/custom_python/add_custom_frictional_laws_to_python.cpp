@@ -18,9 +18,8 @@
 #include "includes/define_python.h"
 #include "custom_python/add_custom_frictional_laws_to_python.h"
 
-/* Utilities */
+/* Frictional laws */
 #include "custom_frictional_laws/frictional_law.h"
-#include "custom_frictional_laws/frictional_law_with_derivative.h"
 #include "custom_frictional_laws/tresca_frictional_law.h"
 #include "custom_frictional_laws/coulomb_frictional_law.h"
 
@@ -28,56 +27,66 @@ namespace Kratos::Python
 {
 namespace py = pybind11;
 
-/**
- * @brief Registers frictional laws in the given module.
- * @param m the module to register the laws in
- * @param rEndName the name to append to the law names
- */
-template< std::size_t TDim, std::size_t TNumNodes, bool TNormalVariation, std::size_t TNumNodesMaster>
-void RegisterFrictionalLaws(py::module& m, const std::string& rEndName)
-{
-    // Base class
-    using FrictionalLawWithDerivativeType = FrictionalLawWithDerivative<TDim, TNumNodes, TNormalVariation, TNumNodesMaster>;
-    std::string name = "FrictionalLaw" + rEndName;
-    py::class_<FrictionalLawWithDerivativeType, typename FrictionalLawWithDerivativeType::Pointer, FrictionalLaw>(m, name.c_str())
-    .def(py::init<>())
-    ;
-
-    // Tresca frictional law
-    using TrescaFrictionalLawType = TrescaFrictionalLaw<TDim, TNumNodes, TNormalVariation, TNumNodesMaster>;
-    name = "TrescaFrictionalLaw" + rEndName;
-    py::class_<TrescaFrictionalLawType, typename TrescaFrictionalLawType::Pointer, FrictionalLawWithDerivativeType>(m, name.c_str())
-    .def(py::init<>())
-    ;
-
-    // Coulomb frictional law
-    using CoulombFrictionalLawType = CoulombFrictionalLaw<TDim, TNumNodes, TNormalVariation, TNumNodesMaster>;
-    name = "CoulombFrictionalLaw" + rEndName;
-    py::class_<CoulombFrictionalLawType, typename CoulombFrictionalLawType::Pointer, FrictionalLawWithDerivativeType>(m, name.c_str())
-    .def(py::init<>())
-    ;
-}
-
 void  AddCustomFrictionalLawsToPython(pybind11::module& m)
 {
+    using FrictionalLawVariableType = Variable<FrictionalLaw::Pointer>;
+
     // Base class
     py::class_<FrictionalLaw, typename FrictionalLaw::Pointer>(m, "FrictionalLaw")
     .def(py::init<>())
+    .def("Clone", &FrictionalLaw::Clone, "Creates a copy of the law.")
+    .def("Check", &FrictionalLaw::Check, py::arg("properties"), py::arg("process_info"), "Checks the parameters of the law.")
+    .def("IsFrictionless", [](const FrictionalLaw& rLaw, const Properties& rProperties, const ProcessInfo& rCurrentProcessInfo) {
+        const Node auxiliary_node(1, 0.0, 0.0, 0.0); // Without data, so only the properties and the process info are considered
+        return rLaw.IsFrictionless(auxiliary_node, &rProperties, rCurrentProcessInfo);
+    }, py::arg("properties"), py::arg("process_info"), "Tells if the threshold is always zero with the given parameters.")
     .def("GetFrictionCoefficient",&FrictionalLaw::GetFrictionCoefficient)
     .def("GetThresholdValue",&FrictionalLaw::GetThresholdValue)
+    .def("Info", &FrictionalLaw::Info, "Returns the name of the law.")
+    .def("__str__", PrintObject<FrictionalLaw>)
     ;
 
-    // Register derived classes
-    RegisterFrictionalLaws<2, 2, false, 2>(m, "2D2N");
-    RegisterFrictionalLaws<3, 3, false, 3>(m, "3D3N");
-    RegisterFrictionalLaws<3, 4, false, 4>(m, "3D4N");
-    RegisterFrictionalLaws<3, 3, false, 4>(m, "3D3N4N");
-    RegisterFrictionalLaws<3, 4, false, 3>(m, "3D4N3N");
-    RegisterFrictionalLaws<2, 2, true, 2>(m, "2D2NNV");
-    RegisterFrictionalLaws<3, 3, true, 3>(m, "3D3NNV");
-    RegisterFrictionalLaws<3, 4, true, 4>(m, "3D4NNV");
-    RegisterFrictionalLaws<3, 3, true, 4>(m, "3D3N4NNV");
-    RegisterFrictionalLaws<3, 4, true, 3>(m, "3D4N3NNV");
+    // Derived classes
+    py::class_<TrescaFrictionalLaw, typename TrescaFrictionalLaw::Pointer, FrictionalLaw>(m, "TrescaFrictionalLaw")
+    .def(py::init<>())
+    ;
+    py::class_<CoulombFrictionalLaw, typename CoulombFrictionalLaw::Pointer, FrictionalLaw>(m, "CoulombFrictionalLaw")
+    .def(py::init<>())
+    ;
+
+    // The laws used to depend on the geometry, the old names are kept as aliases
+    for (const std::string geometry_name : {"2D2N", "3D3N", "3D4N", "3D3N4N", "3D4N3N"}) {
+        for (const std::string normal_variation_name : {"", "NV"}) {
+            for (const std::string law_name : {"FrictionalLaw", "TrescaFrictionalLaw", "CoulombFrictionalLaw"}) {
+                m.attr((law_name + geometry_name + normal_variation_name).c_str()) = m.attr(law_name.c_str());
+            }
+        }
+    }
+
+    // Registered laws
+    m.def("HasFrictionalLaw", [](const std::string& rName) {
+        return KratosComponents<FrictionalLaw>::Has(rName);
+    }, py::arg("name"), "Tells if there is a frictional law registered with the given name.");
+    m.def("CreateFrictionalLaw", [](const std::string& rName) {
+        KRATOS_ERROR_IF_NOT(KratosComponents<FrictionalLaw>::Has(rName)) << "The frictional law \"" << rName << "\" is not registered. Registered laws:" << KratosComponents<FrictionalLaw>() << std::endl;
+        return KratosComponents<FrictionalLaw>::Get(rName).Clone();
+    }, py::arg("name"), "Creates a new instance of the frictional law registered with the given name.");
+
+    // Variable, and its access from the properties
+    py::class_<FrictionalLawVariableType, VariableData>(m, "FrictionalLawVariable")
+    .def("__str__", PrintObject<FrictionalLawVariableType>)
+    ;
+
+    auto properties = py::reinterpret_borrow<py::class_<Properties, Properties::Pointer, Properties::BaseType>>(py::type::of<Properties>());
+    const auto set_law = [](Properties& rProperties, const FrictionalLawVariableType& rVariable, const FrictionalLaw::Pointer& pLaw) { rProperties.SetValue(rVariable, pLaw); };
+    const auto get_law = [](const Properties& rProperties, const FrictionalLawVariableType& rVariable) { return rProperties.GetValue(rVariable); };
+    properties
+    .def("__setitem__", set_law)
+    .def("__getitem__", get_law)
+    .def("SetValue", set_law)
+    .def("GetValue", get_law)
+    .def("Has", [](const Properties& rProperties, const FrictionalLawVariableType& rVariable) { return rProperties.Has(rVariable); })
+    ;
 }
 
 }  // namespace Kratos::Python.

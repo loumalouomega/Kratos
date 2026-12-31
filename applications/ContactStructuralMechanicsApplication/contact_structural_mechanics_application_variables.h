@@ -22,7 +22,7 @@
 #include "includes/variables.h"
 #include "includes/mapping_variables.h"
 #include "includes/master_slave_constraint.h"
-#include "custom_frictional_laws/frictional_law_with_derivative.h"
+#include "custom_frictional_laws/frictional_law.h"
 
 namespace Kratos
 {

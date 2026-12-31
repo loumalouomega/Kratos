@@ -43,6 +43,10 @@
 /* CONSTRAINTS */
 #include "custom_master_slave_constraints/contact_master_slave_constraint.h"
 
+/* FRICTIONAL LAWS */
+#include "custom_frictional_laws/coulomb_frictional_law.h"
+#include "custom_frictional_laws/tresca_frictional_law.h"
+
 namespace Kratos
 {
 
@@ -108,7 +112,11 @@ public:
     KratosContactStructuralMechanicsApplication();
 
     /// Destructor.
-    ~KratosContactStructuralMechanicsApplication() override = default;
+    ~KratosContactStructuralMechanicsApplication() override
+    {
+        // NOTE: The prototypes of the frictional laws are members of this class, so they must be deregistered before the base class destructor
+        DeregisterFrictionalLaws();
+    }
 
     ///@}
     ///@name Operators
@@ -288,6 +296,10 @@ private:
     /// Constraints
     const ContactMasterSlaveConstraint mContactMasterSlaveConstraint;
 
+    /// Frictional laws
+    const CoulombFrictionalLaw mCoulombFrictionalLaw;
+    const TrescaFrictionalLaw mTrescaFrictionalLaw;
+
     ///@}
     ///@name Private Operators
     ///@{
@@ -297,6 +309,11 @@ private:
     ///@name Private Operations
     ///@{
 
+    /**
+     * @brief This method deregisters the frictional laws registered by the application
+     * @details The common components are deregistered by the base class, which does not know the frictional laws
+     */
+    void DeregisterFrictionalLaws();
 
     ///@}
     ///@name Private  Access

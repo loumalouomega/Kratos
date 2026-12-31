@@ -263,6 +263,30 @@ void KratosContactStructuralMechanicsApplication::Register()
 
     // Register constraints
     KRATOS_REGISTER_CONSTRAINT("ContactMasterSlaveConstraint",mContactMasterSlaveConstraint);
+
+    // Register frictional laws
+    KRATOS_REGISTER_FRICTIONAL_LAW("CoulombFrictionalLaw", mCoulombFrictionalLaw);
+    KRATOS_REGISTER_FRICTIONAL_LAW("TrescaFrictionalLaw", mTrescaFrictionalLaw);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void KratosContactStructuralMechanicsApplication::DeregisterFrictionalLaws()
+{
+    const std::string path = "frictional_laws." + Name();
+    if (Registry::HasItem(path)) {
+        // Temporal list with the names to avoid invalidating the iterator
+        std::vector<std::string> names;
+        for (auto it_law = Registry::GetItem(path).cbegin(); it_law != Registry::GetItem(path).cend(); ++it_law) {
+            names.push_back(it_law->first);
+        }
+        for (const auto& r_name : names) {
+            KratosComponents<FrictionalLaw>::Remove(r_name);
+            Registry::RemoveItem("components." + r_name);
+        }
+        Registry::RemoveItem(path);
+    }
 }
 
 }  // namespace Kratos.
