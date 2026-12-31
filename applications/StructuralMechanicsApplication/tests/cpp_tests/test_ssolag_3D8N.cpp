@@ -63,7 +63,7 @@ public:
         return prod(trans(variables.F), variables.F);
     }
 
-    /// Saint Venant-Kirchhoff energy of the assumed strain field
+    /// Quadratic energy of the assumed strain field, for the Green-Lagrange or the logarithmic strains
     double StrainEnergy()
     {
         const double young = GetProperties()[YOUNG_MODULUS];
@@ -75,9 +75,18 @@ public:
         double energy = 0.0;
         for (std::size_t i = 0; i < points.size(); ++i) {
             SolidShellElementSsolag3D8N::CalculateKinematicVariables(variables, i, GetIntegrationMethod());
-            const Matrix e = 0.5 * (prod(trans(variables.F), variables.F) - IdentityMatrix(3));
-            const double trace = e(0, 0) + e(1, 1) + e(2, 2);
-            energy += points[i].Weight() * variables.detJ0 * (0.5 * lambda * trace * trace + mu * std::pow(norm_frobenius(e), 2));
+            // The energy only needs the principal strains
+            const Matrix C = prod(trans(variables.F), variables.F);
+            Matrix eigenvectors, eigenvalues;
+            MathUtils<double>::GaussSeidelEigenSystem(C, eigenvectors, eigenvalues, 1.0e-24, 100);
+            double trace = 0.0;
+            double norm = 0.0;
+            for (std::size_t j = 0; j < 3; ++j) {
+                const double strain = 0.5 * (UseElementProvidedStrain() ? std::log(eigenvalues(j, j)) : eigenvalues(j, j) - 1.0);
+                trace += strain;
+                norm += strain * strain;
+            }
+            energy += points[i].Weight() * variables.detJ0 * (0.5 * lambda * trace * trace + mu * norm);
         }
         return energy + StabilizationEnergy();
     }
@@ -277,9 +286,11 @@ std::vector<double> StiffnessEigenvalues(SsolagMesh& rMesh)
 // T1: r = dW/du
 KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_EnergyConsistency, KratosStructuralMechanicsFastSuite)
 {
-    for (int order = 0; order < 6; ++order) {
-        const double stabilization = order < 5 ? 0.15 : 0.0;
+    // The last cases are without stabilization and with logarithmic strains
+    for (int order = 0; order < 7; ++order) {
+        const double stabilization = order != 5 ? 0.15 : 0.0;
         SsolagMesh mesh(DistortedElement(), {{0, 1, 2, 3}}, 1.0e6, 0.3, order % 5, stabilization, stabilization);
+        mesh.GetElement().GetProperties().SetValue(CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT, order == 6);
         mesh.Deform(GeneralState);
         auto& r_element = mesh.GetElement();
         const double h = 1.0e-6;
@@ -314,7 +325,7 @@ void CheckTangent(SsolagMesh& rMesh)
     r_element.CalculateLeftHandSide(k, r_process_info);
     r_element.CalculateLocalSystem(k_system, r_system, r_process_info);
     KRATOS_EXPECT_LT(RelativeError(k_system, k), 1.0e-12);
-    KRATOS_EXPECT_LT(RelativeError(-r_system, rMesh.InternalForces(r_element)), 1.0e-12);
+    KRATOS_EXPECT_LT(norm_2(r_system + rMesh.InternalForces(r_element)), 1.0e-14 * norm_frobenius(k)); // The forces can be zero
 
     Matrix k_numerical(24, 24);
     for (std::size_t i = 0; i < 24; ++i) {
@@ -337,33 +348,50 @@ KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_TangentConsistency, KratosStructuralMechani
         SsolagMesh mesh(DistortedElement(), {{0, 1, 2, 3}}, 1.0e6, 0.3, 0, stabilization, stabilization);
         mesh.Deform(GeneralState);
         CheckTangent(mesh);
+        mesh.GetElement().GetProperties().SetValue(CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT, true);
+        CheckTangent(mesh);
+    }
+
+    // Logarithmic strains with equal eigenvalues: three (with stress and without it), two, and almost equal ones
+    const std::vector<array_1d<double, 3>> stretches = {MakePoint(1.0, 1.0, 1.0), MakePoint(1.1, 1.1, 1.1), MakePoint(1.2, 1.2, 0.9), MakePoint(1.2, 0.8, 1.2),
+                                                        MakePoint(1.2, 1.2 + 1.0e-5, 0.9), MakePoint(1.1, 1.1 + 1.0e-4, 1.1 - 1.0e-4)};
+    for (const auto& r_stretches : stretches) {
+        SsolagMesh mesh(DistortedElement(true), {{0, 1, 2, 3}});
+        mesh.GetElement().GetProperties().SetValue(CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT, true);
+        mesh.Deform([&r_stretches](const array_1d<double, 3>& rX) {
+            return MakePoint(r_stretches[0] * rX[0], r_stretches[1] * rX[1], r_stretches[2] * rX[2]);
+        });
+        CheckTangent(mesh);
     }
 }
 
 // T3: a rigid rotation does not change the strains and rotates the forces
 KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_RigidRotation, KratosStructuralMechanicsFastSuite)
 {
-    SsolagMesh mesh(DistortedElement(), {{0, 1, 2, 3}});
-    mesh.Deform(GeneralState);
-    auto& r_element = mesh.GetElement();
-    const Vector forces = mesh.InternalForces(r_element);
-    const Matrix c = r_element.LawC(0);
+    for (const bool logarithmic_strain : {false, true}) {
+        SsolagMesh mesh(DistortedElement(), {{0, 1, 2, 3}});
+        mesh.GetElement().GetProperties().SetValue(CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT, logarithmic_strain);
+        mesh.Deform(GeneralState);
+        auto& r_element = mesh.GetElement();
+        const Vector forces = mesh.InternalForces(r_element);
+        const Matrix c = r_element.LawC(0);
 
-    const Matrix rotation = RotationMatrix(MakePoint(1.0, -0.5, 0.7), 1.1);
-    mesh.Deform([&rotation](const array_1d<double, 3>& rX) {
-        const array_1d<double, 3> x = prod(rotation, GeneralState(rX));
-        return x;
-    });
-    KRATOS_EXPECT_LT(RelativeError(r_element.LawC(0), c), 1.0e-12);
+        const Matrix rotation = RotationMatrix(MakePoint(1.0, -0.5, 0.7), 1.1);
+        mesh.Deform([&rotation](const array_1d<double, 3>& rX) {
+            const array_1d<double, 3> x = prod(rotation, GeneralState(rX));
+            return x;
+        });
+        KRATOS_EXPECT_LT(RelativeError(r_element.LawC(0), c), 1.0e-12);
 
-    Vector rotated_forces(24);
-    for (std::size_t i = 0; i < 8; ++i) {
-        const array_1d<double, 3> rotated = prod(rotation, MakePoint(forces[3 * i], forces[3 * i + 1], forces[3 * i + 2]));
-        for (std::size_t j = 0; j < 3; ++j) {
-            rotated_forces[3 * i + j] = rotated[j];
+        Vector rotated_forces(24);
+        for (std::size_t i = 0; i < 8; ++i) {
+            const array_1d<double, 3> rotated = prod(rotation, MakePoint(forces[3 * i], forces[3 * i + 1], forces[3 * i + 2]));
+            for (std::size_t j = 0; j < 3; ++j) {
+                rotated_forces[3 * i + j] = rotated[j];
+            }
         }
+        KRATOS_EXPECT_LT(RelativeError(mesh.InternalForces(r_element), rotated_forces), 1.0e-10);
     }
-    KRATOS_EXPECT_LT(RelativeError(mesh.InternalForces(r_element), rotated_forces), 1.0e-10);
 }
 
 // T4: no transverse shear in bending (exact on a cylinder) and in twist (up to higher order terms in the curvature)
@@ -640,6 +668,50 @@ KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_EnhancedParameterHasNoMemory, KratosStructu
     KRATOS_EXPECT_NEAR(r_element.GetValue(ALPHA_EAS), alpha, 1.0e-12);
     KRATOS_EXPECT_LT(RelativeError(k, k_reference), 1.0e-10);
     KRATOS_EXPECT_LT(RelativeError(r, r_reference), 1.0e-10);
+}
+
+KRATOS_TEST_CASE_IN_SUITE(Ssolag3D8N_LogarithmicStrain, KratosStructuralMechanicsFastSuite)
+{
+    // Homogeneous state with a compression of 50 % and a rotation. The Kirchhoff stress is the elastic matrix by the logarithmic strain
+    const array_1d<double, 3> stretches = MakePoint(1.3, 1.1, 0.5);
+    const Matrix R = RotationMatrix(MakePoint(0.3, 1.0, 0.4), 0.8);
+    SsolagMesh mesh(DistortedElement(true), {{0, 1, 2, 3}});
+    auto& r_element = mesh.GetElement();
+    const auto& r_process_info = mesh.GetModelPart().GetProcessInfo();
+    r_element.GetProperties().SetValue(CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT, true);
+    KRATOS_EXPECT_EQ(r_element.Check(r_process_info), 0);
+    mesh.Deform([&stretches, &R](const array_1d<double, 3>& rX) {
+        array_1d<double, 3> x = prod(R, MakePoint(stretches[0] * rX[0], stretches[1] * rX[1], stretches[2] * rX[2]));
+        return x;
+    });
+    mesh.InternalForces(r_element);
+
+    const double mu = 0.5e6 / 1.3;
+    const double lambda = 0.3e6 / (1.3 * 0.4);
+    const double det_F = stretches[0] * stretches[1] * stretches[2];
+    Matrix cauchy_stress = ZeroMatrix(3, 3);
+    for (std::size_t i = 0; i < 3; ++i) {
+        const double value = (lambda * std::log(det_F) + 2.0 * mu * std::log(stretches[i])) / det_F;
+        noalias(cauchy_stress) += value * outer_prod(column(R, i), column(R, i));
+    }
+    const Vector expected_stress = MathUtils<double>::StressTensorToVector(cauchy_stress, 6);
+    std::vector<Vector> output;
+    r_element.CalculateOnIntegrationPoints(CAUCHY_STRESS_VECTOR, output, r_process_info);
+    KRATOS_EXPECT_LT(RelativeError(output[0], expected_stress), 1.0e-10);
+    KRATOS_EXPECT_LT(RelativeError(output[1], expected_stress), 1.0e-10);
+
+    // The strain output is always the Green-Lagrange one
+    r_element.CalculateOnIntegrationPoints(GREEN_LAGRANGE_STRAIN_VECTOR, output, r_process_info);
+    KRATOS_EXPECT_NEAR(output[0][2], 0.5 * (0.25 - 1.0), 1.0e-12);
+
+    // The same forces as with the Green-Lagrange strain when the strains are small
+    mesh.Deform([](const array_1d<double, 3>& rX) {
+        array_1d<double, 3> x = rX + 1.0e-6 * (GeneralState(rX) - rX);
+        return x;
+    });
+    const Vector logarithmic_forces = mesh.InternalForces(r_element);
+    r_element.GetProperties().SetValue(CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT, false);
+    KRATOS_EXPECT_LT(RelativeError(logarithmic_forces, mesh.InternalForces(r_element)), 1.0e-5);
 }
 
 // The explicit update of the enhanced parameter follows the solution in a sequence of small steps

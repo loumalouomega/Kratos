@@ -501,9 +501,10 @@ void KratosStructuralMechanicsApplication::Register() {
     // Adding the SPRISM variable to deactivate the quadratic interpolation
     KRATOS_REGISTER_VARIABLE(CONSIDER_QUADRATIC_SPRISM_ELEMENT);
 
-    // Adding the SSOLAG stabilization factors
+    // Adding the SSOLAG variables
     KRATOS_REGISTER_VARIABLE(MEMBRANE_STABILIZATION_SSOLAG_ELEMENT);
     KRATOS_REGISTER_VARIABLE(SHEAR_STABILIZATION_SSOLAG_ELEMENT);
+    KRATOS_REGISTER_VARIABLE(CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT);
 
     // Strain measures
     KRATOS_REGISTER_VARIABLE(HENCKY_STRAIN_VECTOR);

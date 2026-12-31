@@ -49,6 +49,9 @@ namespace Kratos
  * With PURE_EXPLICIT_RHS_COMPUTATION (in the properties) the parameter is not solved. It is updated twice in each step, equations (92) and (93) of the paper:
  * with its residual when the internal forces are calculated, and with the increment of the displacements in FinalizeNonLinearIteration. The constitutive matrix is not calculated, the elastic one is used.
  *
+ * With CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT (in the properties) the constitutive law receives the logarithmic strain ln(C) / 2 instead of the Green-Lagrange one,
+ * and its stress and constitutive matrix are transformed to PK2 and dS/dE. It must be a law that works with the strain given by the element (small strains).
+ *
  * INTEGRATION_ORDER (in the properties) chooses the number of points across the thickness, as in the SPRISM element: 0, 1, 2, 3, 4 give 2, 3, 5, 7, 11 points. The default is 2 points.
  * @author Vicente Mataix Ferrandiz
  */
@@ -354,6 +357,35 @@ protected:
         const AssumedStrains& rAssumedStrains,
         const ProcessInfo& rCurrentProcessInfo
         );
+
+    /**
+     * @brief The logarithmic strain is given to the constitutive law. The Green-Lagrange one is calculated by the law
+     */
+    bool UseElementProvidedStrain() const override;
+
+    /**
+     * @brief Sets the input of the constitutive law. It includes the logarithmic strain when it is considered
+     */
+    void SetConstitutiveVariables(
+        KinematicVariables& rThisKinematicVariables,
+        ConstitutiveVariables& rThisConstitutiveVariables,
+        ConstitutiveLaw::Parameters& rValues,
+        const IndexType PointNumber,
+        const GeometryType::IntegrationPointsArrayType& IntegrationPoints
+        ) override;
+
+    /**
+     * @brief Calls the constitutive law. The results are always the Green-Lagrange strain, the PK2 stress and dS/dE
+     */
+    void CalculateConstitutiveVariables(
+        KinematicVariables& rThisKinematicVariables,
+        ConstitutiveVariables& rThisConstitutiveVariables,
+        ConstitutiveLaw::Parameters& rValues,
+        const IndexType PointNumber,
+        const GeometryType::IntegrationPointsArrayType& IntegrationPoints,
+        const ConstitutiveLaw::StressMeasure ThisStressMeasure = ConstitutiveLaw::StressMeasure_PK2,
+        const bool IsElementRotated = true
+        ) override;
 
     /**
      * @brief Adds the hourglass stabilization

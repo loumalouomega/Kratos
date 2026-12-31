@@ -47,6 +47,113 @@ constexpr double ShearStabilizationIntegral = 4.0 / 9.0;
 constexpr std::size_t MaxEnhancedIterations = 20;
 constexpr double EnhancedTolerance = 1.0e-8;
 
+/// First divided difference of the logarithm, (ln(a) - ln(b)) / (a - b)
+double LogarithmDifference(const double A, const double B)
+{
+    const double x = (A - B) / B;
+    return (x == 0.0 ? 1.0 : std::log1p(x) / x) / B;
+}
+
+/// Second divided difference of the logarithm. It is symmetric, and also defined when some values are equal
+double LogarithmDifference(const double A, const double B, const double C)
+{
+    std::array<double, 3> values{A, B, C};
+    std::sort(values.begin(), values.end());
+    const double gap = values[2] - values[0];
+    const double mean = (A + B + C) / 3.0;
+    if (gap < 1.0e-4 * mean) { // Series around the mean, to avoid the cancellation errors
+        const double sum = std::pow(A - mean, 2) + std::pow(B - mean, 2) + std::pow(C - mean, 2);
+        return -(0.5 + 0.125 * sum / (mean * mean)) / (mean * mean);
+    }
+    return (LogarithmDifference(values[2], values[1]) - LogarithmDifference(values[1], values[0])) / gap;
+}
+
+/// Eigenvalues of C = F^T F. The eigenvectors are the columns of the matrix
+array_1d<double, 3> CalculatePrincipalValues(const Matrix& rF, Matrix& rEigenvectors)
+{
+    const Matrix C = prod(trans(rF), rF);
+    Matrix eigenvalues;
+    MathUtils<double>::GaussSeidelEigenSystem(C, rEigenvectors, eigenvalues, 1.0e-24, 100);
+    array_1d<double, 3> principal_values;
+    for (std::size_t i = 0; i < 3; ++i) {
+        principal_values[i] = eigenvalues(i, i);
+        KRATOS_ERROR_IF(principal_values[i] <= 0.0) << "The right Cauchy-Green tensor is not positive definite: " << C << std::endl;
+    }
+    return principal_values;
+}
+
+/// Logarithmic strain, in Voigt notation
+Vector CalculateLogarithmicStrain(const Matrix& rF)
+{
+    Matrix eigenvectors;
+    const array_1d<double, 3> principal_values = CalculatePrincipalValues(rF, eigenvectors);
+    Matrix strain = ZeroMatrix(3, 3);
+    for (std::size_t i = 0; i < 3; ++i) {
+        noalias(strain) += 0.5 * std::log(principal_values[i]) * outer_prod(column(eigenvectors, i), column(eigenvectors, i));
+    }
+    return MathUtils<double>::StrainTensorToVector(strain, 6);
+}
+
+/**
+ * @brief Transforms the stress conjugate to the logarithmic strain to PK2, and its constitutive matrix (if requested) to dS/dE
+ * @details With E the Green-Lagrange strain, e the logarithmic one, and all the components in the principal axes of C:
+ *     de_ab = ln[a,b] dE_ab,   S_ab = ln[a,b] T_ab,   T : d2e = 2 T_ab ln[a,c,b] (dE1_ac dE2_cb + dE2_ac dE1_cb)
+ * where ln[...] are the divided differences of the logarithm at the eigenvalues of C
+ */
+void TransformLogarithmicResponse(
+    const Matrix& rF,
+    Vector& rStress,
+    Matrix* pConstitutiveMatrix
+    )
+{
+    Matrix Q;
+    const array_1d<double, 3> c = CalculatePrincipalValues(rF, Q);
+
+    // The unit Green-Lagrange strains in the principal axes, and P = de/dE
+    std::array<Matrix, 6> unit_strains;
+    Matrix P(6, 6);
+    for (std::size_t i = 0; i < 6; ++i) {
+        Vector unit_vector = ZeroVector(6);
+        unit_vector[i] = 1.0;
+        const Matrix unit_strain = MathUtils<double>::StrainVectorToTensor(unit_vector);
+        const Matrix aux = prod(unit_strain, Q);
+        unit_strains[i] = prod(trans(Q), aux);
+        Matrix logarithmic_strain(3, 3);
+        for (std::size_t a = 0; a < 3; ++a) {
+            for (std::size_t b = 0; b < 3; ++b) {
+                logarithmic_strain(a, b) = LogarithmDifference(c[a], c[b]) * unit_strains[i](a, b);
+            }
+        }
+        const Matrix aux_rotated = prod(logarithmic_strain, trans(Q));
+        const Matrix rotated_strain = prod(Q, aux_rotated);
+        noalias(column(P, i)) = MathUtils<double>::StrainTensorToVector(rotated_strain, 6);
+    }
+
+    if (pConstitutiveMatrix != nullptr) {
+        const Matrix D_P = prod(*pConstitutiveMatrix, P);
+        noalias(*pConstitutiveMatrix) = prod(trans(P), D_P);
+
+        const Matrix stress = MathUtils<double>::StressVectorToTensor(rStress);
+        const Matrix aux = prod(stress, Q);
+        const Matrix T = prod(trans(Q), aux);
+        for (std::size_t a = 0; a < 3; ++a) {
+            for (std::size_t b = 0; b < 3; ++b) {
+                for (std::size_t k = 0; k < 3; ++k) {
+                    const double factor = 2.0 * T(a, b) * LogarithmDifference(c[a], c[k], c[b]);
+                    for (std::size_t i = 0; i < 6; ++i) {
+                        for (std::size_t j = 0; j < 6; ++j) {
+                            (*pConstitutiveMatrix)(i, j) += factor * (unit_strains[i](a, k) * unit_strains[j](k, b) + unit_strains[j](a, k) * unit_strains[i](k, b));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    const Vector logarithmic_stress = rStress;
+    noalias(rStress) = prod(trans(P), logarithmic_stress);
+}
+
 std::size_t RuleIndex(const GeometryData::IntegrationMethod ThisMethod)
 {
     const std::size_t index = static_cast<std::size_t>(ThisMethod);
@@ -228,6 +335,67 @@ bool SolidShellElementSsolag3D8N::IsExplicit() const
 /***********************************************************************************/
 /***********************************************************************************/
 
+bool SolidShellElementSsolag3D8N::UseElementProvidedStrain() const
+{
+    const auto& r_properties = GetProperties();
+    return r_properties.Has(CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT) && r_properties[CONSIDER_LOGARITHMIC_STRAIN_SSOLAG_ELEMENT];
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::SetConstitutiveVariables(
+    KinematicVariables& rThisKinematicVariables,
+    ConstitutiveVariables& rThisConstitutiveVariables,
+    ConstitutiveLaw::Parameters& rValues,
+    const IndexType PointNumber,
+    const GeometryType::IntegrationPointsArrayType& IntegrationPoints
+    )
+{
+    BaseType::SetConstitutiveVariables(rThisKinematicVariables, rThisConstitutiveVariables, rValues, PointNumber, IntegrationPoints);
+
+    if (UseElementProvidedStrain()) {
+        noalias(rThisConstitutiveVariables.StrainVector) = CalculateLogarithmicStrain(rThisKinematicVariables.F);
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void SolidShellElementSsolag3D8N::CalculateConstitutiveVariables(
+    KinematicVariables& rThisKinematicVariables,
+    ConstitutiveVariables& rThisConstitutiveVariables,
+    ConstitutiveLaw::Parameters& rValues,
+    const IndexType PointNumber,
+    const GeometryType::IntegrationPointsArrayType& IntegrationPoints,
+    const ConstitutiveLaw::StressMeasure ThisStressMeasure,
+    const bool IsElementRotated
+    )
+{
+    if (!UseElementProvidedStrain()) {
+        BaseType::CalculateConstitutiveVariables(rThisKinematicVariables, rThisConstitutiveVariables, rValues, PointNumber, IntegrationPoints, ThisStressMeasure, IsElementRotated);
+        return;
+    }
+
+    // The transformation of the constitutive matrix needs the stress
+    Flags& r_options = rValues.GetOptions();
+    const bool compute_stress = r_options.Is(ConstitutiveLaw::COMPUTE_STRESS);
+    const bool compute_tensor = r_options.Is(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR);
+    r_options.Set(ConstitutiveLaw::COMPUTE_STRESS, compute_stress || compute_tensor);
+    BaseType::CalculateConstitutiveVariables(rThisKinematicVariables, rThisConstitutiveVariables, rValues, PointNumber, IntegrationPoints, GetStressMeasure(), false);
+    r_options.Set(ConstitutiveLaw::COMPUTE_STRESS, compute_stress);
+
+    const Matrix& r_F = rThisKinematicVariables.F;
+    if (compute_stress || compute_tensor) {
+        TransformLogarithmicResponse(r_F, rThisConstitutiveVariables.StressVector, compute_tensor ? &rThisConstitutiveVariables.D : nullptr);
+    }
+    const Matrix green_lagrange_strain = 0.5 * (prod(trans(r_F), r_F) - IdentityMatrix(3));
+    noalias(rThisConstitutiveVariables.StrainVector) = MathUtils<double>::StrainTensorToVector(green_lagrange_strain, 6);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 double SolidShellElementSsolag3D8N::CalculateExplicitCouplingProduct() const
 {
     const auto& r_geometry = GetGeometry();
@@ -284,10 +452,15 @@ void SolidShellElementSsolag3D8N::FinalizeSolutionStep(const ProcessInfo& rCurre
 
     noalias(mElasticStrainRatios) = ZeroVector(2);
     const auto integration_points = this->IntegrationPoints(mThisIntegrationMethod);
+    KinematicVariables this_kinematic_variables(6, 3, 8);
     Vector plastic_strain;
     for (IndexType i_point = 0; i_point < integration_points.size(); ++i_point) {
         const double zeta = integration_points[i_point].Z();
-        const double shear_strain = 0.5 * (1.0 - zeta) * assumed_strains.Faces[0].CMembrane[2] + 0.5 * (1.0 + zeta) * assumed_strains.Faces[1].CMembrane[2];
+        double shear_strain = 0.5 * (1.0 - zeta) * assumed_strains.Faces[0].CMembrane[2] + 0.5 * (1.0 + zeta) * assumed_strains.Faces[1].CMembrane[2];
+        if (UseElementProvidedStrain()) {
+            CalculateKinematicVariables(this_kinematic_variables, assumed_strains, this->GetValue(ALPHA_EAS), i_point);
+            shear_strain = CalculateLogarithmicStrain(this_kinematic_variables.F)[3];
+        }
         double ratio = 1.0;
         if (std::abs(shear_strain) > 1.0e-12) {
             mConstitutiveLawVector[i_point]->GetValue(r_plastic_strain_variable, plastic_strain);
@@ -477,12 +650,12 @@ int SolidShellElementSsolag3D8N::Check(const ProcessInfo& rCurrentProcessInfo) c
     KRATOS_ERROR_IF(r_properties.Has(MEMBRANE_STABILIZATION_SSOLAG_ELEMENT) && r_properties[MEMBRANE_STABILIZATION_SSOLAG_ELEMENT] < 0.0) << "MEMBRANE_STABILIZATION_SSOLAG_ELEMENT is negative" << std::endl;
     KRATOS_ERROR_IF(r_properties.Has(SHEAR_STABILIZATION_SSOLAG_ELEMENT) && r_properties[SHEAR_STABILIZATION_SSOLAG_ELEMENT] < 0.0) << "SHEAR_STABILIZATION_SSOLAG_ELEMENT is negative" << std::endl;
 
-    // The strains are given to the constitutive law with the deformation gradient
+    // The strains are given to the constitutive law with the deformation gradient, except the logarithmic ones
     ConstitutiveLaw::Features law_features;
     GetProperties().GetValue(CONSTITUTIVE_LAW)->GetLawFeatures(law_features);
     bool correct_strain_measure = false;
     for (const auto strain_measure : law_features.mStrainMeasures) {
-        if (strain_measure == ConstitutiveLaw::StrainMeasure_Deformation_Gradient || strain_measure == ConstitutiveLaw::StrainMeasure_Infinitesimal) {
+        if (strain_measure == ConstitutiveLaw::StrainMeasure_Infinitesimal || (strain_measure == ConstitutiveLaw::StrainMeasure_Deformation_Gradient && !UseElementProvidedStrain())) {
             correct_strain_measure = true;
         }
     }
