@@ -186,15 +186,7 @@ public:
         }
 
         // Update tangent (must be updated even for constant normal)
-        const bool frictional_problem = rModelPart.IsDefined(SLIP) ? rModelPart.Is(SLIP) : false;
-        if (frictional_problem) {
-            const bool has_lm = rModelPart.HasNodalSolutionStepVariable(VECTOR_LAGRANGE_MULTIPLIER);
-            if (has_lm && mOptions.IsNot(BaseMortarConvergenceCriteria::PURE_SLIP)) {
-                MortarUtilities::ComputeNodesTangentModelPart(r_contact_model_part);
-            } else {
-                MortarUtilities::ComputeNodesTangentModelPart(r_contact_model_part, &WEIGHTED_SLIP, 1.0, true);
-            }
-        }
+        ComputeNodesTangent(rModelPart);
 
         const bool adapt_penalty = r_process_info.Has(ADAPT_PENALTY) ? r_process_info.GetValue(ADAPT_PENALTY) : false;
         const bool dynamic_case = rModelPart.HasNodalSolutionStepVariable(VELOCITY);
@@ -325,15 +317,7 @@ public:
         // Update normal of the conditions
         ModelPart& r_contact_model_part = rModelPart.GetSubModelPart("Contact");
         NormalCalculationUtils().CalculateUnitNormals<ModelPart::ConditionsContainerType>(r_contact_model_part, true);
-        const bool frictional_problem = rModelPart.IsDefined(SLIP) ? rModelPart.Is(SLIP) : false;
-        if (frictional_problem) {
-            const bool has_lm = rModelPart.HasNodalSolutionStepVariable(VECTOR_LAGRANGE_MULTIPLIER);
-            if (has_lm && mOptions.IsNot(BaseMortarConvergenceCriteria::PURE_SLIP)) {
-                MortarUtilities::ComputeNodesTangentModelPart(r_contact_model_part);
-            } else {
-                MortarUtilities::ComputeNodesTangentModelPart(r_contact_model_part, &WEIGHTED_SLIP, 1.0, true);
-            }
-        }
+        ComputeNodesTangent(rModelPart);
 
         // IO for debugging
         if (mOptions.Is(BaseMortarConvergenceCriteria::IO_DEBUG)) {
@@ -498,6 +482,31 @@ protected:
 
     ///@}
 private:
+    ///@name Private Operations
+    ///@{
+
+    /**
+     * @brief This method computes the direction of the friction in the nodes of the problem, if there is friction
+     * @details The multipliers do not determine the direction: on a sliding node they are constrained to the direction they already
+     * have. In 2D only the sign is open, but in 3D the slip is needed
+     * @param rModelPart Reference to the ModelPart containing the contact problem.
+     */
+    void ComputeNodesTangent(ModelPart& rModelPart)
+    {
+        const bool frictional_problem = rModelPart.IsDefined(SLIP) ? rModelPart.Is(SLIP) : false;
+        if (!frictional_problem) return;
+
+        ModelPart& r_contact_model_part = rModelPart.GetSubModelPart("Contact");
+        const bool has_lm = rModelPart.HasNodalSolutionStepVariable(VECTOR_LAGRANGE_MULTIPLIER);
+        const bool only_slip = !has_lm || mOptions.Is(BaseMortarConvergenceCriteria::PURE_SLIP);
+        if (only_slip || rModelPart.GetProcessInfo()[DOMAIN_SIZE] == 3) {
+            MortarUtilities::ComputeNodesTangentModelPart(r_contact_model_part, &WEIGHTED_SLIP, 1.0, only_slip);
+        } else {
+            MortarUtilities::ComputeNodesTangentModelPart(r_contact_model_part);
+        }
+    }
+
+    ///@}
     ///@name Static Member Variables
     ///@{
 
