@@ -17,9 +17,9 @@
 
 // Project includes
 #include "custom_python/add_custom_utilities_to_python.h"
-#include "spaces/ublas_space.h"
 
-//Utilities
+// Utilities
+#include "custom_utilities/material_point_driver.h"
 
 
 namespace Kratos::Python {
@@ -27,6 +27,29 @@ namespace Kratos::Python {
     void  AddCustomUtilitiesToPython(pybind11::module& m)
     {
         namespace py = pybind11;
+
+        py::class_<MaterialPointDriver, MaterialPointDriver::Pointer>(m, "MaterialPointDriver")
+            .def(py::init<const ConstitutiveLaw&, Properties::Pointer>())
+            .def(py::init<const ConstitutiveLaw&, Properties::Pointer, Parameters>())
+            .def("Clone", &MaterialPointDriver::Clone)
+            .def("RestartedCopy", &MaterialPointDriver::RestartedCopy)
+            .def("Check", &MaterialPointDriver::Check)
+            .def("SetTime", &MaterialPointDriver::SetTime)
+            .def("SetTemperature", &MaterialPointDriver::SetTemperature)
+            .def("CalculateStress", &MaterialPointDriver::CalculateStress)
+            .def("CalculateTangent", &MaterialPointDriver::CalculateTangent)
+            .def("CalculateNumericalTangent", &MaterialPointDriver::CalculateNumericalTangent, py::arg("strain"), py::arg("perturbation") = 0.0)
+            .def("CalculateTangentError", &MaterialPointDriver::CalculateTangentError, py::arg("strain"), py::arg("perturbation") = 0.0)
+            .def("SolveStep", &MaterialPointDriver::SolveStep)
+            .def("FinalizeStep", &MaterialPointDriver::FinalizeStep)
+            .def("GetConstitutiveLaw", &MaterialPointDriver::pGetConstitutiveLaw)
+            .def("GetStrain", &MaterialPointDriver::GetStrain, py::return_value_policy::copy)
+            .def("GetStress", &MaterialPointDriver::GetStress, py::return_value_policy::copy)
+            .def("GetProcessInfo", &MaterialPointDriver::GetProcessInfo, py::return_value_policy::reference_internal)
+            .def("GetConstitutiveLawParameters", &MaterialPointDriver::GetConstitutiveLawParameters, py::return_value_policy::reference_internal)
+            .def("GetNumberOfIterations", &MaterialPointDriver::GetNumberOfIterations)
+            .def_static("GetDefaultParameters", &MaterialPointDriver::GetDefaultParameters)
+            ;
     }
 
 }  // namespace Kratos::Python..

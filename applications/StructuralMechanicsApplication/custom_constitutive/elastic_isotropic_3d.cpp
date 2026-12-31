@@ -315,6 +315,10 @@ int ElasticIsotropic3D::Check(
     const ProcessInfo& rCurrentProcessInfo
     ) const
 {
+    // A missing parameter would be read as zero
+    KRATOS_ERROR_IF_NOT(rMaterialProperties.Has(YOUNG_MODULUS) || rMaterialProperties.HasAccessor(YOUNG_MODULUS)) << "YOUNG_MODULUS is not defined." << std::endl;
+    KRATOS_ERROR_IF_NOT(rMaterialProperties.Has(POISSON_RATIO) || rMaterialProperties.HasAccessor(POISSON_RATIO)) << "POISSON_RATIO is not defined." << std::endl;
+
     KRATOS_ERROR_IF(rMaterialProperties[YOUNG_MODULUS] < 0.0) << "YOUNG_MODULUS is negative." << std::endl;
 
     const double tolerance = 1.0e-12;

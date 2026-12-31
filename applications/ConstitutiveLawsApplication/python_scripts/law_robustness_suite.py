@@ -1,0 +1,339 @@
+# System imports
+import math
+
+import numpy as np
+
+# Importing the Kratos Library
+import KratosMultiphysics as KM
+from KratosMultiphysics.ConstitutiveLawsApplication.material_point_analysis import MaterialPointAnalysis
+
+# Exponent of the stress in the units of the material parameters. The lengths and the times keep their units
+STRESS_EXPONENTS = {
+    "YOUNG_MODULUS" : 1, "SHEAR_MODULUS" : 1, "BULK_MODULUS" : 1, "YIELD_STRESS" : 1, "YIELD_STRESS_TENSION" : 1,
+    "YIELD_STRESS_COMPRESSION" : 1, "MAXIMUM_STRESS" : 1, "FRACTURE_ENERGY" : 1, "FRACTURE_ENERGY_COMPRESSION" : 1,
+    "FRACTURE_ENERGY_TENSION" : 1, "COHESION" : 1, "YOUNG_MODULUS_X" : 1, "YOUNG_MODULUS_Y" : 1, "YOUNG_MODULUS_Z" : 1,
+    "SHEAR_MODULUS_XY" : 1, "SHEAR_MODULUS_YZ" : 1, "SHEAR_MODULUS_XZ" : 1, "ISOTROPIC_HARDENING_MODULUS" : 1,
+    "EXPONENTIAL_SATURATION_YIELD_STRESS" : 1, "REFERENCE_HARDENING_MODULUS" : 1, "INFINITY_HARDENING_MODULUS" : 1,
+    "HARDENING_MODULUS" : 1,
+    "DENSITY" : 0, "POISSON_RATIO" : 0, "POISSON_RATIO_XY" : 0, "POISSON_RATIO_YZ" : 0, "POISSON_RATIO_XZ" : 0,
+    "THICKNESS" : 0, "FRICTION_ANGLE" : 0, "DILATANCY_ANGLE" : 0, "SOFTENING_TYPE" : 0, "SOFTENING_TYPE_COMPRESSION" : 0,
+    "HARDENING_CURVE" : 0, "KINEMATIC_HARDENING_TYPE" : 0, "MAXIMUM_STRESS_POSITION" : 0, "HARDENING_EXPONENT" : 0,
+    "VISCOUS_PARAMETER" : 0, "DELAY_TIME" : 0, "TANGENT_OPERATOR_ESTIMATION" : 0, "MAX_NUMBER_NL_CL_ITERATIONS" : 0,
+    "THERMAL_EXPANSION_COEFFICIENT" : 0, "REFERENCE_TEMPERATURE" : 0, "PERTURBATION_SIZE" : 0,
+    "KINEMATIC_PLASTICITY_PARAMETERS" : [1, 0, 0]}
+
+
+class CheckResult:
+    """Result of one check. "passed" is None if the check has not been done."""
+    def __init__(self, name, passed, measure=None, message=""):
+        self.name = name
+        self.passed = passed
+        self.measure = measure
+        self.message = message
+
+    def __str__(self):
+        status = "SKIPPED" if self.passed is None else ("PASSED" if self.passed else "FAILED")
+        measure = "" if self.measure is None else " ({:.3e})".format(self.measure)
+        return "{:12s} {:8s}{} {}".format(self.name, status, measure, self.message)
+
+
+class LawRobustnessSuite:
+    """Checks that a constitutive law must pass, whatever the material that it represents.
+
+    "analysis" has the settings of the MaterialPointAnalysis with the loading path of the checks. The path must take the law
+    into its nonlinear range. The strains of that path are then applied in the rest of the checks.
+
+    The checks are:
+      tangent       the tangent of the law is the derivative of the stress
+      rotation      if the strain is rotated, the stress rotates with it. Remove it for the anisotropic laws
+      units         if the material parameters are given in other units of stress, the stress is the same one
+      step_size     the solution converges with the number of steps
+      restart       saving and loading the law does not change the solution
+      clone         two copies of the law do not share their history
+      repeat_call   the stress does not depend on the previous calls in the same step
+      missing_data  the Check of the law reports the material parameters that are missing, if they are needed
+    """
+
+    checks = ["tangent", "rotation", "units", "step_size", "restart", "clone", "repeat_call", "missing_data"]
+
+    def __init__(self, settings):
+        self.settings = settings
+        self.settings.ValidateAndAssignDefaults(self.GetDefaultParameters())
+        self.settings["tolerances"].ValidateAndAssignDefaults(self.GetDefaultParameters()["tolerances"])
+        for name in self.settings["checks"].GetStringArray():
+            if name not in self.checks:
+                raise Exception('Unknown check "{}". The options are {}.'.format(name, self.checks))
+
+    @staticmethod
+    def GetDefaultParameters():
+        return KM.Parameters("""{
+            "analysis"            : {},
+            "checks"              : ["tangent", "rotation", "units", "step_size", "restart", "clone", "repeat_call", "missing_data"],
+            "optional_parameters" : [],
+            "stress_exponents"    : {},
+            "tolerances"          : {
+                "tangent"               : 1.0e-5,
+                "tangent_perturbation"  : 0.0,
+                "tangent_skipped_steps" : 0,
+                "rotation"              : 1.0e-8,
+                "units"                 : 1.0e-8,
+                "step_size_order"       : 0.7,
+                "step_size_exact"       : 1.0e-8,
+                "restart"               : 1.0e-14,
+                "clone"                 : 1.0e-14,
+                "repeat_call"           : 1.0e-14
+            }
+        }""")
+
+    def Run(self):
+        """Returns the list of results. An error in one check does not stop the other ones."""
+        results = []
+        for name in self.settings["checks"].GetStringArray():
+            try:
+                results.append(getattr(self, "_Check_" + name)())
+            except Exception as error: # The laws raise errors of many types, and all of them are failures of the law
+                results.append(CheckResult(name, False, None, "error: " + str(error).strip().split("\n")[0]))
+        return results
+
+    # Tools
+
+    def _Tolerance(self, name):
+        return self.settings["tolerances"][name].GetDouble()
+
+    def _Analysis(self, number_of_steps=None):
+        settings = self.settings["analysis"].Clone()
+        if number_of_steps is not None:
+            settings["time_steps"]["number_of_steps"].SetInt(number_of_steps)
+        return MaterialPointAnalysis(settings)
+
+    def _ReferencePath(self):
+        """Strains and stresses of the loading path."""
+        if not hasattr(self, "reference"):
+            analysis = self._Analysis()
+            results = analysis.Run()
+            self.reference = (results["TIME"], np.array(results["STRAIN"]), np.array(results["CAUCHY_STRESS_VECTOR"]))
+        return self.reference
+
+    def _StrainDriver(self, material_parameters=None):
+        """Driver at the initial state."""
+        analysis = self._Analysis()
+        if material_parameters is not None:
+            settings = self.settings["analysis"].Clone()
+            settings["material_parameters"] = material_parameters
+            analysis = MaterialPointAnalysis(settings)
+        self._SetState(analysis, 0.0)
+        return analysis
+
+    @staticmethod
+    def _SetState(analysis, time):
+        if analysis.temperature is not None:
+            analysis.driver.SetTemperature(analysis.temperature(time))
+
+    def _ApplyStrain(self, analysis, driver, time, strain, finalize=True):
+        """Applies a strain to a driver, which can be the one of the analysis or a copy."""
+        size = analysis.strain_size
+        if analysis.temperature is not None:
+            driver.SetTemperature(analysis.temperature(time))
+        driver.SetTime(time)
+        identity, zero = KM.Matrix(size, size, 0.0), KM.Matrix(size, size, 0.0)
+        for i in range(size):
+            identity[i, i] = 1.0
+        if not driver.SolveStep(zero, identity, KM.Vector(list(strain))):
+            raise RuntimeError("the stress is not finite")
+        stress = np.array(driver.GetStress())
+        if finalize:
+            driver.FinalizeStep()
+        return stress
+
+    def _ApplyPath(self, analysis, times, strains):
+        return np.array([self._ApplyStrain(analysis, analysis.driver, time, strain) for time, strain in zip(times, strains)])
+
+    @staticmethod
+    def _Difference(a, b):
+        if not (np.isfinite(a).all() and np.isfinite(b).all()):
+            return math.inf
+        scale = np.abs(b).max()
+        return np.abs(a - b).max() / (scale if scale > 0.0 else 1.0)
+
+    # Checks
+
+    def _Check_tangent(self):
+        times, strains, _ = self._ReferencePath()
+        analysis = self._StrainDriver()
+        driver = analysis.driver
+        errors = []
+        for time, strain in zip(times, strains):
+            self._ApplyStrain(analysis, driver, time, strain, False)
+            error = driver.CalculateTangentError(KM.Vector(list(strain)), self._Tolerance("tangent_perturbation"))
+            errors.append(error if math.isfinite(error) else math.inf)
+            driver.FinalizeStep()
+        # The derivative does not exist where the law changes from one branch to another. The user says how many steps have it
+        skipped = self.settings["tolerances"]["tangent_skipped_steps"].GetInt()
+        error = sorted(errors)[max(0, len(errors) - 1 - skipped)]
+        return CheckResult("tangent", bool(error <= self._Tolerance("tangent")), error, "largest error in step {}".format(errors.index(error) + 1))
+
+    @staticmethod
+    def _RotationMatrices(strain_size):
+        """Rotation of the vectors of strains and stresses in Voigt notation."""
+        def rotation(axis, angle):
+            axis = np.array(axis) / np.linalg.norm(axis)
+            K = np.array([[0.0, -axis[2], axis[1]], [axis[2], 0.0, -axis[0]], [-axis[1], axis[0], 0.0]])
+            return np.eye(3) + math.sin(angle) * K + (1.0 - math.cos(angle)) * K @ K
+        Q = rotation([1.0, 2.0, -0.7], 0.9) if strain_size == 6 else rotation([0.0, 0.0, 1.0], 0.6)
+        pairs = {3 : [(0, 0), (1, 1), (0, 1)], 4 : [(0, 0), (1, 1), (2, 2), (0, 1)],
+            6 : [(0, 0), (1, 1), (2, 2), (0, 1), (1, 2), (0, 2)]}[strain_size]
+        stress_rotation, strain_rotation = np.zeros((strain_size, strain_size)), np.zeros((strain_size, strain_size))
+        for col, (k, l) in enumerate(pairs):
+            tensor = np.zeros((3, 3))
+            tensor[k, l] = tensor[l, k] = 1.0
+            rotated = Q @ tensor @ Q.T
+            for row, (i, j) in enumerate(pairs):
+                stress_rotation[row, col] = rotated[i, j]
+                strain_rotation[row, col] = rotated[i, j] * (1.0 if i == j else 2.0) * (1.0 if k == l else 0.5)
+        return strain_rotation, stress_rotation
+
+    def _Check_rotation(self):
+        times, strains, _ = self._ReferencePath()
+        analysis = self._StrainDriver()
+        strain_rotation, stress_rotation = self._RotationMatrices(analysis.strain_size)
+        stresses = self._ApplyPath(analysis, times, strains)
+        rotated_stresses = self._ApplyPath(self._StrainDriver(), times, strains @ strain_rotation.T)
+        error = self._Difference(rotated_stresses, stresses @ stress_rotation.T)
+        return CheckResult("rotation", bool(error <= self._Tolerance("rotation")), error)
+
+    def _ScaleStressUnits(self, factor):
+        """Returns the material parameters in other units, or the name of the first one whose units are not known."""
+        parameters = self.settings["analysis"]["material_parameters"].Clone()
+        for name in parameters.keys():
+            short_name = name.split(".")[-1]
+            if self.settings["stress_exponents"].Has(short_name):
+                entry = self.settings["stress_exponents"][short_name]
+                exponents = entry.GetVector() if entry.IsVector() else entry.GetDouble()
+            elif short_name in STRESS_EXPONENTS:
+                exponents = STRESS_EXPONENTS[short_name]
+            else:
+                return short_name
+            if parameters[name].IsVector():
+                values = list(parameters[name].GetVector())
+                if isinstance(exponents, (int, float)):
+                    exponents = [exponents] * len(values)
+                else:
+                    exponents = list(exponents) + [0] * (len(values) - len(exponents))
+                parameters[name].SetVector(KM.Vector([value * factor**exponent for value, exponent in zip(values, exponents)]))
+            elif exponents != 0:
+                parameters[name].SetDouble(parameters[name].GetDouble() * factor**exponents)
+        return parameters
+
+    def _Check_units(self):
+        if self.settings["analysis"].Has("tables") and len(list(self.settings["analysis"]["tables"].keys())) > 0:
+            return CheckResult("units", None, None, "the units of the tables are not known")
+        times, strains, _ = self._ReferencePath()
+        stresses = self._ApplyPath(self._StrainDriver(), times, strains)
+        # In both senses. An absolute tolerance can be harmless with small stresses but not with large ones, or the other way
+        error = 0.0
+        for factor in (1.0e6, 1.0e-6):
+            parameters = self._ScaleStressUnits(factor)
+            if isinstance(parameters, str):
+                return CheckResult("units", None, None, 'the units of {} are not known. Add it to "stress_exponents"'.format(parameters))
+            scaled_stresses = self._ApplyPath(self._StrainDriver(parameters), times, strains) / factor
+            error = max(error, self._Difference(scaled_stresses, stresses))
+        return CheckResult("units", bool(error <= self._Tolerance("units")), error)
+
+    def _Check_step_size(self):
+        number_of_steps = self.settings["analysis"]["time_steps"]["number_of_steps"].GetInt()
+        solutions = []
+        for factor in (1, 2, 4):
+            results = self._Analysis(factor * number_of_steps).Run()
+            solutions.append(np.array(results["CAUCHY_STRESS_VECTOR"])[factor - 1::factor])
+        coarse, medium = self._Difference(solutions[0], solutions[2]), self._Difference(solutions[1], solutions[2])
+        if not math.isfinite(coarse) or not math.isfinite(medium):
+            return CheckResult("step_size", False, coarse, "the stress is not finite")
+        if coarse <= self._Tolerance("step_size_exact"):
+            return CheckResult("step_size", True, coarse, "the solution does not depend on the steps")
+        # With errors proportional to h^p, the quotient of the differences with the finest solution is 2^p + 1
+        ratio = coarse / medium if medium > 0.0 else math.inf
+        order = math.log2(ratio - 1.0) if ratio > 1.0 else -math.inf
+        return CheckResult("step_size", bool(order >= self._Tolerance("step_size_order")), coarse, "order {:.2f}".format(order))
+
+    def _Check_restart(self):
+        times, strains, _ = self._ReferencePath()
+        analysis = self._StrainDriver()
+        half = len(times) // 2
+        for time, strain in zip(times[:half], strains[:half]):
+            self._ApplyStrain(analysis, analysis.driver, time, strain)
+        copy = analysis.driver.RestartedCopy()
+        stresses = np.array([[self._ApplyStrain(analysis, driver, time, strain) for time, strain in zip(times[half:], strains[half:])]
+            for driver in (analysis.driver, copy)])
+        error = self._Difference(stresses[1], stresses[0])
+        return CheckResult("restart", bool(error <= self._Tolerance("restart")), error)
+
+    def _Check_clone(self):
+        times, strains, _ = self._ReferencePath()
+        reference = self._ApplyPath(self._StrainDriver(), times, strains)
+        analysis = self._StrainDriver()
+        half = len(times) // 2
+        for time, strain in zip(times[:half], strains[:half]):
+            self._ApplyStrain(analysis, analysis.driver, time, strain)
+        copy = analysis.driver.Clone()
+        # The original law follows another path before each step of the copy
+        stresses = []
+        for time, strain in zip(times[half:], strains[half:]):
+            self._ApplyStrain(analysis, analysis.driver, time, -1.5 * strain)
+            stresses.append(self._ApplyStrain(analysis, copy, time, strain))
+        error = self._Difference(np.array(stresses), reference[half:])
+        return CheckResult("clone", bool(error <= self._Tolerance("clone")), error)
+
+    def _Check_repeat_call(self):
+        times, strains, _ = self._ReferencePath()
+        reference = self._ApplyPath(self._StrainDriver(), times, strains)
+        analysis = self._StrainDriver()
+        driver = analysis.driver
+        stresses = []
+        largest_strain = np.abs(strains).max()
+        other_strain = np.array([(-1.0)**i for i in range(analysis.strain_size)]) * largest_strain
+        for time, strain in zip(times, strains):
+            self._ApplyStrain(analysis, driver, time, strain, False)
+            driver.CalculateStress(KM.Vector(list(strain + other_strain)))
+            driver.CalculateTangent(KM.Vector(list(strain - other_strain)))
+            stresses.append(np.array(driver.CalculateStress(KM.Vector(list(strain)))))
+            driver.FinalizeStep()
+        error = self._Difference(np.array(stresses), reference)
+        return CheckResult("repeat_call", bool(error <= self._Tolerance("repeat_call")), error)
+
+    def _Check_missing_data(self):
+        times, strains, _ = self._ReferencePath()
+        reference = self._ApplyPath(self._StrainDriver(), times, strains)
+        optional_parameters = self.settings["optional_parameters"].GetStringArray()
+        silent = []
+        for name in self.settings["analysis"]["material_parameters"].keys():
+            short_name = name.split(".")[-1]
+            if short_name in optional_parameters:
+                continue
+            parameters = self.settings["analysis"]["material_parameters"].Clone()
+            parameters.RemoveValue(name)
+            analysis = self._StrainDriver(parameters)
+            try:
+                analysis.driver.Check()
+            except Exception as error:
+                if short_name in str(error):
+                    continue
+                silent.append(short_name + " (reported without its name)")
+                continue
+            # The Check says nothing. It is right only if the parameter is not used
+            try:
+                difference = self._Difference(self._ApplyPath(analysis, times, strains), reference)
+            except Exception:
+                difference = math.inf
+            if not difference <= 1.0e-12:
+                silent.append(short_name)
+        return CheckResult("missing_data", len(silent) == 0, None, "" if len(silent) == 0 else "not reported: " + ", ".join(silent))
+
+
+def RunLawRobustnessSuite(settings):
+    """Runs the checks, prints the results and returns them in a dictionary."""
+    results = LawRobustnessSuite(settings).Run()
+    name = settings["analysis"]["constitutive_law"]
+    KM.Logger.PrintInfo("LawRobustnessSuite", name.GetString() if name.IsString() else name["name"].GetString())
+    for result in results:
+        KM.Logger.PrintInfo("LawRobustnessSuite", "   " + str(result))
+    return {result.name : result for result in results}

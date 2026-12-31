@@ -186,7 +186,7 @@ Smaller observations:
 | [FND-04](#fnd-04) | Correct plane-strain and axisymmetric inelastic laws | CLA | High | M | 0 | [FND-07](#fnd-07) | TODO |
 | [FND-05](#fnd-05) | Objective finite-strain generic plasticity | CLA | Medium | S | 0 | [FND-07](#fnd-07), [FND-10](#fnd-10) | TODO |
 | [FND-06](#fnd-06) | Damped direct harmonic analysis | SMA | High | S | 0 | none | DONE |
-| [FND-07](#fnd-07) | Material-point driver and constitutive-law robustness suite | CLA | High | M | 0 | none | TODO |
+| [FND-07](#fnd-07) | Material-point driver and constitutive-law robustness suite | CLA | High | M | 0 | none | DONE |
 | [FND-08](#fnd-08) | Shared local implicit integrator with consistent tangent | CLA | High | M | 0 | [FND-07](#fnd-07) | TODO |
 | [FND-09](#fnd-09) | Generic plane-stress and 1D wrapper for 3D laws | CLA | High | M | 0 | [FND-07](#fnd-07) | TODO |
 | [FND-10](#fnd-10) | Logarithmic-strain wrapper for small-strain laws | CLA | High | M | 0 | [FND-07](#fnd-07) | TODO |
@@ -851,7 +851,7 @@ Elements without a damping matrix of their own get the Rayleigh one from the sch
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | M | 0 | none | none | [FND-04](#fnd-04), [FND-05](#fnd-05), [FND-08](#fnd-08), [FND-09](#fnd-09), [FND-10](#fnd-10), [FND-11](#fnd-11), [CL-01](#cl-01), [CL-02](#cl-02), [CL-04](#cl-04), [CL-05](#cl-05), [CL-07](#cl-07), [CL-16](#cl-16), [CL-17](#cl-17), [CL-19](#cl-19), [CL-20](#cl-20), [CL-21](#cl-21), [CL-22](#cl-22), [FR-05](#fr-05), [PP-05](#pp-05) |
+| DONE | CLA | High | M | 0 | none | none | [FND-04](#fnd-04), [FND-05](#fnd-05), [FND-08](#fnd-08), [FND-09](#fnd-09), [FND-10](#fnd-10), [FND-11](#fnd-11), [CL-01](#cl-01), [CL-02](#cl-02), [CL-04](#cl-04), [CL-05](#cl-05), [CL-07](#cl-07), [CL-16](#cl-16), [CL-17](#cl-17), [CL-19](#cl-19), [CL-20](#cl-20), [CL-21](#cl-21), [CL-22](#cl-22), [FR-05](#fr-05), [PP-05](#pp-05) |
 
 **Why.** Testing a law through a finite element mesh is slow and hides errors. A driver that solves one material point
 under mixed stress and strain control is the tool that every constitutive item below relies on. It is also what
@@ -926,6 +926,33 @@ plasticity with linear hardening gives the closed-form bilinear curve in tension
 shear.
 
 **Risks.** Some of the 350 registered laws will fail. Keep the suite opt-in per law, and enable a law once it passes.
+
+**Implementation.** `MaterialPointDriver` (C++), `material_point_analysis.py` and `law_robustness_suite.py`; tests in
+`applications/ConstitutiveLawsApplication/tests/test_material_point_analysis.py`. In finite strain the tangent is
+compared as second Piola-Kirchhoff stress against Green-Lagrange strain, and the controls act on a symmetric `F`.
+
+The suite was run on the 197 registered laws with six stress components, along one combined path of six strains. It
+found these defects, now corrected, each with a test:
+
+- `SmallStrainJ2Plasticity3D`: the local problem used the hardening of the previous step, so the stress was not on the
+  yield surface, and an absolute tolerance made the law elastic when the stress was given in Pa.
+- `CalculateThirdVector` (also in FemToDem): the `yz` and `xz` components were swapped, so every law with a Tresca,
+  Mohr-Coulomb or modified Mohr-Coulomb surface or potential depended on the orientation of the axes. Two reference
+  values of an existing test had been taken from that code and were corrected with an independent calculation.
+- Mohr-Coulomb yield surface and potential: the derivatives were not those of the equivalent stress (a factor 0.5,
+  `sin 3 theta` instead of `tan 3 theta`, other values at the edges). Some laws returned stresses that were not finite.
+- `Check` of the elastic, Kirchhoff-Saint Venant and neo-Hookean laws accepted materials without Poisson ratio.
+
+What is left, not corrected:
+
+| Laws | Finding |
+|---|---|
+| Finite strain plasticity | The tangent has an error of about 7e-4 |
+| `ViscousGeneralizedKelvin3D`, `ViscousGeneralizedMaxwell3D` | The tangent is wrong (Kelvin) or has an error of 1e-3 (Maxwell) |
+| Plasticity with a Tresca, Mohr-Coulomb or modified Mohr-Coulomb surface or potential | The error does not always fall with the step (1e-2 on the path used). The Lode angle jumps to 30 degrees when `sin 3 theta` is above 0.95, so the flow direction is discontinuous |
+| Damage d+/d- with Rankine or Drucker-Prager | The tangent has an error of 4e-2 in some steps, next to the change of branch |
+| `UserProvidedLinearElastic3DLaw`, `WrinklingLinear2DLaw` | Crash when they are used without their own data |
+| Simo-Ju, masonry, associative plastic-damage, implex, viscoplastic, rule of mixtures, fatigue and thermal laws | Not covered: they need other material parameters or other data |
 
 <a id="fnd-08"></a>
 ### FND-08 · Shared local implicit integrator with consistent tangent

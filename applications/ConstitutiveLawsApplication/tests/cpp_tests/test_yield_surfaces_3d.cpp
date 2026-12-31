@@ -28,9 +28,11 @@
 #include "custom_constitutive/auxiliary_files/yield_surfaces/simo_ju_yield_surface.h"
 #include "custom_constitutive/auxiliary_files/yield_surfaces/drucker_prager_yield_surface.h"
 #include "custom_constitutive/auxiliary_files/yield_surfaces/tresca_yield_surface.h"
+#include "custom_constitutive/auxiliary_files/yield_surfaces/mohr_coulomb_yield_surface.h"
 
 // Plastic Potentials
 #include "custom_constitutive/auxiliary_files/plastic_potentials/modified_mohr_coulomb_plastic_potential.h"
+#include "custom_constitutive/auxiliary_files/plastic_potentials/mohr_coulomb_plastic_potential.h"
 
 namespace Kratos::Testing
 {
@@ -132,10 +134,10 @@ KRATOS_TEST_CASE_IN_SUITE(YieldSurfacesDerivatives, KratosConstitutiveLawsFastSu
 
     // Analytical solutions of the yield surfaces derivatives
     std::vector<double> MCres, VMres, DPres, Rres, Tres, SJres;
-    MCres = {-0.102799,1.27795,7.82485,2.40467,8.84815,1.84099};
+    MCres = {-0.102799,1.27795,7.82485,2.40467,7.92765,2.76149};
     VMres = {-0.316228, -0.316228, 0.632456, 0.948683, 0.948683, 0.0};
     DPres = {0.197647,0.197647,1.85929,1.66165,1.66165,0};
-    Tres = {-0.369513, -0.364032, 0.733545, 1.08113, 1.10671, 0.0073077};
+    Tres = {-0.369513, -0.364032, 0.733545, 1.08113, 1.10306, 0.0109616};
 
     array_1d<double, 6> TestMC = ZeroVector(6), TestVM = ZeroVector(6), TestDP = ZeroVector(6), TestT = ZeroVector(6);
 
@@ -154,6 +156,75 @@ KRATOS_TEST_CASE_IN_SUITE(YieldSurfacesDerivatives, KratosConstitutiveLawsFastSu
         KRATOS_EXPECT_NEAR(VMres[comp], TestVM[comp], 1.0e-3);
         KRATOS_EXPECT_NEAR(DPres[comp], TestDP[comp], 1.0e-3);
         KRATOS_EXPECT_NEAR(Tres[comp], TestT[comp], 1.0e-3);
+    }
+}
+
+/**
+    * Compare the derivative of a yield surface with the numerical derivative of its equivalent stress
+    */
+template<class TYieldSurface>
+void CheckNumericalYieldSurfaceDerivative(
+    const array_1d<double, 6>& rStress,
+    const Vector& rStrain,
+    ConstitutiveLaw::Parameters& rValues,
+    const std::string& rName)
+{
+    double I1, J2;
+    array_1d<double, 6> deviator, derivative, numerical_derivative;
+    AdvancedConstitutiveLawUtilities<6>::CalculateI1Invariant(rStress, I1);
+    AdvancedConstitutiveLawUtilities<6>::CalculateJ2Invariant(rStress, I1, deviator, J2);
+    TYieldSurface::CalculateYieldSurfaceDerivative(rStress, deviator, J2, derivative, rValues);
+
+    const double perturbation = 1.0e-5 * norm_2(rStress);
+    for (std::size_t i = 0; i < 6; ++i) {
+        double equivalent_stress_plus, equivalent_stress_minus;
+        array_1d<double, 6> aux_stress = rStress;
+        aux_stress[i] += perturbation;
+        TYieldSurface::CalculateEquivalentStress(aux_stress, rStrain, equivalent_stress_plus, rValues);
+        aux_stress[i] -= 2.0 * perturbation;
+        TYieldSurface::CalculateEquivalentStress(aux_stress, rStrain, equivalent_stress_minus, rValues);
+        numerical_derivative[i] = (equivalent_stress_plus - equivalent_stress_minus) / (2.0 * perturbation);
+    }
+    const double error = norm_2(derivative - numerical_derivative) / norm_2(numerical_derivative);
+    KRATOS_EXPECT_LT(error, 1.0e-6);
+    if (error >= 1.0e-6) {
+        KRATOS_WARNING("YieldSurfacesNumericalDerivatives") << rName << ": " << derivative << " and " << numerical_derivative << std::endl;
+    }
+}
+
+KRATOS_TEST_CASE_IN_SUITE(YieldSurfacesNumericalDerivatives, KratosConstitutiveLawsFastSuite)
+{
+    Vector strain;
+    array_1d<double, 6> stress;
+    Properties material_properties;
+    GenerateTestVariables(stress, strain, material_properties);
+
+    ProcessInfo dummy_process_info;
+    Geometry<NodeType> dummy_geometry;
+    ConstitutiveLaw::Parameters values(dummy_geometry, material_properties, dummy_process_info);
+
+    // Two general states with different Lode angles, and two next to the edges (axisymmetric tension and compression)
+    const std::vector<std::vector<double>> stresses = {
+        {1.0e6, -2.0e6, 3.5e6, 0.7e6, -1.3e6, 2.1e6},
+        {-4.0e6, 1.0e6, 1.5e6, 0.7e6, 0.3e6, -1.1e6},
+        {5.0e6, 0.0, 0.0, 0.1e6, 0.0, 0.1e6},
+        {-5.0e6, 0.0, 0.0, 0.1e6, 0.0, 0.1e6}};
+    for (const auto& r_stress : stresses) {
+        std::copy(r_stress.begin(), r_stress.end(), stress.begin());
+        CheckNumericalYieldSurfaceDerivative<MC>(stress, strain, values, "ModifiedMohrCoulomb");
+        CheckNumericalYieldSurfaceDerivative<VM>(stress, strain, values, "VonMises");
+        CheckNumericalYieldSurfaceDerivative<T>(stress, strain, values, "Tresca");
+        CheckNumericalYieldSurfaceDerivative<MohrCoulombYieldSurface<MohrCoulombPlasticPotential<6>>>(stress, strain, values, "MohrCoulomb");
+
+        // With the same angle, the plastic potential and the yield surface are the same
+        material_properties.SetValue(DILATANCY_ANGLE, material_properties[FRICTION_ANGLE]);
+        double I1, J2;
+        array_1d<double, 6> deviator, yield_derivative, potential_derivative;
+        AdvancedConstitutiveLawUtilities<6>::CalculateI1Invariant(stress, I1);
+        AdvancedConstitutiveLawUtilities<6>::CalculateJ2Invariant(stress, I1, deviator, J2);
+        MohrCoulombYieldSurface<MohrCoulombPlasticPotential<6>>::CalculateYieldSurfaceDerivative(stress, deviator, J2, yield_derivative, values);
+        MohrCoulombPlasticPotential<6>::CalculatePlasticPotentialDerivative(stress, deviator, J2, potential_derivative, values);
+        KRATOS_EXPECT_VECTOR_NEAR(yield_derivative, potential_derivative, 1.0e-12);
     }
 }
 

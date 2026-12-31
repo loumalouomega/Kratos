@@ -360,8 +360,8 @@ void ConstitutiveLawUtilities<6>::CalculateThirdVector(
     rThirdVector[1] = rDeviator[0] * rDeviator[2] - rDeviator[5] * rDeviator[5] + J2thirds;
     rThirdVector[2] = rDeviator[0] * rDeviator[1] - rDeviator[3] * rDeviator[3] + J2thirds;
     rThirdVector[3] = 2.0 * (rDeviator[4] * rDeviator[5] - rDeviator[3] * rDeviator[2]);
-    rThirdVector[4] = 2.0 * (rDeviator[3] * rDeviator[4] - rDeviator[1] * rDeviator[5]);
-    rThirdVector[5] = 2.0 * (rDeviator[5] * rDeviator[3] - rDeviator[0] * rDeviator[4]);
+    rThirdVector[4] = 2.0 * (rDeviator[5] * rDeviator[3] - rDeviator[0] * rDeviator[4]); // yz
+    rThirdVector[5] = 2.0 * (rDeviator[3] * rDeviator[4] - rDeviator[1] * rDeviator[5]); // xz
 }
 
 /***********************************************************************************/

@@ -454,25 +454,26 @@ double SmallStrainJ2Plasticity3D::GetAccumPlasticStrainRate(
     const double hardening_modulus = rMaterialProperties[ISOTROPIC_HARDENING_MODULUS];
     const double delta_k = rMaterialProperties[EXPONENTIAL_SATURATION_YIELD_STRESS] - yield_stress;
     const double hardening_exponent = rMaterialProperties[HARDENING_EXPONENT];
-    const double tolerance = 1e-6 * yield_stress;
+    const double tolerance = 1.0e-12 * yield_stress;
     const double mu = E / (2. * (1. + poisson_ratio));
     const double sqrt_two_thirds = std::sqrt(2. / 3.); // = 0.8164965809277260
     double dgamma = 0.0;
-    double norm_yieldfunction = 1.0;
     double accumulated_plastic_strain = AccumulatedPlasticStrainOld;
 
-    while (norm_yieldfunction > tolerance)
-    {
-        const double k_new = GetSaturationHardening(rMaterialProperties, AccumulatedPlasticStrainOld);
+    // The yield function is evaluated before the convergence check, so the result does not depend on the units of the stress
+    const IndexType max_iterations = 100;
+    for (IndexType iteration = 0; iteration < max_iterations; ++iteration) {
+        const double k_new = GetSaturationHardening(rMaterialProperties, accumulated_plastic_strain);
         const double kp_new = hardening_modulus + delta_k * (hardening_exponent * std::exp(-hardening_exponent * accumulated_plastic_strain));
         const double yieldfunction = - sqrt_two_thirds * k_new + NormStressTrial - 2. * mu * dgamma;
+        if (std::abs(yieldfunction) <= tolerance) {
+            return dgamma;
+        }
         const double derivative_yieldfunction = -2. * mu * (1. + kp_new / (3. * mu));
         dgamma -= yieldfunction / derivative_yieldfunction;
         accumulated_plastic_strain = AccumulatedPlasticStrainOld + sqrt_two_thirds * dgamma;
-        norm_yieldfunction = std::abs(yieldfunction);
     }
-    // TODO(@marandra): handle the case when no convergence is achieved:
-    // limit the number of iterations and throw a warning/error
+    KRATOS_WARNING("SmallStrainJ2Plasticity3D") << "The integration of the exponential hardening has not converged." << std::endl;
 
     return dgamma;
 }

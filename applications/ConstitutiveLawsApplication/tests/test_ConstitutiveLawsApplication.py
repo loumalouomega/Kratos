@@ -5,6 +5,7 @@ import KratosMultiphysics
 import KratosMultiphysics.KratosUnittest as KratosUnittest
 
 from test_perfect_plasticity_implementation_verification import TestPerfectPlasticityImplementationVerification
+from test_material_point_analysis import TestMaterialPointAnalysis, TestLawRobustnessSuite
 
 from test_factory import SimpleSmallDeformationPlasticityMCTest
 from test_factory import SimpleSmallDeformationPlasticityVMTest
@@ -71,6 +72,7 @@ def AssembleTestSuites():
     smallSuite.addTest(ThicknessIntegratedShellConstitutiveLawTest('test_execution'))
     smallSuite.addTest(ThicknessIntegratedShellCompositeConstitutiveLawTest('test_execution'))
     smallSuite.addTest(PlaneStressJ2Plasticity('test_execution'))
+    smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestMaterialPointAnalysis]))
 
 
     # Create a test suit with the selected tests (Nightly tests):
@@ -78,6 +80,7 @@ def AssembleTestSuites():
     nightSuite.addTests(smallSuite)
 
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestPerfectPlasticityImplementationVerification]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLawRobustnessSuite]))
     nightSuite.addTest(SmallDeformationPlasticityTest('test_execution'))
     nightSuite.addTest(SimpleSmallDeformationPlasticityMCTest('test_execution'))
     nightSuite.addTest(SerialParallelRuleOfMixturesCubeDamageTest('test_execution'))

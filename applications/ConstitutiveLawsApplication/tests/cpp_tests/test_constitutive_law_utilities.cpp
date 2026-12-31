@@ -219,4 +219,41 @@ KRATOS_TEST_CASE_IN_SUITE(CalculateSearModulus, KratosConstitutiveLawsFastSuite)
     KRATOS_EXPECT_NEAR(G,  2.0e9 / 2.4, tolerance);
 }
 
+/**
+* Check that the vectors of Nayak and Zienkiewicz are the derivatives of the invariants
+*/
+KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawUtilitiesInvariantDerivatives, KratosConstitutiveLawsFastSuite)
+{
+    using Utilities = AdvancedConstitutiveLawUtilities<6>;
+    array_1d<double, 6> stress;
+    stress[0] = 1.0; stress[1] = -2.0; stress[2] = 3.5;
+    stress[3] = 0.7; stress[4] = -1.3; stress[5] = 2.1;
+
+    const auto calculate_invariants = [](const array_1d<double, 6>& rStress, array_1d<double, 6>& rDeviator, double& rJ2, double& rJ3) {
+        double I1;
+        Utilities::CalculateI1Invariant(rStress, I1);
+        Utilities::CalculateJ2Invariant(rStress, I1, rDeviator, rJ2);
+        Utilities::CalculateJ3Invariant(rDeviator, rJ3);
+    };
+
+    array_1d<double, 6> deviator, second_vector, third_vector;
+    double J2, J3;
+    calculate_invariants(stress, deviator, J2, J3);
+    Utilities::CalculateSecondVector(deviator, J2, second_vector);
+    Utilities::CalculateThirdVector(deviator, J2, third_vector);
+
+    const double perturbation = 1.0e-5;
+    for (std::size_t i = 0; i < 6; ++i) {
+        array_1d<double, 6> aux_stress = stress, aux_deviator;
+        double J2_plus, J2_minus, J3_plus, J3_minus;
+        aux_stress[i] += perturbation;
+        calculate_invariants(aux_stress, aux_deviator, J2_plus, J3_plus);
+        aux_stress[i] -= 2.0 * perturbation;
+        calculate_invariants(aux_stress, aux_deviator, J2_minus, J3_minus);
+
+        KRATOS_EXPECT_NEAR(second_vector[i], (std::sqrt(J2_plus) - std::sqrt(J2_minus)) / (2.0 * perturbation), 1.0e-8);
+        KRATOS_EXPECT_NEAR(third_vector[i], (J3_plus - J3_minus) / (2.0 * perturbation), 1.0e-8);
+    }
+}
+
 } // namespace Kratos::Testing

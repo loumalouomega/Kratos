@@ -216,7 +216,7 @@ public:
         )
     {
         array_1d<double, VoigtSize> first_vector, second_vector, third_vector;
-		const Properties& r_material_properties = rValues.GetMaterialProperties();
+        const Properties& r_material_properties = rValues.GetMaterialProperties();
         const double friction_angle = r_material_properties[FRICTION_ANGLE] * Globals::Pi / 180.0;
 
         AdvancedConstitutiveLawUtilities<VoigtSize>::CalculateFirstVector(first_vector);
@@ -227,18 +227,20 @@ public:
         AdvancedConstitutiveLawUtilities<VoigtSize>::CalculateJ3Invariant(rDeviator, J3);
         AdvancedConstitutiveLawUtilities<VoigtSize>::CalculateLodeAngle(J2, J3, lode_angle);
 
-        double c1, c3, c2;
-		double checker = std::abs(lode_angle * 180.0 / Globals::Pi);
+        // The derivatives of (cos(lode) - sin(lode) * sin(friction_angle) / sqrt(3)) * sqrt(J2) + I1 * sin(friction_angle) / 3
+        const double sin_angle = std::sin(friction_angle);
+        const double c1 = sin_angle / 3.0;
+        double c2, c3;
+        const double checker = std::abs(lode_angle * 180.0 / Globals::Pi);
 
-        if (std::abs(checker) < 29.0) { // If it is not the edge
-            c1 = std::sin(friction_angle) / 3.0;
-            c3 = (std::sqrt(3.0) * std::sin(lode_angle) + std::sin(friction_angle) * std::cos(lode_angle)) /
+        if (checker < 29.0) { // If it is not the edge
+            c2 = std::cos(lode_angle) * (1.0 + std::tan(lode_angle) * std::tan(3.0 * lode_angle) +
+                sin_angle * (std::tan(3.0 * lode_angle) - std::tan(lode_angle)) / std::sqrt(3.0));
+            c3 = (std::sqrt(3.0) * std::sin(lode_angle) + sin_angle * std::cos(lode_angle)) /
                 (2.0 * J2 * std::cos(3.0 * lode_angle));
-            c2 = 0.5 * std::cos(lode_angle)*(1.0 + std::tan(lode_angle) * std::sin(3.0 * lode_angle) +
-                std::sin(friction_angle) * (std::tan(3.0 * lode_angle) - std::tan(lode_angle)) / std::sqrt(3.0));
-        } else { // smoothing with drucker-praguer
-            c1 = 3.0 * (2.0 * std::sin(friction_angle) / (std::sqrt(3.0) * (3.0 - std::sin(friction_angle))));
-            c2 = 1.0;
+        } else { // In the edge the Lode angle is constant (+-30 degrees), which gives a Drucker-Prager cone
+            const double lode_sign = lode_angle > 0.0 ? 1.0 : -1.0;
+            c2 = 0.5 * (std::sqrt(3.0) - lode_sign * sin_angle / std::sqrt(3.0));
             c3 = 0.0;
         }
 
