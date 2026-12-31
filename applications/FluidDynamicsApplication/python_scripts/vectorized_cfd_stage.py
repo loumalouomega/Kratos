@@ -812,7 +812,7 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
         elif time_scheme == "RK2": # 2nd order Heun Runge-Kutta
             A = (
                 (),
-                (1.0),
+                (1.0,),
             )
             b = (0.5, 0.5)
             c = (0.0, 1.0)

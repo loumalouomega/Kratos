@@ -1,0 +1,66 @@
+{
+    "analysis_stage" : "KratosMultiphysics.FluidDynamicsApplication.vectorized_thermal_stage",
+    "problem_data" : {
+        "problem_name"  : "heated_slab",
+        "parallel_type" : "open_mp",
+        "precision"     : "float64",
+        "echo_level"    : 0,
+        "start_time"    : 0.0,
+        "end_time"      : 3.0
+    },
+    "solver_settings" : {
+        "model_part_name" : "ThermalModelPart",
+        "domain_size"     : 2,
+        "material_import_settings" : {
+            "materials_filename" : "heated_slab_materials.json"
+        },
+        "time_stepping" : {
+            "time_step"      : 0.1,
+            "max_cfl_number" : 0.5
+        },
+        "time_scheme" : "RK2",
+        "thermal_settings" : {
+            "enabled" : true,
+            "thermal_faces" : [{
+                "model_part_name"        : "ThermalModelPart.Right",
+                "ambient_temperature"    : 300.0,
+                "add_ambient_convection" : true,
+                "convection_coefficient" : 8.0
+            }]
+        }
+    },
+    "processes" : {
+        "initial_conditions_process_list" : [{
+            "python_module" : "assign_scalar_variable_process",
+            "kratos_module" : "KratosMultiphysics",
+            "process_name"  : "AssignScalarVariableProcess",
+            "Parameters"    : {
+                "model_part_name" : "ThermalModelPart",
+                "variable_name"   : "TEMPERATURE",
+                "interval"        : [0.0, 0.0],
+                "constrained"     : false,
+                "value"           : 300.0
+            }
+        }],
+        "boundary_conditions_process_list" : [{
+            "python_module" : "assign_scalar_variable_process",
+            "kratos_module" : "KratosMultiphysics",
+            "process_name"  : "AssignScalarVariableProcess",
+            "Parameters"    : {
+                "model_part_name" : "ThermalModelPart.Left",
+                "variable_name"   : "TEMPERATURE",
+                "interval"        : [0.0, "End"],
+                "constrained"     : true,
+                "value"           : 400.0
+            }
+        }]
+    },
+    "output_processes" : {},
+    "modelers" : [{
+        "name"       : "Modelers.KratosMultiphysics.ImportMDPAModeler",
+        "parameters" : {
+            "input_filename"  : "unit_square_10x10",
+            "model_part_name" : "ThermalModelPart"
+        }
+    }]
+}

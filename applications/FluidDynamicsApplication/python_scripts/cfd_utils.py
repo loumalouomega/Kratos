@@ -519,6 +519,57 @@ extern "C" __global__ void elemental_mean(
                                  (x, out, x.dtype.type(inv_n_node), n_elem))
 
 
+_SCALAR_STABILIZATION_KERNELS = {}
+
+
+def _apply_scalar_stabilization_gpu(dn, a_elemental, beta, mass_matrix, out):
+    """Fused out[e,i] = sum_{k,j,m} DN[e,i,k] * a[e,j,k] * M[j,m] * beta[e,m]."""
+    _require_contiguous(dn, a_elemental, beta, mass_matrix, out)
+    n_elem, n_node, n_dim = dn.shape
+    dtype_name = "float" if beta.dtype.itemsize == 4 else "double"
+    key = (dtype_name, n_node, n_dim)
+    if key not in _SCALAR_STABILIZATION_KERNELS:
+        import cupy as cp
+        source = r"""
+extern "C" __global__ void scalar_stabilization(
+    const DTYPE* __restrict__ DN,
+    const DTYPE* __restrict__ a,
+    const DTYPE* __restrict__ beta,
+    const DTYPE* __restrict__ M,
+    DTYPE* __restrict__ out,
+    int n_elem)
+{
+    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    const int i = idx % N_NODE;
+    const int e = idx / N_NODE;
+    if (e >= n_elem) return;
+    DTYPE value = 0;
+    #pragma unroll
+    for (int j = 0; j < N_NODE; ++j) {
+        DTYPE t = 0;
+        #pragma unroll
+        for (int m = 0; m < N_NODE; ++m) {
+            t += M[j * N_NODE + m] * beta[e * N_NODE + m];
+        }
+        DTYPE s = 0;
+        #pragma unroll
+        for (int k = 0; k < N_DIM; ++k) {
+            s += DN[(e * N_NODE + i) * N_DIM + k] * a[(e * N_NODE + j) * N_DIM + k];
+        }
+        value += s * t;
+    }
+    out[e * N_NODE + i] = value;
+}
+"""
+        source = (source.replace("DTYPE", dtype_name)
+                        .replace("N_NODE", str(n_node))
+                        .replace("N_DIM", str(n_dim)))
+        _SCALAR_STABILIZATION_KERNELS[key] = cp.RawKernel(source, "scalar_stabilization")
+    n_threads = n_elem * n_node
+    _SCALAR_STABILIZATION_KERNELS[key](((n_threads + 255) // 256,), (256,),
+                                       (dn, a_elemental, beta, mass_matrix, out, n_elem))
+
+
 class CFDUtils:
 
     def __init__(self):
@@ -1439,6 +1490,48 @@ class CFDUtils:
             xp.matmul(M_e[None, :, :], beta, out=t_eik)
             xp.matmul(a_elemental.swapaxes(1, 2), t_eik, out=t_edd)
             xp.matmul(DN, t_edd, out=out)
+            self._pool.Release(self.TMP_A)
+            self._pool.Release(self.TMP_B)
+
+        return out
+
+    def ComputeScalarStabilization(self, DN, a_elemental, beta_elemental, out=None):
+        """
+        Compute the convective stabilization term of a scalar transport equation: (a · ∇w, β)
+
+        This is the scalar counterpart of ComputeMomentumStabilization, with β interpolated from its
+        values at the element nodes and integrated exactly with the elemental mass matrix:
+
+            out[e,i] = sum_{k,j,m} DN[e,i,k] * a[e,j,k] * M[j,m] * β[e,m]
+
+        Parameters
+        ----------
+        DN : (n_elem, n_node, n_dim)
+        a_elemental : (n_elem, n_node, n_dim)
+        beta_elemental : (n_elem, n_node)
+        out : ndarray, optional
+            Pre-allocated output array of shape (n_elem, n_node).
+
+        Notes
+        -----
+        - Geometric scaling (volume) and tau must be applied externally.
+        """
+        n_elem, n_node, n_dim = DN.shape
+        if out is None:
+            out = xp.empty((n_elem, n_node), dtype=beta_elemental.dtype)
+        elif out.shape != (n_elem, n_node):
+            raise ValueError(f"out must have shape {(n_elem, n_node)}, but got shape {out.shape}")
+
+        M_e = self.GetElementalMassMatrix(n_dim)
+        if USE_CUPY:
+            _apply_scalar_stabilization_gpu(DN, a_elemental, beta_elemental, M_e, out)
+        else:
+            self._ensure_temporaries(n_elem, n_node, n_dim)
+            t_ei = self._pool.Get(self.TMP_A, (n_elem, n_node))
+            t_ek = self._pool.Get(self.TMP_B, (n_elem, n_dim))
+            xp.matmul(beta_elemental, M_e, out=t_ei) # M_e is symmetric
+            xp.matmul(t_ei[:, None, :], a_elemental, out=t_ek[:, None, :])
+            xp.matmul(DN, t_ek[:, :, None], out=out[:, :, None])
             self._pool.Release(self.TMP_A)
             self._pool.Release(self.TMP_B)
 
