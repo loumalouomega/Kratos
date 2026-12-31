@@ -1729,9 +1729,9 @@ class CFDUtils:
 
         return out
 
-    def ComputeViscousStress(self, DN, grad_v, viscosity, out=None):
+    def ComputeViscousStress(self, DN, grad_v, viscosity, deviatoric=False, out=None):
         """
-        Compute (∇w, mu (∇v + ∇v^T)) with elementwise constant mu.
+        Compute (∇w, mu (∇v + ∇v^T)) with elementwise constant mu, or (∇w, mu (∇v + ∇v^T - 2/3 ∇·v I)) if 'deviatoric'.
 
         Unlike the Laplacian form (∇w, mu ∇v), it is also valid when the viscosity changes from element to element.
 
@@ -1745,6 +1745,10 @@ class CFDUtils:
             Pre-allocated output array of shape (n_elem, n_node, n_dim). The volume must be applied externally.
         """
         stress = grad_v + grad_v.swapaxes(1, 2)
+        if deviatoric:
+            pressure = (2.0 / 3.0) * xp.trace(grad_v, axis1=1, axis2=2)
+            for d in range(DN.shape[2]):
+                stress[:, d, d] -= pressure
         stress *= viscosity[:, None, None]
         return xp.matmul(DN, stress, out=out)
 

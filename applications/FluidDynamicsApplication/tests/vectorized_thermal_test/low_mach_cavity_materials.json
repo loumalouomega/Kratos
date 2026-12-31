@@ -1,0 +1,16 @@
+{
+    "properties": [
+        {
+            "model_part_name": "FluidModelPart.Fluid",
+            "properties_id": 1,
+            "Material": {
+                "Variables": {
+                    "DENSITY": 0.5884146341463414,
+                    "DYNAMIC_VISCOSITY": 0.05,
+                    "SPECIFIC_HEAT": 1004.4999999999999,
+                    "CONDUCTIVITY": 70.7394366197183
+                }
+            }
+        }
+    ]
+}

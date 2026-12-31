@@ -151,6 +151,20 @@ class TestVectorizedNonNewtonian(KratosUnittest.TestCase):
         Report("Bingham Poiseuille: relative error", error)
         self.assertLess(error, 0.02)
 
+    def test_rejection_reduces_the_fourier_number(self):
+        # A rejected substep must be repeated with a lower time step also if the viscosity is what limits it
+        mesh = SimplicialMesh((8, 8), (1.0, 1.0))
+        with BackendScope():
+            stage = CreateFlow(mesh, (0.0, 0.0), {"viscosity_settings": {"rheology": {"law": "bingham", "yield_stress": 1.0, "maximum_viscosity": 5.0}}})
+            stage.Step()
+            stage.is_startup = False
+            rho_conv = np.zeros(len(mesh.conn))
+            _, dt = stage._ComputeDeltaTime(rho_conv)
+            self.assertAlmostEqual(dt / stage.dt_fourier, 1.0)
+            stage.cfl *= 0.7
+            _, reduced_dt = stage._ComputeDeltaTime(rho_conv)
+            self.assertAlmostEqual(reduced_dt / dt, 0.7)
+
     def test_maximum_viscosity_is_required(self):
         with BackendScope():
             with self.assertRaises(ValueError):

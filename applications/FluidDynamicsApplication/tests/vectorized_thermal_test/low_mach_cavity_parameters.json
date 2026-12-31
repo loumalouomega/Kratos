@@ -1,0 +1,224 @@
+{
+    "analysis_stage": "KratosMultiphysics.FluidDynamicsApplication.vectorized_cfd_stage",
+    "problem_data": {
+        "problem_name": "low_mach_cavity",
+        "parallel_type": "open_mp",
+        "precision": "float64",
+        "echo_level": 0,
+        "start_time": 0.0,
+        "end_time": 2.507
+    },
+    "solver_settings": {
+        "model_part_name": "FluidModelPart",
+        "domain_size": 2,
+        "material_import_settings": {
+            "materials_filename": "low_mach_cavity_materials.json"
+        },
+        "weak_compressibility": false,
+        "linear_solver_settings": {
+            "tolerance": 1e-06,
+            "warm_start": true,
+            "hierarchy_refresh_frequency": 50
+        },
+        "time_stepping": {
+            "time_step": 0.0836,
+            "max_cfl_number": 0.5,
+            "max_fourier_number": 0.2
+        },
+        "time_scheme": "SSPRK3",
+        "thermal_settings": {
+            "enabled": true,
+            "conservative_form": false,
+            "reference_temperature": 600.0,
+            "gravity": [
+                0.0,
+                -84.748786,
+                0.0
+            ],
+            "conductivity_law": {
+                "law": "sutherland",
+                "reference_temperature": 600.0
+            },
+            "low_mach": {
+                "enabled": true,
+                "thermodynamic_pressure": 101325.0,
+                "gas_constant": 287.0,
+                "mean_density": 0.588414634
+            }
+        },
+        "viscosity_settings": {
+            "temperature_law": {
+                "law": "sutherland",
+                "reference_temperature": 600.0
+            }
+        }
+    },
+    "processes": {
+        "initial_conditions_process_list": [
+            {
+                "python_module": "assign_scalar_variable_process",
+                "kratos_module": "KratosMultiphysics",
+                "process_name": "AssignScalarVariableProcess",
+                "Parameters": {
+                    "model_part_name": "FluidModelPart",
+                    "variable_name": "TEMPERATURE",
+                    "interval": [
+                        0.0,
+                        0.0
+                    ],
+                    "constrained": false,
+                    "value": "960.0-720.0*x"
+                }
+            }
+        ],
+        "boundary_conditions_process_list": [
+            {
+                "python_module": "assign_vector_variable_process",
+                "kratos_module": "KratosMultiphysics",
+                "process_name": "AssignVectorVariableProcess",
+                "Parameters": {
+                    "model_part_name": "FluidModelPart.Left",
+                    "variable_name": "VELOCITY",
+                    "interval": [
+                        0.0,
+                        "End"
+                    ],
+                    "constrained": [
+                        true,
+                        true,
+                        true
+                    ],
+                    "value": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            },
+            {
+                "python_module": "assign_vector_variable_process",
+                "kratos_module": "KratosMultiphysics",
+                "process_name": "AssignVectorVariableProcess",
+                "Parameters": {
+                    "model_part_name": "FluidModelPart.Right",
+                    "variable_name": "VELOCITY",
+                    "interval": [
+                        0.0,
+                        "End"
+                    ],
+                    "constrained": [
+                        true,
+                        true,
+                        true
+                    ],
+                    "value": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            },
+            {
+                "python_module": "assign_vector_variable_process",
+                "kratos_module": "KratosMultiphysics",
+                "process_name": "AssignVectorVariableProcess",
+                "Parameters": {
+                    "model_part_name": "FluidModelPart.Bottom",
+                    "variable_name": "VELOCITY",
+                    "interval": [
+                        0.0,
+                        "End"
+                    ],
+                    "constrained": [
+                        true,
+                        true,
+                        true
+                    ],
+                    "value": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            },
+            {
+                "python_module": "assign_vector_variable_process",
+                "kratos_module": "KratosMultiphysics",
+                "process_name": "AssignVectorVariableProcess",
+                "Parameters": {
+                    "model_part_name": "FluidModelPart.Top",
+                    "variable_name": "VELOCITY",
+                    "interval": [
+                        0.0,
+                        "End"
+                    ],
+                    "constrained": [
+                        true,
+                        true,
+                        true
+                    ],
+                    "value": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            },
+            {
+                "python_module": "assign_scalar_variable_process",
+                "kratos_module": "KratosMultiphysics",
+                "process_name": "AssignScalarVariableProcess",
+                "Parameters": {
+                    "model_part_name": "FluidModelPart.Left",
+                    "variable_name": "TEMPERATURE",
+                    "interval": [
+                        0.0,
+                        "End"
+                    ],
+                    "constrained": true,
+                    "value": 960.0
+                }
+            },
+            {
+                "python_module": "assign_scalar_variable_process",
+                "kratos_module": "KratosMultiphysics",
+                "process_name": "AssignScalarVariableProcess",
+                "Parameters": {
+                    "model_part_name": "FluidModelPart.Right",
+                    "variable_name": "TEMPERATURE",
+                    "interval": [
+                        0.0,
+                        "End"
+                    ],
+                    "constrained": true,
+                    "value": 240.0
+                }
+            },
+            {
+                "python_module": "assign_scalar_variable_process",
+                "kratos_module": "KratosMultiphysics",
+                "process_name": "AssignScalarVariableProcess",
+                "Parameters": {
+                    "model_part_name": "FluidModelPart.PressurePoint",
+                    "variable_name": "PRESSURE",
+                    "interval": [
+                        0.0,
+                        "End"
+                    ],
+                    "constrained": true,
+                    "value": 0.0
+                }
+            }
+        ]
+    },
+    "output_processes": {},
+    "modelers": [
+        {
+            "name": "Modelers.KratosMultiphysics.ImportMDPAModeler",
+            "parameters": {
+                "input_filename": "unit_square_10x10",
+                "model_part_name": "FluidModelPart"
+            }
+        }
+    ]
+}

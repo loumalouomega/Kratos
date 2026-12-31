@@ -66,6 +66,7 @@ class VectorizedThermalSolver:
         self.k_law = TemperatureLaw(settings["conductivity_law"], float(k[0]))
         self.rho_cp_law = TemperatureLaw(settings["specific_heat_law"], float(rho[0] * cp[0]))
         self.alpha_turbulent = None # Turbulent diffusivity of the fluid elements
+        self.gas = None # State of the gas in low-Mach problems, set by VectorizedThermalCoupling
 
         # Lumped volume (projection) and lumped heat capacity (time derivative)
         ones = xp.ones(self.n_in_el, dtype=precision) / self.n_in_el
@@ -151,11 +152,13 @@ class VectorizedThermalSolver:
 
     def UpdateProperties(self, T):
         """Evaluate the laws of the fluid elements at their mean temperature."""
-        if self.k_law.is_constant and self.rho_cp_law.is_constant and self.alpha_turbulent is None:
+        if self.k_law.is_constant and self.rho_cp_law.is_constant and self.alpha_turbulent is None and self.gas is None:
             return
         n = self.n_fluid_elem
         T_mean = xp.mean(xp.take(T, self.connectivity[:n], axis=0), axis=1)
-        if not self.rho_cp_law.is_constant:
+        if self.gas is not None:
+            self.gas.Update(T, T_mean)
+        elif not self.rho_cp_law.is_constant:
             self.rho_cp[:n] = self.rho_cp_law.Compute(T_mean)
             self._AssembleLumpedCapacity()
             if self.fct:
@@ -352,6 +355,8 @@ class VectorizedThermalSolver:
         out.fill(0.0)
         self._Assemble(res, out)
         self.pool.Release(res)
+        if self.gas is not None:
+            out += self.gas.dP_dt * self.gas.lumped_volume
         self._AddBoundaryLoads(T, out)
         return out
 
@@ -454,8 +459,7 @@ class VectorizedThermalSolver:
         # The residual of a fixed node is its reaction: the fluxes and the bounds need the imposed evolution instead
         self.ApplyDirichlet(T_low, time_factor)
         T_low[self.fixed_nodes] -= self.reference_temperature
-        t_0, t_1 = self.time_factors
-        rate[self.fixed_nodes] = (self.T_fixed_new - self.T_fixed_old) * ((t_1 - t_0) / self.dt)
+        rate[self.fixed_nodes] = self.GetFixedRate()
         correction = self.cfd_utils.ComputeFCTCorrection(
             self.fct_graph, K, self.fct_capacity, T_rel, rate, T_low, self.lumped_capacity / self.dt)
         out[:] = T_low + self.dt * self.inv_lumped_capacity * correction
@@ -469,6 +473,11 @@ class VectorizedThermalSolver:
     def ApplyDirichlet(self, T, time_factor):
         """Overwrite the fixed values. time_factor is the position inside the user time step (0 old, 1 new)."""
         T[self.fixed_nodes] = (1.0 - time_factor) * self.T_fixed_old + time_factor * self.T_fixed_new
+
+    def GetFixedRate(self):
+        """Time derivative of the fixed values."""
+        t_0, t_1 = self.time_factors
+        return (self.T_fixed_new - self.T_fixed_old) * ((t_1 - t_0) / self.dt)
 
     def BeginSubstep(self, u_el, dt, time_factor_old, time_factor_new, tableau):
         """Compute the data frozen during the substep: tau and the lagged projection."""
@@ -508,6 +517,8 @@ class VectorizedThermalSolver:
         if self.fct:
             self._ComputeFCTForwardEuler(self.T_stage, u_el, t_0 + min(self.c[i] + 1.0, 1.0) * (t_1 - t_0), self.k_rk[i])
             return
+        if self.gas is not None: # Update dP/dt
+            self.gas.ComputeDivergenceSource(self.T_stage, u_el, self.GetFixedRate())
         self.ComputeResidual(self.T_stage, u_el, self.k_rk[i])
         self.k_rk[i] *= self.inv_lumped_capacity
 
@@ -559,6 +570,8 @@ class VectorizedThermalSolver:
             if self.fct: # Near the wall the reaction is that of the stabilized scheme, which needs tau
                 self.ComputeTau(self.ComputeConvectiveSpectralRadius(u_el), dt_step)
         self._InterpolateSource(1.0)
+        if self.gas is not None:
+            self.gas.ComputeDivergenceSource(self.T, u_el, (self.T_fixed_new - self.T_fixed_old) / dt_step)
         residual = self.ComputeResidual(self.T, u_el, xp.empty(self.n_nodes, dtype=cfd_utils.PRECISION))
         reactions = xp.zeros(self.n_nodes, dtype=cfd_utils.PRECISION)
         rate = (self.T_fixed_new - self.T_fixed_old) / dt_step

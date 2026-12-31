@@ -3,6 +3,7 @@ import math
 import KratosMultiphysics as KM
 import KratosMultiphysics.FluidDynamicsApplication.cfd_utils as cfd_utils
 from KratosMultiphysics.FluidDynamicsApplication.vectorized_thermal_solver import VectorizedThermalSolver, ThermalModelPartInterface
+from KratosMultiphysics.FluidDynamicsApplication.vectorized_low_mach_gas import LowMachGas
 
 xp = None
 
@@ -34,8 +35,13 @@ class VectorizedThermalCoupling:
         if self.scheme not in ("per_stage", "staggered"):
             raise ValueError(f"Provided 'coupling_scheme' is '{self.scheme}'. It must be either 'per_stage' or 'staggered'.")
         dim = DN.shape[2]
-        gravity = settings["gravity"].GetVector()
-        self.beta_g = [settings["thermal_expansion_coefficient"].GetDouble() * gravity[d] for d in range(dim)]
+        self.gravity = [settings["gravity"].GetVector()[d] for d in range(dim)]
+        beta = settings["thermal_expansion_coefficient"].GetDouble()
+        low_mach = settings["low_mach"]["enabled"].GetBool()
+        if low_mach:
+            self._CheckLowMachSettings(settings)
+            beta = 1.0 / settings["reference_temperature"].GetDouble() # Only used in the velocity and time scales
+        self.beta_g = [beta * g for g in self.gravity]
         self.beta_g_norm = math.sqrt(sum(c**2 for c in self.beta_g))
         self.turbulent_prandtl = settings["turbulent_prandtl_number"].GetDouble()
         self.max_buoyancy_number = settings["max_buoyancy_number"].GetDouble()
@@ -61,6 +67,11 @@ class VectorizedThermalCoupling:
             solver_settings.RemoveValue(name)
         self.interface = ThermalModelPartInterface(model, model_part, solver_settings, DN, volumes, connectivity, h, solids)
         self.solver = self.interface.solver
+        self.gas = None
+        if low_mach:
+            rho, cp = (self.interface.GetMaterialProperty(model_part, v) for v in (KM.DENSITY, KM.SPECIFIC_HEAT))
+            self.gas = LowMachGas(settings["low_mach"], self.solver, rho, cp)
+            self.solver.gas = self.gas
         self.connectivity = connectivity
         self.b_el = xp.empty(DN.shape, dtype=cfd_utils.PRECISION)
 
@@ -71,9 +82,20 @@ class VectorizedThermalCoupling:
         self.delta_T = 0.0
         self.body_force_warning = False
 
+    @staticmethod
+    def _CheckLowMachSettings(settings):
+        if settings["reference_temperature"].GetDouble() <= 0.0:
+            raise ValueError("The low-Mach problem requires absolute temperatures and a positive 'reference_temperature'.")
+        if settings["conservative_form"].GetBool():
+            raise ValueError("The low-Mach problem requires 'conservative_form' to be false: the divergence of the velocity is not zero.")
+        if settings["coupling_scheme"].GetString() != "per_stage":
+            raise ValueError("The low-Mach problem requires the 'per_stage' coupling scheme.")
+        if settings["fct"].GetBool() or settings["solid_regions"].size() > 0 or settings["specific_heat_law"]["law"].GetString() != "constant":
+            raise ValueError("The low-Mach problem cannot be combined with 'fct', 'solid_regions' or 'specific_heat_law'.")
+
     @classmethod
     def _GetCouplingSettings(cls):
-        return KM.Parameters("""{
+        settings = KM.Parameters("""{
             "coupling_scheme" : "per_stage",
             "gravity" : [0.0, 0.0, 0.0],
             "thermal_expansion_coefficient" : 0.0,
@@ -83,6 +105,8 @@ class VectorizedThermalCoupling:
             "turbulent_prandtl_number" : 0.85,
             "solid_regions" : []
         }""")
+        settings.AddValue("low_mach", LowMachGas.GetDefaultSettings())
+        return settings
 
     @staticmethod
     def _GetVolumeGeometryIds(model, region, dim):
@@ -138,9 +162,18 @@ class VectorizedThermalCoupling:
         flux_scale = max([abs(f["heat_flux"]) for f in solver.faces], default=0.0) * self.length / k
         return max(max(values) - min(values), flux_scale, solver.maximum_source * self.length**2 / k)
 
-    def GetVelocityScale(self):
-        """Free-fall velocity: the flow may start from rest, so the previous velocity is not a valid reference."""
-        return math.sqrt(self.beta_g_norm * self.delta_T * self.length)
+    def GetVelocityScale(self, v_el):
+        """
+        Free-fall velocity: the flow may start from rest, so the previous velocity is not a valid reference.
+        In low-Mach problems the expansion of the gas also produces velocity.
+        """
+        scale = math.sqrt(self.beta_g_norm * self.delta_T * self.length)
+        if self.gas is not None:
+            self.solver.UpdateProperties(self.solver.T)
+            S = self.gas.ComputeDivergenceSource(self.solver.T, v_el, xp.zeros_like(self.solver.T_fixed_old))
+            mean_S = float((self.gas.lumped_volume * xp.abs(S)).sum(dtype=xp.float64)) / self.gas.volume
+            scale += mean_S * self.gas.volume**(1.0 / len(self.gravity))
+        return scale
 
     def ComputeMaximumDeltaTime(self, v_el):
         max_dt = math.inf if self.subcycling else self.solver.ComputeDiffusiveDeltaTime(self._GetConvectionVelocity(v_el))
@@ -171,13 +204,17 @@ class VectorizedThermalCoupling:
     def ComputeStageBodyForce(self, i):
         """Elemental force per unit mass at the given stage."""
         T = self.solver.ComputeStageTemperature(i) if self.scheme == "per_stage" else self.solver.T
+        if self.gas is not None: # Density of the stage
+            self.solver.UpdateProperties(T)
         return self.ComputeBodyForce(T, self.tableau[2][i])
 
     def ComputeBodyForce(self, T, c):
         """Elemental BODY_FORCE plus buoyancy for the given nodal temperature. c is the position in the substep (0 to 1)."""
         factor = self.factors[0] + c * (self.factors[1] - self.factors[0])
         b = (1.0 - factor) * self.b_old + factor * self.b_new
-        if self.beta_g_norm > 0.0:
+        if self.gas is not None:
+            b = self.gas.ComputeForce(T, b, self.gravity)
+        elif self.beta_g_norm > 0.0:
             theta = T - self.solver.reference_temperature
             for d, beta_g in enumerate(self.beta_g):
                 b[:, d] -= beta_g * theta
@@ -210,6 +247,13 @@ class VectorizedThermalCoupling:
             if j < n - 1:
                 self.solver.Commit()
         return True
+
+    def ComputeDivergenceSource(self, v_el):
+        """Nodal ∇·u at the end of the substep in low-Mach problems. The gas is left with the state at that time."""
+        T = self.solver.FinalizeSubstep(None)
+        self.solver.UpdateProperties(T)
+        self.solver._InterpolateSource(self.factors[1])
+        return self.gas.ComputeDivergenceSource(T, v_el, self.solver.GetFixedRate())
 
     def Commit(self):
         self.solver.Commit()
