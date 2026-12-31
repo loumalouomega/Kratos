@@ -365,4 +365,47 @@ KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawHyperElasticIsotropicQuasiIncompressibl
     KRATOS_EXPECT_NEAR(calculate_energy(F) - isochoric_energy, 0.5 * bulk_modulus * std::pow(det_F - 1.0, 2), 1.0e-10);
 }
 
+KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawHyperElasticIsotropicQuasiIncompressibleIshochoricNeoHookean3DTangent, KratosConstitutiveLawsFastSuite)
+{
+    Properties material_properties;
+    material_properties.SetValue(YOUNG_MODULUS, 200.0);
+    material_properties.SetValue(POISSON_RATIO, 0.45);
+    Geometry<Node> geometry;
+    ProcessInfo process_info;
+    HyperElasticIsotropicQuasiIncompressibleIshochoricNeoHookean3D law;
+
+    // The strain is given by the element, and all the shear components are different from zero
+    Vector strain(6), stress(6);
+    Matrix tangent(6, 6);
+    const Matrix F = IdentityMatrix(3);
+    ConstitutiveLaw::Parameters parameters(geometry, material_properties, process_info);
+    parameters.SetStressVector(stress);
+    parameters.SetConstitutiveMatrix(tangent);
+    parameters.SetDeformationGradientF(F);
+    parameters.SetDeterminantF(1.0);
+    parameters.GetOptions().Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, true);
+    parameters.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+    parameters.GetOptions().Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, true);
+
+    const auto calculate_stress = [&](const std::size_t Component, const double Increment) {
+        strain[0] = 0.2; strain[1] = -0.1; strain[2] = 0.15; strain[3] = 0.1; strain[4] = -0.08; strain[5] = 0.06;
+        strain[Component] += Increment;
+        parameters.SetStrainVector(strain);
+        law.CalculateMaterialResponsePK2(parameters);
+        return Vector(stress);
+    };
+
+    const double delta = 1.0e-5;
+    for (const double pressure : {-35.0, 0.0, 20.0}) {
+        geometry.SetValue(PRESSURE, pressure);
+        Matrix numerical_tangent(6, 6);
+        for (std::size_t j = 0; j < 6; ++j) {
+            column(numerical_tangent, j) = (calculate_stress(j, delta) - calculate_stress(j, -delta)) / (2.0 * delta);
+        }
+        calculate_stress(0, 0.0);
+        KRATOS_EXPECT_MATRIX_NEAR(tangent, numerical_tangent, 1.0e-5);
+        KRATOS_EXPECT_MATRIX_NEAR(tangent, trans(tangent), 1.0e-10);
+    }
+}
+
 } // namespace Kratos::Testing
