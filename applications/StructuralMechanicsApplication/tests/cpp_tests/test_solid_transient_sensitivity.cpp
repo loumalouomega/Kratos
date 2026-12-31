@@ -107,7 +107,7 @@ KRATOS_TEST_CASE_IN_SUITE(TotalLagrangian2D3_SaintVenantPlaneStrain_TransientSen
             const double response_value1 =
                 solver.CalculateResponseValue(i_node, dir, delta);
             const double finite_diff_sensitivity =
-                -(response_value1 - response_value0) / delta;
+                (response_value1 - response_value0) / delta;
             const double adjoint_sensitivity =
                 adjoint_solver.CalculateSensitivity(i_node, dir);
             const double tol = std::max(0.001 * std::abs(finite_diff_sensitivity), 1e-10);
@@ -155,7 +155,7 @@ KRATOS_TEST_CASE_IN_SUITE(TotalLagrangian3D8_SaintVenant_TransientSensitivity, K
             const double response_value1 =
                 solver.CalculateResponseValue(i_node, dir, delta);
             const double finite_diff_sensitivity =
-                -(response_value1 - response_value0) / delta;
+                (response_value1 - response_value0) / delta;
             const double adjoint_sensitivity =
                 adjoint_solver.CalculateSensitivity(i_node, dir);
             const double tol = std::max(0.01 * std::abs(finite_diff_sensitivity), 1e-10);

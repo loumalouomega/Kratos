@@ -119,8 +119,7 @@ class TestAdjointAxisymmetricSolver(KratosUnittest.TestCase):
             for direction in range(2):
                 response = [self._SolvePrimal((node.Id, direction, sign * delta))[self.traced_node_id - 1][1] for sign in (1.0, -1.0)]
                 finite_difference = (response[0] - response[1]) / (2.0 * delta)
-                # The adjoint solid elements give minus the derivative, see test_solid_static_sensitivity.cpp
-                self.assertAlmostEqual(sensitivity[direction], -finite_difference, delta=1.0e-5 + 1.0e-4 * abs(finite_difference))
+                self.assertAlmostEqual(sensitivity[direction], finite_difference, delta=1.0e-5 + 1.0e-4 * abs(finite_difference))
 
 
 if __name__ == '__main__':

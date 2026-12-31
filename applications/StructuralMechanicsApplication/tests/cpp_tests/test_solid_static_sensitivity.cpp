@@ -115,7 +115,7 @@ KRATOS_TEST_CASE_IN_SUITE(TotalLagrangian2D3_SaintVenantPlaneStrain_StaticSensit
             const double response_value1 =
                 solver.CalculateResponseValue(i_node, dir, delta);
             const double finite_diff_sensitivity =
-                -(response_value1 - response_value0) / delta;
+                (response_value1 - response_value0) / delta;
             const double adjoint_sensitivity =
                 adjoint_solver.CalculateSensitivityValue(i_node, dir);
             const double tol = std::max(0.001 * std::abs(finite_diff_sensitivity), 1e-8);
@@ -159,7 +159,7 @@ KRATOS_TEST_CASE_IN_SUITE(TotalLagrangian2D6_SaintVenantPlaneStress_StaticSensit
             const double response_value1 =
                 solver.CalculateResponseValue(i_node, dir, delta);
             const double finite_diff_sensitivity =
-                -(response_value1 - response_value0) / delta;
+                (response_value1 - response_value0) / delta;
             const double adjoint_sensitivity =
                 adjoint_solver.CalculateSensitivityValue(i_node, dir);
             const double tol = std::max(0.001 * std::abs(finite_diff_sensitivity), 1e-8);
@@ -205,7 +205,7 @@ KRATOS_TEST_CASE_IN_SUITE(TotalLagrangian3D4_SaintVenant_StaticSensitivity, Krat
             const double response_value1 =
                 solver.CalculateResponseValue(i_node, dir, delta);
             const double finite_diff_sensitivity =
-                -(response_value1 - response_value0) / delta;
+                (response_value1 - response_value0) / delta;
             const double adjoint_sensitivity =
                 adjoint_solver.CalculateSensitivityValue(i_node, dir);
             const double tol = std::max(0.001 * std::abs(finite_diff_sensitivity), 1e-8);
@@ -250,7 +250,7 @@ KRATOS_TEST_CASE_IN_SUITE(TotalLagrangian2D4_SaintVenantPlaneStress_StaticSensit
             const double response_value1 =
                 solver.CalculateResponseValue(i_node, dir, delta);
             const double finite_diff_sensitivity =
-                -(response_value1 - response_value0) / delta;
+                (response_value1 - response_value0) / delta;
             const double adjoint_sensitivity =
                 adjoint_solver.CalculateSensitivityValue(i_node, dir);
             const double tol = std::max(0.001 * std::abs(finite_diff_sensitivity), 1e-8);
@@ -300,7 +300,7 @@ KRATOS_TEST_CASE_IN_SUITE(AxisymTotalLagrangian_StaticSensitivity, KratosStructu
                 const double response_value1 =
                     solver.CalculateResponseValue(i_node, dir, delta);
                 const double finite_diff_sensitivity =
-                    -(response_value1 - response_value0) / delta;
+                    (response_value1 - response_value0) / delta;
                 const double adjoint_sensitivity =
                     adjoint_solver.CalculateSensitivityValue(i_node, dir);
                 const double tol = std::max(0.001 * std::abs(finite_diff_sensitivity), 1e-7);

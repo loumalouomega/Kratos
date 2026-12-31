@@ -194,7 +194,6 @@ void AdjointSolidElement<TPrimalElement>::CalculateLeftHandSide(MatrixType& rLef
 {
     KRATOS_TRY;
     mPrimalElement.CalculateLeftHandSide(rLeftHandSideMatrix, rCurrentProcessInfo);
-    noalias(rLeftHandSideMatrix) = -rLeftHandSideMatrix;
     KRATOS_CATCH("");
 }
 
@@ -204,7 +203,6 @@ void AdjointSolidElement<TPrimalElement>::CalculateFirstDerivativesLHS(
 {
     KRATOS_TRY;
     mPrimalElement.CalculateDampingMatrix(rLeftHandSideMatrix, rCurrentProcessInfo);
-    noalias(rLeftHandSideMatrix) = -rLeftHandSideMatrix;
     KRATOS_CATCH("");
 }
 
@@ -214,7 +212,6 @@ void AdjointSolidElement<TPrimalElement>::CalculateSecondDerivativesLHS(
 {
     KRATOS_TRY;
     mPrimalElement.CalculateMassMatrix(rLeftHandSideMatrix, rCurrentProcessInfo);
-    noalias(rLeftHandSideMatrix) = -rLeftHandSideMatrix;
     KRATOS_CATCH("");
 }
 
