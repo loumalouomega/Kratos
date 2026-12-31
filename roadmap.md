@@ -182,7 +182,7 @@ Smaller observations:
 |---|---|---|---|---|---|---|---|
 | [FND-01](#fnd-01) | Cohesive laws: commit rule and serialisation | Poro | High | S | 0 | none | TODO |
 | [FND-02](#fnd-02) | Arc-length predictor sign and post-peak test | Core | High | S | 0 | none | DONE |
-| [FND-03](#fnd-03) | Kinematic hardening in shear | CLA | High | S | 0 | none | TODO |
+| [FND-03](#fnd-03) | Kinematic hardening in shear | CLA | High | S | 0 | none | DONE |
 | [FND-04](#fnd-04) | Correct plane-strain and axisymmetric inelastic laws | CLA | High | M | 0 | [FND-07](#fnd-07) | TODO |
 | [FND-05](#fnd-05) | Objective finite-strain generic plasticity | CLA | Medium | S | 0 | [FND-07](#fnd-07), [FND-10](#fnd-10) | TODO |
 | [FND-06](#fnd-06) | Damped direct harmonic analysis | SMA | High | S | 0 | none | DONE |
@@ -686,7 +686,7 @@ state: after a restart the first predictor is positive.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | S | 0 | none | [FND-07](#fnd-07) | [CL-01](#cl-01) |
+| DONE | CLA | High | S | 0 | none | [FND-07](#fnd-07) | [CL-01](#cl-01) |
 
 **Why.** Every kinematic-hardening law in CLA is affected as soon as there is shear, which includes a tension test in
 rotated axes. [CL-01](#cl-01) reuses this code.
@@ -718,6 +718,13 @@ and search CLA for other norms taken directly on strain-like vectors.
 **Validation.** With `C = 20000 MPa`, the shear slope is 6666.7 MPa. Rotation invariance holds to 1e-10.
 
 **Risks.** Users who calibrated `C` on shear or torsion data with the present code must halve it. Say so clearly.
+
+**Implementation.** Fixed in the back stress of the three hardening rules, in the plastic denominator and in the equivalent plastic strain
+increment, with two helpers in `AdvancedConstitutiveLawUtilities` (`StrainLikeToStressLikeVector` and
+`CalculateEquivalentStrainNorm`). The old code gave a stress 9.5 % different when the axes of a combined path were
+rotated. Tests in `test_kinematic_plasticity_constitutive_laws_3d.cpp`: rotated shear, and closed form for linear and
+Armstrong-Frederick hardening. Results of these laws with shear change; hardening parameters that were fitted to shear
+tests with the old code must be fitted again.
 
 <a id="fnd-04"></a>
 ### FND-04 · Correct plane-strain and axisymmetric inelastic laws

@@ -94,6 +94,9 @@ class KRATOS_API(CONSTITUTIVE_LAWS_APPLICATION) AdvancedConstitutiveLawUtilities
     /// The zero tolerance
     static constexpr double tolerance = std::numeric_limits<double>::epsilon();
 
+    /// Number of normal components of the Voigt vectors: (xx,yy,xy), (xx,yy,zz,xy) or (xx,yy,zz,xy,yz,xz)
+    static constexpr IndexType NumberOfNormalComponents = VoigtSize == 3 ? 2 : 3;
+
     ///@}
     ///@name  Enum's
     ///@{
@@ -491,6 +494,39 @@ class KRATOS_API(CONSTITUTIVE_LAWS_APPLICATION) AdvancedConstitutiveLawUtilities
     static void CalculateOrthotropicElasticMatrixPlaneStress(
         BoundedMatrixVoigtType &rElasticityTensor,
         const Properties &rMaterialProperties);
+
+    /**
+     * @brief Converts a strain-like Voigt vector into a stress-like one
+     * @details The shear components of strain-like vectors (strains, plastic flow) are engineering ones, i.e. twice the
+     * tensor component. The ones of stress-like vectors (stress, back stress) are the tensor components.
+     * @param rStrainLikeVector The vector with engineering shear components
+     * @return The same tensor, with tensor shear components
+     */
+    template<class TVectorType>
+    static BoundedVectorType StrainLikeToStressLikeVector(const TVectorType& rStrainLikeVector)
+    {
+        BoundedVectorType stress_like_vector;
+        for (IndexType i = 0; i < VoigtSize; ++i) {
+            stress_like_vector[i] = i < NumberOfNormalComponents ? rStrainLikeVector[i] : 0.5 * rStrainLikeVector[i];
+        }
+        return stress_like_vector;
+    }
+
+    /**
+     * @brief Computes the equivalent (von Mises) norm sqrt(2/3 e:e) of a strain-like Voigt vector
+     * @details Only the components of the vector are used. With VoigtSize = 3 the out of plane component is not included.
+     * @param rStrainLikeVector The vector with engineering shear components, e.g. a plastic strain increment
+     * @return The equivalent norm. It is the uniaxial plastic strain for an isochoric uniaxial tensor
+     */
+    template<class TVectorType>
+    static double CalculateEquivalentStrainNorm(const TVectorType& rStrainLikeVector)
+    {
+        double product = 0.0;
+        for (IndexType i = 0; i < VoigtSize; ++i) {
+            product += (i < NumberOfNormalComponents ? 1.0 : 0.5) * rStrainLikeVector[i] * rStrainLikeVector[i];
+        }
+        return std::sqrt(2.0 / 3.0 * product);
+    }
 
     /**
      * @brief This computes the MacaullyBrackets of a double

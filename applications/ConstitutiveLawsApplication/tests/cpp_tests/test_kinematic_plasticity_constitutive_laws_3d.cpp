@@ -12,6 +12,8 @@
 //
 
 // System includes
+#include <cmath>
+#include <vector>
 
 // External includes
 
@@ -163,6 +165,136 @@ KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawIntegrateStressPlasticitySmallStrainKin
     // Check the results
     const double tolerance = 1.0e-4;
     KRATOS_EXPECT_VECTOR_RELATIVE_NEAR(VMres, TestVM, tolerance);
+}
+
+namespace
+{
+
+using KinematicVonMisesLaw = GenericSmallStrainKinematicPlasticity<GenericConstitutiveLawIntegratorKinematicPlasticity<VonMisesYieldSurface<VonMisesPlasticPotential<6>>>>;
+
+/// Imposes a strain path on one point and returns the stresses at the end of each step
+std::vector<Vector> ComputeKinematicPlasticityStressPath(
+    const std::vector<Vector>& rStrainPath,
+    const int KinematicHardeningType,
+    const Vector& rKinematicParameters)
+{
+    Model model;
+    ModelPart& r_model_part = model.CreateModelPart("Main");
+    auto p_node_1 = r_model_part.CreateNewNode(1, 0.0, 0.0, 0.0);
+    auto p_node_2 = r_model_part.CreateNewNode(2, 1.0, 0.0, 0.0);
+    auto p_node_3 = r_model_part.CreateNewNode(3, 0.0, 1.0, 0.0);
+    auto p_node_4 = r_model_part.CreateNewNode(4, 0.0, 0.0, 1.0);
+    Tetrahedra3D4<Node> geometry(p_node_1, p_node_2, p_node_3, p_node_4);
+
+    Properties properties;
+    properties.SetValue(YOUNG_MODULUS, 200.0e9);
+    properties.SetValue(POISSON_RATIO, 0.3);
+    properties.SetValue(YIELD_STRESS, 200.0e6);
+    properties.SetValue(SOFTENING_TYPE, 1);
+    properties.SetValue(FRACTURE_ENERGY, 1.0e10);
+    properties.SetValue(HARDENING_CURVE, 3); // Perfect plasticity, i.e. no isotropic hardening
+    properties.SetValue(MAX_NUMBER_NL_CL_ITERATIONS, 1000);
+    properties.SetValue(KINEMATIC_HARDENING_TYPE, KinematicHardeningType);
+    properties.SetValue(KINEMATIC_PLASTICITY_PARAMETERS, rKinematicParameters);
+
+    Vector strain_vector(6), stress_vector = ZeroVector(6);
+    Matrix constitutive_matrix(6, 6);
+    ConstitutiveLaw::Parameters parameters;
+    parameters.GetOptions().Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, true);
+    parameters.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+    parameters.GetOptions().Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, false);
+    parameters.SetElementGeometry(geometry);
+    parameters.SetProcessInfo(r_model_part.GetProcessInfo());
+    parameters.SetMaterialProperties(properties);
+    parameters.SetStrainVector(strain_vector);
+    parameters.SetStressVector(stress_vector);
+    parameters.SetConstitutiveMatrix(constitutive_matrix);
+
+    KinematicVonMisesLaw law;
+    law.InitializeMaterial(properties, geometry, Vector());
+    std::vector<Vector> stresses;
+    for (const auto& r_strain : rStrainPath) {
+        noalias(strain_vector) = r_strain;
+        law.CalculateMaterialResponseCauchy(parameters);
+        stresses.push_back(stress_vector);
+        law.FinalizeMaterialResponseCauchy(parameters);
+    }
+    return stresses;
+}
+
+/// Loading, unloading and reloading in the opposite direction, with an amplitude of 2 %
+std::vector<double> CyclicShearStrains()
+{
+    const int steps = 400;
+    std::vector<double> strains;
+    for (int i = 1; i <= steps; ++i) strains.push_back(0.02 * i / steps);
+    for (int i = 1; i <= 2 * steps; ++i) strains.push_back(0.02 - 0.02 * i / steps);
+    return strains;
+}
+
+} // namespace
+
+/**
+* A pure shear is a tension and a compression in the axes rotated 45 degrees, so both must give the same stress
+*/
+KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawKinematicPlasticityShearFrameInvariance, KratosConstitutiveLawsFastSuite)
+{
+    std::vector<Vector> shear_path, normal_path;
+    for (const double gamma : CyclicShearStrains()) {
+        Vector shear_strain = ZeroVector(6), normal_strain = ZeroVector(6);
+        shear_strain[3] = gamma;
+        normal_strain[0] = 0.5 * gamma;
+        normal_strain[1] = -0.5 * gamma;
+        shear_path.push_back(shear_strain);
+        normal_path.push_back(normal_strain);
+    }
+
+    for (int hardening_type = 0; hardening_type < 3; ++hardening_type) {
+        Vector kinematic_parameters(hardening_type == 2 ? 3 : 2);
+        kinematic_parameters[0] = 20.0e9;
+        kinematic_parameters[1] = 200.0;
+        if (hardening_type == 2) kinematic_parameters[2] = 0.05;
+
+        const auto shear_stresses = ComputeKinematicPlasticityStressPath(shear_path, hardening_type, kinematic_parameters);
+        const auto normal_stresses = ComputeKinematicPlasticityStressPath(normal_path, hardening_type, kinematic_parameters);
+        for (std::size_t i = 0; i < shear_stresses.size(); ++i) {
+            KRATOS_EXPECT_NEAR(shear_stresses[i][3], normal_stresses[i][0], 1.0e-3 * 200.0e6);
+            KRATOS_EXPECT_NEAR(shear_stresses[i][3], -normal_stresses[i][1], 1.0e-3 * 200.0e6);
+        }
+    }
+}
+
+/**
+* Analytical solution of the pure shear, with sigma = sqrt(3) * tau and p = gamma_p / sqrt(3):
+* linear:              sigma = sigma_y + C * p
+* Armstrong-Frederick: sigma = sigma_y + C / D * (1 - exp(-D * p))
+*/
+KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawKinematicPlasticityShearAnalyticalSolution, KratosConstitutiveLawsFastSuite)
+{
+    const double shear_modulus = 200.0e9 / 2.6;
+    const double yield_stress = 200.0e6;
+    Vector kinematic_parameters(2);
+    kinematic_parameters[0] = 20.0e9;
+    kinematic_parameters[1] = 200.0;
+
+    std::vector<Vector> path;
+    for (int i = 1; i <= 2000; ++i) {
+        Vector strain = ZeroVector(6);
+        strain[3] = 0.02 * i / 2000;
+        path.push_back(strain);
+    }
+
+    for (int hardening_type = 0; hardening_type < 2; ++hardening_type) {
+        const auto stresses = ComputeKinematicPlasticityStressPath(path, hardening_type, kinematic_parameters);
+        for (std::size_t i = 199; i < path.size(); i += 200) {
+            const double tau = stresses[i][3];
+            const double p = (path[i][3] - tau / shear_modulus) / std::sqrt(3.0);
+            const double back_stress = hardening_type == 0 ?
+                kinematic_parameters[0] * p :
+                kinematic_parameters[0] / kinematic_parameters[1] * (1.0 - std::exp(-kinematic_parameters[1] * p));
+            KRATOS_EXPECT_RELATIVE_NEAR(std::sqrt(3.0) * tau, yield_stress + back_stress, 5.0e-3);
+        }
+    }
 }
 
 /**

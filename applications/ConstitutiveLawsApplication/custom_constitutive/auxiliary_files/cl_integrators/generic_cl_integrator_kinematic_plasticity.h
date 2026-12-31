@@ -340,39 +340,34 @@ class GenericConstitutiveLawIntegratorKinematicPlasticity
         const Vector& r_kinematic_parameters = rValues.GetMaterialProperties()[KINEMATIC_PLASTICITY_PARAMETERS];
         const unsigned int kinematic_hardening_type = rValues.GetMaterialProperties()[KINEMATIC_HARDENING_TYPE];
 
+        // The plastic strain has engineering shear components, but the back stress is a stress
+        const BoundedArrayType back_stress_increment = 2.0 / 3.0 * (r_kinematic_parameters.size() > 0 ? r_kinematic_parameters[0] : 0.0) *
+            AdvancedConstitutiveLawUtilities<VoigtSize>::StrainLikeToStressLikeVector(rPlasticStrainIncrement);
+
         switch (static_cast<KinematicHardeningType>(kinematic_hardening_type))
         {
-            double pDot, denominator, dot_product_dp;
+            double pDot, denominator;
             case KinematicHardeningType::LinearKinematicHardening:
                 KRATOS_ERROR_IF(r_kinematic_parameters.size() == 0) << "Kinematic Parameters not defined..." << std::endl;
-                rBackStressVector += 2.0 / 3.0 * r_kinematic_parameters[0] * rPlasticStrainIncrement;
+                noalias(rBackStressVector) += back_stress_increment;
                 break;
 
             case KinematicHardeningType::ArmstrongFrederickKinematicHardening:
                 KRATOS_ERROR_IF(r_kinematic_parameters.size() < 2) << "Kinematic Parameters not defined..." << std::endl;
-                dot_product_dp = 0.0;
-                for (IndexType i = 0; i < rPlasticStrainIncrement.size(); ++i) {
-                    dot_product_dp += rPlasticStrainIncrement[i] * rPlasticStrainIncrement[i];
-                }
-                pDot = std::sqrt(2.0 / 3.0 * dot_product_dp);
+                pDot = AdvancedConstitutiveLawUtilities<VoigtSize>::CalculateEquivalentStrainNorm(rPlasticStrainIncrement);
                 denominator = 1.0 + (r_kinematic_parameters[1] * pDot);
-                rBackStressVector = (rBackStressVector + ((2.0 / 3.0 * r_kinematic_parameters[0]) * rPlasticStrainIncrement)) / denominator;
+                rBackStressVector = (rBackStressVector + back_stress_increment) / denominator;
                 break;
 
             case KinematicHardeningType::AraujoVoyiadjisKinematicHardening:
                 KRATOS_ERROR_IF(r_kinematic_parameters.size() != 3) << "Kinematic Parameters not defined..." << std::endl;
-                dot_product_dp = 0.0;
-                for (IndexType i = 0; i < rPlasticStrainIncrement.size(); ++i) {
-                    dot_product_dp += rPlasticStrainIncrement[i] * rPlasticStrainIncrement[i];
-                }
-                pDot = std::sqrt(2.0 / 3.0 * dot_product_dp);
+                pDot = AdvancedConstitutiveLawUtilities<VoigtSize>::CalculateEquivalentStrainNorm(rPlasticStrainIncrement);
                 denominator = 1.0 + (r_kinematic_parameters[1] * pDot);
                 if (pDot > tolerance) {
-                    rBackStressVector = (rBackStressVector + ((2.0 / 3.0 * r_kinematic_parameters[0]) * rPlasticStrainIncrement)) / denominator;
+                    rBackStressVector = (rBackStressVector + back_stress_increment) / denominator;
                 } else {
-                    const Vector& r_delta_stress = rPredictiveStressVector - rPreviousStressVector;
-                    rBackStressVector = (rBackStressVector + ((2.0 / 3.0 * r_kinematic_parameters[0]) * rPlasticStrainIncrement) +
-                                         r_kinematic_parameters[2] * r_delta_stress) / denominator;
+                    const Vector delta_stress = rPredictiveStressVector - rPreviousStressVector;
+                    rBackStressVector = (rBackStressVector + back_stress_increment + r_kinematic_parameters[2] * delta_stress) / denominator;
                 }
                 break;
             default:
@@ -551,12 +546,14 @@ class GenericConstitutiveLawIntegratorKinematicPlasticity
             A1 *= (1.0 - r_kinematic_parameters[2]);
         } // Araujo case with 3 params
 
+        // The back stress increment is a stress, so it uses the plastic flow with tensor shear components
+        const BoundedArrayType stress_like_g_flux = AdvancedConstitutiveLawUtilities<VoigtSize>::StrainLikeToStressLikeVector(rGFlux);
         double dot_fflux_gflux = 0.0, A2;
         for (IndexType i = 0; i < VoigtSize; ++i) {
-            dot_fflux_gflux += rFFlux[i] * rGFlux[i];
+            dot_fflux_gflux += rFFlux[i] * stress_like_g_flux[i];
         }
         const double two_thirds = 2.0 / 3.0;
-        double dot_fflux_backstress = 0.0, dot_gflux_gflux = 0.0;
+        double dot_fflux_backstress = 0.0;
         switch (static_cast<KinematicHardeningType>(kinematic_hardening_type))
         {
             case KinematicHardeningType::LinearKinematicHardening:
@@ -568,10 +565,7 @@ class GenericConstitutiveLawIntegratorKinematicPlasticity
                 for (IndexType i = 0; i < VoigtSize; ++i) {
                     dot_fflux_backstress += rFFlux[i] * rBackStressVector[i];
                 }
-                for (IndexType i = 0; i < VoigtSize; ++i) {
-                    dot_gflux_gflux += rGFlux[i] * rGFlux[i];
-                }
-                A2 -= r_kinematic_parameters[1] * dot_fflux_backstress * std::sqrt(two_thirds * dot_gflux_gflux);
+                A2 -= r_kinematic_parameters[1] * dot_fflux_backstress * AdvancedConstitutiveLawUtilities<VoigtSize>::CalculateEquivalentStrainNorm(rGFlux);
                 break;
 
             case KinematicHardeningType::AraujoVoyiadjisKinematicHardening:
@@ -579,10 +573,7 @@ class GenericConstitutiveLawIntegratorKinematicPlasticity
                 for (IndexType i = 0; i < VoigtSize; ++i) {
                     dot_fflux_backstress += rFFlux[i] * rBackStressVector[i];
                 }
-                for (IndexType i = 0; i < VoigtSize; ++i) {
-                    dot_gflux_gflux += rGFlux[i] * rGFlux[i];
-                }
-                A2 -= r_kinematic_parameters[1] * dot_fflux_backstress * std::sqrt(two_thirds * dot_gflux_gflux);
+                A2 -= r_kinematic_parameters[1] * dot_fflux_backstress * AdvancedConstitutiveLawUtilities<VoigtSize>::CalculateEquivalentStrainNorm(rGFlux);
                 break;
 
             default:
