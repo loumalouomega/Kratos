@@ -25,7 +25,7 @@ About 15 tests require the `ConstitutiveLawsApplication` (detected at run time, 
 | `test_check_normals_process.py`, `test_double_curvature_integration.py`, `test_dynamic_search.py`, `test_process_factory.py` | Stand-alone unit tests (normal check, exact double-curvature integration, dynamic search, process factory). |
 | `ALM_frictionless_contact_test_2D/`, `ALM_frictionless_contact_test_3D/`, `ALM_frictional_contact_test_2D/`, `ALM_frictional_contact_test_3D/`, `penalty_frictionless_contact_test_2D/`, `penalty_frictionless_contact_test_3D/`, `penalty_frictional_contact_test_2D/`, `mpc_contact_tests/`, `mesh_tying_test/` | Case data: `.mdpa`, `*_parameters.json`, `*_materials.json`, `*_results.json`. |
 | `auxiliary_files_for_python_unittest/` | Meshes for the stand-alone unit tests. |
-| `cpp_tests/` | 102 gtest cases in `KratosContactStructuralMechanicsFastSuite`: derivatives (49), weighted gap (11), MixedULM solver (12), active set (6), Uzawa conditions (4) and utilities (2), integration (4), search (3), self-contact (3), mesh-tying condition (2), interface preprocess (2), AALM / ALM variables / parent elements / contact utilities (1 each). |
+| `cpp_tests/` | 103 gtest cases in `KratosContactStructuralMechanicsFastSuite`: derivatives (49), weighted gap (11), MixedULM solver (12), active set (6), Uzawa conditions (4) and utilities (2), residual criterion (1), integration (4), search (3), self-contact (3), mesh-tying condition (2), interface preprocess (2), AALM / ALM variables / parent elements / contact utilities (1 each). |
 
 ## Categories
 

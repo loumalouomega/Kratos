@@ -20,6 +20,7 @@
 #include "utilities/table_stream_utility.h"
 #include "solving_strategies/convergencecriterias/convergence_criteria.h"
 #include "utilities/color_utilities.h"
+#include "utilities/constraint_utilities.h"
 
 namespace Kratos
 {
@@ -225,8 +226,10 @@ public:
 
             // Loop over Dofs
             using FourReduction = CombinedReduction<SumReduction<double>, SumReduction<IndexType>, SumReduction<double>, SumReduction<IndexType>>;
+            const bool has_constraints = rModelPart.NumberOfMasterSlaveConstraints() > 0;
             std::tie(disp_residual_solution_norm,disp_dof_num,rot_residual_solution_norm,rot_dof_num) = block_for_each<FourReduction>(rDofSet, AuxValues(), [&](Dof<double>& rDof, AuxValues& aux_values) {
-                if (rDof.IsFree()) {
+                // The residual of the DoFs with constraints contains the reactions of the constraints, so they are not considered
+                if (has_constraints ? mActiveDofs[rDof.EquationId()] == 1 : rDof.IsFree()) {
                     aux_values.dof_id = rDof.EquationId();
                     aux_values.residual_dof_value = rb[aux_values.dof_id];
 
@@ -393,6 +396,11 @@ public:
         const TSystemVectorType& rb
         ) override
     {
+        // Filling mActiveDofs when MPC exist
+        if (rModelPart.NumberOfMasterSlaveConstraints() > 0) {
+            ConstraintUtilities::ComputeActiveDofs(rModelPart, mActiveDofs, rDofSet);
+        }
+
         // The reference residual of the first outer iteration is kept during the whole Uzawa loop
         const ProcessInfo& r_process_info = rModelPart.GetProcessInfo();
         if (r_process_info.Has(UZAWA_OUTER_ITERATION) && r_process_info[UZAWA_OUTER_ITERATION] > 1) return;
@@ -522,6 +530,8 @@ private:
     double mRotAbsTolerance;        /// The absolute value threshold for the norm of the rotation residual
     double mRotInitialResidualNorm; /// The reference norm of the rotation residual
     double mRotCurrentResidualNorm; /// The current norm of the rotation residual
+
+    std::vector<int> mActiveDofs; /// This vector contains the dofs that are active (only used if there are constraints)
 
     ///@}
 };  // Kratos DisplacementResidualContactCriteria

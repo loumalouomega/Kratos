@@ -260,7 +260,7 @@ These nine criteria are the *mechanical* half of the `MortarAndConvergenceCriter
 | Residual (`b`) | `DisplacementResidualContactCriteria` | `DisplacementLagrangeMultiplierResidualContactCriteria` | `DisplacementLagrangeMultiplierResidualFrictionalContactCriteria` |
 | Mixed (residual for $$\mathbf{u}$$, increment for $$\boldsymbol{\lambda}$$) | – (the factory reuses `DisplacementResidualContactCriteria`) | `DisplacementLagrangeMultiplierMixedContactCriteria` | `DisplacementLagrangeMultiplierMixedFrictionalContactCriteria` |
 
-The residual versions store the norm of the first iteration (`INITIAL_RESIDUAL_IS_SET`) and use it as reference for the ratio; they require the RHS to be up to date, which is why `SetActualizeRHSFlag(True)` is set on the composite. The mixed versions are usually the most robust choice for ALM: the multiplier residual is the weak gap, which is not a good convergence indicator while the active set is still changing.
+The residual versions store the norm of the first iteration (`INITIAL_RESIDUAL_IS_SET`) and use it as reference for the ratio; they require the RHS to be up to date, which is why `SetActualizeRHSFlag(True)` is set on the composite. The DoFs with multipoint constraints (`MasterSlaveConstraint`) are not considered in the norm, because their residual contains the reactions of the constraints, which do not vanish at convergence. The mixed versions are usually the most robust choice for ALM: the multiplier residual is the weak gap, which is not a good convergence indicator while the active set is still changing.
 
 `displacement_contact_criteria.h`:
 

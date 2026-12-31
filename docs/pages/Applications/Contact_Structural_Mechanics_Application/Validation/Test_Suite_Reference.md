@@ -96,7 +96,7 @@ The mapping between the thesis benchmarks and these classes is given in [Benchma
 
 ## C++ tests (gtest)
 
-102 cases in `KratosContactStructuralMechanicsFastSuite`, registered by `kratos_add_gtests` in the `CMakeLists.txt` and run with `run_cpp_tests.py`.
+103 cases in `KratosContactStructuralMechanicsFastSuite`, registered by `kratos_add_gtests` in the `CMakeLists.txt` and run with `run_cpp_tests.py`.
 
 | File | Cases | Names |
 |---|---|---|
@@ -112,6 +112,7 @@ The mapping between the thesis benchmarks and these classes is given in [Benchma
 | `conditions/test_mesh_tying_condition.cpp` | 2 | `MeshTyingCondition1`, `MeshTyingCondition2` |
 | `utilities/test_interface_preprocess_utilities.cpp` | 2 | `InterfacePreprocessCondition2D`, `InterfacePreprocessCondition3D` |
 | `processes/test_aalm_processes.cpp` | 1 | `AALMProcess1` (adapted penalty, thesis Algorithm 7) |
+| `convergencecriterias/test_displacement_residual_contact_criteria.cpp` | 1 | `DisplacementResidualContactCriteriaConstraints` (the reactions of the multipoint constraints are not part of the residual) |
 | `processes/test_alm_variables_calculation_process.cpp` | 1 | `ALMVariablesProcess` (automatic $$\varepsilon$$, $$k$$) |
 | `processes/test_assign_parent_element_conditions_process.cpp` | 1 | `AssignParentElementConditionsProcess1` |
 | `utilities/test_contact_utilities.cpp` | 1 | `CheckModelPartHasRotationDoF` |
