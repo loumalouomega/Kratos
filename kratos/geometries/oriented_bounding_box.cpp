@@ -59,6 +59,30 @@ OrientedBoundingBox<2>::OrientedBoundingBox(
     const bool BuildFromBoundingBox
     )
 {
+    // Build from the axis of the line. The diagonal of the bounding box is only the direction of the line if it is ascending
+    if (!BuildFromBoundingBox && rGeometry.LocalSpaceDimension() == 1) {
+        noalias(mOrientationVectors[0]) = rGeometry[1].Coordinates() - rGeometry[0].Coordinates();
+        const double length = norm_2(mOrientationVectors[0]);
+        KRATOS_ERROR_IF(length < ZeroTolerance) << "Zero norm on OrientedBoundingBox direction" << std::endl;
+        mOrientationVectors[0] /= length;
+        mOrientationVectors[1][0] = mOrientationVectors[0][1];
+        mOrientationVectors[1][1] = - mOrientationVectors[0][0];
+        mOrientationVectors[1][2] = 0.0;
+        noalias(mPointCenter) = 0.5 * (rGeometry[0].Coordinates() + rGeometry[1].Coordinates());
+
+        // The mid nodes can be out of the axis
+        double distance_0 = 0.0;
+        double distance_1 = 0.0;
+        for (const auto& r_node : rGeometry) {
+            const array_1d<double, 3> vector_points = r_node.Coordinates() - mPointCenter;
+            distance_0 = std::max(distance_0, std::abs(inner_prod(vector_points, mOrientationVectors[0])));
+            distance_1 = std::max(distance_1, std::abs(inner_prod(vector_points, mOrientationVectors[1])));
+        }
+        mHalfLength[0] = distance_0 + BoundingBoxFactor;
+        mHalfLength[1] = distance_1 + BoundingBoxFactor;
+        return;
+    }
+
     // Check the intersection of each edge of the object bounding box against the intersecting object bounding box
     Point geometry_low_node, geometry_high_node;
     rGeometry.BoundingBox(geometry_low_node, geometry_high_node);

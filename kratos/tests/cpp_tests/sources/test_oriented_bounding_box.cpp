@@ -16,6 +16,8 @@
 #include "geometries/oriented_bounding_box.h"
 #include "includes/expect.h"
 #include "geometries/point.h"
+#include "includes/node.h"
+#include "geometries/line_2d_3.h"
 #include "utilities/intersection_utilities.h"
 
 // // Debug
@@ -732,6 +734,39 @@ namespace Kratos {
         has_intersection = first_obb.HasIntersection(third_obb);
 
         KRATOS_EXPECT_EQ(has_intersection_reference, has_intersection);
+    }
+
+    /**
+     * Two descending quadratic lines which overlap. The diagonal of the bounding box is not the direction of these lines
+     */
+    KRATOS_TEST_CASE_IN_SUITE(OBBHasIntersectionDescendingLines2D, KratosCoreFastSuite)
+    {
+        auto create_line = [](const double Begin, const double End, const double Offset) {
+            auto create_point = [&Offset](const double X) {
+                return Kratos::make_intrusive<Node>(1, X, 1.0 - X + 0.1 * X * X + Offset, 0.0);
+            };
+            return Line2D3<Node>(create_point(Begin), create_point(End), create_point(0.5 * (Begin + End)));
+        };
+        const auto line_1 = create_line(0.0, 1.0, 0.0);
+        const auto line_2 = create_line(0.9, 1.5, 0.0);
+        const auto line_3 = create_line(0.9, 1.5, 1.0);
+
+        const double bounding_box_factor = 0.01;
+        const OrientedBoundingBox<2> obb_1(line_1, bounding_box_factor, false);
+        const OrientedBoundingBox<2> obb_2(line_2, bounding_box_factor, false);
+        const OrientedBoundingBox<2> obb_3(line_3, bounding_box_factor, false);
+
+        KRATOS_EXPECT_TRUE(obb_1.HasIntersection(obb_2));
+        KRATOS_EXPECT_TRUE(obb_2.HasIntersection(obb_1));
+        KRATOS_EXPECT_FALSE(obb_1.HasIntersection(obb_3));
+
+        // All the nodes are inside, also the mid node which is out of the axis
+        for (const auto& r_point : line_1) {
+            const array_1d<double, 3> relative_position = r_point.Coordinates() - obb_1.GetCenter();
+            for (std::size_t i = 0; i < 2; ++i) {
+                KRATOS_EXPECT_LE(std::abs(inner_prod(relative_position, obb_1.GetOrientationVectors()[i])), obb_1.GetHalfLength()[i]);
+            }
+        }
     }
 
     }
