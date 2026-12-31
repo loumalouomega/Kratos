@@ -663,7 +663,7 @@ private:
     {
         KRATOS_SERIALIZE_LOAD_BASE_CLASS(rSerializer, ConstitutiveLaw)
         rSerializer.load("ConstitutiveLaws", mConstitutiveLaws);
-        rSerializer.load("ThicknessIntegrationPoints", mZCoordinates);
+        rSerializer.load("ZCoordinates", mZCoordinates);
         rSerializer.load("EulerAngles", mEulerAngles);
         rSerializer.load("Thicknesses", mThicknesses);
         rSerializer.load("ShearReductionFactors", mShearReductionFactors);

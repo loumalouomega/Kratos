@@ -301,6 +301,9 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeMaterial(
 {
     KRATOS_TRY
 
+    KRATOS_ERROR_IF(mZCoordinates.size() == 0) << "ThicknessIntegratedCompositeConstitutiveLaw: no layers defined" << std::endl;
+    KRATOS_ERROR_IF(rMaterialProperties.GetSubProperties().size() < mZCoordinates.size()) << "ThicknessIntegratedCompositeConstitutiveLaw: The number of subproperties (" << rMaterialProperties.GetSubProperties().size() << ") is lower than the number of layers (" << mZCoordinates.size() << ")" << std::endl;
+
     // Resizing first
     mConstitutiveLaws.resize(mZCoordinates.size());
 
@@ -313,8 +316,6 @@ void ThicknessIntegratedCompositeConstitutiveLaw::InitializeMaterial(
         mConstitutiveLaws[i_layer] = r_sub_prop[CONSTITUTIVE_LAW]->Clone();
         mConstitutiveLaws[i_layer]->InitializeMaterial(r_sub_prop, rElementGeometry, rShapeFunctionsValues);
     }
-
-    KRATOS_DEBUG_ERROR_IF(mConstitutiveLaws.size() == 0) << "ThicknessIntegratedCompositeConstitutiveLaw: the vector of constitutive laws is empty..." << std::endl;
 
     InitializeShearReductionFactors(rMaterialProperties);
 
