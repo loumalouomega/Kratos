@@ -269,12 +269,21 @@ protected:
     /**
      * @brief Computes the strain energy per unit of undeformed volume
      * @param rKinematics The kinematic variables
-     * @param rMaterialProperties The properties of the material
+     * @param rValues The internal values of the law
      */
     virtual double CalculateStrainEnergy(
         const KinematicVariables& rKinematics,
-        const Properties& rMaterialProperties
+        ConstitutiveLaw::Parameters& rValues
         ) const;
+
+    /**
+     * @brief Returns the material parameters of the strain energy potential
+     * @param rValues The internal values of the law
+     */
+    virtual typename TPotential::ParametersType GetPotentialParameters(ConstitutiveLaw::Parameters& rValues) const
+    {
+        return TPotential::GetParameters(rValues.GetMaterialProperties());
+    }
 
     /**
      * @brief The ratio between the Kirchhoff and the Cauchy stresses, that is, the determinant of the deformation gradient
@@ -287,7 +296,7 @@ protected:
     /**
      * @brief Computes the PK2 stress and the material constitutive matrix
      * @param rKinematics The kinematic variables
-     * @param rMaterialProperties The properties of the material
+     * @param rValues The internal values of the law
      * @param ComputeStress If the stress is computed
      * @param ComputeConstitutiveMatrix If the constitutive matrix is computed
      * @param rStress The PK2 stress
@@ -295,7 +304,7 @@ protected:
      */
     virtual void CalculatePK2Response(
         const KinematicVariables& rKinematics,
-        const Properties& rMaterialProperties,
+        ConstitutiveLaw::Parameters& rValues,
         const bool ComputeStress,
         const bool ComputeConstitutiveMatrix,
         VoigtVectorType& rStress,
@@ -323,7 +332,7 @@ private:
      */
     void CalculateStressResponse(
         const KinematicVariables& rKinematics,
-        const Properties& rMaterialProperties,
+        ConstitutiveLaw::Parameters& rValues,
         const StressMeasure RequestedMeasure,
         const bool ComputeStress,
         const bool ComputeConstitutiveMatrix,

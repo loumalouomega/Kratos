@@ -37,14 +37,14 @@ ConstitutiveLaw::Pointer GenericHyperElasticSpectralLaw3D<TPotential>::Clone() c
 template<class TPotential>
 double GenericHyperElasticSpectralLaw3D<TPotential>::CalculateStrainEnergy(
     const KinematicVariables& rKinematics,
-    const Properties& rMaterialProperties
+    ConstitutiveLaw::Parameters& rValues
     ) const
 {
     array_1d<double, 3> stretches;
     BoundedMatrix<double, 3, 3> directions;
     CalculatePrincipalStretches(rKinematics, stretches, directions);
 
-    return TPotential::StrainEnergy(stretches, rKinematics.JMinusOne, TPotential::GetParameters(rMaterialProperties));
+    return TPotential::StrainEnergy(stretches, rKinematics.JMinusOne, this->GetPotentialParameters(rValues));
 }
 
 /***********************************************************************************/
@@ -53,7 +53,7 @@ double GenericHyperElasticSpectralLaw3D<TPotential>::CalculateStrainEnergy(
 template<class TPotential>
 void GenericHyperElasticSpectralLaw3D<TPotential>::CalculatePK2Response(
     const KinematicVariables& rKinematics,
-    const Properties& rMaterialProperties,
+    ConstitutiveLaw::Parameters& rValues,
     const bool ComputeStress,
     const bool ComputeConstitutiveMatrix,
     VoigtVectorType& rStress,
@@ -63,7 +63,7 @@ void GenericHyperElasticSpectralLaw3D<TPotential>::CalculatePK2Response(
     array_1d<double, 3> stretches, gradient;
     BoundedMatrix<double, 3, 3> directions, hessian;
     CalculatePrincipalStretches(rKinematics, stretches, directions);
-    TPotential::Derivatives(stretches, rKinematics.JMinusOne, TPotential::GetParameters(rMaterialProperties), gradient, hessian);
+    TPotential::Derivatives(stretches, rKinematics.JMinusOne, this->GetPotentialParameters(rValues), gradient, hessian);
 
     // The symmetric part of N_a x N_b, in Voigt notation
     const auto calculate_basis = [&directions](const IndexType a, const IndexType b) {

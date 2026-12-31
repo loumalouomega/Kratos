@@ -147,7 +147,7 @@ protected:
      */
     void CalculatePK2Response(
         const KinematicVariables& rKinematics,
-        const Properties& rMaterialProperties,
+        ConstitutiveLaw::Parameters& rValues,
         const bool ComputeStress,
         const bool ComputeConstitutiveMatrix,
         VoigtVectorType& rStress,

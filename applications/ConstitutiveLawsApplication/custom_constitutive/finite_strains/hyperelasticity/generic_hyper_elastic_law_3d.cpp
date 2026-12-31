@@ -137,7 +137,7 @@ double& GenericHyperElasticLaw3D<TPotential>::CalculateValue(
     if (rThisVariable == STRAIN_ENERGY) {
         KinematicVariables kinematics;
         CalculateKinematics(rParameterValues, false, true, kinematics);
-        rValue = CalculateStrainEnergy(kinematics, rParameterValues.GetMaterialProperties());
+        rValue = CalculateStrainEnergy(kinematics, rParameterValues);
     }
 
     return rValue;
@@ -183,7 +183,7 @@ Vector& GenericHyperElasticLaw3D<TPotential>::CalculateValue(
             const auto measure = rThisVariable == KIRCHHOFF_STRESS_VECTOR ? StressMeasure_Kirchhoff :
                                  (rThisVariable == CAUCHY_STRESS_VECTOR ? StressMeasure_Cauchy : StressMeasure_PK2);
             VoigtMatrixType constitutive_matrix;
-            CalculateStressResponse(kinematics, rParameterValues.GetMaterialProperties(), measure, true, false, result, constitutive_matrix);
+            CalculateStressResponse(kinematics, rParameterValues, measure, true, false, result, constitutive_matrix);
         }
         WriteVector(result, rValue);
     }
@@ -214,7 +214,7 @@ Matrix& GenericHyperElasticLaw3D<TPotential>::CalculateValue(
         const auto measure = rThisVariable == CONSTITUTIVE_MATRIX_KIRCHHOFF ? StressMeasure_Kirchhoff : StressMeasure_PK2;
         VoigtVectorType stress;
         VoigtMatrixType constitutive_matrix;
-        CalculateStressResponse(kinematics, rParameterValues.GetMaterialProperties(), measure, false, true, stress, constitutive_matrix);
+        CalculateStressResponse(kinematics, rParameterValues, measure, false, true, stress, constitutive_matrix);
         WriteMatrix(constitutive_matrix, rValue);
     }
 
@@ -283,16 +283,16 @@ void GenericHyperElasticLaw3D<TPotential>::CalculateKinematics(
 template<class TPotential>
 double GenericHyperElasticLaw3D<TPotential>::CalculateStrainEnergy(
     const KinematicVariables& rKinematics,
-    const Properties& rMaterialProperties
+    ConstitutiveLaw::Parameters& rValues
     ) const
 {
     if constexpr (IsInvariantBased<TPotential>) {
         constexpr SizeType N = TPotential::NumberOfInvariants;
-        const auto structural_tensors = CalculateStructuralTensors<TPotential>(rMaterialProperties);
+        const auto structural_tensors = CalculateStructuralTensors<TPotential>(rValues.GetMaterialProperties());
         Utilities::InvariantsType<N> invariants;
         Utilities::CalculateInvariants<N>(rKinematics, structural_tensors, invariants);
 
-        return TPotential::StrainEnergy(invariants, TPotential::GetParameters(rMaterialProperties));
+        return TPotential::StrainEnergy(invariants, GetPotentialParameters(rValues));
     } else {
         KRATOS_ERROR << "The " << TPotential::Name << " potential requires GenericHyperElasticSpectralLaw3D" << std::endl;
     }
@@ -304,7 +304,7 @@ double GenericHyperElasticLaw3D<TPotential>::CalculateStrainEnergy(
 template<class TPotential>
 void GenericHyperElasticLaw3D<TPotential>::CalculatePK2Response(
     const KinematicVariables& rKinematics,
-    const Properties& rMaterialProperties,
+    ConstitutiveLaw::Parameters& rValues,
     const bool ComputeStress,
     const bool ComputeConstitutiveMatrix,
     VoigtVectorType& rStress,
@@ -313,11 +313,11 @@ void GenericHyperElasticLaw3D<TPotential>::CalculatePK2Response(
 {
     if constexpr (IsInvariantBased<TPotential>) {
         constexpr SizeType N = TPotential::NumberOfInvariants;
-        const auto structural_tensors = CalculateStructuralTensors<TPotential>(rMaterialProperties);
+        const auto structural_tensors = CalculateStructuralTensors<TPotential>(rValues.GetMaterialProperties());
         Utilities::InvariantsType<N> invariants, gradient;
         Utilities::HessianType<N> hessian;
         Utilities::CalculateInvariants<N>(rKinematics, structural_tensors, invariants);
-        TPotential::Derivatives(invariants, TPotential::GetParameters(rMaterialProperties), gradient, hessian);
+        TPotential::Derivatives(invariants, GetPotentialParameters(rValues), gradient, hessian);
 
         if (ComputeStress) {
             Utilities::CalculatePK2Stress<N>(rKinematics, structural_tensors, gradient, rStress);
@@ -362,7 +362,7 @@ void GenericHyperElasticLaw3D<TPotential>::CalculateResponse(
     if (compute_stress || compute_constitutive_matrix) {
         VoigtVectorType stress;
         VoigtMatrixType constitutive_matrix;
-        CalculateStressResponse(kinematics, rValues.GetMaterialProperties(), RequestedMeasure, compute_stress, compute_constitutive_matrix, stress, constitutive_matrix);
+        CalculateStressResponse(kinematics, rValues, RequestedMeasure, compute_stress, compute_constitutive_matrix, stress, constitutive_matrix);
         if (compute_stress) {
             WriteVector(stress, rValues.GetStressVector());
         }
@@ -380,7 +380,7 @@ void GenericHyperElasticLaw3D<TPotential>::CalculateResponse(
 template<class TPotential>
 void GenericHyperElasticLaw3D<TPotential>::CalculateStressResponse(
     const KinematicVariables& rKinematics,
-    const Properties& rMaterialProperties,
+    ConstitutiveLaw::Parameters& rValues,
     const StressMeasure RequestedMeasure,
     const bool ComputeStress,
     const bool ComputeConstitutiveMatrix,
@@ -388,7 +388,7 @@ void GenericHyperElasticLaw3D<TPotential>::CalculateStressResponse(
     VoigtMatrixType& rConstitutiveMatrix
     ) const
 {
-    CalculatePK2Response(rKinematics, rMaterialProperties, ComputeStress, ComputeConstitutiveMatrix, rStress, rConstitutiveMatrix);
+    CalculatePK2Response(rKinematics, rValues, ComputeStress, ComputeConstitutiveMatrix, rStress, rConstitutiveMatrix);
 
     if (RequestedMeasure == StressMeasure_Kirchhoff || RequestedMeasure == StressMeasure_Cauchy) {
         Utilities::PushForward(rKinematics.F, ComputeStress, ComputeConstitutiveMatrix, rStress, rConstitutiveMatrix);

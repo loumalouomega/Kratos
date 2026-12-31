@@ -84,14 +84,13 @@ void GenericHyperElasticLawPlaneStress2D<TPotential, TBaseLaw>::CalculateKinemat
 
     constexpr IndexType max_iterations = 50;
     constexpr double tolerance = 1.0e-14;
-    const auto& r_material_properties = rValues.GetMaterialProperties();
     VoigtVectorType stress;
     VoigtMatrixType constitutive_matrix;
     bool is_converged = false;
     for (IndexType iteration = 0; iteration < max_iterations && !is_converged; ++iteration) {
         rKinematics.Strain[2] = 0.5 * (c_33 - 1.0);
         Utilities::CalculateKinematicsFromStrain(rKinematics);
-        BaseType::CalculatePK2Response(rKinematics, r_material_properties, true, true, stress, constitutive_matrix);
+        BaseType::CalculatePK2Response(rKinematics, rValues, true, true, stress, constitutive_matrix);
 
         // The update is limited to keep C33 > 0
         const double increment = - 2.0 * stress[2] / constitutive_matrix(2, 2);
@@ -109,14 +108,14 @@ void GenericHyperElasticLawPlaneStress2D<TPotential, TBaseLaw>::CalculateKinemat
 template<class TPotential, class TBaseLaw>
 void GenericHyperElasticLawPlaneStress2D<TPotential, TBaseLaw>::CalculatePK2Response(
     const KinematicVariables& rKinematics,
-    const Properties& rMaterialProperties,
+    ConstitutiveLaw::Parameters& rValues,
     const bool ComputeStress,
     const bool ComputeConstitutiveMatrix,
     VoigtVectorType& rStress,
     VoigtMatrixType& rConstitutiveMatrix
     ) const
 {
-    BaseType::CalculatePK2Response(rKinematics, rMaterialProperties, ComputeStress, ComputeConstitutiveMatrix, rStress, rConstitutiveMatrix);
+    BaseType::CalculatePK2Response(rKinematics, rValues, ComputeStress, ComputeConstitutiveMatrix, rStress, rConstitutiveMatrix);
 
     if (ComputeStress) {
         rStress[2] = 0.0;

@@ -61,8 +61,9 @@ struct GentPotential
         double BulkModulus = 0.0;
     };
 
-    /// Retrieves the material parameters from the properties
-    static ParametersType GetParameters(const Properties& rMaterialProperties)
+    /// Retrieves the material parameters from the properties, or from any object that returns them with operator[]
+    template<class TPropertiesType>
+    static ParametersType GetParameters(const TPropertiesType& rMaterialProperties)
     {
         const double shear_modulus = rMaterialProperties[SHEAR_MODULUS];
         const double jm = rMaterialProperties[GENT_JM];

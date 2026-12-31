@@ -388,8 +388,8 @@ public:
         Response response;
         CallLaw(*this, rProperties, rF, false, response, [&](ConstitutiveLaw::Parameters& rValues) {
             this->CalculateKinematics(rValues, false, true, kinematics);
+            TBaseLaw::CalculatePK2Response(kinematics, rValues, true, false, stress, constitutive_matrix);
         });
-        TBaseLaw::CalculatePK2Response(kinematics, rProperties, true, false, stress, constitutive_matrix);
         return {kinematics.F(2, 2), stress[2]};
     }
 };
