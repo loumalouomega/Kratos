@@ -58,6 +58,8 @@ namespace Kratos
  * Output: the Generalized stress vector of 8 components (3 membrane + 3 bending + 2 shear) and 8x8 generalized
  * constitutive matrix.
  * Each layer has two integration points (Gauss-Legendre) through its thickness, which are exact for elastic layers.
+ * The stresses of the top, middle and bottom surfaces are given in the axes of the shell. If the middle surface is between two layers, the
+ * one of the upper layer is given.
  * An initial strain can be given with 3 (membrane) or 8 (membrane, bending and shear) components, in the axes of the shell. An initial
  * stress is not supported.
  * @author Alejandro Cornejo
@@ -287,8 +289,6 @@ public:
             BoundedMatrix<double, 2, 2> T;
             BoundedMatrix<double, 3, 3> Tvoigt;
 
-            TDataType ip_value;
-
             // We perform the integration through the thickness
             for (IndexType i_point = 0; i_point < number_of_laws; ++i_point) {
                 const IndexType i_layer = i_point / PointsPerLayer;
@@ -317,7 +317,11 @@ public:
                 rValues.SetDeterminantF(detF);
                 rValues.SetDeformationGradientF(F);
 
+                TDataType ip_value = 0.0 * rValue; // Null if the law of the layer does not calculate the variable
                 mConstitutiveLaws[i_point]->CalculateValue(rValues, rThisVariable, ip_value);
+                if constexpr (std::is_same_v<TDataType, Matrix>) {
+                    KRATOS_ERROR_IF(ip_value.size1() != rValue.size1() || ip_value.size2() != rValue.size2()) << "ThicknessIntegratedCompositeConstitutiveLaw: The variable " << rThisVariable.Name() << " is not supported" << std::endl;
+                }
                 rValue += ip_value * mThicknesses[i_layer] / PointsPerLayer; // We integrate the value through the thickness, multiplying by the layer thickness
             }
 
@@ -671,6 +675,16 @@ private:
         const double distance = 0.5 * mThicknesses[i_layer] / std::sqrt(3.0);
         return mZCoordinates[i_layer] + (PointIndex % PointsPerLayer == 0 ? -distance : distance);
     }
+
+    /**
+     * @brief This computes the in-plane stresses (XX, YY and XY) of a surface of the laminate, in the axes of the shell
+     * @details The law of the closest integration point of the layer is used, with the strain of the surface
+     * @param rValues The needed parameters for the CL calculation
+     * @param RelativeHeight The position of the surface: 1 (top), 0 (middle) or -1 (bottom)
+     */
+    Vector CalculateSurfaceStress(
+        ConstitutiveLaw::Parameters& rValues,
+        const double RelativeHeight);
 
     ///@}
 

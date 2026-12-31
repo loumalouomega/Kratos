@@ -235,6 +235,25 @@ double& ThicknessIntegratedCompositeConstitutiveLaw::CalculateValue(
     double& rValue
     )
 {
+    if (rThisVariable == VON_MISES_STRESS_TOP_SURFACE) {
+        rValue = ConstitutiveLawUtilities<3>::CalculateVonMisesEquivalentStress(CalculateSurfaceStress(rValues, 1.0));
+        return rValue;
+    } else if (rThisVariable == VON_MISES_STRESS_MIDDLE_SURFACE) {
+        rValue = ConstitutiveLawUtilities<3>::CalculateVonMisesEquivalentStress(CalculateSurfaceStress(rValues, 0.0));
+        return rValue;
+    } else if (rThisVariable == VON_MISES_STRESS_BOTTOM_SURFACE) {
+        rValue = ConstitutiveLawUtilities<3>::CalculateVonMisesEquivalentStress(CalculateSurfaceStress(rValues, -1.0));
+        return rValue;
+    } else if (rThisVariable == VON_MISES_STRESS) {
+        double top_value, mid_value, bot_value;
+
+        CalculateValue(rValues, VON_MISES_STRESS_TOP_SURFACE, top_value);
+        CalculateValue(rValues, VON_MISES_STRESS_MIDDLE_SURFACE, mid_value);
+        CalculateValue(rValues, VON_MISES_STRESS_BOTTOM_SURFACE, bot_value);
+        rValue = std::max({top_value, mid_value, bot_value});
+        return rValue;
+    }
+
     return TCalculateValue<double>(rValues, rThisVariable, rValue);
 }
 
@@ -285,9 +304,110 @@ Matrix& ThicknessIntegratedCompositeConstitutiveLaw::CalculateValue(
             rOutput(1, 1) = r_generalized_stress_vector[7];
         }
         return rOutput;
+    } else if (rThisVariable == SHELL_STRESS_TOP_SURFACE ||
+               rThisVariable == SHELL_STRESS_MIDDLE_SURFACE ||
+               rThisVariable == SHELL_STRESS_BOTTOM_SURFACE) {
+        const double relative_height = (rThisVariable == SHELL_STRESS_TOP_SURFACE) ? 1.0 : (rThisVariable == SHELL_STRESS_MIDDLE_SURFACE) ? 0.0 : -1.0;
+        const Vector stress = CalculateSurfaceStress(rParameterValues, relative_height);
+        rOutput(0, 0) = stress[0];
+        rOutput(1, 1) = stress[1];
+        rOutput(0, 1) = stress[2];
+        rOutput(1, 0) = stress[2];
+        return rOutput;
     }
 
     return TCalculateValue<Matrix>(rParameterValues, rThisVariable, rOutput);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Vector ThicknessIntegratedCompositeConstitutiveLaw::CalculateSurfaceStress(
+    ConstitutiveLaw::Parameters& rValues,
+    const double RelativeHeight
+    )
+{
+    KRATOS_TRY
+
+    // Position of the surface
+    double z_top = std::numeric_limits<double>::lowest();
+    double z_bottom = std::numeric_limits<double>::max();
+    for (IndexType i = 0; i < mThicknesses.size(); ++i) {
+        z_top = std::max(z_top, mZCoordinates[i] + 0.5 * mThicknesses[i]);
+        z_bottom = std::min(z_bottom, mZCoordinates[i] - 0.5 * mThicknesses[i]);
+    }
+    const double z_coord = 0.5 * (z_top + z_bottom) + 0.5 * RelativeHeight * (z_top - z_bottom);
+
+    // The closest layer, or the upper one if the surface is between two of them
+    const double tolerance = 1.0e-8 * (z_top - z_bottom);
+    IndexType i_layer = 0;
+    double min_distance = std::numeric_limits<double>::max();
+    for (IndexType i = 0; i < mThicknesses.size(); ++i) {
+        const double distance = std::max(std::abs(z_coord - mZCoordinates[i]) - 0.5 * mThicknesses[i], 0.0);
+        if (distance < min_distance - tolerance || (distance < min_distance + tolerance && mZCoordinates[i] > mZCoordinates[i_layer])) {
+            min_distance = distance;
+            i_layer = i;
+        }
+    }
+    const IndexType i_point = PointsPerLayer * i_layer + (z_coord < mZCoordinates[i_layer] ? 0 : 1);
+
+    const auto& r_material_properties = rValues.GetMaterialProperties();
+    Properties& r_subprop = *(r_material_properties.GetSubProperties().begin() + i_layer);
+
+    // Previous flags saved
+    Flags& r_flags = rValues.GetOptions();
+    const bool flag_compute_constitutive_tensor = r_flags.Is(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR);
+    const bool flag_compute_stress = r_flags.Is(ConstitutiveLaw::COMPUTE_STRESS);
+    r_flags.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, false);
+    r_flags.Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+
+    const auto subprop_strain_size = mConstitutiveLaws[i_point]->GetStrainSize(); // 3
+    const auto subprop_dimension = mConstitutiveLaws[i_point]->WorkingSpaceDimension(); // 2
+    const Vector total_strain_vector = rValues.GetStrainVector(); // size 8
+    const Vector generalized_strain_vector = ConstitutiveLawUtilities<3>::SubtractShellInitialStrain(*this, total_strain_vector);
+
+    Vector& r_stress_vector = rValues.GetStressVector(); // size 3
+    Vector& r_strain_vector = rValues.GetStrainVector(); // size 3
+    Matrix& r_constitutive_matrix = rValues.GetConstitutiveMatrix(); // size 3x3
+    r_strain_vector.resize(subprop_strain_size, false);
+    r_stress_vector.resize(subprop_strain_size, false);
+    r_constitutive_matrix.resize(subprop_strain_size, subprop_strain_size, false);
+    r_stress_vector.clear();
+    r_constitutive_matrix.clear();
+
+    // We rotate the strain to layer local axes
+    BoundedMatrix<double, 2, 2> T;
+    BoundedMatrix<double, 3, 3> Tvoigt;
+    AdvancedConstitutiveLawUtilities<3>::CalculateRotationOperatorEuler1(mEulerAngles[i_layer], T);
+    ConstitutiveLawUtilities<3>::CalculateRotationOperatorVoigt(T, Tvoigt);
+    const Vector surface_strain = project(generalized_strain_vector, range(0, 3)) + z_coord * project(generalized_strain_vector, range(3, 6));
+    noalias(r_strain_vector) = prod(Tvoigt, surface_strain);
+
+    // In case the 2D Cls work in finite strain
+    Matrix F(subprop_dimension, subprop_dimension); // 2x2
+    noalias(F) = AdvancedConstitutiveLawUtilities<3>::ComputeEquivalentSmallDeformationDeformationGradient(r_strain_vector);
+    const double detF = MathUtils<double>::Det2(F);
+    rValues.SetDeterminantF(detF);
+    rValues.SetDeformationGradientF(F);
+
+    rValues.SetMaterialProperties(r_subprop);
+    mConstitutiveLaws[i_point]->CalculateMaterialResponseCauchy(rValues);
+
+    // We rotate the stress to the local axes of the shell
+    const Vector stress = prod(trans(Tvoigt), r_stress_vector);
+
+    // Reset some values
+    rValues.SetMaterialProperties(r_material_properties);
+    r_strain_vector.resize(VoigtSize, false);
+    noalias(r_strain_vector) = total_strain_vector;
+    r_stress_vector.resize(VoigtSize, false);
+    r_constitutive_matrix.resize(VoigtSize, VoigtSize, false);
+    r_flags.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, flag_compute_constitutive_tensor);
+    r_flags.Set(ConstitutiveLaw::COMPUTE_STRESS, flag_compute_stress);
+
+    return stress;
+
+    KRATOS_CATCH("CalculateSurfaceStress")
 }
 
 /***********************************************************************************/

@@ -340,4 +340,116 @@ KRATOS_TEST_CASE_IN_SUITE(ThicknessIntegratedConstitutiveLawsInitialStrainPlasti
     }
 }
 
+KRATOS_TEST_CASE_IN_SUITE(ThicknessIntegratedCompositeConstitutiveLawSurfaceStresses, KratosConstitutiveLawsWithStructuralElementsSuite)
+{
+    auto p_node = [](const std::size_t Id, const double X, const double Y) { return Kratos::make_intrusive<Node>(Id, X, Y, 0.0); };
+    const Quadrilateral3D4<Node> geometry(p_node(1, 0.0, 0.0), p_node(2, 1.0, 0.0), p_node(3, 1.0, 1.0), p_node(4, 0.0, 1.0));
+    const double thickness = 0.5;
+
+    // One set of properties for each layer, the first one is isotropic
+    Properties properties(0);
+    properties.SetValue(THICKNESS, thickness);
+    properties.SetValue(YOUNG_MODULUS, 100.0);
+    properties.SetValue(POISSON_RATIO, 0.3);
+    auto p_isotropic = Kratos::make_shared<Properties>(1);
+    p_isotropic->SetValue(CONSTITUTIVE_LAW, KratosComponents<ConstitutiveLaw>::Get("LinearElasticPlaneStress2DLaw").Clone());
+    p_isotropic->SetValue(YOUNG_MODULUS, 100.0);
+    p_isotropic->SetValue(POISSON_RATIO, 0.3);
+    auto p_stiff = Kratos::make_shared<Properties>(*p_isotropic);
+    p_stiff->SetId(2);
+    p_stiff->SetValue(YOUNG_MODULUS, 300.0);
+    auto p_orthotropic = Kratos::make_shared<Properties>(3);
+    Vector elastic_constants(6);
+    elastic_constants[0] = 300.0;
+    elastic_constants[1] = elastic_constants[2] = 100.0;
+    elastic_constants[3] = elastic_constants[4] = elastic_constants[5] = 0.25;
+    p_orthotropic->SetValue(CONSTITUTIVE_LAW, KratosComponents<ConstitutiveLaw>::Get("GenericAnisotropicPlaneStress2DLaw").Clone());
+    p_orthotropic->SetValue(ORTHOTROPIC_ELASTIC_CONSTANTS, elastic_constants);
+    p_orthotropic->SetValue(SHEAR_MODULUS_XY, 60.0);
+    p_orthotropic->SetValue(SHEAR_MODULUS_YZ, 60.0);
+    p_orthotropic->SetValue(SHEAR_MODULUS_XZ, 60.0);
+    p_orthotropic->SetValue(EULER_ANGLES, ZeroVector(3));
+    p_orthotropic->SetValue(ISOTROPIC_ANISOTROPIC_YIELD_RATIO, ScalarVector(6, 1.0));
+    p_orthotropic->AddSubProperties(p_isotropic);
+
+    Vector strain(8), stress(8), initial_strain(8);
+    for (std::size_t i = 0; i < 8; ++i) {
+        strain[i] = 1.0e-6 * std::sin(3.0 * i + 1.0);
+        initial_strain[i] = 1.0e-6 * std::cos(2.0 * i + 1.0);
+    }
+    const Vector total_strain = strain;
+    Matrix D(8, 8);
+    const ProcessInfo process_info;
+
+    // Forces, moments and stresses (top, middle and bottom) of a law, and the von Mises stress of each surface and the maximum one
+    auto calculate = [&](ConstitutiveLaw& rLaw, const Properties& rProperties, std::vector<Matrix>& rStresses, std::vector<double>& rVonMises) {
+        ConstitutiveLaw::Parameters parameters(geometry, rProperties, process_info);
+        parameters.SetStrainVector(strain);
+        parameters.SetStressVector(stress);
+        parameters.SetConstitutiveMatrix(D);
+        parameters.GetOptions().Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, true);
+        parameters.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+        rLaw.SetInitialState(Kratos::make_intrusive<InitialState>(initial_strain));
+        rStresses.clear();
+        rVonMises.clear();
+        for (const auto* p_variable : {&SHELL_FORCE, &SHELL_MOMENT, &SHELL_STRESS_TOP_SURFACE, &SHELL_STRESS_MIDDLE_SURFACE, &SHELL_STRESS_BOTTOM_SURFACE}) {
+            Matrix value;
+            rLaw.CalculateValue(parameters, *p_variable, value);
+            rStresses.push_back(value);
+            KRATOS_EXPECT_VECTOR_NEAR(strain, total_strain, 1.0e-16);
+        }
+        for (const auto* p_variable : {&VON_MISES_STRESS_TOP_SURFACE, &VON_MISES_STRESS_MIDDLE_SURFACE, &VON_MISES_STRESS_BOTTOM_SURFACE, &VON_MISES_STRESS}) {
+            double value;
+            rLaw.CalculateValue(parameters, *p_variable, value);
+            rVonMises.push_back(value);
+        }
+    };
+    const double tolerance = 1.0e-11;
+
+    // Equal isotropic layers are the same as the elastic shell law
+    std::vector<Matrix> reference, stresses;
+    std::vector<double> reference_von_mises, von_mises;
+    auto p_elastic_law = KratosComponents<ConstitutiveLaw>::Get("ReissnerMindlinShellElasticConstitutiveLaw").Clone();
+    calculate(*p_elastic_law, properties, reference, reference_von_mises);
+    Properties layered_properties(4);
+    layered_properties.SetValue(THICKNESS, thickness);
+    layered_properties.AddSubProperties(p_isotropic);
+    ThicknessIntegratedCompositeConstitutiveLaw isotropic_law({0.0}, {30.0}, {thickness});
+    isotropic_law.InitializeMaterial(layered_properties, geometry, Vector(4));
+    calculate(isotropic_law, layered_properties, stresses, von_mises);
+    for (std::size_t i = 0; i < reference.size(); ++i) {
+        KRATOS_EXPECT_MATRIX_NEAR(stresses[i], reference[i], tolerance);
+    }
+    KRATOS_EXPECT_VECTOR_NEAR(von_mises, reference_von_mises, tolerance);
+
+    // The stresses are proportional to the Young modulus of the layer of each surface, for any order of the layers. The middle surface is between
+    // both layers, so the upper one is considered
+    layered_properties.AddSubProperties(p_stiff);
+    for (const bool stiff_layer_on_top : {true, false}) {
+        const double z = stiff_layer_on_top ? -0.25 * thickness : 0.25 * thickness;
+        ThicknessIntegratedCompositeConstitutiveLaw law({z, -z}, {0.0, 30.0}, {0.5 * thickness, 0.5 * thickness});
+        law.InitializeMaterial(layered_properties, geometry, Vector(4));
+        calculate(law, layered_properties, stresses, von_mises);
+        for (std::size_t i = 0; i < 3; ++i) {
+            const double factor = ((i < 2) == stiff_layer_on_top) ? 3.0 : 1.0;
+            const Matrix expected_stress = factor * reference[2 + i];
+            KRATOS_EXPECT_MATRIX_NEAR(stresses[2 + i], expected_stress, tolerance);
+            KRATOS_EXPECT_NEAR(von_mises[i], factor * reference_von_mises[i], tolerance);
+        }
+        KRATOS_EXPECT_NEAR(von_mises[3], std::max({von_mises[0], von_mises[1], von_mises[2]}), tolerance);
+    }
+
+    // The stresses of a rotated orthotropic layer are the ones of the resultants, in the axes of the shell
+    Properties orthotropic_properties(5);
+    orthotropic_properties.SetValue(THICKNESS, thickness);
+    orthotropic_properties.AddSubProperties(p_orthotropic);
+    ThicknessIntegratedCompositeConstitutiveLaw orthotropic_law({0.0}, {30.0}, {thickness});
+    orthotropic_law.InitializeMaterial(orthotropic_properties, geometry, Vector(4));
+    calculate(orthotropic_law, orthotropic_properties, stresses, von_mises);
+    const Matrix expected_force = thickness * stresses[3];
+    const Matrix expected_moment = std::pow(thickness, 2) / 12.0 * (stresses[2] - stresses[4]);
+    KRATOS_EXPECT_MATRIX_NEAR(stresses[0], expected_force, tolerance);
+    KRATOS_EXPECT_MATRIX_NEAR(stresses[1], expected_moment, tolerance);
+}
+
 } // namespace Kratos::Testing
