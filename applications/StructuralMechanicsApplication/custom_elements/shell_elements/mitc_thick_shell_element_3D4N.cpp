@@ -441,13 +441,54 @@ void MITCThickShellElement3D4N<TKinematics>::CalculateMaterialResponse(
     r_cl_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, CalculateConstitutive);
     r_cl_options.Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, true);
 
+    RotateStrainToMaterialAxes(rSectionParameters.GetGeneralizedStrainVector());
     cl_values.SetStrainVector(rSectionParameters.GetGeneralizedStrainVector());
     cl_values.SetStressVector(rSectionParameters.GetGeneralizedStressVector());
     cl_values.SetConstitutiveMatrix(rSectionParameters.GetConstitutiveMatrix());
 
     mConstitutiveLawVector[rIntegrationPointNumber]->CalculateMaterialResponseCauchy(cl_values);
 
+    // The outputs are given in the axes of the element
+    const double angle = GetMaterialOrientationAngle();
+    if (angle != 0.0) {
+        Matrix rotation_matrix;
+        this->mSections[0]->GetRotationMatrixForGeneralizedStresses(angle, rotation_matrix);
+        if (CalculateStress) {
+            Vector& r_stress = rSectionParameters.GetGeneralizedStressVector();
+            r_stress = prod(rotation_matrix, Vector(r_stress));
+        }
+        if (CalculateConstitutive) {
+            Matrix& r_D = rSectionParameters.GetConstitutiveMatrix();
+            const Matrix aux = prod(rotation_matrix, r_D);
+            noalias(r_D) = prod(aux, trans(rotation_matrix));
+        }
+    }
+
     KRATOS_CATCH("CalculateMaterialResponse")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template <ShellKinematics TKinematics>
+double MITCThickShellElement3D4N<TKinematics>::GetMaterialOrientationAngle() const
+{
+    // The base class sets the same angle in all the sections
+    return this->mSections.empty() ? 0.0 : this->mSections[0]->GetOrientationAngle();
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template <ShellKinematics TKinematics>
+void MITCThickShellElement3D4N<TKinematics>::RotateStrainToMaterialAxes(Vector& rGeneralizedStrain) const
+{
+    const double angle = GetMaterialOrientationAngle();
+    if (angle != 0.0) {
+        Matrix rotation_matrix;
+        this->mSections[0]->GetRotationMatrixForGeneralizedStrains(-angle, rotation_matrix);
+        rGeneralizedStrain = prod(rotation_matrix, Vector(rGeneralizedStrain));
+    }
 }
 
 /***********************************************************************************/
@@ -469,6 +510,7 @@ void MITCThickShellElement3D4N<TKinematics>::FinalizeMaterialResponse(
     r_cl_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, false);
     r_cl_options.Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, true);
 
+    RotateStrainToMaterialAxes(rSectionParameters.GetGeneralizedStrainVector());
     cl_values.SetStrainVector(rSectionParameters.GetGeneralizedStrainVector());
     cl_values.SetStressVector(rSectionParameters.GetGeneralizedStressVector());
     cl_values.SetConstitutiveMatrix(rSectionParameters.GetConstitutiveMatrix());
@@ -496,6 +538,7 @@ void MITCThickShellElement3D4N<TKinematics>::InitializeMaterialResponse(
     r_cl_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, false);
     r_cl_options.Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, true);
 
+    RotateStrainToMaterialAxes(rSectionParameters.GetGeneralizedStrainVector());
     cl_values.SetStrainVector(rSectionParameters.GetGeneralizedStrainVector());
     cl_values.SetStressVector(rSectionParameters.GetGeneralizedStressVector());
     cl_values.SetConstitutiveMatrix(rSectionParameters.GetConstitutiveMatrix());
@@ -821,6 +864,24 @@ void MITCThickShellElement3D4N<TKinematics>::CalculateOnIntegrationPoints(
         } else {
             rotation_matrix = this->mpCoordinateTransformation->CreateReferenceCoordinateSystem().Orientation();
         }
+        // The tensors are given in the material axes
+        const double angle = GetMaterialOrientationAngle();
+        const double c = std::cos(angle);
+        const double s = std::sin(angle);
+        if (rVariable == SHELL_SHEAR) {
+            // This one is not a tensor, it stores the YZ and XZ shear forces in the diagonal
+            for (auto& r_shear : rOutput) {
+                const double shear_yz = r_shear(0, 0);
+                const double shear_xz = r_shear(1, 1);
+                r_shear(0, 0) = c * shear_yz + s * shear_xz;
+                r_shear(1, 1) = c * shear_xz - s * shear_yz;
+            }
+        } else {
+            const Vector axis_1 = row(rotation_matrix, 0);
+            const Vector axis_2 = row(rotation_matrix, 1);
+            noalias(row(rotation_matrix, 0)) = c * axis_1 + s * axis_2;
+            noalias(row(rotation_matrix, 1)) = c * axis_2 - s * axis_1;
+        }
         for (auto& r_tensor : rOutput) {
             RotateTensorToGlobal(r_tensor, rotation_matrix);
         }
@@ -859,6 +920,16 @@ void MITCThickShellElement3D4N<TKinematics>::CalculateOnIntegrationPoints(
         for (IndexType i = 0; i < number_of_integration_points; ++i) {
             noalias(rOutput[i]) = row(rotation_matrix, axis_index);
         }
+    } else if (rVariable == LOCAL_MATERIAL_AXIS_1 || rVariable == LOCAL_MATERIAL_AXIS_2 || rVariable == LOCAL_MATERIAL_AXIS_3) {
+        const auto LCS = this->mpCoordinateTransformation->CreateLocalCoordinateSystem();
+        const double angle = GetMaterialOrientationAngle();
+        array_1d<double, 3> axis = LCS.Vz();
+        if (rVariable == LOCAL_MATERIAL_AXIS_1) {
+            noalias(axis) = std::cos(angle) * LCS.Vx() + std::sin(angle) * LCS.Vy();
+        } else if (rVariable == LOCAL_MATERIAL_AXIS_2) {
+            noalias(axis) = std::cos(angle) * LCS.Vy() - std::sin(angle) * LCS.Vx();
+        }
+        std::fill(rOutput.begin(), rOutput.end(), axis);
     }
 
     KRATOS_CATCH("MITCThickShellElement3D4N::CalculateOnIntegrationPoints")

@@ -511,6 +511,7 @@ public:
 
             cl_values.SetShapeFunctionsValues(iN);
             cl_values.SetShapeFunctionsDerivatives(jacOp.XYDerivatives());
+            RotateStrainToMaterialAxes(generalizedStrains);
             mConstitutiveLawVector[integration_point]->CalculateValue(cl_values, rVariable, rOutput[integration_point]);
         }
     }
@@ -586,6 +587,16 @@ private:
     */
     ShellCrossSection::SectionBehaviorType GetSectionBehavior() const override;
 
+
+    /**
+     * @brief This method returns the angle (in radians) from the local X axis of the element to the first material axis
+     */
+    double GetMaterialOrientationAngle() const;
+
+    /**
+     * @brief This method rotates the generalized strains from the axes of the element to the material ones, used by the CL
+     */
+    void RotateStrainToMaterialAxes(Vector& rGeneralizedStrain) const;
 
     /**
      * @brief This method gets a calculates the material response directly in the CL

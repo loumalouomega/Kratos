@@ -13,6 +13,7 @@
 // System includes
 #include <string>
 #include <vector>
+#include <numeric>
 
 // External includes
 
@@ -587,6 +588,169 @@ KRATOS_TEST_CASE_IN_SUITE(ShellThinElementCorotational3D4N_DampingMatrix, Kratos
     ref_damping_matrix(23,23)=1233.076923077;
 
     ConductShellDampingMatrixTest("ShellThinElementCorotational3D4N", ref_damping_matrix);
+}
+
+namespace {
+
+/// Orthotropic shell law, with different stiffness in every component of the material axes
+class OrthotropicTestShellLaw : public ReissnerMindlinShellElasticConstitutiveLaw
+{
+public:
+    /// If Swapped is true the material is the same one, but rotated 90 degrees
+    explicit OrthotropicTestShellLaw(const bool Swapped = false)
+        : mSwapped(Swapped)
+    {
+    }
+
+    ConstitutiveLaw::Pointer Clone() const override
+    {
+        return Kratos::make_shared<OrthotropicTestShellLaw>(*this);
+    }
+
+    void CalculateMaterialResponseCauchy(ConstitutiveLaw::Parameters& rValues) override
+    {
+        const std::size_t x = mSwapped ? 1 : 0;
+        const std::size_t y = 1 - x;
+        auto& r_D = rValues.GetConstitutiveMatrix();
+        noalias(r_D) = ZeroMatrix(8, 8);
+        for (std::size_t i = 0; i < 2; ++i) { // Membrane and bending
+            const std::size_t block = 3 * i;
+            const double factor = (i == 0) ? 1.0 : 0.01;
+            r_D(block + x, block + x) = 700.0 * factor;
+            r_D(block + y, block + y) = 200.0 * factor;
+            r_D(block + x, block + y) = r_D(block + y, block + x) = 50.0 * factor;
+            r_D(block + 2, block + 2) = 120.0 * factor;
+        }
+        r_D(6 + y, 6 + y) = 90.0; // XZ in the material axes
+        r_D(6 + x, 6 + x) = 30.0; // YZ in the material axes
+        noalias(rValues.GetStressVector()) = prod(r_D, rValues.GetStrainVector());
+    }
+
+private:
+    bool mSwapped;
+};
+
+enum class MaterialDirection {DEFAULT, ANGLE, AXIS};
+
+/// Stiffness matrix and mean resultants of a rectangular shell which is not aligned with the global axes. The connectivity starts
+/// at FirstNode, but the results are always ordered by the id of the nodes
+void CalculateOrthotropicShell(
+    const std::string& rElementName,
+    const std::size_t FirstNode,
+    const bool Swapped,
+    const MaterialDirection Direction,
+    const double Angle,
+    Matrix& rStiffness,
+    std::vector<Matrix>& rResultants)
+{
+    Model current_model;
+    auto& r_model_part = current_model.CreateModelPart("test", 2);
+    r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+    r_model_part.AddNodalSolutionStepVariable(ROTATION);
+    r_model_part.AddNodalSolutionStepVariable(VOLUME_ACCELERATION);
+
+    // The axis u is horizontal, so it is the default material direction (up to its sign)
+    const array_1d<double, 3> u{0.8, 0.6, 0.0};
+    const array_1d<double, 3> v{-0.36, 0.48, 0.8};
+    const array_1d<double, 4> xi{0.0, 1.5, 1.5, 0.0};
+    const array_1d<double, 4> eta{0.0, 0.0, 1.0, 1.0};
+    for (std::size_t i = 0; i < 4; ++i) {
+        const array_1d<double, 3> position = xi[i] * u + eta[i] * v;
+        auto p_node = r_model_part.CreateNewNode(i + 1, position[0], position[1], position[2]);
+        for (std::size_t j = 0; j < 3; ++j) { // Arbitrary small displacements
+            p_node->FastGetSolutionStepValue(DISPLACEMENT)[j] = 1.0e-7 * std::sin(3.0 * i + 5.0 * j + 1.0);
+            p_node->FastGetSolutionStepValue(ROTATION)[j] = 1.0e-7 * std::cos(4.0 * i + 2.0 * j);
+        }
+        noalias(p_node->Coordinates()) += p_node->FastGetSolutionStepValue(DISPLACEMENT);
+    }
+
+    auto p_properties = r_model_part.CreateNewProperties(1);
+    p_properties->SetValue(THICKNESS, 0.1);
+    p_properties->SetValue(YOUNG_MODULUS, 1.0);
+    p_properties->SetValue(POISSON_RATIO, 0.0);
+    p_properties->SetValue(DENSITY, 1.0);
+    p_properties->SetValue(CONSTITUTIVE_LAW, Kratos::make_shared<OrthotropicTestShellLaw>(Swapped));
+
+    std::vector<ModelPart::IndexType> ids(4);
+    for (std::size_t i = 0; i < 4; ++i) {
+        ids[i] = (FirstNode + i) % 4 + 1;
+    }
+    auto p_element = r_model_part.CreateNewElement(rElementName, 1, ids, p_properties);
+    const array_1d<double, 3> axis = std::cos(Angle) * u + std::sin(Angle) * v;
+    if (Direction == MaterialDirection::ANGLE) {
+        p_element->SetValue(MATERIAL_ORIENTATION_ANGLE, Angle);
+    } else if (Direction == MaterialDirection::AXIS) {
+        p_element->SetValue(LOCAL_MATERIAL_AXIS_1, axis);
+    }
+
+    const auto& r_process_info = r_model_part.GetProcessInfo();
+    p_element->Initialize(r_process_info);
+    p_element->InitializeSolutionStep(r_process_info);
+
+    Matrix lhs;
+    Vector rhs;
+    p_element->CalculateLocalSystem(lhs, rhs, r_process_info);
+    rStiffness.resize(24, 24, false);
+    for (std::size_t i = 0; i < 24; ++i) {
+        for (std::size_t j = 0; j < 24; ++j) {
+            rStiffness(6 * (ids[i / 6] - 1) + i % 6, 6 * (ids[j / 6] - 1) + j % 6) = lhs(i, j);
+        }
+    }
+
+    rResultants.clear();
+    for (const auto* p_variable : {&SHELL_FORCE, &SHELL_MOMENT}) {
+        std::vector<Matrix> values;
+        p_element->CalculateOnIntegrationPoints(*p_variable, values, r_process_info);
+        const Matrix zero = ZeroMatrix(3, 3);
+        rResultants.push_back(std::accumulate(values.begin(), values.end(), zero, [](const Matrix& rA, const Matrix& rB) -> Matrix {return rA + rB;}));
+    }
+
+    if (Direction == MaterialDirection::AXIS) {
+        std::vector<array_1d<double, 3>> axes;
+        p_element->CalculateOnIntegrationPoints(LOCAL_MATERIAL_AXIS_1, axes, r_process_info);
+        KRATOS_EXPECT_EQ(axes.size(), 4);
+        for (const auto& r_axis : axes) {
+            KRATOS_EXPECT_VECTOR_NEAR(r_axis, axis, 1.0e-6);
+        }
+    }
+}
+
+void ExpectSameShell(const Matrix& rK, const std::vector<Matrix>& rResultants, const Matrix& rRefK, const std::vector<Matrix>& rRefResultants)
+{
+    KRATOS_EXPECT_MATRIX_NEAR(rK, rRefK, 1.0e-6 * norm_frobenius(rRefK));
+    for (std::size_t i = 0; i < rRefResultants.size(); ++i) {
+        KRATOS_EXPECT_GT(norm_frobenius(rRefResultants[i]), 0.0);
+        KRATOS_EXPECT_MATRIX_NEAR(rResultants[i], rRefResultants[i], 1.0e-5 * norm_frobenius(rRefResultants[i]));
+    }
+}
+
+}
+
+KRATOS_TEST_CASE_IN_SUITE(MITCThickShellElement_MaterialDirection, KratosStructuralMechanicsFastSuite)
+{
+    for (const std::string name : {"MITCThickShellElement3D4N", "MITCThickShellCorotationalElement3D4N"}) {
+        Matrix ref_K, K;
+        std::vector<Matrix> ref_resultants, resultants;
+
+        // By default the material does not depend on the node which is the first one
+        CalculateOrthotropicShell(name, 0, false, MaterialDirection::DEFAULT, 0.0, ref_K, ref_resultants);
+        for (std::size_t first_node = 1; first_node < 4; ++first_node) {
+            CalculateOrthotropicShell(name, first_node, false, MaterialDirection::DEFAULT, 0.0, K, resultants);
+            ExpectSameShell(K, resultants, ref_K, ref_resultants);
+        }
+
+        // To rotate the axes 90 degrees is the same as to rotate the material
+        CalculateOrthotropicShell(name, 0, true, MaterialDirection::ANGLE, Globals::Pi / 2.0, K, resultants);
+        ExpectSameShell(K, resultants, ref_K, ref_resultants);
+
+        // With a prescribed direction
+        const double angle = Globals::Pi / 6.0;
+        CalculateOrthotropicShell(name, 0, false, MaterialDirection::ANGLE, angle, ref_K, ref_resultants);
+        for (std::size_t first_node = 0; first_node < 4; ++first_node) {
+            CalculateOrthotropicShell(name, first_node, false, MaterialDirection::AXIS, angle, K, resultants);
+            ExpectSameShell(K, resultants, ref_K, ref_resultants);
+        }
+    }
 }
 
 }
