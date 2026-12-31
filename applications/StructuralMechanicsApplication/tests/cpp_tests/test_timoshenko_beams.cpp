@@ -16,6 +16,8 @@
 #include "containers/model.h"
 #include "structural_mechanics_fast_suite.h"
 #include "structural_mechanics_application_variables.h"
+#include "custom_constitutive/timoshenko_beam_elastic_constitutive_law.h"
+#include "custom_constitutive/timoshenko_beam_elastic_constitutive_law_3d.h"
 
 namespace Kratos::Testing
 {
@@ -553,6 +555,79 @@ KRATOS_TEST_CASE_IN_SUITE(LinearTimoshenkoBeam3D2N_InternalForcesAreFrameInvaria
     }
 
     KRATOS_EXPECT_VECTOR_NEAR(inclined_internal_forces, expected_internal_forces, 1.0e-10 * norm_2(expected_internal_forces));
+}
+
+/// Beam law that gives wrong stresses when they are not requested, as the ones of an uninitialized vector
+template<class TBaseLaw>
+class BeamLawWithoutUnrequestedStresses : public TBaseLaw
+{
+public:
+    ConstitutiveLaw::Pointer Clone() const override
+    {
+        return Kratos::make_shared<BeamLawWithoutUnrequestedStresses>(*this);
+    }
+
+    void CalculateMaterialResponseCauchy(ConstitutiveLaw::Parameters& rValues) override
+    {
+        TBaseLaw::CalculateMaterialResponseCauchy(rValues);
+        if (rValues.GetOptions().IsNot(ConstitutiveLaw::COMPUTE_STRESS)) {
+            auto& r_stress = rValues.GetStressVector();
+            std::fill(r_stress.begin(), r_stress.end(), 1.0e12);
+        }
+    }
+};
+
+void CheckStiffnessMatrixOfNonLinearBeam(const std::string& rElementName, ConstitutiveLaw::Pointer pLaw)
+{
+    Model current_model;
+    auto& r_model_part = current_model.CreateModelPart("ModelPart", 2);
+    r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+    r_model_part.AddNodalSolutionStepVariable(ROTATION);
+    r_model_part.AddNodalSolutionStepVariable(VOLUME_ACCELERATION);
+    r_model_part.CreateNewNode(1, 0.0, 0.0, 0.0);
+    r_model_part.CreateNewNode(2, 3.0, 4.0, 0.0);
+
+    auto p_elem_prop = r_model_part.CreateNewProperties(0);
+    p_elem_prop->SetValue(YOUNG_MODULUS, 2.0e+06);
+    p_elem_prop->SetValue(POISSON_RATIO, 0.2);
+    p_elem_prop->SetValue(CROSS_AREA, 0.5);
+    p_elem_prop->SetValue(I33, 0.01);
+    p_elem_prop->SetValue(I22, 0.02);
+    p_elem_prop->SetValue(IT, 0.03);
+    p_elem_prop->SetValue(AREA_EFFECTIVE_Y, 0.4);
+    p_elem_prop->SetValue(AREA_EFFECTIVE_Z, 0.4);
+    p_elem_prop->SetValue(DENSITY, 2.0);
+    p_elem_prop->SetValue(CONSTITUTIVE_LAW, pLaw);
+
+    auto p_element = r_model_part.CreateNewElement(rElementName, 1, std::vector<ModelPart::IndexType>{1, 2}, p_elem_prop);
+    const auto& r_process_info = r_model_part.GetProcessInfo();
+    p_element->Initialize(r_process_info);
+
+    auto& r_node = r_model_part.GetNode(2);
+    r_node.FastGetSolutionStepValue(DISPLACEMENT_X) = 0.2;
+    r_node.FastGetSolutionStepValue(DISPLACEMENT_Y) = -0.1;
+    r_node.FastGetSolutionStepValue(ROTATION_Z) = 0.1;
+    r_node.Coordinates() = r_node.GetInitialPosition() + r_node.FastGetSolutionStepValue(DISPLACEMENT);
+
+    // The stiffness matrix does not depend on requesting also the residual
+    Matrix reference_lhs, lhs;
+    Vector rhs;
+    p_element->CalculateLocalSystem(reference_lhs, rhs, r_process_info);
+    p_element->CalculateLeftHandSide(lhs, r_process_info);
+    KRATOS_EXPECT_GT(norm_2(rhs), 0.0);
+    KRATOS_EXPECT_MATRIX_NEAR(lhs, reference_lhs, 1.0e-10 * norm_frobenius(reference_lhs));
+}
+
+KRATOS_TEST_CASE_IN_SUITE(NonLinearTimoshenkoBeam2D2N_StiffnessMatrixWithoutResidual, KratosStructuralMechanicsFastSuite)
+{
+    CheckStiffnessMatrixOfNonLinearBeam("NonLinearTimoshenkoBeamElement2D2N",
+        Kratos::make_shared<BeamLawWithoutUnrequestedStresses<TimoshenkoBeamElasticConstitutiveLaw>>());
+}
+
+KRATOS_TEST_CASE_IN_SUITE(NonLinearTimoshenkoBeam3D2N_StiffnessMatrixWithoutResidual, KratosStructuralMechanicsFastSuite)
+{
+    CheckStiffnessMatrixOfNonLinearBeam("NonLinearTimoshenkoBeamElement3D2N",
+        Kratos::make_shared<BeamLawWithoutUnrequestedStresses<TimoshenkoBeamElasticConstitutiveLaw3D>>());
 }
 
 }

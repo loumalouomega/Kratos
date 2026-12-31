@@ -227,7 +227,7 @@ void NonLinearTimoshenkoBeamElement2D2N::CalculateAll(
 
     ConstitutiveLaw::Parameters cl_values(r_geometry, r_props, rProcessInfo);
     auto &r_cl_options = cl_values.GetOptions();
-    r_cl_options.Set(ConstitutiveLaw::COMPUTE_STRESS, ComputeRHS);
+    r_cl_options.Set(ConstitutiveLaw::COMPUTE_STRESS, true); // Also required by the geometric stiffness
     r_cl_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, ComputeLHS);
 
     const double length = CalculateLength(); // Reference length
