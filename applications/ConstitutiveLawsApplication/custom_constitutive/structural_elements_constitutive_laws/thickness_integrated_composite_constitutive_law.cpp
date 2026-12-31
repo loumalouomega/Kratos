@@ -322,19 +322,42 @@ Matrix& ThicknessIntegratedCompositeConstitutiveLaw::CalculateValue(
 /***********************************************************************************/
 /***********************************************************************************/
 
-void ThicknessIntegratedCompositeConstitutiveLaw::RotatePlasticStrainToShellAxes(
+void ThicknessIntegratedCompositeConstitutiveLaw::RotateVectorToShellAxes(
     const Variable<Vector>& rThisVariable,
     const IndexType LayerIndex,
     Vector& rValue
     ) const
 {
-    if (rThisVariable == PLASTIC_STRAIN_VECTOR) {
-        // The inverse of the rotation to the axes of the layer
+    const bool is_strain =
+        rThisVariable == STRAIN ||
+        rThisVariable == GREEN_LAGRANGE_STRAIN_VECTOR ||
+        rThisVariable == ALMANSI_STRAIN_VECTOR ||
+        rThisVariable == HENCKY_STRAIN_VECTOR ||
+        rThisVariable == BIOT_STRAIN_VECTOR ||
+        rThisVariable == PLASTIC_STRAIN_VECTOR;
+    const bool is_stress =
+        rThisVariable == STRESSES ||
+        rThisVariable == CAUCHY_STRESS_VECTOR ||
+        rThisVariable == KIRCHHOFF_STRESS_VECTOR ||
+        rThisVariable == PK2_STRESS_VECTOR ||
+        rThisVariable == BACK_STRESS_VECTOR ||
+        rThisVariable == TENSION_STRESS_VECTOR ||
+        rThisVariable == COMPRESSION_STRESS_VECTOR ||
+        rThisVariable == EFFECTIVE_TENSION_STRESS_VECTOR ||
+        rThisVariable == EFFECTIVE_COMPRESSION_STRESS_VECTOR;
+
+    if ((is_strain || is_stress) && rValue.size() == 3) {
+        // The strains need the inverse of the rotation to the axes of the layer, and the stresses its transpose
         BoundedMatrix<double, 2, 2> T;
         BoundedMatrix<double, 3, 3> Tvoigt;
-        AdvancedConstitutiveLawUtilities<3>::CalculateRotationOperatorEuler1(-mEulerAngles[LayerIndex], T);
+        const double angle = mEulerAngles[LayerIndex];
+        AdvancedConstitutiveLawUtilities<3>::CalculateRotationOperatorEuler1(is_strain ? -angle : angle, T);
         ConstitutiveLawUtilities<3>::CalculateRotationOperatorVoigt(T, Tvoigt);
-        rValue = prod(Tvoigt, rValue);
+        if (is_strain) {
+            rValue = prod(Tvoigt, rValue);
+        } else {
+            rValue = prod(trans(Tvoigt), rValue);
+        }
     }
 }
 

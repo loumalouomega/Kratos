@@ -63,8 +63,8 @@ namespace Kratos
  * Each layer has two integration points (Gauss-Legendre) through its thickness, which are exact for elastic layers.
  * The stresses of the top, middle and bottom surfaces are given in the axes of the shell. If the middle surface is between two layers, the
  * one of the upper layer is given.
- * The values of the laws of the layers (e.g. PLASTIC_DISSIPATION or STRAIN_ENERGY) are averaged through the thickness. PLASTIC_STRAIN_VECTOR
- * is given in the axes of the shell, but any other vector or matrix is averaged in the axes of each layer.
+ * The values of the laws of the layers (e.g. PLASTIC_DISSIPATION or STRAIN_ENERGY) are averaged through the thickness. The
+ * stress and strain vectors are given in the axes of the shell, but the matrices are averaged in the axes of each layer.
  * An initial strain can be given with 3 (membrane) or 8 (membrane, bending and shear) components, in the axes of the shell. An initial
  * stress is not supported.
  * @author Alejandro Cornejo
@@ -231,7 +231,7 @@ public:
                 TDataType ip_value{};
                 mConstitutiveLaws[i]->GetValue(rThisVariable, ip_value);
                 if constexpr (std::is_same_v<TDataType, Vector>) {
-                    RotatePlasticStrainToShellAxes(rThisVariable, i / PointsPerLayer, ip_value);
+                    RotateVectorToShellAxes(rThisVariable, i / PointsPerLayer, ip_value);
                 }
                 const double weight = mThicknesses[i / PointsPerLayer] / (PointsPerLayer * total_thickness);
                 if (has_value) {
@@ -354,7 +354,7 @@ public:
                     KRATOS_ERROR_IF(ip_value.size1() != rValue.size1() || ip_value.size2() != rValue.size2()) << "ThicknessIntegratedCompositeConstitutiveLaw: The variable " << rThisVariable.Name() << " is not supported" << std::endl;
                 }
                 if constexpr (std::is_same_v<TDataType, Vector>) {
-                    RotatePlasticStrainToShellAxes(rThisVariable, i_layer, ip_value);
+                    RotateVectorToShellAxes(rThisVariable, i_layer, ip_value);
                 }
                 const double weight = mThicknesses[i_layer] / (PointsPerLayer * total_thickness);
                 if (i_point == 0) {
@@ -721,12 +721,12 @@ private:
     }
 
     /**
-     * @brief This rotates PLASTIC_STRAIN_VECTOR from the axes of a layer to the ones of the shell. The other variables are not modified
+     * @brief This rotates a stress or strain vector from the axes of a layer to the ones of the shell. The other variables are not modified
      * @param rThisVariable The variable
      * @param LayerIndex The index of the layer
      * @param rValue The value of the variable
      */
-    void RotatePlasticStrainToShellAxes(
+    void RotateVectorToShellAxes(
         const Variable<Vector>& rThisVariable,
         const IndexType LayerIndex,
         Vector& rValue

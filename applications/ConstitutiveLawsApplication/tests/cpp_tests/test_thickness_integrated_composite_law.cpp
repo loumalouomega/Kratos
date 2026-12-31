@@ -581,4 +581,116 @@ KRATOS_TEST_CASE_IN_SUITE(ThicknessIntegratedIsotropicConstitutiveLawNumberOfPoi
     }
 }
 
+KRATOS_TEST_CASE_IN_SUITE(ThicknessIntegratedCompositeConstitutiveLawVectorRotation, KratosConstitutiveLawsWithStructuralElementsSuite)
+{
+    auto p_node = [](const std::size_t Id, const double X, const double Y) { return Kratos::make_intrusive<Node>(Id, X, Y, 0.0); };
+    const Quadrilateral3D4<Node> geometry(p_node(1, 0.0, 0.0), p_node(2, 1.0, 0.0), p_node(3, 1.0, 1.0), p_node(4, 0.0, 1.0));
+    const double thickness = 0.1;
+    const ProcessInfo process_info;
+
+    Vector elastic_constants(6);
+    elastic_constants[0] = 3000.0;
+    elastic_constants[1] = elastic_constants[2] = 1000.0;
+    elastic_constants[3] = elastic_constants[4] = elastic_constants[5] = 0.25;
+
+    // Very small strains, so all the stress measures are equal
+    Vector strain = ZeroVector(8), stress(8);
+    strain[0] = 5.0e-8;
+    strain[1] = -1.0e-8;
+    strain[2] = 2.0e-8;
+    const Vector membrane_strain = project(strain, range(0, 3));
+    Matrix D(8, 8);
+
+    // The value of a variable for two layers with the given angles, and the forces divided by the thickness
+    auto calculate = [&](const std::string& rLawName, const std::vector<double>& rAngles, const Variable<Vector>& rVariable, Vector& rMeanStress) {
+        Properties properties(0);
+        properties.SetValue(THICKNESS, thickness);
+        for (std::size_t i = 1; i < 3; ++i) {
+            auto p_layer = Kratos::make_shared<Properties>(i);
+            p_layer->SetValue(CONSTITUTIVE_LAW, KratosComponents<ConstitutiveLaw>::Get(rLawName).Clone());
+            p_layer->SetValue(YOUNG_MODULUS, 1000.0);
+            p_layer->SetValue(POISSON_RATIO, 0.3);
+            p_layer->SetValue(YIELD_STRESS, 1.0);
+            p_layer->SetValue(FRACTURE_ENERGY, 1.0e6);
+            p_layer->SetValue(HARDENING_CURVE, 3); // Perfect plasticity
+            p_layer->SetValue(KINEMATIC_HARDENING_TYPE, 0);
+            p_layer->SetValue(KINEMATIC_PLASTICITY_PARAMETERS, ScalarVector(1, 100.0));
+            p_layer->SetValue(ORTHOTROPIC_ELASTIC_CONSTANTS, elastic_constants);
+            p_layer->SetValue(SHEAR_MODULUS_XY, 600.0);
+            p_layer->SetValue(SHEAR_MODULUS_YZ, 600.0);
+            p_layer->SetValue(SHEAR_MODULUS_XZ, 600.0);
+            p_layer->SetValue(EULER_ANGLES, ZeroVector(3));
+            p_layer->SetValue(ISOTROPIC_ANISOTROPIC_YIELD_RATIO, ScalarVector(6, 1.0));
+            auto p_isotropic = Kratos::make_shared<Properties>(10 + i);
+            p_isotropic->SetValue(CONSTITUTIVE_LAW, KratosComponents<ConstitutiveLaw>::Get("LinearElasticPlaneStress2DLaw").Clone());
+            p_isotropic->SetValue(YOUNG_MODULUS, 1000.0);
+            p_isotropic->SetValue(POISSON_RATIO, 0.3);
+            p_layer->AddSubProperties(p_isotropic);
+            properties.AddSubProperties(p_layer);
+        }
+        ThicknessIntegratedCompositeConstitutiveLaw law({-0.02, 0.03}, rAngles, {0.06, 0.04});
+        law.InitializeMaterial(properties, geometry, Vector(4));
+
+        ConstitutiveLaw::Parameters parameters(geometry, properties, process_info);
+        parameters.SetStrainVector(strain);
+        parameters.SetStressVector(stress);
+        parameters.SetConstitutiveMatrix(D);
+        parameters.GetOptions().Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, true);
+        parameters.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+        law.InitializeMaterialResponseCauchy(parameters);
+        law.CalculateMaterialResponseCauchy(parameters);
+        rMeanStress = project(stress, range(0, 3)) / thickness;
+        law.FinalizeMaterialResponseCauchy(parameters);
+        Vector value = ZeroVector(3);
+        if (law.Has(rVariable)) {
+            law.GetValue(rVariable, value);
+        } else {
+            law.CalculateValue(parameters, rVariable, value);
+        }
+        return value;
+    };
+
+    // The averages of the stresses and strains are the ones of the section
+    Vector mean_stress;
+    const std::vector<double> angles{30.0, -70.0};
+    for (const std::string law_name : {"GenericAnisotropicPlaneStress2DLaw", "LinearElasticPlaneStress2DLaw"}) {
+        for (const auto* p_variable : {&CAUCHY_STRESS_VECTOR, &KIRCHHOFF_STRESS_VECTOR, &PK2_STRESS_VECTOR}) {
+            const Vector value = calculate(law_name, angles, *p_variable, mean_stress);
+            KRATOS_EXPECT_GT(norm_2(mean_stress), 1.0e-5);
+            KRATOS_EXPECT_VECTOR_NEAR(value, mean_stress, 1.0e-11);
+        }
+        KRATOS_EXPECT_VECTOR_NEAR(calculate(law_name, angles, GREEN_LAGRANGE_STRAIN_VECTOR, mean_stress), membrane_strain, 1.0e-16);
+    }
+    KRATOS_EXPECT_VECTOR_NEAR(calculate("LinearElasticPlaneStress2DLaw", angles, STRESSES, mean_stress), mean_stress, 1.0e-11);
+    for (const auto* p_variable : {&STRAIN, &ALMANSI_STRAIN_VECTOR}) {
+        KRATOS_EXPECT_VECTOR_NEAR(calculate("LinearElasticPlaneStress2DLaw", angles, *p_variable, mean_stress), membrane_strain, 1.0e-16);
+    }
+
+    // The internal variables, with yielding (the yield strain is 1.0e-3). They are the ones of the layer axes, rotated
+    const double angle = 30.0;
+    const double c = std::cos(angle * Globals::Pi / 180.0), s = std::sin(angle * Globals::Pi / 180.0);
+    const Vector yielding_strain = 1.0e5 * strain;
+    Vector layer_strain = ZeroVector(8);
+    layer_strain[0] = c * c * yielding_strain[0] + s * s * yielding_strain[1] + c * s * yielding_strain[2];
+    layer_strain[1] = s * s * yielding_strain[0] + c * c * yielding_strain[1] - c * s * yielding_strain[2];
+    layer_strain[2] = 2.0 * c * s * (yielding_strain[1] - yielding_strain[0]) + (c * c - s * s) * yielding_strain[2];
+    for (const auto* p_variable : {&BACK_STRESS_VECTOR, &PLASTIC_STRAIN_VECTOR}) {
+        const std::string law_name = "SmallStrainKinematicPlasticityPlaneStressVonMisesVonMises";
+        strain = layer_strain;
+        const Vector layer_value = calculate(law_name, {0.0, 0.0}, *p_variable, mean_stress);
+        KRATOS_EXPECT_GT(norm_2(layer_value), 1.0e-3);
+
+        // The shear component of the strains is twice the one of the tensor
+        const double factor = (*p_variable == PLASTIC_STRAIN_VECTOR) ? 2.0 : 1.0;
+        const double shear = layer_value[2] / factor;
+        Vector expected_value(3);
+        expected_value[0] = c * c * layer_value[0] + s * s * layer_value[1] - 2.0 * c * s * shear;
+        expected_value[1] = s * s * layer_value[0] + c * c * layer_value[1] + 2.0 * c * s * shear;
+        expected_value[2] = factor * (c * s * (layer_value[0] - layer_value[1]) + (c * c - s * s) * shear);
+
+        strain = yielding_strain;
+        KRATOS_EXPECT_VECTOR_NEAR(calculate(law_name, {angle, angle}, *p_variable, mean_stress), expected_value, 1.0e-9 * norm_2(expected_value));
+    }
+}
+
 } // namespace Kratos::Testing
