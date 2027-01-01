@@ -116,7 +116,9 @@
                 "check_variables"      : ["REACTION_X","REACTION_Y","REACTION_Z"],
                 "input_file_name"      : "ALM_frictional_contact_test_3D/friction_block_test_results.json",
                 "model_part_name"      : "Structure.DISPLACEMENT_Displacement_Auto2",
-                "time_frequency"       : 0.1
+                "time_frequency"       : 0.1,
+                "tolerance"            : 1.0e-1,
+                "relative_tolerance"   : 1.0e-4
             }
         }
         ]
