@@ -485,6 +485,17 @@ class TestUzawaContactFriction(TestUzawaContactBlocks):
             with self.subTest(friction_coefficient = friction_coefficient):
                 self._CheckSlip(mesh, friction_coefficient, (1.0e-3, 5.0e-4), 0.3)
 
+    def test_slip_3D_default_tangent_factor(self):
+        """The default tangent factor is too small for the loop, so it is increased during the step. In the first step the nodes stick, and without the increase the loop stops before the friction is developed"""
+        mesh = ("SmallDisplacementElement3D4N", (4, 4, 1), (3, 3, 1))
+        displacement = (1.0e-3, 5.0e-4)
+        self._CheckSlip(mesh, 0.3, displacement, None)
+        forces, main_model_part = self._RunFriction(mesh, "PenaltyContactFrictional", 0.3, displacement)
+        reference_forces, _ = self._RunFriction(mesh, "PenaltyContactFrictional", 0.3, displacement, 0.3)
+        for component, reference in zip(forces[0][:-1], reference_forces[0][:-1]):
+            self.assertAlmostEqual(component, reference, delta = 2.0e-2 * abs(reference))
+        self.assertAlmostEqual(main_model_part.ProcessInfo[KM.TANGENT_FACTOR], 1.0e-3, delta = 1.0e-12) # The initial value is restored
+
     def test_reversals_2D(self):
         """With a large coefficient the nodes that open must keep their friction until the multiplier is updated, otherwise the active set of the inner problem cycles"""
         friction_coefficient = 0.4
@@ -510,7 +521,7 @@ class TestUzawaContactFriction(TestUzawaContactBlocks):
     def test_stick_3D(self):
         """In the last step a part of the contact opens. With the largest coefficients the multiplier oscillates, and a node of the boundary of the contact must not open and close in each outer iteration"""
         mesh = ("SmallDisplacementElement3D4N", (4, 4, 1), (3, 3, 1))
-        for friction_coefficient, tangent_factor in ((1.0, 0.3), (3.0, 0.3), (10.0, 1.0)):
+        for friction_coefficient, tangent_factor in ((1.0, 0.3), (3.0, 0.3), (10.0, 1.0), (10.0, 0.1)): # With the last one the tangent factor is increased during the step
             with self.subTest(friction_coefficient = friction_coefficient):
                 self._CheckStick(mesh, friction_coefficient, (1.0e-4, 5.0e-5), tangent_factor)
 

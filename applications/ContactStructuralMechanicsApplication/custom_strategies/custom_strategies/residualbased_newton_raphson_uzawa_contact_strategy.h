@@ -230,6 +230,8 @@ private:
 
     static constexpr double InitialInnerToleranceFactor = 1.0e2; /// The factor of the inner tolerance in the first outer iteration, if "inexact_inner_solve"
     static constexpr IndexType MaximumIncreases = 4;             /// The number of increases of the change of the multiplier after which the update is relaxed (only frictional)
+    static constexpr IndexType MaximumSlowIterations = 4;        /// The number of outer iterations with a slow convergence of the friction after which TANGENT_FACTOR is increased (only 3D)
+    static constexpr double TangentFactorGrowth = 3.0;           /// The factor that multiplies TANGENT_FACTOR if the friction converges slowly or oscillates
 
     ///@}
     ///@name Member Variables
@@ -281,17 +283,20 @@ private:
         struct LoopGuard {
             ProcessInfo& mrProcessInfo;
             UzawaUtilities::PenaltyScaler PenaltyScaler;
+            const double InitialTangentFactor;
             ~LoopGuard() {
+                mrProcessInfo[TANGENT_FACTOR] = InitialTangentFactor;
                 mrProcessInfo[UZAWA_OUTER_ITERATION] = 0;
                 mrProcessInfo[UZAWA_INNER_TOLERANCE_FACTOR] = 1.0;
                 mrProcessInfo[ACTIVE_SET_IS_FROZEN] = false;
             }
-        } loop_guard{r_process_info, UzawaUtilities::PenaltyScaler(r_model_part)};
+        } loop_guard{r_process_info, UzawaUtilities::PenaltyScaler(r_model_part), r_process_info[TANGENT_FACTOR]};
 
         UzawaUtilities::UpdateMeasures measures;
         double t = 1.0;                                                     // Nesterov sequence
         double previous_change = std::numeric_limits<double>::max();        // Dual residual of the previous outer iteration
         IndexType number_increases = 0;                                     // The number of times that the dual residual has increased
+        IndexType number_slow_iterations = 0;                               // The number of outer iterations with a slow convergence of the friction
         double previous_penetration = std::numeric_limits<double>::max();   // Maximum penetration of the previous outer iteration
         double penetration_tolerance = 0.0;
         double inner_tolerance_factor = mInexactInnerSolve ? InitialInnerToleranceFactor : 1.0; // Relative to the tolerance of the inner problem
@@ -349,6 +354,23 @@ private:
                     t = 1.0; // Restart
                     ++number_increases;
                 }
+
+                // The friction is updated with the tangent penalty, so with a small TANGENT_FACTOR it converges slowly, and with large friction coefficients it oscillates. The multiplier is already a traction, so it doesn't change
+                bool is_tangent_factor_increased = false;
+                if (is_frictional) {
+                    if (measures.MultiplierChange > 0.7 * previous_change && tangent_measures.MultiplierChange > 0.5 * measures.MultiplierChange) ++number_slow_iterations;
+                    const bool is_slow = r_process_info[DOMAIN_SIZE] == 3 && number_slow_iterations > MaximumSlowIterations; // NOTE: In 2D the tangent matrix is approximated, so the inner problem is harder to solve with a large factor, and the loop is faster
+                    const double tangent_factor = r_process_info[TANGENT_FACTOR];
+                    if ((is_slow || number_increases > MaximumIncreases + 1) && tangent_factor > 0.0 && tangent_factor < 1.0) {
+                        r_process_info[TANGENT_FACTOR] = std::min(TangentFactorGrowth * tangent_factor, 1.0);
+                        is_tangent_factor_increased = true;
+                        number_increases = std::min(number_increases, MaximumIncreases + 1);
+                        number_slow_iterations = 0;
+                        t = 1.0;
+                        KRATOS_INFO_IF("UzawaContactStrategy", mUzawaEchoLevel > 0) << "\tTANGENT FACTOR INCREASED: " << r_process_info[TANGENT_FACTOR] << std::endl;
+                    }
+                }
+
                 double momentum = 0.0;
                 if (is_frictional && is_increasing && number_increases > MaximumIncreases) { // The slip nodes can oscillate around the solution if the friction coefficient is large, so only half of the increment is considered
                     momentum = -0.5;
@@ -358,7 +380,7 @@ private:
                     t = next_t;
                 }
                 UzawaUtilities::ExtrapolateNormalMultiplier(r_model_part, momentum);
-                previous_change = measures.MultiplierChange;
+                previous_change = is_tangent_factor_increased ? std::numeric_limits<double>::max() : measures.MultiplierChange; // The sequence of multipliers of the previous factor converges with other rate
             }
         }
 

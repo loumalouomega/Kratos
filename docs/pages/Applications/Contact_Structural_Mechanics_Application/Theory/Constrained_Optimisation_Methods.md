@@ -210,6 +210,8 @@ The mortar conditions evaluate the pressure in each slave/master pair $$p$$, fro
 
    With friction, if that norm has increased more than four times in the step, each time that it increases only half of the increment is considered, $$\bar{\lambda}_j^{k+1} = \frac{1}{2} ( \hat{\lambda}_j^{k} + \hat{\lambda}_j^{k-1} )$$, with or without acceleration. If the friction coefficient is large the pressure of the nodes in slip can oscillate around the solution, as the friction changes the normal gap.
 
+   With friction the `tangent_factor` is also multiplied by 3, up to 1, if that norm has increased more than five times, or in 3D if it has been larger than 70% of the previous one in five outer iterations and most of it is due to the friction. A small factor updates the friction slowly, so the loop needs many iterations, oscillates with very large friction coefficients, or stops before the friction is developed. The multiplier is a traction, so it does not change, and the solution does not depend on the factor. The initial value is recovered at the end of the step.
+
 6. **Next penalty**, only with `adaptive_penalty`. If the maximum penetration is larger than 25% of the previous one, $$\varepsilon \leftarrow \min(\beta \varepsilon, \beta_{max} \varepsilon^0)$$. The initial value is recovered at the end of the step.
 
 The loop starts from the multiplier of the previous time step.

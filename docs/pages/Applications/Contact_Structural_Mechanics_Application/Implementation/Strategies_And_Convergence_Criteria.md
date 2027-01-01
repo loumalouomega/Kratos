@@ -83,6 +83,7 @@ SolveUzawaLoop
       UzawaUtilities::UpdateNormalMultiplier()            multiplier, pair offsets and convergence measures
       converged -> return true                            not if ACTIVE_SET_IS_FROZEN, there are nodes in tension or the inner tolerance is not the actual one
       UzawaUtilities::PenaltyScaler::Scale()              only with "adaptive_penalty", if the penetration decreases slowly
+      TANGENT_FACTOR *= 3                                 only with friction, if it converges slowly (3D) or oscillates
       UzawaUtilities::ExtrapolateNormalMultiplier()       only with "nesterov" or friction (relaxation)
   warning, return false
 ```
@@ -90,7 +91,7 @@ SolveUzawaLoop
 - **Conditions.** `MortarContactCondition` calls the virtual method `AddAdditionalLocalContributions` after the AD-generated system. It does nothing by default. `PenaltyMethodFrictionlessMortarContactCondition` and `PenaltyMethodFrictionalMortarContactCondition` override it to add the residual and the tangent of the stored multipliers, only if `UZAWA_NORMAL_MULTIPLIER` is in the nodal database (scaled by `DYNAMIC_FACTOR`, as the penalty terms). The frictional one also adds the friction, with or without the loop. With the loop the return mapping is done in each pair with the stored multiplier, and without it in the active set utility. `ActiveSetUtilities::ComputePenaltyFrictionlessActiveSet` and `ComputePenaltyFrictionalActiveSet` follow the same rule.
 - **Reference residual.** `DisplacementResidualContactCriteria` keeps the reference residual of the first outer iteration during the whole loop (`UZAWA_OUTER_ITERATION` greater than 1). Otherwise the relative tolerance would be more demanding in each outer iteration, until reaching the round-off error.
 - **Inner tolerance.** With `inexact_inner_solve` the strategy assigns `UZAWA_INNER_TOLERANCE_FACTOR`, which multiplies the relative tolerance of `DisplacementContactCriteria` and `DisplacementResidualContactCriteria`.
-- **Cleaning.** The penalty, `UZAWA_OUTER_ITERATION`, `UZAWA_INNER_TOLERANCE_FACTOR` and `ACTIVE_SET_IS_FROZEN` recover their values when the loop finishes, also if there is an exception.
+- **Cleaning.** The penalty, `TANGENT_FACTOR`, `UZAWA_OUTER_ITERATION`, `UZAWA_INNER_TOLERANCE_FACTOR` and `ACTIVE_SET_IS_FROZEN` recover their values when the loop finishes, also if there is an exception.
 - **Time-step splitting.** With `adaptative_strategy` the sub-steps are solved with the outer loop too, through the virtual method `SolveSplitSolutionStep`.
 - **Extra Python methods.** `GetNumberOfOuterIterations`, `GetNumberOfInnerIterations` (Newton iterations accumulated in all the outer iterations) and `GetPenaltyFactor` (final penalty relative to the initial one) of the last solve.
 
