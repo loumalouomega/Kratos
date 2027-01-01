@@ -10,6 +10,8 @@
 //
 
 // Application includes
+#include "custom_constitutive/small_strains/explicit/models/mazars_damage_model.h"
+#include "custom_constitutive/small_strains/explicit/models/mu_damage_model.h"
 #include "custom_constitutive/small_strains/uniaxial/uniaxial_law.h"
 #include "custom_constitutive/small_strains/uniaxial/models/kent_park_concrete_model.h"
 #include "custom_constitutive/small_strains/uniaxial/models/menegotto_pinto_model.h"
@@ -220,5 +222,7 @@ void UniaxialLaw<TModel>::load(Serializer& rSerializer)
 
 template class UniaxialLaw<KentParkConcreteModel>;
 template class UniaxialLaw<MenegottoPintoModel>;
+template class UniaxialLaw<UniaxialDamageModel<MazarsDamageModel>>;
+template class UniaxialLaw<UniaxialDamageModel<MuDamageModel>>;
 
 } // namespace Kratos

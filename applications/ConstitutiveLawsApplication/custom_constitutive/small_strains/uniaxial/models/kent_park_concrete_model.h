@@ -71,7 +71,7 @@ public:
         mResidualStress = Utilities::GetParameter(RESIDUAL_STRESS_COMPRESSION, rValues, 0.0);
         mTensileStrength = Utilities::GetParameter(YIELD_STRESS_TENSION, rValues, 0.0);
 
-        const double length = r_properties.Has(REGULARIZATION_LENGTH) ? r_properties[REGULARIZATION_LENGTH] : CalculateLength(rValues.GetElementGeometry());
+        const double length = Utilities::CalculateRegularizationLength(r_properties, rValues.GetElementGeometry());
         if (Utilities::HasParameter(FRACTURE_ENERGY_COMPRESSION, r_properties)) {
             // The energy has the part that is elastic at the peak
             const double elastic_strain = mPeakStrain - CalculatePlasticStrain(mPeakStrain, mPeakStress);
@@ -184,15 +184,6 @@ private:
         const double ratio = MaximumStrain / mPeakStrain;
         const double plastic_strain = mPeakStrain * (ratio < 2.0 ? (0.145 * ratio + 0.13) * ratio : 0.707 * (ratio - 2.0) + 0.834);
         return std::max(0.0, std::min(plastic_strain, MaximumStrain - MaximumStress / GetYoungModulus()));
-    }
-
-    /// Length, or the size of a geometry with more dimensions, without deformation
-    static double CalculateLength(const ConstitutiveLaw::GeometryType& rGeometry)
-    {
-        if (rGeometry.LocalSpaceDimension() == 1) {
-            return norm_2(rGeometry[1].GetInitialPosition().Coordinates() - rGeometry[0].GetInitialPosition().Coordinates());
-        }
-        return std::pow(rGeometry.DomainSize(), 1.0 / static_cast<double>(rGeometry.LocalSpaceDimension()));
     }
 };
 

@@ -17,6 +17,7 @@
 
 // Application includes
 #include "constitutive_laws_application_variables.h"
+#include "custom_constitutive/small_strains/small_strain_model_law.h"
 #include "custom_utilities/implicit_integrator.h"
 
 namespace Kratos
@@ -41,13 +42,13 @@ namespace Kratos
  */
 template<class TModel, std::size_t TVoigtSize>
 class KRATOS_API(CONSTITUTIVE_LAWS_APPLICATION) SmallStrainImplicitLaw
-    : public ConstitutiveLaw
+    : public SmallStrainModelLaw<TVoigtSize>
 {
 public:
-    static_assert(TVoigtSize == 3 || TVoigtSize == 4 || TVoigtSize == 6, "Only plane strain, axisymmetric and 3D laws");
     static_assert(TModel::StrainSize == 6, "The models use the six components of the strain");
 
-    using BaseType = ConstitutiveLaw;
+    using BaseType = SmallStrainModelLaw<TVoigtSize>;
+    using GeometryType = ConstitutiveLaw::GeometryType;
     using IntegratorType = ImplicitIntegrator<TModel>;
     using StrainType = typename IntegratorType::StrainType;
     using StateType = typename IntegratorType::StateType;
@@ -57,38 +58,13 @@ public:
 
     ConstitutiveLaw::Pointer Clone() const override;
 
-    SizeType WorkingSpaceDimension() override { return TVoigtSize == 6 ? 3 : 2; }
-
-    SizeType GetStrainSize() const override { return TVoigtSize; }
-
-    StressMeasure GetStressMeasure() override { return StressMeasure_Cauchy; }
-
-    StrainMeasure GetStrainMeasure() override { return StrainMeasure_Infinitesimal; }
-
-    void GetLawFeatures(Features& rFeatures) override;
-
-    bool RequiresInitializeMaterialResponse() override { return false; }
-
-    bool RequiresFinalizeMaterialResponse() override { return true; }
-
-    void InitializeMaterial(
-        const Properties& rMaterialProperties,
-        const GeometryType& rElementGeometry,
-        const Vector& rShapeFunctionsValues) override;
-
     void ResetMaterial(
         const Properties& rMaterialProperties,
         const GeometryType& rElementGeometry,
         const Vector& rShapeFunctionsValues) override;
 
-    void CalculateMaterialResponsePK1(ConstitutiveLaw::Parameters& rValues) override;
-    void CalculateMaterialResponsePK2(ConstitutiveLaw::Parameters& rValues) override;
-    void CalculateMaterialResponseKirchhoff(ConstitutiveLaw::Parameters& rValues) override;
     void CalculateMaterialResponseCauchy(ConstitutiveLaw::Parameters& rValues) override;
 
-    void FinalizeMaterialResponsePK1(ConstitutiveLaw::Parameters& rValues) override;
-    void FinalizeMaterialResponsePK2(ConstitutiveLaw::Parameters& rValues) override;
-    void FinalizeMaterialResponseKirchhoff(ConstitutiveLaw::Parameters& rValues) override;
     void FinalizeMaterialResponseCauchy(ConstitutiveLaw::Parameters& rValues) override;
 
     bool Has(const Variable<bool>& rThisVariable) override;
@@ -114,12 +90,6 @@ private:
     StateType mState{};                 /// State at the end of the last step
     StrainType mStrain{};               /// Strain at the end of the last step, with the contribution of the initial state
     bool mIntegrationFailed = false;
-
-    /// Position of a component of the element in the vectors of the model
-    static constexpr std::size_t GetModelIndex(const std::size_t Index)
-    {
-        return (TVoigtSize == 3 && Index == 2) ? 3 : Index;
-    }
 
     /// Strain of the element, with the contribution of the initial strain and the initial stress
     StrainType CalculateStrain(

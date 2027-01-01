@@ -1,0 +1,103 @@
+// KRATOS ___                _   _ _         _   _             __                       _
+//       / __\___  _ __  ___| |_(_) |_ _   _| |_(_)_   _____  / /  __ ___      _____   /_\  _ __  _ __
+//      / /  / _ \| '_ \/ __| __| | __| | | | __| \ \ / / _ \/ /  / _` \ \ /\ / / __| //_\\| '_ \| '_  |
+//     / /__| (_) | | | \__ \ |_| | |_| |_| | |_| |\ V /  __/ /__| (_| |\ V  V /\__ \/  _  \ |_) | |_) |
+//     \____/\___/|_| |_|___/\__|_|\__|\__,_|\__|_| \_/ \___\____/\__,_| \_/\_/ |___/\_/ \_/ .__/| .__/
+//                                                                                         |_|   |_|
+//
+//  License:         BSD License
+//                   license: ConstitutiveLawsApplication/license.txt
+//
+
+#pragma once
+
+// System includes
+#include <array>
+
+// Application includes
+#include "custom_constitutive/small_strains/small_strain_model_law.h"
+
+namespace Kratos
+{
+
+/**
+ * @class SmallStrainExplicitLaw
+ * @ingroup ConstitutiveLawsApplication
+ * @brief Constitutive law for any model whose stress is an explicit function of the strain and the state of the last step, such as the damage models
+ * @details The consistent tangent is the derivative with dual numbers. With TANGENT_OPERATOR_ESTIMATION = 3 (secant) in the properties it is the secant
+ * matrix, which is more robust with softening.
+ *
+ * @tparam TModel The model. It must have
+ *     static constexpr std::size_t StateSize;        The initial state has zeros
+ *     TModel(ConstitutiveLaw::Parameters& rValues, double CharacteristicLength);
+ *     static int Check(const Properties& rMaterialProperties);
+ *     static bool GetInternalVariable(const StateType& rState, const Variable<double>& rVariable, double& rValue);
+ *     template<class T> void CalculateStress(const std::array<T, 6>& rStrain, const std::array<double, StateSize>& rPreviousState, double DeltaTime,
+ *         std::array<T, 6>& rStress, std::array<T, StateSize>& rState) const;
+ *     void CalculateSecantMatrix(const std::array<double, 6>& rStrain, const StateType& rState, std::array<std::array<double, 6>, 6>& rMatrix) const;
+ * @tparam TVoigtSize The size of the strain vector of the element
+ */
+template<class TModel, std::size_t TVoigtSize>
+class KRATOS_API(CONSTITUTIVE_LAWS_APPLICATION) SmallStrainExplicitLaw
+    : public SmallStrainModelLaw<TVoigtSize>
+{
+public:
+    using BaseType = SmallStrainModelLaw<TVoigtSize>;
+    using GeometryType = ConstitutiveLaw::GeometryType;
+    using StrainType = std::array<double, 6>;
+    using StateType = std::array<double, TModel::StateSize>;
+
+    KRATOS_CLASS_POINTER_DEFINITION(SmallStrainExplicitLaw);
+
+    ConstitutiveLaw::Pointer Clone() const override;
+
+    void ResetMaterial(
+        const Properties& rMaterialProperties,
+        const GeometryType& rElementGeometry,
+        const Vector& rShapeFunctionsValues) override;
+
+    void CalculateMaterialResponseCauchy(ConstitutiveLaw::Parameters& rValues) override;
+
+    void FinalizeMaterialResponseCauchy(ConstitutiveLaw::Parameters& rValues) override;
+
+    bool Has(const Variable<double>& rThisVariable) override;
+    bool Has(const Variable<Vector>& rThisVariable) override;
+
+    double& GetValue(const Variable<double>& rThisVariable, double& rValue) override;
+    Vector& GetValue(const Variable<Vector>& rThisVariable, Vector& rValue) override;
+
+    /// INTERNAL_VARIABLES has the state of the model
+    void SetValue(
+        const Variable<Vector>& rThisVariable,
+        const Vector& rValue,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    /// The variables of GetValue with the current strain
+    double& CalculateValue(
+        ConstitutiveLaw::Parameters& rValues,
+        const Variable<double>& rThisVariable,
+        double& rValue) override;
+
+    int Check(
+        const Properties& rMaterialProperties,
+        const GeometryType& rElementGeometry,
+        const ProcessInfo& rCurrentProcessInfo) const override;
+
+private:
+    StateType mState{};                     /// At the end of the last step
+    double mCharacteristicLength = 1.0;
+
+    /// Strain of the element, with the one of the initial stress
+    StrainType CalculateStrain(
+        ConstitutiveLaw::Parameters& rValues,
+        const TModel& rModel);
+
+    friend class Serializer;
+
+    void save(Serializer& rSerializer) const override;
+
+    void load(Serializer& rSerializer) override;
+
+}; // Class SmallStrainExplicitLaw
+
+} // namespace Kratos

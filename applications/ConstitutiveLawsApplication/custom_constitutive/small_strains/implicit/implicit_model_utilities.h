@@ -12,8 +12,13 @@
 #pragma once
 #pragma once
 
+// System includes
+#include <cmath>
+
 // Project includes
 #include "includes/constitutive_law.h"
+#include "utilities/geometry_utilities.h"
+#include "utilities/math_utils.h"
 
 // Application includes
 #include "constitutive_laws_application_variables.h"
@@ -83,6 +88,23 @@ inline void CheckElasticModuli(const Properties& rMaterialProperties)
         const double poisson_ratio = rMaterialProperties[POISSON_RATIO];
         KRATOS_ERROR_IF_NOT(poisson_ratio > -1.0 && poisson_ratio < 0.5) << "POISSON_RATIO must be between -1 and 0.5." << std::endl;
     }
+}
+
+/**
+ * @brief Length that regularises the softening: REGULARIZATION_LENGTH if it is in the properties, or the size of the element
+ * @details The size is the length of a line, the square root of an area or the cubic root of a volume, without deformation
+ */
+inline double CalculateRegularizationLength(const Properties& rMaterialProperties, const ConstitutiveLaw::GeometryType& rGeometry)
+{
+    if (rMaterialProperties.Has(REGULARIZATION_LENGTH)) return rMaterialProperties[REGULARIZATION_LENGTH];
+    double size = 0.0;
+    Matrix jacobian;
+    const auto& r_integration_points = rGeometry.IntegrationPoints();
+    for (const auto& r_point : r_integration_points) {
+        GeometryUtils::JacobianOnInitialConfiguration(rGeometry, r_point, jacobian);
+        size += r_point.Weight() * MathUtils<double>::GeneralizedDet(jacobian);
+    }
+    return std::pow(std::abs(size), 1.0 / static_cast<double>(rGeometry.LocalSpaceDimension()));
 }
 
 } // namespace ImplicitModelUtilities

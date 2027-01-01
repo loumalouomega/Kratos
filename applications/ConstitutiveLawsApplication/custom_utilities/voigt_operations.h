@@ -17,6 +17,9 @@
 #include <cmath>
 #include <cstddef>
 
+// Application includes
+#include "custom_utilities/dual_number.h"
+
 namespace Kratos
 {
 
@@ -99,6 +102,57 @@ VoigtVector<T> ElasticStress(const VoigtVector<T>& rElasticStrain, const double 
     for (std::size_t i = 0; i < 3; ++i) stress[i] = 2.0 * ShearModulus * rElasticStrain[i] + volumetric;
     for (std::size_t i = 3; i < 6; ++i) stress[i] = ShearModulus * rElasticStrain[i];
     return stress;
+}
+
+/**
+ * @brief Principal values of a stress or a strain, in any order, with the iterations of Jacobi
+ * @details With dual numbers the derivatives are n_i n_i, with n the principal directions. With repeated values they depend on the
+ * directions found, but not the derivatives of a symmetric function of the three values
+ */
+template<class T>
+std::array<T, 3> PrincipalValues(const VoigtVector<T>& rVector, const bool IsStrain)
+{
+    using std::abs;
+    const double shear_factor = IsStrain ? 0.5 : 1.0;
+    std::array<std::array<double, 3>, 3> matrix, directions = {{{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}}};
+    for (std::size_t i = 0; i < 3; ++i) matrix[i][i] = GetScalarValue(rVector[i]);
+    matrix[0][1] = matrix[1][0] = shear_factor * GetScalarValue(rVector[3]);
+    matrix[1][2] = matrix[2][1] = shear_factor * GetScalarValue(rVector[4]);
+    matrix[0][2] = matrix[2][0] = shear_factor * GetScalarValue(rVector[5]);
+
+    for (std::size_t sweep = 0; sweep < 30; ++sweep) {
+        const double off_diagonal = abs(matrix[0][1]) + abs(matrix[1][2]) + abs(matrix[0][2]);
+        if (off_diagonal <= 1.0e-17 * (abs(matrix[0][0]) + abs(matrix[1][1]) + abs(matrix[2][2]) + off_diagonal)) break;
+        for (std::size_t p = 0; p < 2; ++p) {
+            for (std::size_t q = p + 1; q < 3; ++q) {
+                if (matrix[p][q] == 0.0) continue;
+                const double tau = 0.5 * (matrix[q][q] - matrix[p][p]) / matrix[p][q];
+                const double tangent = (tau >= 0.0 ? 1.0 : -1.0) / (abs(tau) + std::sqrt(1.0 + tau * tau));
+                const double cosine = 1.0 / std::sqrt(1.0 + tangent * tangent), sine = tangent * cosine;
+                for (std::size_t k = 0; k < 3; ++k) {
+                    const double a = matrix[k][p], b = matrix[k][q];
+                    matrix[k][p] = cosine * a - sine * b;
+                    matrix[k][q] = sine * a + cosine * b;
+                }
+                for (std::size_t k = 0; k < 3; ++k) {
+                    const double a = matrix[p][k], b = matrix[q][k];
+                    matrix[p][k] = cosine * a - sine * b;
+                    matrix[q][k] = sine * a + cosine * b;
+                    const double c = directions[k][p], d = directions[k][q];
+                    directions[k][p] = cosine * c - sine * d;
+                    directions[k][q] = sine * c + cosine * d;
+                }
+            }
+        }
+    }
+
+    std::array<T, 3> values;
+    for (std::size_t i = 0; i < 3; ++i) {
+        const double x = directions[0][i], y = directions[1][i], z = directions[2][i];
+        values[i] = x * x * rVector[0] + y * y * rVector[1] + z * z * rVector[2]
+            + 2.0 * shear_factor * (x * y * rVector[3] + y * z * rVector[4] + x * z * rVector[5]);
+    }
+    return values;
 }
 
 } // namespace VoigtOperations

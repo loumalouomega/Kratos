@@ -203,7 +203,7 @@ Smaller observations:
 | [CL-02](#cl-02) | Norton and Lemaitre creep | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-08](#fnd-08) | IN PROGRESS |
 | [CL-03](#cl-03) | Creep damage (Kachanov-Rabotnov, Hayhurst) | CLA | Medium | M | 2 | [CL-02](#cl-02) | TODO |
 | [CL-04](#cl-04) | Cyclic uniaxial steel and concrete laws | CLA | High | S | 1 | [FND-07](#fnd-07) | DONE |
-| [CL-05](#cl-05) | Mazars and mu damage for concrete | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-04](#fnd-04) | TODO |
+| [CL-05](#cl-05) | Mazars and mu damage for concrete | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-04](#fnd-04) | DONE |
 | [CL-06](#cl-06) | Lee-Fenves plastic damage | CLA | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08), [FND-09](#fnd-09) | TODO |
 | [CL-07](#cl-07) | Concrete creep and shrinkage | CLA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
 | [CL-08](#cl-08) | Alkali-aggregate reaction and delayed ettringite | CLA | Medium | M | 3 | [CL-07](#cl-07) | TODO |
@@ -1781,7 +1781,7 @@ other data as the body force.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-04](#fnd-04) | [FR-06](#fr-06) | none |
+| DONE | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-04](#fnd-04) | [FR-06](#fr-06) | none |
 
 **Why.** A widely used damage model for concrete, robust and cheap. The newer `mu` version handles crack closure and
 cyclic loading.
@@ -1835,6 +1835,25 @@ three-point bending with published data [Mazars 2015](#ref-mazars2015). Code_Ast
 `ssnl119a`, `ssnl120b`; `ssnp161c` and `ssnp161d` compare with the biaxial envelope measured by Kupfer.
 
 **Risks.** Total secant models do not produce permanent strain. For that use [CL-06](#cl-06).
+
+**Implementation.** `SmallStrainMazarsDamage{3D,PlaneStrain2D,Axisymmetric2D}Law`, `SmallStrainMuDamage{...}Law`,
+`UniaxialMazarsDamageLaw` and `UniaxialMuDamageLaw` in `applications/ConstitutiveLawsApplication`. Plane stress uses
+`PlaneStressReduction2DLaw`.
+
+- New general class `SmallStrainExplicitLaw<TModel>` (`custom_constitutive/small_strains/explicit/`) for models whose stress is an
+  explicit function of the strain and the history. The tangent comes from dual numbers; the secant one is optional. It shares
+  `SmallStrainModelLaw` with `SmallStrainImplicitLaw`. The 1D versions use the same model with the lateral strain of uniaxial stress.
+- The equivalent strains are separate functions, for [FR-06](#fr-06).
+- Regularisation: `MAZARS_B_*` from the fracture energy and the element size (cubic root of the volume without deformation, or
+  `REGULARIZATION_LENGTH`). With `A` other than 1 the constant residual stress is not in the energy.
+- Checks (`tests/test_concrete_damage_laws.py`): uniaxial curves; energy within 0.5 % for three sizes in tension and compression;
+  recovery of the stiffness in compression and damaged branch in tension (`mu`); residual shear strength; 1D equal to 3D;
+  Newton in a cantilever with damage; robustness suite.
+- Biaxial strength of the `mu` model with the test parameters: 1.25 times the uniaxial one with equal stresses, and 1.35 with a ratio of 1/2.
+
+Not done: the notched beam and the Kupfer envelope, because the published data are not available here. Limits: in the Mazars model
+the parameters must satisfy `A_c B_c eps_d0 > A_c - 1`, or the first damage would be negative (it is kept at zero); in both models the
+tangent is not continuous when a principal stress is zero, which is always the case in plane stress.
 
 <a id="cl-06"></a>
 ### CL-06 · Lee-Fenves plastic damage

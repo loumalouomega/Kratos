@@ -17,7 +17,6 @@
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
 #include "custom_constitutive/small_strains/implicit/models/lemaitre_creep_model.h"
 #include "custom_constitutive/small_strains/implicit/models/von_mises_isotropic_hardening_model.h"
-#include "custom_utilities/constitutive_law_utilities.h"
 
 namespace Kratos
 {
@@ -26,38 +25,6 @@ template<class TModel, std::size_t TVoigtSize>
 ConstitutiveLaw::Pointer SmallStrainImplicitLaw<TModel, TVoigtSize>::Clone() const
 {
     return Kratos::make_shared<SmallStrainImplicitLaw>(*this);
-}
-
-/***********************************************************************************/
-/***********************************************************************************/
-
-template<class TModel, std::size_t TVoigtSize>
-void SmallStrainImplicitLaw<TModel, TVoigtSize>::GetLawFeatures(Features& rFeatures)
-{
-    if constexpr (TVoigtSize == 6) {
-        rFeatures.mOptions.Set(THREE_DIMENSIONAL_LAW);
-    } else if constexpr (TVoigtSize == 4) {
-        rFeatures.mOptions.Set(AXISYMMETRIC_LAW);
-    } else {
-        rFeatures.mOptions.Set(PLANE_STRAIN_LAW);
-    }
-    rFeatures.mOptions.Set(INFINITESIMAL_STRAINS);
-    rFeatures.mStrainMeasures.push_back(StrainMeasure_Infinitesimal);
-    rFeatures.mStrainMeasures.push_back(StrainMeasure_Deformation_Gradient);
-    rFeatures.mStrainSize = GetStrainSize();
-    rFeatures.mSpaceDimension = WorkingSpaceDimension();
-}
-
-/***********************************************************************************/
-/***********************************************************************************/
-
-template<class TModel, std::size_t TVoigtSize>
-void SmallStrainImplicitLaw<TModel, TVoigtSize>::InitializeMaterial(
-    const Properties& rMaterialProperties,
-    const GeometryType& rElementGeometry,
-    const Vector& rShapeFunctionsValues)
-{
-    ResetMaterial(rMaterialProperties, rElementGeometry, rShapeFunctionsValues);
 }
 
 /***********************************************************************************/
@@ -82,47 +49,18 @@ typename SmallStrainImplicitLaw<TModel, TVoigtSize>::StrainType SmallStrainImpli
     ConstitutiveLaw::Parameters& rValues,
     const TModel& rModel)
 {
-    Vector& r_strain_vector = rValues.GetStrainVector();
-    if (rValues.GetOptions().IsNot(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN)) {
-        KRATOS_ERROR_IF(TVoigtSize == 4) << "The axisymmetric law needs the strain from the element." << std::endl;
-        if (r_strain_vector.size() != TVoigtSize) r_strain_vector.resize(TVoigtSize, false);
-        const Matrix& r_F = rValues.GetDeformationGradientF();
-        const std::size_t dimension = WorkingSpaceDimension();
-        BoundedMatrix<double, 3, 3> green_lagrange = ZeroMatrix(3, 3);
-        for (std::size_t i = 0; i < dimension; ++i) {
-            for (std::size_t j = 0; j < dimension; ++j) {
-                for (std::size_t k = 0; k < dimension; ++k) green_lagrange(i, j) += 0.5 * r_F(k, i) * r_F(k, j);
-            }
-            green_lagrange(i, i) -= 0.5;
-        }
-        constexpr std::array<std::array<std::size_t, 2>, 6> tensor_indices = {{{0, 0}, {1, 1}, {2, 2}, {0, 1}, {1, 2}, {0, 2}}};
-        for (std::size_t i = 0; i < TVoigtSize; ++i) {
-            const auto& r_indices = tensor_indices[GetModelIndex(i)];
-            r_strain_vector[i] = (r_indices[0] == r_indices[1] ? 1.0 : 2.0) * green_lagrange(r_indices[0], r_indices[1]);
-        }
-    }
+    StrainType strain = this->CalculateElementStrain(rValues);
 
-    StrainType strain{};
-    for (std::size_t i = 0; i < TVoigtSize; ++i) strain[GetModelIndex(i)] = r_strain_vector[i];
-
-    if (HasInitialState()) {
-        const auto& r_initial_state = GetInitialState();
-        const Vector& r_initial_strain = r_initial_state.GetInitialStrainVector();
-        const Vector& r_initial_stress = r_initial_state.GetInitialStressVector();
-        for (std::size_t i = 0; i < std::min(TVoigtSize, r_initial_strain.size()); ++i) strain[GetModelIndex(i)] -= r_initial_strain[i];
-
-        // The initial stress enters as the elastic strain that produces it, so it takes part in the yield condition
-        if (r_initial_stress.size() == TVoigtSize && norm_inf(r_initial_stress) > 0.0) {
-            StateStrainMatrixType derivative{};
-            for (std::size_t i = 0; i < 6; ++i) derivative[i][i] = 1.0;
-            SmallMatrixFactorization<6> elastic_matrix;
-            KRATOS_ERROR_IF_NOT(elastic_matrix.Factorize(IntegratorType::CalculateTangent(rModel, StateType{}, derivative)))
-                << "The elastic matrix is singular." << std::endl;
-            StrainType initial_stress{};
-            for (std::size_t i = 0; i < TVoigtSize; ++i) initial_stress[GetModelIndex(i)] = r_initial_stress[i];
-            const StrainType elastic_strain = elastic_matrix.Solve(initial_stress);
-            for (std::size_t i = 0; i < 6; ++i) strain[i] += elastic_strain[i];
-        }
+    // The initial stress enters as the elastic strain that produces it, so it takes part in the yield condition
+    StrainType initial_stress;
+    if (this->GetInitialStress(initial_stress)) {
+        StateStrainMatrixType derivative{};
+        for (std::size_t i = 0; i < 6; ++i) derivative[i][i] = 1.0;
+        SmallMatrixFactorization<6> elastic_matrix;
+        KRATOS_ERROR_IF_NOT(elastic_matrix.Factorize(IntegratorType::CalculateTangent(rModel, StateType{}, derivative)))
+            << "The elastic matrix is singular." << std::endl;
+        const StrainType elastic_strain = elastic_matrix.Solve(initial_stress);
+        for (std::size_t i = 0; i < 6; ++i) strain[i] += elastic_strain[i];
     }
     return strain;
 }
@@ -182,21 +120,8 @@ void SmallStrainImplicitLaw<TModel, TVoigtSize>::CalculateMaterialResponseCauchy
     StateStrainMatrixType state_derivative;
     Integrate(rValues, model, strain, state, compute_tangent ? &state_derivative : nullptr);
 
-    if (compute_stress) {
-        const StrainType stress = IntegratorType::CalculateStress(model, state);
-        Vector& r_stress_vector = rValues.GetStressVector();
-        if (r_stress_vector.size() != TVoigtSize) r_stress_vector.resize(TVoigtSize, false);
-        for (std::size_t i = 0; i < TVoigtSize; ++i) r_stress_vector[i] = stress[GetModelIndex(i)];
-    }
-
-    if (compute_tangent) {
-        const auto tangent = IntegratorType::CalculateTangent(model, state, state_derivative);
-        Matrix& r_constitutive_matrix = rValues.GetConstitutiveMatrix();
-        if (r_constitutive_matrix.size1() != TVoigtSize || r_constitutive_matrix.size2() != TVoigtSize) r_constitutive_matrix.resize(TVoigtSize, TVoigtSize, false);
-        for (std::size_t i = 0; i < TVoigtSize; ++i) {
-            for (std::size_t j = 0; j < TVoigtSize; ++j) r_constitutive_matrix(i, j) = tangent[GetModelIndex(i)][GetModelIndex(j)];
-        }
-    }
+    if (compute_stress) this->SetStress(IntegratorType::CalculateStress(model, state), rValues.GetStressVector());
+    if (compute_tangent) this->SetTangent(IntegratorType::CalculateTangent(model, state, state_derivative), rValues.GetConstitutiveMatrix());
 
     KRATOS_CATCH("")
 }
@@ -219,29 +144,6 @@ void SmallStrainImplicitLaw<TModel, TVoigtSize>::FinalizeMaterialResponseCauchy(
 
     KRATOS_CATCH("")
 }
-
-/***********************************************************************************/
-/***********************************************************************************/
-
-// The stress measures are the same in small strain
-
-template<class TModel, std::size_t TVoigtSize>
-void SmallStrainImplicitLaw<TModel, TVoigtSize>::CalculateMaterialResponsePK1(ConstitutiveLaw::Parameters& rValues) { CalculateMaterialResponseCauchy(rValues); }
-
-template<class TModel, std::size_t TVoigtSize>
-void SmallStrainImplicitLaw<TModel, TVoigtSize>::CalculateMaterialResponsePK2(ConstitutiveLaw::Parameters& rValues) { CalculateMaterialResponseCauchy(rValues); }
-
-template<class TModel, std::size_t TVoigtSize>
-void SmallStrainImplicitLaw<TModel, TVoigtSize>::CalculateMaterialResponseKirchhoff(ConstitutiveLaw::Parameters& rValues) { CalculateMaterialResponseCauchy(rValues); }
-
-template<class TModel, std::size_t TVoigtSize>
-void SmallStrainImplicitLaw<TModel, TVoigtSize>::FinalizeMaterialResponsePK1(ConstitutiveLaw::Parameters& rValues) { FinalizeMaterialResponseCauchy(rValues); }
-
-template<class TModel, std::size_t TVoigtSize>
-void SmallStrainImplicitLaw<TModel, TVoigtSize>::FinalizeMaterialResponsePK2(ConstitutiveLaw::Parameters& rValues) { FinalizeMaterialResponseCauchy(rValues); }
-
-template<class TModel, std::size_t TVoigtSize>
-void SmallStrainImplicitLaw<TModel, TVoigtSize>::FinalizeMaterialResponseKirchhoff(ConstitutiveLaw::Parameters& rValues) { FinalizeMaterialResponseCauchy(rValues); }
 
 /***********************************************************************************/
 /***********************************************************************************/
@@ -288,7 +190,7 @@ Vector& SmallStrainImplicitLaw<TModel, TVoigtSize>::GetValue(const Variable<Vect
         std::copy(mStrain.begin(), mStrain.end(), rValue.begin() + mState.size());
     } else if (rThisVariable == PLASTIC_STRAIN_VECTOR) {
         rValue.resize(TVoigtSize, false);
-        for (std::size_t i = 0; i < TVoigtSize; ++i) rValue[i] = mStrain[GetModelIndex(i)] - mState[GetModelIndex(i)];
+        for (std::size_t i = 0; i < TVoigtSize; ++i) rValue[i] = mStrain[this->GetModelIndex(i)] - mState[this->GetModelIndex(i)];
     }
     return rValue;
 }
@@ -319,7 +221,7 @@ int SmallStrainImplicitLaw<TModel, TVoigtSize>::Check(
     const GeometryType& rElementGeometry,
     const ProcessInfo& rCurrentProcessInfo) const
 {
-    const int check = BaseType::Check(rMaterialProperties, rElementGeometry, rCurrentProcessInfo);
+    const int check = ConstitutiveLaw::Check(rMaterialProperties, rElementGeometry, rCurrentProcessInfo);
     return check != 0 ? check : TModel::Check(rMaterialProperties);
 }
 
@@ -329,7 +231,7 @@ int SmallStrainImplicitLaw<TModel, TVoigtSize>::Check(
 template<class TModel, std::size_t TVoigtSize>
 void SmallStrainImplicitLaw<TModel, TVoigtSize>::save(Serializer& rSerializer) const
 {
-    KRATOS_SERIALIZE_SAVE_BASE_CLASS(rSerializer, ConstitutiveLaw)
+    KRATOS_SERIALIZE_SAVE_BASE_CLASS(rSerializer, BaseType)
     Vector state(mState.size()), strain(mStrain.size());
     std::copy(mState.begin(), mState.end(), state.begin());
     std::copy(mStrain.begin(), mStrain.end(), strain.begin());
@@ -340,7 +242,7 @@ void SmallStrainImplicitLaw<TModel, TVoigtSize>::save(Serializer& rSerializer) c
 template<class TModel, std::size_t TVoigtSize>
 void SmallStrainImplicitLaw<TModel, TVoigtSize>::load(Serializer& rSerializer)
 {
-    KRATOS_SERIALIZE_LOAD_BASE_CLASS(rSerializer, ConstitutiveLaw)
+    KRATOS_SERIALIZE_LOAD_BASE_CLASS(rSerializer, BaseType)
     Vector state, strain;
     rSerializer.load("State", state);
     rSerializer.load("Strain", strain);
