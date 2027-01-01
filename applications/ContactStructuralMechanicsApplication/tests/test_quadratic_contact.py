@@ -6,12 +6,15 @@ import math
 import quadratic_mortar_test_utilities as test_utilities
 
 class TestQuadraticContact(KratosUnittest.TestCase):
-    """ Two blocks with non matching meshes, with contact between quadratic geometries. The slave block is the top one """
+    """ Two blocks with non matching meshes, with contact between quadratic geometries. The slave block is the top one.
+    The linear geometries are also checked, with the linearization of the direction of the friction """
+
+    linear_elements = ("2D3N", "2D4N", "3D4N", "3D8N")
 
     def setUp(self):
         KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)
 
-    def _create_analysis(self, dimension, formulation, normal_variation = "nodal_elemental_derivatives", solver_parameters = "{}", friction_coefficient = 0.0, penalty = 1.0e10):
+    def _create_analysis(self, dimension, formulation, normal_variation = "nodal_elemental_derivatives", solver_parameters = "{}", friction_coefficient = 0.0, penalty = 1.0e10, is_linear = False):
         self.model = KM.Model()
         process_parameters = KM.Parameters("""{
             "model_part_name"             : "Structure",
@@ -19,6 +22,9 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             "assume_master_slave"         : {"0" : ["Slave"]},
             "consider_quadratic_geometry" : true
         }""")
+        if is_linear:
+            process_parameters["consider_quadratic_geometry"].SetBool(False)
+            process_parameters.AddEmptyValue("consistent_friction_direction").SetBool(True)
         process_parameters.AddEmptyValue("normal_variation").SetString(normal_variation)
         process_parameters.AddEmptyValue("contact_type").SetString({"Components" : "FrictionlessComponents", "Frictional" : "Frictional"}.get(formulation.replace("Penalty", ""), "Frictionless"))
         process = "penalty_contact_process" if "Penalty" in formulation else "alm_contact_process"
@@ -49,8 +55,14 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         self.master_interface = [node for key, node in self.master_nodes.items() if key[-1] == 2*master_divisions[-1]]
         self.slave_exterior = [node for key, node in self.slave_nodes.items() if key[-1] == 2*slave_divisions[-1]]
         self.master_exterior = [node for key, node in self.master_nodes.items() if key[-1] == 0]
-        self.main_model_part.CreateSubModelPart("Interface").AddNodes([node.Id for node in self.slave_interface + self.master_interface])
-        self.main_model_part.CreateSubModelPart("Slave").AddNodes([node.Id for node in self.slave_interface])
+        interface = self.main_model_part.CreateSubModelPart("Interface")
+        interface.AddNodes([node.Id for node in self.slave_interface + self.master_interface])
+        slave = self.main_model_part.CreateSubModelPart("Slave")
+        slave.AddNodes([node.Id for node in self.slave_interface])
+        if slave_element in self.linear_elements and len(slave_divisions) == 3: # From the nodes the process only creates triangles
+            test_utilities.create_interface_conditions(interface, master_element, self.master_nodes, master_divisions, 2*master_divisions[-1], False, properties)
+            test_utilities.create_interface_conditions(slave, slave_element, self.slave_nodes, slave_divisions, 0, True, properties)
+            interface.AddConditions([condition.Id for condition in slave.Conditions])
 
     def _impose_displacement(self, displacement):
         """ Imposes the displacement on the faces parallel to the interface """
@@ -135,7 +147,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         """
         dimension = len(slave_divisions)
         direction = [1.0, 0.0, 0.0] if dimension == 2 else [math.cos(0.6), math.sin(0.6), 0.0]
-        analysis = self._create_analysis(dimension, "Frictional", friction_coefficient = friction_coefficient, solver_parameters = """{"max_iteration" : 15}""")
+        analysis = self._create_analysis(dimension, "Frictional", friction_coefficient = friction_coefficient, solver_parameters = """{"max_iteration" : 15}""", is_linear = slave_element in self.linear_elements)
         self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: xi[:-1] + [xi[-1]], lambda xi: [2.0*v - 0.5 for v in xi[:-1]] + [xi[-1] - 1.0])
         self._impose_displacement(lambda node: [0.0, 0.0, 0.0])
 
@@ -260,7 +272,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         load_steps -- The iterations of the last one are checked
         """
         dimension = len(slave_divisions)
-        analysis = self._create_analysis(dimension, formulation, solver_parameters = """{"max_iteration" : 1, "contact_settings" : {"inner_loop_iterations" : 1}}""", friction_coefficient = 0.1)
+        analysis = self._create_analysis(dimension, formulation, solver_parameters = """{"max_iteration" : 1, "contact_settings" : {"inner_loop_iterations" : 1}}""", friction_coefficient = 0.1, is_linear = slave_element in self.linear_elements)
         self._create_curved_blocks(slave_element, master_element, slave_divisions, master_divisions)
         def displacement(node, factor = 1.0/load_steps):
             if node.Y < 0.0 and dimension == 2 or node.Z < 0.0 and dimension == 3:
@@ -289,8 +301,8 @@ class TestQuadraticContact(KratosUnittest.TestCase):
 
         if perturbed:
             variables = [(KM.DISPLACEMENT_X, KM.DISPLACEMENT_Y, KM.DISPLACEMENT_Z), (KM.VECTOR_LAGRANGE_MULTIPLIER_X, KM.VECTOR_LAGRANGE_MULTIPLIER_Y, KM.VECTOR_LAGRANGE_MULTIPLIER_Z)]
-            dofs = [(node, variable) for node in self.main_model_part.Nodes for variable in variables[0] if not node.IsFixed(variable)]
-            multipliers = [(node, variable) for node in self.slave_interface if node.Is(KM.ACTIVE) for variable in variables[1]]
+            dofs = [(node, variable) for node in self.main_model_part.Nodes for variable in variables[0][:dimension] if not node.IsFixed(variable)]
+            multipliers = [(node, variable) for node in self.slave_interface if node.Is(KM.ACTIVE) for variable in variables[1][:dimension]]
             solution = [node.GetSolutionStepValue(variable) for node, variable in dofs + multipliers]
             scales = [1.0]*len(dofs) + [max(abs(v) for v in solution[len(dofs):])]*len(multipliers)
             errors = []
@@ -332,6 +344,15 @@ class TestQuadraticContact(KratosUnittest.TestCase):
 
     def test_newton_frictional_quad9(self):
         self._newton_test("3D27N", "3D27N", (3,3,1), (2,2,1), "Frictional", perturbed = True)
+
+    def test_newton_frictional_line2(self):
+        self._newton_test("2D4N", "2D4N", (10,4), (8,4), "Frictional", perturbed = True)
+
+    def test_newton_frictional_tri3(self):
+        self._newton_test("3D4N", "3D4N", (6,6,2), (4,4,2), "Frictional", perturbed = True)
+
+    def test_newton_frictional_quad4(self):
+        self._newton_test("3D8N", "3D8N", (5,5,2), (4,4,2), "Frictional", perturbed = True)
 
     def test_newton_alm_tri6(self):
         self._newton_test("3D10N", "3D10N", (3,3,1), (2,2,1), "ALM")
@@ -460,6 +481,36 @@ class TestQuadraticContact(KratosUnittest.TestCase):
     def test_stick_quad9_quad4(self):
         self._friction_test("3D27N", "3D8N", (2,2,1), (3,3,1), 10.0, False)
 
+    def test_stick_line2_line2(self):
+        self._friction_test("2D4N", "2D3N", (4,2), (6,2), 10.0, False)
+
+    def test_stick_tri3_tri3(self):
+        self._friction_test("3D4N", "3D4N", (3,3,1), (4,4,1), 10.0, False)
+
+    def test_stick_tri3_quad4(self):
+        self._friction_test("3D4N", "3D8N", (3,3,1), (4,4,1), 10.0, False)
+
+    def test_stick_quad4_quad4(self):
+        self._friction_test("3D8N", "3D8N", (3,3,1), (4,4,1), 10.0, False)
+
+    def test_stick_quad4_tri3(self):
+        self._friction_test("3D8N", "3D4N", (3,3,1), (4,4,1), 10.0, False)
+
+    def test_slip_line2_line2(self):
+        self._friction_test("2D4N", "2D3N", (4,2), (6,2), 0.1, True)
+
+    def test_slip_tri3_tri3(self):
+        self._friction_test("3D4N", "3D4N", (3,3,1), (4,4,1), 0.1, True)
+
+    def test_slip_tri3_quad4(self):
+        self._friction_test("3D4N", "3D8N", (3,3,1), (4,4,1), 0.1, True)
+
+    def test_slip_quad4_quad4(self):
+        self._friction_test("3D8N", "3D8N", (3,3,1), (4,4,1), 0.1, True)
+
+    def test_slip_quad4_tri3(self):
+        self._friction_test("3D8N", "3D4N", (3,3,1), (4,4,1), 0.1, True)
+
     def test_slip_line3_line3(self):
         self._friction_test("2D8N", "2D9N", (4,2), (6,2), 0.1, True)
 
@@ -489,6 +540,32 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         for increment in (1.0e-3, 3.0e-4, 1.0e-4):
             with self.subTest(increment = increment):
                 self._friction_test(element, element, slave_divisions, master_divisions, 0.1, True, increment)
+
+    def test_consistent_friction_direction_settings(self):
+        """ The option is off by default, and not available with the formulations without conditions for it """
+        from KratosMultiphysics.ContactStructuralMechanicsApplication import alm_contact_process
+
+        def create_process(settings):
+            model = KM.Model()
+            model.CreateModelPart("Structure").ProcessInfo[KM.DOMAIN_SIZE] = 2
+            parameters = KM.Parameters("""{"model_part_name" : "Structure", "contact_type" : "Frictional"}""")
+            parameters.AddMissingParameters(KM.Parameters(settings))
+            return alm_contact_process.ALMContactProcess(model, parameters)
+
+        self.assertEqual(create_process("{}")._get_condition_name(), "ALMFrictionalMortarContact")
+        self.assertEqual(create_process("""{"consistent_friction_direction" : true}""")._get_condition_name(), "ALMConsistentFrictionalMortarContact")
+        for settings in ("""{"consistent_friction_direction" : true, "consider_quadratic_geometry" : true}""", """{"consistent_friction_direction" : true, "alternative_formulations" : {"axisymmetric" : true}}"""):
+            with self.assertRaisesRegex(Exception, "consistent_friction_direction"):
+                create_process(settings)
+
+    def test_small_slip_line2(self):
+        self._small_slip_test("2D4N", (4,2), (6,2))
+
+    def test_small_slip_tri3(self):
+        self._small_slip_test("3D4N", (3,3,1), (4,4,1))
+
+    def test_small_slip_quad4(self):
+        self._small_slip_test("3D8N", (3,3,1), (4,4,1))
 
     def test_small_slip_line3(self):
         self._small_slip_test("2D8N", (4,2), (6,2))

@@ -82,6 +82,11 @@ KratosContactStructuralMechanicsApplication::KratosContactStructuralMechanicsApp
     mALMFrictionalMortarContactCondition3D8N4N( 0, GeometryPointerType(new SerendipityQuadrilateralType(PointsArrayType(8))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
     mALMFrictionalMortarContactCondition3D9N( 0, GeometryPointerType(new BiquadraticQuadrilateralType(PointsArrayType(9))), nullptr, GeometryPointerType(new BiquadraticQuadrilateralType(PointsArrayType(9)))),
     mALMFrictionalMortarContactCondition3D9N4N( 0, GeometryPointerType(new BiquadraticQuadrilateralType(PointsArrayType(9))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
+    mALMConsistentFrictionalMortarContactCondition2D2N( 0, GeometryPointerType(new LineType(PointsArrayType(2))), nullptr, GeometryPointerType(new LineType(PointsArrayType(2)))),
+    mALMConsistentFrictionalMortarContactCondition3D3N( 0, GeometryPointerType(new TriangleType(PointsArrayType(3))), nullptr, GeometryPointerType(new TriangleType(PointsArrayType(3)))),
+    mALMConsistentFrictionalMortarContactCondition3D4N( 0, GeometryPointerType(new QuadrilateralType(PointsArrayType(4))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
+    mALMConsistentFrictionalMortarContactCondition3D3N4N( 0, GeometryPointerType(new TriangleType(PointsArrayType(3))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
+    mALMConsistentFrictionalMortarContactCondition3D4N3N( 0, GeometryPointerType(new QuadrilateralType(PointsArrayType(4))), nullptr, GeometryPointerType(new TriangleType(PointsArrayType(3)))),
 
     // ALM Contact mortar conditions
     // Frictionless
@@ -215,7 +220,7 @@ void KratosContactStructuralMechanicsApplication::Register()
     KRATOS_REGISTER_VARIABLE( CONSIDER_NORMAL_VARIATION )                             // A value used to check if consider normal variation or not
     KRATOS_REGISTER_VARIABLE( ADAPT_PENALTY )                                         // To set if the penalty is recalculated or not
     KRATOS_REGISTER_VARIABLE( MAX_GAP_FACTOR )                                        // The factor between the nodal H and the max gap considered to recalculate the penalty
-    KRATOS_REGISTER_VARIABLE( NUMBER_CONTACT_PAIRS )                                  // The number of pairs of a node of a quadratic slave surface
+    KRATOS_REGISTER_VARIABLE( NUMBER_CONTACT_PAIRS )                                  // The number of pairs of a slave node, only if the direction of the friction is linearized
 
     /* For mesh tying mortar condition */
     KRATOS_REGISTER_VARIABLE( TYING_VARIABLE )                                        // The variable name for the mesh tying
@@ -290,6 +295,13 @@ void KratosContactStructuralMechanicsApplication::Register()
     KRATOS_REGISTER_CONDITION( "ALMFrictionalMortarContactCondition3D8N4N", mALMFrictionalMortarContactCondition3D8N4N );
     KRATOS_REGISTER_CONDITION( "ALMFrictionalMortarContactCondition3D9N", mALMFrictionalMortarContactCondition3D9N );
     KRATOS_REGISTER_CONDITION( "ALMFrictionalMortarContactCondition3D9N4N", mALMFrictionalMortarContactCondition3D9N4N );
+
+    // Linear slave geometries with the direction of the friction in the linearization
+    KRATOS_REGISTER_CONDITION( "ALMConsistentFrictionalMortarContactCondition2D2N", mALMConsistentFrictionalMortarContactCondition2D2N );
+    KRATOS_REGISTER_CONDITION( "ALMConsistentFrictionalMortarContactCondition3D3N", mALMConsistentFrictionalMortarContactCondition3D3N );
+    KRATOS_REGISTER_CONDITION( "ALMConsistentFrictionalMortarContactCondition3D4N", mALMConsistentFrictionalMortarContactCondition3D4N );
+    KRATOS_REGISTER_CONDITION( "ALMConsistentFrictionalMortarContactCondition3D3N4N", mALMConsistentFrictionalMortarContactCondition3D3N4N );
+    KRATOS_REGISTER_CONDITION( "ALMConsistentFrictionalMortarContactCondition3D4N3N", mALMConsistentFrictionalMortarContactCondition3D4N3N );
 
     // Mortar contact condition
     // Frictionless cases

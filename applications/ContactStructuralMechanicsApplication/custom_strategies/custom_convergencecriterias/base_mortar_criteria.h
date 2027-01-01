@@ -485,7 +485,7 @@ protected:
      * @brief This method moves the direction of the friction of the sliding nodes towards the direction of the slip
      * @details The direction is the one of the multiplier plus the slip multiplied by a stiffness, so both are parallel when it
      * converges. The slip alone would oscillate in the nodes where it is smaller than the deformation caused by the friction. The
-     * stiffness does not change the solution, only the rate of convergence. In 2D only if the slave surface is quadratic
+     * stiffness does not change the solution, only the rate of convergence. In 2D only if the nodes have NUMBER_CONTACT_PAIRS
      * @param rContactModelPart Reference to the contact ModelPart
      * @return The maximum variation of the direction, which is a unit vector
      */
@@ -543,7 +543,7 @@ private:
         } else {
             MortarUtilities::ComputeNodesTangentModelPart(r_contact_model_part);
             ModelPart& r_computing_contact_model_part = rModelPart.GetSubModelPart("ComputingContact");
-            if (ActiveSetUtilities::HasQuadraticPairs(r_computing_contact_model_part)) {
+            if (ActiveSetUtilities::HasLinearizedFrictionDirection(r_computing_contact_model_part)) {
                 // The direction is part of the unknowns, so the slip must be the one of the current normals
                 ResetWeightedGap(rModelPart);
                 ContactUtilities::ComputeExplicitContributionConditions(r_computing_contact_model_part);

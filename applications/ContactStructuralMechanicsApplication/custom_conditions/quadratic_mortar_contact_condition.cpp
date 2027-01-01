@@ -363,7 +363,7 @@ bool QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulat
     } else {
         typename IntegrationUtility::Settings settings;
         settings.ComputeDerivatives = ComputeDerivatives;
-        settings.Alpha = MortarDualBasisUtility<TNumNodes>::ContactAlpha;
+        settings.Alpha = TNumNodes == 3 ? 0.0 : MortarDualBasisUtility<TNumNodes>::ContactAlpha; // With 3 nodes that value is the one of the line3, not of the tri3
         settings.ConditionNumberLimit = condition_number_limit;
         is_valid = IntegrationUtility::CalculatePairOperators(slave_coordinates, master_coordinates, settings, dual_data, rOperators);
     }
@@ -671,6 +671,11 @@ template class QuadraticMortarContactCondition<3, 8, 8, FrictionalCase::FRICTION
 template class QuadraticMortarContactCondition<3, 8, 4, FrictionalCase::FRICTIONLESS_PENALTY>;
 template class QuadraticMortarContactCondition<3, 9, 9, FrictionalCase::FRICTIONLESS_PENALTY>;
 template class QuadraticMortarContactCondition<3, 9, 4, FrictionalCase::FRICTIONLESS_PENALTY>;
+template class QuadraticMortarContactCondition<2, 2, 2, FrictionalCase::FRICTIONAL>;
+template class QuadraticMortarContactCondition<3, 3, 3, FrictionalCase::FRICTIONAL>;
+template class QuadraticMortarContactCondition<3, 4, 4, FrictionalCase::FRICTIONAL>;
+template class QuadraticMortarContactCondition<3, 3, 4, FrictionalCase::FRICTIONAL>;
+template class QuadraticMortarContactCondition<3, 4, 3, FrictionalCase::FRICTIONAL>;
 template class QuadraticMortarContactCondition<2, 3, 3, FrictionalCase::FRICTIONAL>;
 template class QuadraticMortarContactCondition<2, 3, 2, FrictionalCase::FRICTIONAL>;
 template class QuadraticMortarContactCondition<3, 6, 6, FrictionalCase::FRICTIONAL>;

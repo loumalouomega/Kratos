@@ -298,6 +298,14 @@ public:
     ///@name Inquiry
     ///@{
 
+    /**
+     * @brief If the direction of the friction is considered in the linearization of the condition. Then it needs NUMBER_CONTACT_PAIRS in its nodes
+     */
+    virtual bool LinearizesFrictionDirection() const
+    {
+        return false;
+    }
+
     ///@}
     ///@name Input and output
     ///@{

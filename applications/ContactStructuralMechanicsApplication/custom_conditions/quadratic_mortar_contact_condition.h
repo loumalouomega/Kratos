@@ -51,7 +51,8 @@ namespace Kratos
  *
  * With friction the slip is computed with the mortar operators of the previous step, or with the increment of the positions if the
  * variation of the operators is below OPERATOR_THRESHOLD. The direction of the friction is the one of the multiplier plus the
- * slip multiplied by a stiffness, see ActiveSetUtilities::ComputeSlipStiffness, and it is considered in the linearization
+ * slip multiplied by a stiffness, see ActiveSetUtilities::ComputeSlipStiffness, and it is considered in the linearization.
+ * For this reason the FRICTIONAL formulation is also available for the linear geometries, as ALMConsistentFrictionalMortarContactCondition
  * @tparam TDim The dimension of work
  * @tparam TNumNodes The number of nodes of the slave
  * @tparam TNumNodesMaster The number of nodes of the master
@@ -214,6 +215,15 @@ public:
         ) const override;
 
     int Check(const ProcessInfo& rCurrentProcessInfo) const override;
+
+    ///@}
+    ///@name Inquiry
+    ///@{
+
+    bool LinearizesFrictionDirection() const override
+    {
+        return TFormulation == FrictionalCase::FRICTIONAL;
+    }
 
     ///@}
     ///@name Input and output

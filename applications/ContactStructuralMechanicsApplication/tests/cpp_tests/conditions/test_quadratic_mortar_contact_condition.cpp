@@ -448,6 +448,15 @@ void CheckTangent(const bool ObjectiveSlip = true)
         for (std::size_t i = 0; i < TDim * (TNumNodes + TNumNodesMaster); ++i) total_force[i % TDim] += rhs[i];
         KRATOS_EXPECT_LT(norm_2(total_force), 1.0e-12 * norm_inf(rhs));
 
+        // The linear geometries do not have basis transformation, so each multiplier only acts on its node of the slave
+        if constexpr (TNumNodes <= 4 && !(TDim == 2 && TNumNodes == 3)) {
+            for (std::size_t i = 0; i < TDim * TNumNodes; ++i) {
+                for (std::size_t j = 0; j < TDim * TNumNodes; ++j) {
+                    if (i / TDim != j / TDim) KRATOS_EXPECT_NEAR(lhs(TDim * TNumNodesMaster + i, TDim * (TNumNodesMaster + TNumNodes) + j), 0.0, 1.0e-12 * norm_inf(lhs));
+                }
+            }
+        }
+
         if constexpr (TFormulation == FrictionalCase::FRICTIONLESS) {
             for (std::size_t i = 0; i < TNumNodes; ++i) {
                 const Node& r_node = (*p_slave_facet)[i];
@@ -642,6 +651,17 @@ KRATOS_TEST_CASE_IN_SUITE(QuadraticMortarContactConditionTangentALMFrictionalNon
     CheckTangent<3, 8, 4, FrictionalCase::FRICTIONAL>(false);
     CheckTangent<3, 9, 9, FrictionalCase::FRICTIONAL>(false);
     CheckTangent<3, 9, 4, FrictionalCase::FRICTIONAL>(false);
+}
+
+KRATOS_TEST_CASE_IN_SUITE(QuadraticMortarContactConditionTangentALMFrictionalLinearGeometries, KratosContactStructuralMechanicsFastSuite)
+{
+    for (const bool objective_slip : {true, false}) {
+        CheckTangent<2, 2, 2, FrictionalCase::FRICTIONAL>(objective_slip);
+        CheckTangent<3, 3, 3, FrictionalCase::FRICTIONAL>(objective_slip);
+        CheckTangent<3, 4, 4, FrictionalCase::FRICTIONAL>(objective_slip);
+        CheckTangent<3, 3, 4, FrictionalCase::FRICTIONAL>(objective_slip);
+        CheckTangent<3, 4, 3, FrictionalCase::FRICTIONAL>(objective_slip);
+    }
 }
 
 KRATOS_TEST_CASE_IN_SUITE(QuadraticMortarContactConditionTangentPenaltyFrictional, KratosContactStructuralMechanicsFastSuite)

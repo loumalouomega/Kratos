@@ -69,6 +69,22 @@ def create_block(model_part, element_type, divisions, origin, mapping, propertie
             model_part.CreateNewElement(element_name + element_type, element_id, ids, properties)
     return nodes, (node_id, element_id)
 
+def create_interface_conditions(model_part, element_type, nodes, divisions, level, is_bottom, properties):
+    """ Creates the linear conditions of a face of a 3D block of create_block, with the normal pointing outwards
+
+    Keyword arguments:
+    level -- The position of the face on the lattice, in the last direction
+    is_bottom -- If it is the lower face
+    """
+    facets = [_QUADRILATERAL[:4]] if ELEMENTS[element_type][0] == [_HEXAHEDRON] else [triangle[:3] for triangle in _TRIANGLES]
+    condition_id = model_part.GetRootModelPart().NumberOfConditions()
+    for i in range(divisions[0]):
+        for j in range(divisions[1]):
+            for facet in facets:
+                condition_id += 1
+                ids = [nodes[(2*i + a, 2*j + b, level)].Id for a, b in (reversed(facet) if is_bottom else facet)]
+                model_part.CreateNewCondition("SurfaceCondition3D" + str(len(ids)) + "N", condition_id, ids, properties)
+
 def create_analysis(model, dimension, mortar_type, process_name, process_parameters, solver_parameters = "{}"):
     """ Creates the analysis of a model that is not read from a file. The model part must be filled before running it """
     process = KM.Parameters("""{

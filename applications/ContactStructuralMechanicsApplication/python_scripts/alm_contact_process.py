@@ -76,6 +76,7 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
             "integration_order"             : 2,
             "consider_tessellation"         : false,
             "consider_quadratic_geometry"   : false,
+            "consistent_friction_direction" : false,
             "normal_check_proportion"       : 0.1,
             "clear_inactive_for_post"       : true,
             "slip_step_reset_frequency"     : 1,
@@ -150,6 +151,13 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
         if self.contact_settings["consider_quadratic_geometry"].GetBool():
             if self.contact_settings["alternative_formulations"]["axisymmetric"].GetBool():
                 raise Exception("\"consider_quadratic_geometry\" is not available for the axisymmetric formulations")
+
+        # The linearization of the direction of the friction. The conditions for quadratic geometries always consider it
+        if self.contact_settings["consistent_friction_direction"].GetBool():
+            if self.contact_settings["alternative_formulations"]["axisymmetric"].GetBool():
+                raise Exception("\"consistent_friction_direction\" is not available for the axisymmetric formulations")
+            if self.contact_settings["consider_quadratic_geometry"].GetBool():
+                raise Exception("\"consistent_friction_direction\" is only for linear geometries. With \"consider_quadratic_geometry\" the direction is always considered")
 
         # Getting the normal variation flag
         self.normal_variation = super()._get_enum_flag(self.contact_settings, "normal_variation", self.__normal_computation)
@@ -347,7 +355,9 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
             else:
                 condition_name = "ALMFrictionlessComponentsMortarContact"
         elif self.is_frictional:
-            if self.normal_variation == CSMA.NormalDerivativesComputation.NODAL_ELEMENTAL_DERIVATIVES:
+            if self.contact_settings["consistent_friction_direction"].GetBool(): # With or without the derivatives of the normal
+                condition_name = "ALMConsistentFrictionalMortarContact"
+            elif self.normal_variation == CSMA.NormalDerivativesComputation.NODAL_ELEMENTAL_DERIVATIVES:
                 if self.contact_settings["alternative_formulations"]["axisymmetric"].GetBool():
                     condition_name = "ALMNVFrictionalAxisymMortarContact"
                 else:
@@ -478,7 +488,8 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
         super()._initialize_search_conditions()
 
         # The derivatives of the averaged normals depend on the neighbour facets
-        if self.settings["consider_quadratic_geometry"].GetBool() and self.normal_variation in (CSMA.NormalDerivativesComputation.ELEMENTAL_DERIVATIVES, CSMA.NormalDerivativesComputation.NODAL_ELEMENTAL_DERIVATIVES):
+        consider_neighbours = self.settings["consider_quadratic_geometry"].GetBool() or self.contact_settings["consistent_friction_direction"].GetBool()
+        if consider_neighbours and self.normal_variation in (CSMA.NormalDerivativesComputation.ELEMENTAL_DERIVATIVES, CSMA.NormalDerivativesComputation.NODAL_ELEMENTAL_DERIVATIVES):
             KM.FindGlobalNodalConditionNeighboursProcess(self._get_process_model_part()).Execute()
 
         # Assign the friction friction_coefficients

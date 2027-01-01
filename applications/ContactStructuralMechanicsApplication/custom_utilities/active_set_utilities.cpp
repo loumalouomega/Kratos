@@ -11,10 +11,12 @@
 //
 
 // System includes
+#include <algorithm>
 
 // External includes
 
 // Project includes
+#include "custom_conditions/paired_condition.h"
 #include "custom_utilities/active_set_utilities.h"
 #include "utilities/parallel_utilities.h"
 #include "utilities/reduction_utilities.h"
@@ -300,7 +302,7 @@ array_1d<std::size_t, 2> ComputeALMFrictionalActiveSet(
         block_for_each(r_nodes_array, [&](Node& rNode) {
             if (rNode.Is(SLAVE)) {
                 const bool is_slip = rNode.Is(SLIP);
-                const bool is_quadratic = rNode.Has(NUMBER_CONTACT_PAIRS);
+                const bool is_direction_linearized = rNode.Has(NUMBER_CONTACT_PAIRS);
                 const double epsilon = rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_epsilon;
 
                 const array_1d<double,3>& r_lagrange_multiplier = rNode.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER);
@@ -326,9 +328,9 @@ array_1d<std::size_t, 2> ComputeALMFrictionalActiveSet(
                     rNode.SetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, augmented_tangent_pressure_components);
                     double augmented_tangent_pressure = norm_2(augmented_tangent_pressure_components);
 
-                    // In the quadratic conditions the direction of the friction is part of the unknowns. The state must be consistent with it.
+                    // With these conditions the direction of the friction is part of the unknowns, see HasLinearizedFrictionDirection. The state must be consistent with it.
                     // If the slip is opposed to the friction the node must stick, otherwise both would be reversed on each iteration
-                    if (is_quadratic) {
+                    if (is_direction_linearized) {
                         const bool is_reversed = is_slip && inner_prod(tangent_lagrange_multiplier, r_gt) < 0.0;
                         augmented_tangent_pressure = is_reversed ? 0.0 : norm_2(scale_factor * tangent_lagrange_multiplier + ComputeSlipStiffness(rNode, epsilon) * r_gt);
                     }
@@ -341,7 +343,7 @@ array_1d<std::size_t, 2> ComputeALMFrictionalActiveSet(
                     }
 
                     // Check for the slip/stick state
-                    const double threshold_value = is_slip && !is_quadratic ? 1.0 - slip_threshold : 1.0;
+                    const double threshold_value = is_slip && !is_direction_linearized ? 1.0 - slip_threshold : 1.0;
                     const bool slip_check = augmented_tangent_pressure/(- mu * augmented_normal_pressure) > threshold_value ? true : false;
                     if (!slip_check) { // STICK CASE
 //                     if (augmented_tangent_pressure <= - mu * augmented_normal_pressure) { // STICK CASE // TODO: Check the <=
@@ -395,12 +397,13 @@ double ComputeSlipStiffness(
 /***********************************************************************************/
 /***********************************************************************************/
 
-bool HasQuadraticPairs(ModelPart& rComputingContactModelPart)
+bool HasLinearizedFrictionDirection(const ModelPart& rComputingContactModelPart)
 {
-    auto& r_conditions = rComputingContactModelPart.Conditions();
-    if (r_conditions.empty()) return false;
-    auto& r_geometry = r_conditions.begin()->GetGeometry();
-    return r_geometry.NumberOfGeometryParts() > 0 && r_geometry.GetGeometryPart(0).GetGeometryOrderType() == GeometryData::KratosGeometryOrderType::Kratos_Quadratic_Order;
+    const auto& r_conditions = rComputingContactModelPart.Conditions();
+    return std::any_of(r_conditions.begin(), r_conditions.end(), [](const Condition& rCondition) {
+        const auto p_paired_condition = dynamic_cast<const PairedCondition*>(&rCondition);
+        return p_paired_condition != nullptr && p_paired_condition->LinearizesFrictionDirection();
+    });
 }
 
 /***********************************************************************************/
@@ -411,7 +414,7 @@ void ComputeNumberOfPairs(
     ModelPart& rComputingContactModelPart
     )
 {
-    if (!HasQuadraticPairs(rComputingContactModelPart)) return;
+    if (!HasLinearizedFrictionDirection(rComputingContactModelPart)) return;
 
     block_for_each(rContactModelPart.Nodes(), [](Node& rNode) {
         if (rNode.Is(SLAVE)) rNode.SetValue(NUMBER_CONTACT_PAIRS, 0);

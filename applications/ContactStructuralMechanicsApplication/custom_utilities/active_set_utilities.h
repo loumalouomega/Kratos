@@ -119,13 +119,13 @@ namespace ActiveSetUtilities
         );
 
     /**
-     * @brief If the slave surface of the pairs is quadratic. All the pairs of a model part are of the same type
+     * @brief If any of the pairs considers the direction of the friction in its linearization, see PairedCondition::LinearizesFrictionDirection
      * @param rComputingContactModelPart The model part with the pairs
      */
-    bool KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) HasQuadraticPairs(ModelPart& rComputingContactModelPart);
+    bool KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) HasLinearizedFrictionDirection(const ModelPart& rComputingContactModelPart);
 
     /**
-     * @brief Saves in NUMBER_CONTACT_PAIRS the number of pairs of each slave node, only if the slave surface is quadratic
+     * @brief Saves in NUMBER_CONTACT_PAIRS the number of pairs of each slave node, only if HasLinearizedFrictionDirection
      * @param rContactModelPart The model part with the nodes
      * @param rComputingContactModelPart The model part with the pairs
      */

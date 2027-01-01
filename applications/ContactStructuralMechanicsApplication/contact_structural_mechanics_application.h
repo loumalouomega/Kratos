@@ -273,6 +273,11 @@ private:
     const QuadraticMortarContactCondition<3, 8, 4, FrictionalCase::FRICTIONAL> mALMFrictionalMortarContactCondition3D8N4N;
     const QuadraticMortarContactCondition<3, 9, 9, FrictionalCase::FRICTIONAL> mALMFrictionalMortarContactCondition3D9N;
     const QuadraticMortarContactCondition<3, 9, 4, FrictionalCase::FRICTIONAL> mALMFrictionalMortarContactCondition3D9N4N;
+    const QuadraticMortarContactCondition<2, 2, 2, FrictionalCase::FRICTIONAL> mALMConsistentFrictionalMortarContactCondition2D2N;
+    const QuadraticMortarContactCondition<3, 3, 3, FrictionalCase::FRICTIONAL> mALMConsistentFrictionalMortarContactCondition3D3N;
+    const QuadraticMortarContactCondition<3, 4, 4, FrictionalCase::FRICTIONAL> mALMConsistentFrictionalMortarContactCondition3D4N;
+    const QuadraticMortarContactCondition<3, 3, 4, FrictionalCase::FRICTIONAL> mALMConsistentFrictionalMortarContactCondition3D3N4N;
+    const QuadraticMortarContactCondition<3, 4, 3, FrictionalCase::FRICTIONAL> mALMConsistentFrictionalMortarContactCondition3D4N3N;
 
     // ALM Mortar contact conditions
     // Frictionless cases
