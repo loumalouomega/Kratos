@@ -21,6 +21,7 @@
 #include "solving_strategies/convergencecriterias/convergence_criteria.h"
 #include "utilities/color_utilities.h"
 #include "utilities/constraint_utilities.h"
+#include "custom_utilities/contact_utilities.h"
 
 namespace Kratos
 {
@@ -297,7 +298,10 @@ public:
             // We calculate the ratio of the LM
             residual_lm_ratio = mLMCurrentResidualNorm/mLMInitialResidualNorm;
 
-            KRATOS_ERROR_IF(mOptions.Is(DisplacementLagrangeMultiplierResidualContactCriteria::ENSURE_CONTACT) && residual_lm_ratio == 0.0) << "ERROR::CONTACT LOST::ARE YOU SURE YOU ARE SUPPOSED TO HAVE CONTACT?" << std::endl;
+            // The residual of the multipliers is also zero if the solution is already converged, so the active nodes are checked
+            if (mOptions.Is(DisplacementLagrangeMultiplierResidualContactCriteria::ENSURE_CONTACT)) {
+                ContactUtilities::CheckActivity(rModelPart);
+            }
 
             // We calculate the absolute norms
             const double residual_disp_abs = (disp_dof_num > 0) ? mDispCurrentResidualNorm/static_cast<double>(disp_dof_num) : 0.0;

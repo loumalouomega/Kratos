@@ -413,7 +413,10 @@ public:
                 residual_tangent_lm_slip_ratio = 0.0;
             }
 
-            KRATOS_ERROR_IF(mOptions.Is(DisplacementLagrangeMultiplierResidualFrictionalContactCriteria::ENSURE_CONTACT) && residual_normal_lm_ratio < ZeroTolerance) << "ERROR::CONTACT LOST::ARE YOU SURE YOU ARE SUPPOSED TO HAVE CONTACT?" << std::endl;
+            // The residual of the multipliers is also zero if the solution is already converged, so the active nodes are checked
+            if (mOptions.Is(DisplacementLagrangeMultiplierResidualFrictionalContactCriteria::ENSURE_CONTACT)) {
+                ContactUtilities::CheckActivity(rModelPart);
+            }
 
             // We calculate the absolute norms
             const double residual_disp_abs = (disp_dof_num > 0) ? mDispCurrentResidualNorm/static_cast<double>(disp_dof_num) : 0.0;
