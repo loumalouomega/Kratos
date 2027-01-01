@@ -16,6 +16,7 @@
 
 // System includes
 #include <iostream>
+#include <type_traits>
 #include <unordered_map>
 
 // External includes
@@ -26,6 +27,7 @@
 #include "solving_strategies/strategies/residualbased_newton_raphson_strategy.h"
 #include "solving_strategies/convergencecriterias/convergence_criteria.h"
 #include "utilities/builtin_timer.h"
+#include "utilities/parallel_utilities.h"
 
 namespace Kratos
 {
@@ -225,7 +227,6 @@ class ArcLengthStrategy
 
             //Initialize the loading factor Lambda
             mLambda = 0.0;
-            mLambda_old = 1.0;
 
             // Initialize Norm of solution
             mNormxEquilibrium = 0.0;
@@ -235,6 +236,10 @@ class ArcLengthStrategy
             KRATOS_INFO_IF("ArcLengthStrategy", BaseType::GetEchoLevel() > 0) << "Strategy Initialized" << std::endl;
         }
 
+        // The structure is in equilibrium with the scaled loads
+        SetUpLoads();
+        UpdateExternalLoads();
+
         BaseType::InitializeSolutionStep();
         SaveInitializeSystemVector(mpf);
         InitializeSystemVector(mpDxf);
@@ -242,6 +247,7 @@ class ArcLengthStrategy
         InitializeSystemVector(mpDxPred);
         SaveInitializeSystemVector(mpDxStep); // The previous step is needed in the prediction, zero in the first step
         RestoreDofsHistory();
+        CalculateReferenceLoads();
 
         // The residual at the beginning of the step can be zero, so the reference of the criteria is the external force
         this->mpConvergenceCriteria->InitializeSolutionStep(BaseType::GetModelPart(), this->mpBuilderAndSolver->GetDofSet(), *(this->mpA), *(this->mpDx), *mpf);
@@ -287,7 +293,6 @@ class ArcLengthStrategy
 
         KRATOS_INFO_IF("ArcLengthStrategy", BaseType::GetEchoLevel() > 0) << "INITIAL ARC-LENGTH RADIUS: " << mRadius_0 << std::endl;
         KRATOS_INFO_IF("ArcLengthStrategy", BaseType::GetEchoLevel() > 0) << "ARC-LENGTH RADIUS: " << mRadius/mRadius_0 << " X initial radius" << std::endl;
-        mInsideIterationLoop = false;
 
         ModelPart& r_model_part = BaseType::GetModelPart();
 
@@ -349,7 +354,6 @@ class ArcLengthStrategy
         }
 
         while (!is_converged && iteration_number++ < BaseType::mMaxIterationNumber) {
-            mInsideIterationLoop = true;
             //setting the number of iteration
             r_model_part.GetProcessInfo()[NL_ITERATION_NUMBER] = iteration_number;
 
@@ -361,7 +365,8 @@ class ArcLengthStrategy
             TSparseSpace::SetToZero(r_b);
             TSparseSpace::SetToZero(r_Dxf);
 
-            // We compute r_Dxf
+            // We compute r_Dxf. The loads can depend on the deformed configuration
+            CalculateReferenceLoads();
             this->mpBuilderAndSolver->Build(this->mpScheme, r_model_part, r_A, r_b);
             this->mpBuilderAndSolver->ApplyConstraints(this->mpScheme, r_model_part, r_A, r_b);
             this->mpBuilderAndSolver->ApplyDirichletConditions(this->mpScheme, r_model_part, r_A, r_Dxf, r_b);
@@ -414,39 +419,7 @@ class ArcLengthStrategy
      */
     void UpdateExternalLoads()
     {
-        // Update External Loads
-        for (unsigned int i = 0; i < mVariableNames.size(); i++) {
-            ModelPart& r_sub_model_part = *(mSubModelPartList[i]);
-            const std::string& r_variable_name = mVariableNames[i];
-
-            if (KratosComponents<Variable<double>>::Has(r_variable_name)) {
-                const Variable<double>& var = KratosComponents<Variable<double>>::Get(r_variable_name);
-                block_for_each(r_sub_model_part.Nodes(), [&](Node& r_node){
-                    r_node.FastGetSolutionStepValue(var) *= (mLambda/mLambda_old);
-                });
-            } else if (KratosComponents<Variable<array_1d<double,3>>>::Has(r_variable_name)) {
-                typedef Variable<array_1d<double,3>> array_type;
-                const array_type& r_var = KratosComponents<array_type>::Get(r_variable_name);
-
-                block_for_each(r_sub_model_part.Conditions(), [&](Condition& r_condition) {
-                    /* we are multipying by Lambda instead of Lambda/Lambda_old because
-                    the load processes reset the loads to its initial values
-                    when the InitSolStep is called */
-                    if (mInsideIterationLoop)
-                        r_condition.GetValue(r_var) *= mLambda / mLambda_old;
-                    else
-                        r_condition.GetValue(r_var) *= mLambda;
-                });
-
-                // TODO-> add for node loads
-
-            } else {
-                KRATOS_ERROR << "One variable of the applied loads has a non supported type. Variable: " << r_variable_name << std::endl;
-            }
-        }
-
-        // Save the applied Lambda factor
-        mLambda_old = mLambda;
+        SetLoads(mLambda);
     }
 
     /**
@@ -508,6 +481,105 @@ class ArcLengthStrategy
         TSystemVectorType& v = *pv;
         if (v.size() != this->mpBuilderAndSolver->GetEquationSystemSize())
             v.resize(this->mpBuilderAndSolver->GetEquationSystemSize(), true);
+    }
+
+    /**
+     * @brief It finds the values of the listed loads in the nodes and the conditions, and their reference values
+     * @details The processes can set the reference loads again at the beginning of the step. If a load still has the scaled
+     * value of the previous step, nobody has set it and its reference value does not change
+     */
+    void SetUpLoads()
+    {
+        std::vector<std::pair<double*, double>> loads;
+        for (std::size_t i = 0; i < mVariableNames.size(); ++i) {
+            const std::string& r_variable_name = mVariableNames[i];
+            if (KratosComponents<Variable<double>>::Has(r_variable_name)) {
+                AddLoads(*mSubModelPartList[i], KratosComponents<Variable<double>>::Get(r_variable_name), loads);
+            } else if (KratosComponents<Variable<array_1d<double, 3>>>::Has(r_variable_name)) {
+                AddLoads(*mSubModelPartList[i], KratosComponents<Variable<array_1d<double, 3>>>::Get(r_variable_name), loads);
+            } else {
+                KRATOS_ERROR << "One variable of the applied loads has a non supported type. Variable: " << r_variable_name << std::endl;
+            }
+        }
+
+        if (loads.size() == mLoads.size()) {
+            IndexPartition<std::size_t>(loads.size()).for_each([&](const std::size_t Index) {
+                const double old_reference = mLoads[Index].second;
+                if (*loads[Index].first == mLambda * old_reference) {
+                    loads[Index].second = old_reference;
+                }
+            });
+        }
+        mLoads.swap(loads);
+    }
+
+    /**
+     * @brief It adds the components of a load in the nodes and the conditions of a model part
+     */
+    template<class TDataType>
+    static void AddLoads(
+        ModelPart& rModelPart,
+        const Variable<TDataType>& rVariable,
+        std::vector<std::pair<double*, double>>& rLoads
+        )
+    {
+        const auto add_components = [&rLoads](TDataType& rValue) {
+            if constexpr (std::is_same_v<TDataType, double>) {
+                rLoads.emplace_back(&rValue, rValue);
+            } else {
+                for (double& r_component : rValue) {
+                    rLoads.emplace_back(&r_component, r_component);
+                }
+            }
+        };
+
+        if (rModelPart.HasNodalSolutionStepVariable(rVariable)) {
+            for (auto& r_node : rModelPart.Nodes()) {
+                add_components(r_node.FastGetSolutionStepValue(rVariable));
+            }
+        }
+        for (auto& r_condition : rModelPart.Conditions()) {
+            if (r_condition.Has(rVariable)) {
+                add_components(r_condition.GetValue(rVariable));
+            }
+        }
+    }
+
+    /**
+     * @brief It sets the loads to the reference values multiplied by a factor
+     */
+    void SetLoads(const double Factor)
+    {
+        block_for_each(mLoads, [Factor](std::pair<double*, double>& rLoad) {
+            *rLoad.first = Factor * rLoad.second;
+        });
+    }
+
+    /**
+     * @brief It calculates the forces of the reference loads in the current configuration
+     * @details They are the derivative of the residual with respect to Lambda. Without a list of loads, they are the
+     * forces at the beginning of the analysis
+     */
+    void CalculateReferenceLoads()
+    {
+        if (mVariableNames.empty()) {
+            return;
+        }
+
+        ModelPart& r_model_part = BaseType::GetModelPart();
+        TSystemVectorType& rf = *mpf;
+        TSystemVectorType rhs_without_loads(rf.size());
+        TSparseSpace::SetToZero(rf);
+        TSparseSpace::SetToZero(rhs_without_loads);
+
+        SetLoads(1.0);
+        this->mpBuilderAndSolver->BuildRHS(this->mpScheme, r_model_part, rf);
+        SetLoads(0.0);
+        this->mpBuilderAndSolver->BuildRHS(this->mpScheme, r_model_part, rhs_without_loads);
+        SetLoads(mLambda);
+
+        TSparseSpace::UnaliasedAdd(rf, -1.0, rhs_without_loads);
+        KRATOS_ERROR_IF(TSparseSpace::TwoNorm(rf) == 0.0) << "The loads of \"loads_variable_list\" do not give any force" << std::endl;
     }
 
     /**
@@ -642,16 +714,16 @@ class ArcLengthStrategy
     unsigned int mDesiredIterations;   /// This is used to calculate the radius of the next step
 
     bool mInitializeArcLengthWasPerformed;
-    bool mInsideIterationLoop;
 
     double mMaxRadiusFactor, mMinRadiusFactor; /// Used to limit the radius of the arc length strategy
     double mRadius, mRadius_0;                 /// Radius of the arc length strategy
-    double mLambda, mLambda_old;               /// current and old loading factor
+    double mLambda;                            /// Current loading factor
     double mNormxEquilibrium;                  /// Norm of the solution vector in equilibrium
     double mDLambdaStep;                       /// Delta lambda of the current step
 
     std::vector<ModelPart*> mSubModelPartList; /// List of  SubModelParts associated to an external load
-    std::vector<std::string> mVariableNames;   /// Name of the nodal variable associated to each SubModelPart
+    std::vector<std::string> mVariableNames;   /// Name of the nodal or condition variable associated to each SubModelPart
+    std::vector<std::pair<double*, double>> mLoads; /// Loads scaled by Lambda in the current step and their reference values
 
     /// Values of mpf and mpDxStep for each DoF (node id and variable key), only used if the DoFs are reformed
     using DofKeyType = std::pair<std::size_t, std::size_t>;

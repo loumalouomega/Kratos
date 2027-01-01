@@ -510,6 +510,104 @@ namespace Kratos
             }
         }
 
+        /**
+         * @brief The same element with a load that grows with the displacement, as a pressure on a surface that is stretched
+         */
+        class FollowerLoadTestElement
+            : public SnapThroughTestElement
+        {
+        public:
+            using SnapThroughTestElement::SnapThroughTestElement;
+
+            static double LoadedArea(const double U)
+            {
+                return (1.0 + U) * (1.0 + U);
+            }
+
+            void CalculateLeftHandSide(MatrixType& rLeftHandSideMatrix, const ProcessInfo& rCurrentProcessInfo) override
+            {
+                const auto& r_node = GetGeometry()[0];
+                SnapThroughTestElement::CalculateLeftHandSide(rLeftHandSideMatrix, rCurrentProcessInfo);
+                rLeftHandSideMatrix(0, 0) -= 2.0 * (1.0 + r_node.FastGetSolutionStepValue(DISPLACEMENT_X)) * r_node.FastGetSolutionStepValue(PRESSURE);
+            }
+
+            void CalculateRightHandSide(VectorType& rRightHandSideVector, const ProcessInfo& rCurrentProcessInfo) override
+            {
+                const auto& r_node = GetGeometry()[0];
+                const double u = r_node.FastGetSolutionStepValue(DISPLACEMENT_X);
+                rRightHandSideVector.resize(1, false);
+                // The last term is a constant load that the strategy does not scale
+                rRightHandSideVector[0] = LoadedArea(u) * r_node.FastGetSolutionStepValue(PRESSURE) - InternalForce(u) + r_node.GetValue(PRESSURE);
+            }
+        };
+
+        /**
+         * Checks that the arc-length strategy uses the load of the deformed configuration. The load can be set again in each step, as the processes do
+         */
+        KRATOS_TEST_CASE_IN_SUITE(ArcLengthStrategyFollowerLoad, KratosCoreFastSuite)
+        {
+            for (const bool set_load_at_each_step : {false, true}) {
+                for (const double constant_load : {0.0, 0.01}) {
+                    Model current_model;
+                    ModelPart& r_model_part = current_model.CreateModelPart("Main", 2);
+                    r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+                    r_model_part.AddNodalSolutionStepVariable(REACTION);
+                    r_model_part.AddNodalSolutionStepVariable(PRESSURE);
+
+                    auto p_node = r_model_part.CreateNewNode(1, 0.0, 0.0, 0.0);
+                    p_node->AddDof(DISPLACEMENT_X, REACTION_X);
+                    auto p_geometry = Kratos::make_shared<GeometryType>(PointerVector<NodeType>{std::vector<NodeType::Pointer>{p_node}});
+                    r_model_part.AddElement(Kratos::make_intrusive<FollowerLoadTestElement>(1, p_geometry));
+                    r_model_part.CreateSubModelPart("Load").AddNode(p_node);
+                    p_node->SetValue(PRESSURE, constant_load);
+
+                    const double reference_load = 0.12;
+                    p_node->FastGetSolutionStepValue(PRESSURE) = reference_load;
+
+                    Parameters settings(R"({
+                        "max_iteration"            : 10,
+                        "compute_reactions"        : false,
+                        "reform_dofs_at_each_step" : false,
+                        "move_mesh_flag"           : false,
+                        "desired_iterations"       : 4,
+                        "max_radius_factor"        : 1.0,
+                        "min_radius_factor"        : 1.0,
+                        "loads_sub_model_part_list": ["Load"],
+                        "loads_variable_list"      : ["PRESSURE"]
+                    })");
+
+                    auto p_criteria = Kratos::make_shared<ResidualCriteriaType>(1.0e-10, 1.0e-10);
+                    auto p_scheme = Kratos::make_shared<ResidualBasedIncrementalUpdateStaticSchemeType>();
+                    auto p_builder_and_solver = Kratos::make_shared<ResidualBasedBlockBuilderAndSolverType>(Kratos::make_shared<SkylineLUFactorizationSolverType>());
+                    ArcLengthStrategyType strategy(r_model_part, p_scheme, p_criteria, p_builder_and_solver, settings);
+                    p_criteria->SetEchoLevel(0);
+                    strategy.SetEchoLevel(0);
+                    strategy.Initialize();
+
+                    // The loaded area grows up to 11.6 times
+                    const std::size_t number_of_steps = 40;
+                    double old_displacement = 0.0;
+                    for (std::size_t step = 1; step <= number_of_steps; ++step) {
+                        r_model_part.CloneTimeStep(static_cast<double>(step));
+                        if (set_load_at_each_step) {
+                            p_node->FastGetSolutionStepValue(PRESSURE) = reference_load;
+                        }
+                        strategy.InitializeSolutionStep();
+                        strategy.Predict();
+                        KRATOS_EXPECT_TRUE(strategy.SolveSolutionStep());
+                        strategy.FinalizeSolutionStep();
+                        KRATOS_EXPECT_LE(r_model_part.GetProcessInfo()[NL_ITERATION_NUMBER], 3);
+
+                        const double u = p_node->FastGetSolutionStepValue(DISPLACEMENT_X);
+                        KRATOS_EXPECT_GT(u, old_displacement);
+                        KRATOS_EXPECT_NEAR(p_node->FastGetSolutionStepValue(PRESSURE), (SnapThroughTestElement::InternalForce(u) - constant_load) / FollowerLoadTestElement::LoadedArea(u), 1.0e-8);
+                        old_displacement = u;
+                    }
+                    KRATOS_EXPECT_GT(old_displacement, 2.0);
+                }
+            }
+        }
+
     } // namespace Testing
 }  // namespace Kratos.
 
