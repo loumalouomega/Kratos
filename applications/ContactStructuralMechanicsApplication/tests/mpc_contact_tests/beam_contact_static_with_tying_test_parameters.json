@@ -65,7 +65,8 @@
                 "model_part_name"     : "Structure",
                 "contact_type"        : "MeshTying",
                 "contact_model_part"  : {"0" : ["CONTACT_Contact_slave_Auto1","CONTACT_Contact_master_Auto1"]},
-                "assume_master_slave" : {"0" : ["CONTACT_Contact_slave_Auto1"]}
+                "assume_master_slave" : {"0" : ["CONTACT_Contact_slave_Auto1"]},
+                "reaction_check_stiffness_factor" : 1.0e-3
             }
         }],
         "loads_process_list"       : [{
