@@ -974,6 +974,27 @@ KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticPlaneStressState, KratosConstitutiv
 /***********************************************************************************/
 /***********************************************************************************/
 
+KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticPlaneStressLargeStretches, KratosConstitutiveLawsFastSuite)
+{
+    // Equibiaxial tension of the incompressible Mooney-Rivlin material, where the thickness is reduced up to 36 times
+    auto properties = AllProperties();
+    properties.SetValue(BULK_MODULUS, 1.0e8);
+    const auto p_neo_hookean_law = CreateLaw("GenericHyperElasticNeoHookeanDecoupledPlaneStress2DLaw");
+    const auto p_mooney_rivlin_law = CreateLaw("GenericHyperElasticMooneyRivlinPlaneStress2DLaw");
+    for (std::size_t i = 1; i <= 100; ++i) {
+        const double stretch = 1.0 + 0.05 * i;
+        const Matrix f = stretch * IdentityMatrix(2);
+        const double factor = 2.0 * (1.0 - std::pow(stretch, -6));
+        const double neo_hookean_stress = factor * properties[C10];
+        const double mooney_rivlin_stress = factor * (properties[C10] + properties[C01] * stretch * stretch);
+        KRATOS_EXPECT_NEAR(CalculateResponse(*p_neo_hookean_law, properties, f).Stress[0], neo_hookean_stress, 1.0e-3 * neo_hookean_stress);
+        KRATOS_EXPECT_NEAR(CalculateResponse(*p_mooney_rivlin_law, properties, f).Stress[0], mooney_rivlin_stress, 1.0e-3 * mooney_rivlin_stress);
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 KRATOS_TEST_CASE_IN_SUITE(GenericHyperElasticAxisymmetricMatches3D, KratosConstitutiveLawsFastSuite)
 {
     // Also with fibres that are not in the plane

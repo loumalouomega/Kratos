@@ -84,19 +84,23 @@ void GenericHyperElasticLawPlaneStress2D<TPotential, TBaseLaw>::CalculateKinemat
     double c_33 = 1.0 / std::pow(rKinematics.J, 2);
 
     constexpr IndexType max_iterations = 50;
-    constexpr double tolerance = 1.0e-14;
+    constexpr double tolerance = 1.0e-8; // Before the last update, which squares the error. The round-off grows when the thickness is reduced
     VoigtVectorType stress;
     VoigtMatrixType constitutive_matrix;
-    bool is_converged = false;
-    for (IndexType iteration = 0; iteration < max_iterations && !is_converged; ++iteration) {
+    const auto update_kinematics = [&]() {
         rKinematics.Strain[2] = 0.5 * (c_33 - 1.0);
         Utilities::CalculateKinematicsFromStrain(rKinematics);
+    };
+    update_kinematics();
+    bool is_converged = false;
+    for (IndexType iteration = 0; iteration < max_iterations && !is_converged; ++iteration) {
         BaseType::CalculatePK2Response(rKinematics, rValues, true, true, stress, constitutive_matrix);
 
         // The update is limited to keep C33 > 0
         const double increment = - 2.0 * stress[2] / constitutive_matrix(2, 2);
         is_converged = std::abs(increment) <= tolerance * c_33;
         c_33 = std::max(0.25 * c_33, std::min(c_33 + increment, 4.0 * c_33));
+        update_kinematics();
     }
     KRATOS_ERROR_IF_NOT(is_converged) << "The plane stress state has not been found. S33: " << stress[2] << ", C33: " << c_33 << std::endl;
 
