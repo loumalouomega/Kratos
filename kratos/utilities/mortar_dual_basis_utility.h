@@ -36,6 +36,9 @@ namespace Kratos
  * PhD thesis, TU Muenchen, 2012, eqs. (3.70)-(3.76), they are derived from the transformed shape functions instead:
  *   N~_c = N_c + Alpha * sum(N_e), with e the adjacent edge nodes, on the corner nodes
  *   N~_e = (1 - 2 Alpha) N_e on the edge nodes
+ * The quad9 is transformed as the product of two line3, so the shape function of the centre is added to the rest too:
+ *   N~_c = N_c + Alpha * sum(N_e) + Alpha^2 N_centre, N~_e = (1 - 2 Alpha) (N_e + Alpha N_centre), N~_centre = (1 - 2 Alpha)^2 N_centre
+ * UNVERIFIED: no reference was found for the transformation of the quad9. Popp (2012), p. 74, does not transform it, see ContactAlpha
  * The dual shape functions, written with the original shape functions, are Phi = Ae * N, with Ae = De * Me^-1.
  * De is the integral of the products of Phi and N, eq. (3.76). It is only diagonal without transformation (Alpha = 0).
  * @tparam TNumNodes The number of nodes of the slave geometry: 2 (line2), 3 (line3 or tri3), 4 (quad4), 6 (tri6), 8 (quad8) or 9 (quad9)
@@ -56,8 +59,8 @@ public:
     /// Nodal matrices
     using MatrixType = BoundedMatrix<double, TNumNodes, TNumNodes>;
 
-    /// The nodes of the transformation are the ones of the line3, the tri6 and the quad8
-    static constexpr bool HasTransformation = TNumNodes == 3 || TNumNodes == 6 || TNumNodes == 8;
+    /// The nodes of the transformation are the ones of the line3, the tri6, the quad8 and the quad9
+    static constexpr bool HasTransformation = TNumNodes == 3 || TNumNodes == 6 || TNumNodes == 8 || TNumNodes == 9;
 
     /// Parameter for mesh tying, Popp (2012), p. 75. All the integrals are positive on fully integrated elements, except on strongly
     /// distorted quad8: random displacements of the nodes by 15% of the side are enough to find a negative one.
@@ -65,14 +68,20 @@ public:
     static constexpr double MeshTyingAlpha = (TNumNodes == 6 || TNumNodes == 8) ? 1.0 / 5.0 : 0.0;
 
     /// Parameter for contact, where the elements can be partially integrated: N~ >= 0 in any point. These are the smallest values
-    /// for the line3 and the quad8. The tri6 only needs 1/4, but meshes with both tri6 and quad8 require a common value
-    /// The quad9 is not transformed, so its integrals can be negative on partially integrated elements
-    static constexpr double ContactAlpha = TNumNodes == 3 ? 1.0 / 4.0 : ((TNumNodes == 6 || TNumNodes == 8) ? 3.0 / 8.0 : 0.0);
+    /// for the line3, the quad8 and the quad9. The tri6 only needs 1/4, but meshes with both tri6 and quad8 require a common value.
+    /// With 1/4 the transformed shape functions of the line3 and the quad9 are the Bernstein polynomials
+    static constexpr double ContactAlpha = (TNumNodes == 3 || TNumNodes == 9) ? 1.0 / 4.0 : ((TNumNodes == 6 || TNumNodes == 8) ? 3.0 / 8.0 : 0.0);
 
     /// Default limit for the (Frobenius) condition number of Me, scaled to have a unit diagonal. On straight elements it is reached
     /// when the integrated part is on a corner with side 0.04% (tri6), 0.2% (quad8) or 5% (quad9) of the element side, or a strip
     /// along an edge with width 0.02% (tri6), 0.05% (quad8) or 0.04% (quad9)
     static constexpr double DefaultConditionNumberLimit = 1.0e10;
+
+    /// Limit for contact. The dual shape functions change of sign, so the weighted gap of a node is an extrapolation of the gap of the
+    /// integrated part. If it is narrow any irregularity of the gap is amplified, and open nodes have negative weighted gaps.
+    /// UNVERIFIED: chosen with numerical tests. On straight elements it is reached when the integrated part is a strip along an edge
+    /// with width 5% (line3 and tri6), 12% (quad8) or 9% (quad9) of the element side
+    static constexpr double ContactConditionNumberLimit = 1.0e5;
 
     ///@}
     ///@name Life Cycle
@@ -88,7 +97,7 @@ public:
      * @brief Computes De, the integral of the products of dual and original shape functions, eq. (3.76)
      * @details De is linear in the integrals, so the same method gives the derivative of De from the derivatives of the integrals
      * @param rShapeFunctionIntegrals The integrals of the original shape functions
-     * @param Alpha The parameter of the transformation, smaller than 1/2. It must be zero for the linear geometries and the quad9
+     * @param Alpha The parameter of the transformation, smaller than 1/2. It must be zero for the linear geometries
      * @param rDe The resulting matrix
      */
     static void CalculateDe(
@@ -116,10 +125,12 @@ public:
 
     /**
      * @brief Coefficients for the parts of the element which are too small for the dual shape functions: Phi = N~, eqs. (3.70)-(3.76)
-     * @details Used with D = De, which has the same structure as with the dual shape functions. The sum of the rows of D and M is the
-     * same, and the forces of a constant multiplier are exact in both sides, as with the dual shape functions. Only the products of the
-     * shape functions are lumped, which is multiplied by the area of the part. The coefficients are constant, so DeltaAe is zero.
-     * Popp (2012) does not consider this case
+     * @details The forces use D = De, which has the same structure as with the dual shape functions. The sum of the rows of D and M is
+     * the same, and the forces of a constant multiplier are exact in both sides, as with the dual shape functions. Only the products of
+     * the shape functions are lumped, which is multiplied by the area of the part. The coefficients are constant, so DeltaAe is zero.
+     * The gap uses D without lumping. As N~ >= 0 with ContactAlpha an open gap always has positive weighted gaps. Popp (2012), eq.
+     * (4.55), also proposes dual shape functions for the forces and not negative ones for the gap, for linear elements and without
+     * this distinction by size. Done in the whole element it is less accurate on coarse meshes
      * @param Alpha The parameter of the transformation
      * @param rAe The coefficients
      */

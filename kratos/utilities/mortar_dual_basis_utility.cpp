@@ -36,10 +36,21 @@ void MortarDualBasisUtility<TNumNodes>::CalculateDe(
     }
 
     // De = D~ T^-1, with D~ the diagonal matrix of the integrals of N~. The product is done analytically
+    if constexpr (TNumNodes == 9) {
+        const double contribution = Alpha * rShapeFunctionIntegrals[8];
+        for (IndexType i_corner = 0; i_corner < 4; ++i_corner) {
+            const IndexType i_edge = i_corner + 4;
+            rDe(i_corner, i_corner) -= Alpha * contribution; // It is added twice below, once with each edge
+            rDe(i_edge, i_edge) += contribution;
+            rDe(8, i_edge) = -contribution;
+            rDe(8, i_corner) = Alpha * contribution;
+        }
+    }
     if constexpr (HasTransformation) {
         constexpr IndexType num_corners = TNumNodes == 3 ? 2 : TNumNodes / 2;
-        for (IndexType i_edge = num_corners; i_edge < TNumNodes; ++i_edge) {
-            const double contribution = Alpha * rShapeFunctionIntegrals[i_edge];
+        constexpr IndexType num_edges = TNumNodes == 3 ? 1 : num_corners;
+        for (IndexType i_edge = num_corners; i_edge < num_corners + num_edges; ++i_edge) {
+            const double contribution = Alpha * rDe(i_edge, i_edge);
             for (const IndexType i_corner : {i_edge - num_corners, (i_edge - num_corners + 1) % num_corners}) {
                 rDe(i_corner, i_corner) += contribution;
                 rDe(i_edge, i_corner) = -contribution;
@@ -103,9 +114,17 @@ void MortarDualBasisUtility<TNumNodes>::CalculateSliverAe(
     )
 {
     noalias(rAe) = IdentityMatrix(TNumNodes);
+    if constexpr (TNumNodes == 9) {
+        for (IndexType i_corner = 0; i_corner < 4; ++i_corner) {
+            rAe(i_corner, 8) = Alpha * Alpha;
+            rAe(i_corner + 4, 8) = Alpha * (1.0 - 2.0 * Alpha);
+        }
+        rAe(8, 8) = (1.0 - 2.0 * Alpha) * (1.0 - 2.0 * Alpha);
+    }
     if constexpr (HasTransformation) {
         constexpr IndexType num_corners = TNumNodes == 3 ? 2 : TNumNodes / 2;
-        for (IndexType i_edge = num_corners; i_edge < TNumNodes; ++i_edge) {
+        constexpr IndexType num_edges = TNumNodes == 3 ? 1 : num_corners;
+        for (IndexType i_edge = num_corners; i_edge < num_corners + num_edges; ++i_edge) {
             rAe(i_edge, i_edge) = 1.0 - 2.0 * Alpha;
             for (const IndexType i_corner : {i_edge - num_corners, (i_edge - num_corners + 1) % num_corners}) {
                 rAe(i_corner, i_edge) += Alpha;

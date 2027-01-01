@@ -139,10 +139,26 @@ TGeometry CreateParentGeometry(const double Distortion = 0.0)
 template<std::size_t TNumNodes>
 constexpr std::size_t NumCorners = TNumNodes == 3 ? 2 : (TNumNodes == 6 ? 3 : 4);
 
+/// The position of the nodes of the quad9 in the product of two line3
+constexpr std::array<std::array<std::size_t, 2>, 9> TensorProductNodes = {{{0, 0}, {1, 0}, {1, 1}, {0, 1}, {2, 0}, {1, 2}, {2, 1}, {0, 2}, {2, 2}}};
+
+/// The transformation of the quad9 is the product of the ones of two line3
+BoundedMatrix<double, 9, 9> TensorProduct(const BoundedMatrix<double, 3, 3>& rLine)
+{
+    BoundedMatrix<double, 9, 9> product;
+    for (std::size_t i = 0; i < 9; ++i) {
+        for (std::size_t j = 0; j < 9; ++j) {
+            product(i, j) = rLine(TensorProductNodes[i][0], TensorProductNodes[j][0]) * rLine(TensorProductNodes[i][1], TensorProductNodes[j][1]);
+        }
+    }
+    return product;
+}
+
 /// Transformation matrix of Popp (2012), eq. (3.70)
 template<std::size_t TNumNodes>
 BoundedMatrix<double, TNumNodes, TNumNodes> Transformation(const double Alpha)
 {
+    if constexpr (TNumNodes == 9) return TensorProduct(Transformation<3>(Alpha));
     BoundedMatrix<double, TNumNodes, TNumNodes> transformation = IdentityMatrix(TNumNodes);
     if (Alpha > 0.0) {
         constexpr std::size_t corners = NumCorners<TNumNodes>;
@@ -159,6 +175,7 @@ BoundedMatrix<double, TNumNodes, TNumNodes> Transformation(const double Alpha)
 template<std::size_t TNumNodes>
 BoundedMatrix<double, TNumNodes, TNumNodes> InverseTransformation(const double Alpha)
 {
+    if constexpr (TNumNodes == 9) return TensorProduct(InverseTransformation<3>(Alpha));
     BoundedMatrix<double, TNumNodes, TNumNodes> inverse = IdentityMatrix(TNumNodes);
     if (Alpha > 0.0) {
         constexpr std::size_t corners = NumCorners<TNumNodes>;
@@ -322,6 +339,10 @@ KRATOS_TEST_CASE_IN_SUITE(MortarDualBasisTransformedIntegrals, KratosCoreFastSui
     const ElementIntegrals<8> quadrilateral_integrals(quadrilateral, FullIntegration(quadrilateral));
     check(quadrilateral_integrals, MortarDualBasisUtility<8>::MeshTyingAlpha, 4, 1.0 / 5.0, 4.0 / 5.0);
     check(quadrilateral_integrals, MortarDualBasisUtility<8>::ContactAlpha, 4, 2.0 / 3.0, 1.0 / 3.0);
+
+    const auto quadrilateral_9 = CreateParentGeometry<Quadrilateral3D9<Point>>();
+    const ElementIntegrals<9> quadrilateral_9_integrals(quadrilateral_9, FullIntegration(quadrilateral_9));
+    check(quadrilateral_9_integrals, MortarDualBasisUtility<9>::ContactAlpha, 4, 4.0 / 9.0, 4.0 / 9.0);
 }
 
 KRATOS_TEST_CASE_IN_SUITE(MortarDualBasisBiorthogonality, KratosCoreFastSuite)
@@ -341,6 +362,7 @@ KRATOS_TEST_CASE_IN_SUITE(MortarDualBasisBiorthogonality, KratosCoreFastSuite)
 
         const auto quadrilateral_9 = CreateParentGeometry<Quadrilateral3D9<Point>>(distortion);
         CheckDualBasis<9>(quadrilateral_9, FullIntegration(quadrilateral_9), MortarDualBasisUtility<9>::MeshTyingAlpha);
+        CheckDualBasis<9>(quadrilateral_9, FullIntegration(quadrilateral_9), MortarDualBasisUtility<9>::ContactAlpha);
     }
 }
 
@@ -357,6 +379,9 @@ KRATOS_TEST_CASE_IN_SUITE(MortarDualBasisPartialIntegration, KratosCoreFastSuite
     AddParentTriangle({{{-1.0, -1.0}, {0.6, -1.0}, {0.8, 0.7}}}, points);
     AddParentTriangle({{{-1.0, -1.0}, {0.8, 0.7}, {-1.0, 0.3}}}, points);
     CheckDualBasis<8>(quadrilateral, points, MortarDualBasisUtility<8>::ContactAlpha);
+
+    const auto quadrilateral_9 = CreateParentGeometry<Quadrilateral3D9<Point>>(0.2);
+    CheckDualBasis<9>(quadrilateral_9, points, MortarDualBasisUtility<9>::ContactAlpha);
 }
 
 /// With ContactAlpha the integrals cannot be negative, whatever part of the element is integrated
@@ -367,10 +392,14 @@ KRATOS_TEST_CASE_IN_SUITE(MortarDualBasisContactAlphaPositivity, KratosCoreFastS
     const double minimum_quadrilateral = MinimumPartialIntegral<8, Quadrilateral3D8<Point>>(MortarDualBasisUtility<8>::ContactAlpha);
     KRATOS_EXPECT_GT(minimum_triangle, -tolerance);
     KRATOS_EXPECT_GT(minimum_quadrilateral, -tolerance);
+    const double minimum_quadrilateral_9 = MinimumPartialIntegral<9, Quadrilateral3D9<Point>>(MortarDualBasisUtility<9>::ContactAlpha);
+    KRATOS_EXPECT_GT(minimum_quadrilateral_9, -tolerance);
 
     // The value for mesh tying is not enough there
     const double minimum_mesh_tying = MinimumPartialIntegral<8, Quadrilateral3D8<Point>>(MortarDualBasisUtility<8>::MeshTyingAlpha);
     KRATOS_EXPECT_LT(minimum_mesh_tying, -1.0e-3);
+    const double minimum_mesh_tying_9 = MinimumPartialIntegral<9, Quadrilateral3D9<Point>>(MortarDualBasisUtility<9>::MeshTyingAlpha);
+    KRATOS_EXPECT_LT(minimum_mesh_tying_9, -1.0e-3);
 }
 
 /// With Alpha = 1/12 (tri6) and Alpha = 1/5 (quad8), Popp (2012), p. 75, the nodal value of the Lagrange multiplier that reproduces
@@ -467,6 +496,11 @@ KRATOS_TEST_CASE_IN_SUITE(MortarDualBasisSliver, KratosCoreFastSuite)
     KRATOS_EXPECT_TRUE(Utility9::CalculateAe(De_9, corner.Matrix, Ae_9, inverse_Me_9));
     const Utility9::MatrixType residual = prod(Ae_9, corner.Matrix) - De_9;
     KRATOS_EXPECT_LT(norm_frobenius(residual), 1.0e-8 * norm_frobenius(De_9));
+
+    // The coefficients of a sliver are the ones of the transformation, and D keeps its structure
+    Utility9::MatrixType sliver_Ae;
+    Utility9::CalculateSliverAe(Utility9::ContactAlpha, sliver_Ae);
+    KRATOS_EXPECT_LT(MaxDualDifference(sliver_Ae, trans(Transformation<9>(Utility9::ContactAlpha))), 1.0e-15);
 
     // No integration at all
     const Utility::MatrixType zero = ZeroMatrix(8, 8);
