@@ -27,9 +27,9 @@ inline int GetMaxThreads()
     return 1;
 }
 
-inline void SetMaxThreads(const int NumThreads)
+inline int SetMaxThreads(const int NumThreads)
 {
-    // do nothing if shared memory parallelization is disabled
+    return 1;
 }
 
 inline int GetNumProcs()

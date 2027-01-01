@@ -24,11 +24,6 @@
 // Project includes
 #include "includes/define.h"
 
-#ifdef _OPENMP
-    // The thread index would not be unique if both are used
-    #error "Kratos was configured with a shared memory parallelization other than OpenMP, please remove the OpenMP flag of the compiler"
-#endif
-
 /** Common part of the backends that are not based on compiler support, see parallel_backend.h for the description of the functions.
  *
  * The chunks are statically distributed among "participants": with P participants, participant p runs the chunks p, p+P, p+2P...
@@ -69,8 +64,8 @@ private:
  */
 void RunParticipants(int NumParticipants, ParticipantFunction Function);
 
-/// Implemented by each backend. Called by ParallelUtilities when the number of threads changes
-void SetMaxThreads(int NumThreads);
+/// Implemented by each backend. Called by ParallelUtilities when the number of threads changes, returns the number of threads to be used
+int SetMaxThreads(int NumThreads);
 
 KRATOS_API(KRATOS_CORE) int GetMaxThreads();
 

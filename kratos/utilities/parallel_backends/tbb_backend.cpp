@@ -39,12 +39,13 @@ std::unique_ptr<tbb::task_arena> p_task_arena;
 
 } // anonymous namespace
 
-void SetMaxThreads(const int NumThreads)
+int SetMaxThreads(const int NumThreads)
 {
     // the limit is the smallest one of the existing objects, hence the previous one has to be destroyed first
     p_global_control.reset();
     p_global_control = std::make_unique<tbb::global_control>(tbb::global_control::max_allowed_parallelism, NumThreads);
     p_task_arena = std::make_unique<tbb::task_arena>(NumThreads);
+    return NumThreads;
 }
 
 void RunParticipants(

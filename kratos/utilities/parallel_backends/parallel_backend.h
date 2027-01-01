@@ -12,6 +12,11 @@
 
 #pragma once
 
+#if defined(_OPENMP) && !defined(KRATOS_SMP_OPENMP) && !defined(KRATOS_SMP_NONE)
+    // The thread index would not be unique if both are used
+    #error "Kratos was configured with a shared memory parallelization other than OpenMP, please remove the OpenMP flag of the compiler"
+#endif
+
 /** Selection of the shared memory parallelization backend.
  * This is an internal header, use "utilities/parallel_utilities.h" instead.
  *
@@ -30,7 +35,7 @@
  *      Combines the reducers of the chunks. Reduce(i, rLocalReducer) is called from within chunk i,
  *      and GetValue() after ExecuteChunks.
  *  - GetMaxThreads()       Maximum number of threads used by ExecuteChunks
- *  - SetMaxThreads(int)    Sets the maximum number of threads used by ExecuteChunks
+ *  - SetMaxThreads(int)    Sets the maximum number of threads used by ExecuteChunks. Returns the value used, which can be smaller
  *  - GetNumProcs()         Number of processors available
  *  - InParallelRegion()    Whether the calling thread is executing a chunk in parallel
  *  - GetThreadIndex()      Index of the calling thread in [0, GetMaxThreads()), different for each thread of a parallel loop
@@ -45,6 +50,9 @@
     #include "utilities/parallel_backends/threaded_backend.h"
 #elif defined(KRATOS_SMP_TBB)
     #define KRATOS_SMP_BACKEND_NAME "TBB"
+    #include "utilities/parallel_backends/threaded_backend.h"
+#elif defined(KRATOS_SMP_KOKKOS)
+    #define KRATOS_SMP_BACKEND_NAME "Kokkos"
     #include "utilities/parallel_backends/threaded_backend.h"
 #else
     #define KRATOS_SMP_BACKEND_NAME "None"

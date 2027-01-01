@@ -57,11 +57,11 @@ void ParallelUtilities::SetNumThreads(const int NumThreads)
 
     const int num_procs = GetNumProcs();
     KRATOS_WARNING_IF("ParallelUtilities", NumThreads > num_procs) << "The number of requested threads (" << NumThreads << ") exceeds the number of available threads (" << num_procs << ")!" << std::endl;
-    GetNumberOfThreads() = NumThreads;
 
     // with OpenMP, this makes sure that the external libraries included in Kratos
     // (such as AMGCL) use the same number of threads as Kratos itself.
-    Internals::ParallelBackend::SetMaxThreads(NumThreads);
+    int& r_num_threads = GetNumberOfThreads(); // this calls SetMaxThreads with the default value if it is the first time
+    r_num_threads = Internals::ParallelBackend::SetMaxThreads(NumThreads);
 }
 
 int ParallelUtilities::GetNumProcs()
@@ -104,9 +104,7 @@ int ParallelUtilities::InitializeNumberOfThreads()
 
     // with OpenMP, this makes sure that the external libraries included in Kratos
     // (such as AMGCL) use the same number of threads as Kratos itself.
-    Internals::ParallelBackend::SetMaxThreads(num_threads);
-
-    return num_threads;
+    return Internals::ParallelBackend::SetMaxThreads(num_threads);
 #endif
 }
 

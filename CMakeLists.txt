@@ -510,12 +510,23 @@ elseif (KRATOS_SHARED_MEMORY_PARALLELIZATION STREQUAL "TBB")
   add_definitions( -DKRATOS_SMP_TBB )
   set(KRATOS_SMP_LIBRARIES TBB::tbb)
 
+elseif (KRATOS_SHARED_MEMORY_PARALLELIZATION STREQUAL "Kokkos")
+  find_package(Kokkos 4.7 CONFIG)
+  if (NOT Kokkos_FOUND)
+    message(FATAL_ERROR "Kokkos (version 4.7 or newer) could not be found! Please install it or set \"Kokkos_DIR\" to the folder that contains \"KokkosConfig.cmake\"")
+  endif ()
+  if (NOT Kokkos_DEVICES MATCHES "OPENMP|THREADS|HPX")
+    message(FATAL_ERROR "Kokkos was compiled without a parallel host execution space, please compile it with e.g. \"Kokkos_ENABLE_OPENMP=ON\". Enabled execution spaces: ${Kokkos_DEVICES}")
+  endif ()
+  message(STATUS "Using Kokkos ${Kokkos_VERSION} for shared memory parallelization (host only)")
+  add_definitions( -DKRATOS_SMP_KOKKOS )
+
 elseif (KRATOS_SHARED_MEMORY_PARALLELIZATION STREQUAL "None")
   add_definitions( -DKRATOS_SMP_NONE )
   message(STATUS "Shared memory parallelization is disabled!")
 
 else()
-  message(FATAL_ERROR "Invalid option chosen for \"KRATOS_SHARED_MEMORY_PARALLELIZATION\"! Available options are: \"OpenMP\", \"C++11\" (or its alias \"StdThreads\"), \"TBB\", \"None\"")
+  message(FATAL_ERROR "Invalid option chosen for \"KRATOS_SHARED_MEMORY_PARALLELIZATION\"! Available options are: \"OpenMP\", \"C++11\" (or its alias \"StdThreads\"), \"TBB\", \"Kokkos\", \"None\"")
 endif ()
 
 # The loops that use OpenMP directly (i.e. without the ParallelUtilities) are serial with the other backends

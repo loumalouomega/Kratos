@@ -501,8 +501,12 @@ KRATOS_TEST_CASE_IN_SUITE(ParallelBackendNumThreads, KratosCoreFastSuite)
 
     for (const int num_threads : ThreadsToTest) {
         const ScopedNumThreads scoped_num_threads(num_threads);
-#ifdef KRATOS_SMP_NONE
+#if defined(KRATOS_SMP_NONE)
         KRATOS_EXPECT_EQ(ParallelUtilities::GetNumThreads(), 1);
+#elif defined(KRATOS_SMP_KOKKOS)
+        // cannot be larger than in the first parallel loop
+        KRATOS_EXPECT_GE(ParallelUtilities::GetNumThreads(), 1);
+        KRATOS_EXPECT_LE(ParallelUtilities::GetNumThreads(), num_threads);
 #else
         KRATOS_EXPECT_EQ(ParallelUtilities::GetNumThreads(), num_threads);
 #endif

@@ -15,7 +15,7 @@ class TestParallelUtilities(KratosUnittest.TestCase):
         KM.ParallelUtilities.SetNumThreads(self.original_num_threads)
 
     def test_backend_name(self):
-        self.assertIn(KM.ParallelUtilities.GetBackendName(), ["OpenMP", "C++11", "TBB", "None"])
+        self.assertIn(KM.ParallelUtilities.GetBackendName(), ["OpenMP", "C++11", "TBB", "Kokkos", "None"])
 
     def test_num_threads(self):
         self.assertGreaterEqual(KM.ParallelUtilities.GetNumThreads(), 1)
@@ -23,9 +23,12 @@ class TestParallelUtilities(KratosUnittest.TestCase):
 
         for num_threads in [1, 2, 3]:
             KM.ParallelUtilities.SetNumThreads(num_threads)
-            # without shared memory parallelization there is always one thread
-            expected_num_threads = 1 if KM.ParallelUtilities.GetBackendName() == "None" else num_threads
-            self.assertEqual(KM.ParallelUtilities.GetNumThreads(), expected_num_threads)
+            if KM.ParallelUtilities.GetBackendName() == "None": # there is always one thread
+                self.assertEqual(KM.ParallelUtilities.GetNumThreads(), 1)
+            elif KM.ParallelUtilities.GetBackendName() == "Kokkos": # cannot be increased after the first parallel loop
+                self.assertLessEqual(KM.ParallelUtilities.GetNumThreads(), num_threads)
+            else:
+                self.assertEqual(KM.ParallelUtilities.GetNumThreads(), num_threads)
 
     def test_invalid_num_threads(self):
         with self.assertRaisesRegex(Exception, "Attempting to set NumThreads to <= 0. This is not allowed"):

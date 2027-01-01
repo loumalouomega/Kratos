@@ -16,6 +16,9 @@ SET(LIST_OF_SOURCE_EXCEPTIONS
     # kratos_version is excluded because I separated it to another CU so you didn't have to recompile the whole core every time the version changed, just relink it. In order to not pollute with more .dll / .so a separate .o is created and then using during the linking of KratosCore.dll
     ${CMAKE_CURRENT_SOURCE_DIR}/sources/kratos_version.cpp
 
+    # The Kokkos backend is a separate object, because it is the only source compiled with the flags of Kokkos
+    ${CMAKE_CURRENT_SOURCE_DIR}/utilities/parallel_backends/kokkos_backend.cpp
+
     # TPL sources are excluded from
     ${CMAKE_CURRENT_SOURCE_DIR}/modeler/cad_tessellation_modeler.cpp
 )
@@ -141,6 +144,12 @@ target_link_libraries(KratosCore PUBLIC ${KRATOS_EXTERNAL_LIBRARIES})
 
 # Shared memory parallelization backend, not exposed to the applications
 target_link_libraries(KratosCore PRIVATE ${KRATOS_SMP_LIBRARIES})
+if(KRATOS_SHARED_MEMORY_PARALLELIZATION STREQUAL "Kokkos")
+    add_library(KratosKokkosBackend OBJECT utilities/parallel_backends/kokkos_backend.cpp)
+    target_link_libraries(KratosKokkosBackend PRIVATE Kokkos::kokkos)
+    set_target_properties(KratosKokkosBackend PROPERTIES POSITION_INDEPENDENT_CODE ON COMPILE_DEFINITIONS "KRATOS_CORE=EXPORT,API")
+    target_link_libraries(KratosCore PRIVATE KratosKokkosBackend) # this does not propagate the flags of Kokkos
+endif()
 
 set_target_properties(KratosCore PROPERTIES COMPILE_DEFINITIONS "KRATOS_CORE=IMPORT,API")
 

@@ -161,9 +161,10 @@ private:
 
 } // anonymous namespace
 
-void SetMaxThreads(const int NumThreads)
+int SetMaxThreads(const int NumThreads)
 {
-    // nothing to do, the pool is resized in the next loop
+    // the pool is resized in the next loop
+    return NumThreads;
 }
 
 void RunParticipants(

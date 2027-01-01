@@ -28,9 +28,10 @@ inline int GetMaxThreads()
     return omp_get_max_threads();
 }
 
-inline void SetMaxThreads(const int NumThreads)
+inline int SetMaxThreads(const int NumThreads)
 {
     omp_set_num_threads(NumThreads);
+    return NumThreads;
 }
 
 inline int GetNumProcs()
