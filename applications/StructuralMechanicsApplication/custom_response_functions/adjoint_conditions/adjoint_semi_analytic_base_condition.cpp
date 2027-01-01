@@ -66,31 +66,46 @@ namespace Kratos
     } // namespace AdjointSemiAnalyticBaseConditionHelperUtils
 
     template <class TPrimalCondition>
+    typename AdjointSemiAnalyticBaseCondition<TPrimalCondition>::SizeType AdjointSemiAnalyticBaseCondition<TPrimalCondition>::GetBlockSize() const
+    {
+        return static_cast<const TPrimalCondition&>(*mpPrimalCondition).GetBlockSize();
+    }
+
+    template <class TPrimalCondition>
     void AdjointSemiAnalyticBaseCondition<TPrimalCondition>::EquationIdVector(EquationIdVectorType& rResult, const ProcessInfo& rCurrentProcessInfo ) const
     {
         KRATOS_TRY
 
         const SizeType number_of_nodes = this->GetGeometry().size();
         const SizeType dim = this->GetGeometry().WorkingSpaceDimension();
-        if (rResult.size() != dim * number_of_nodes) {
-            rResult.resize(dim*number_of_nodes,false);
+        const SizeType block_size = this->GetBlockSize();
+        if (rResult.size() != block_size * number_of_nodes) {
+            rResult.resize(block_size * number_of_nodes, false);
         }
 
         const IndexType pos = this->GetGeometry()[0].GetDofPosition(ADJOINT_DISPLACEMENT_X);
 
         if(dim == 2) {
             for (IndexType i = 0; i < number_of_nodes; ++i) {
-                const IndexType index = i * 2;
+                const IndexType index = i * block_size;
                 rResult[index    ] = this->GetGeometry()[i].GetDof(ADJOINT_DISPLACEMENT_X,pos    ).EquationId();
                 rResult[index + 1] = this->GetGeometry()[i].GetDof(ADJOINT_DISPLACEMENT_Y,pos + 1).EquationId();
+                if (block_size > dim) {
+                    rResult[index + 2] = this->GetGeometry()[i].GetDof(ADJOINT_ROTATION_Z).EquationId();
+                }
             }
         }
         else {
             for (IndexType i = 0; i < number_of_nodes; ++i) {
-                const IndexType index = i * 3;
+                const IndexType index = i * block_size;
                 rResult[index    ] = this->GetGeometry()[i].GetDof(ADJOINT_DISPLACEMENT_X,pos    ).EquationId();
                 rResult[index + 1] = this->GetGeometry()[i].GetDof(ADJOINT_DISPLACEMENT_Y,pos + 1).EquationId();
                 rResult[index + 2] = this->GetGeometry()[i].GetDof(ADJOINT_DISPLACEMENT_Z,pos + 2).EquationId();
+                if (block_size > dim) {
+                    rResult[index + 3] = this->GetGeometry()[i].GetDof(ADJOINT_ROTATION_X).EquationId();
+                    rResult[index + 4] = this->GetGeometry()[i].GetDof(ADJOINT_ROTATION_Y).EquationId();
+                    rResult[index + 5] = this->GetGeometry()[i].GetDof(ADJOINT_ROTATION_Z).EquationId();
+                }
             }
         }
         KRATOS_CATCH("")
@@ -103,7 +118,8 @@ namespace Kratos
 
         const SizeType number_of_nodes = this->GetGeometry().size();
         const SizeType dimension =  this->GetGeometry().WorkingSpaceDimension();
-        const SizeType num_dofs = number_of_nodes * dimension;
+        const SizeType block_size = this->GetBlockSize();
+        const SizeType num_dofs = number_of_nodes * block_size;
 
         if (rElementalDofList.size() != num_dofs) {
             rElementalDofList.resize(num_dofs);
@@ -111,17 +127,25 @@ namespace Kratos
 
         if(dimension == 2) {
             for (IndexType i = 0; i < number_of_nodes; ++i) {
-                const IndexType index = i * 2;
+                const IndexType index = i * block_size;
                 rElementalDofList[index    ] = this->GetGeometry()[i].pGetDof(ADJOINT_DISPLACEMENT_X);
                 rElementalDofList[index + 1] = this->GetGeometry()[i].pGetDof(ADJOINT_DISPLACEMENT_Y);
+                if (block_size > dimension) {
+                    rElementalDofList[index + 2] = this->GetGeometry()[i].pGetDof(ADJOINT_ROTATION_Z);
+                }
             }
         }
         else {
             for (IndexType i = 0; i < number_of_nodes; ++i) {
-                const IndexType index = i * 3;
+                const IndexType index = i * block_size;
                 rElementalDofList[index    ] = this->GetGeometry()[i].pGetDof(ADJOINT_DISPLACEMENT_X);
                 rElementalDofList[index + 1] = this->GetGeometry()[i].pGetDof(ADJOINT_DISPLACEMENT_Y);
                 rElementalDofList[index + 2] = this->GetGeometry()[i].pGetDof(ADJOINT_DISPLACEMENT_Z);
+                if (block_size > dimension) {
+                    rElementalDofList[index + 3] = this->GetGeometry()[i].pGetDof(ADJOINT_ROTATION_X);
+                    rElementalDofList[index + 4] = this->GetGeometry()[i].pGetDof(ADJOINT_ROTATION_Y);
+                    rElementalDofList[index + 5] = this->GetGeometry()[i].pGetDof(ADJOINT_ROTATION_Z);
+                }
             }
         }
 
@@ -133,7 +157,8 @@ namespace Kratos
     {
         const SizeType number_of_nodes = this->GetGeometry().size();
         const SizeType dimension =  this->GetGeometry().WorkingSpaceDimension();
-        const SizeType num_dofs = number_of_nodes * dimension;
+        const SizeType block_size = this->GetBlockSize();
+        const SizeType num_dofs = number_of_nodes * block_size;
 
         if (rValues.size() != num_dofs) {
             rValues.resize(num_dofs, false);
@@ -141,9 +166,19 @@ namespace Kratos
 
         for (IndexType i = 0; i < number_of_nodes; ++i) {
             const array_1d<double, 3 > & Displacement = this->GetGeometry()[i].FastGetSolutionStepValue(ADJOINT_DISPLACEMENT, Step);
-            IndexType index = i * dimension;
+            IndexType index = i * block_size;
             for(IndexType k = 0; k < dimension; ++k) {
                 rValues[index + k] = Displacement[k];
+            }
+            if (block_size > dimension) {
+                const array_1d<double, 3>& r_rotation = this->GetGeometry()[i].FastGetSolutionStepValue(ADJOINT_ROTATION, Step);
+                if (dimension == 2) {
+                    rValues[index + 2] = r_rotation[2];
+                } else {
+                    for (IndexType k = 0; k < 3; ++k) {
+                        rValues[index + 3 + k] = r_rotation[k];
+                    }
+                }
             }
         }
     }
@@ -229,7 +264,7 @@ namespace Kratos
 
         const SizeType number_of_nodes = this->GetGeometry().size();
         const SizeType dimension =  this->GetGeometry().WorkingSpaceDimension();
-        const SizeType local_size = number_of_nodes * dimension;
+        const SizeType local_size = number_of_nodes * this->GetBlockSize();
 
         // this is to derive w.r.t. to variables like PRESSURE
         if(this->Has(rDesignVariable)) {
@@ -273,7 +308,7 @@ namespace Kratos
 
         const SizeType number_of_nodes = this->GetGeometry().size();
         const SizeType dimension = this->GetGeometry().WorkingSpaceDimension();
-        const SizeType local_size = number_of_nodes * dimension;
+        const SizeType local_size = number_of_nodes * this->GetBlockSize();
         Vector RHS;
         Vector perturbed_RHS = Vector(0);
         const double delta = this->GetPerturbationSize(rDesignVariable, rCurrentProcessInfo);

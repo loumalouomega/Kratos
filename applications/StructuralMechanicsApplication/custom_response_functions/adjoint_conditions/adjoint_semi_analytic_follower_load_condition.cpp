@@ -56,12 +56,14 @@ void AdjointSemiAnalyticFollowerLoadCondition<TPrimalCondition>::CalculateLeftHa
 
     const SizeType number_of_nodes = r_geometry.size();
     const SizeType dimension = r_geometry.WorkingSpaceDimension();
-    const SizeType local_size = number_of_nodes * dimension;
+    const SizeType block_size = this->GetBlockSize();
+    const SizeType local_size = number_of_nodes * block_size;
     const double perturbation = 1.0e-5 * (number_of_nodes > 1 ? norm_2(r_geometry[1].Coordinates() - r_geometry[0].Coordinates()) : 1.0);
 
     if (rLeftHandSideMatrix.size1() != local_size || rLeftHandSideMatrix.size2() != local_size) {
         rLeftHandSideMatrix.resize(local_size, local_size, false);
     }
+    noalias(rLeftHandSideMatrix) = ZeroMatrix(local_size, local_size); // The load does not depend on the rotations
 
     VectorType rhs_plus, rhs_minus;
     for (IndexType i = 0; i < number_of_nodes; ++i) {
@@ -73,7 +75,7 @@ void AdjointSemiAnalyticFollowerLoadCondition<TPrimalCondition>::CalculateLeftHa
             r_coordinate = coordinate - perturbation;
             p_condition->CalculateRightHandSide(rhs_minus, rCurrentProcessInfo);
             r_coordinate = coordinate;
-            noalias(row(rLeftHandSideMatrix, i * dimension + d)) = (rhs_minus - rhs_plus) / (2.0 * perturbation);
+            noalias(row(rLeftHandSideMatrix, i * block_size + d)) = (rhs_minus - rhs_plus) / (2.0 * perturbation);
         }
     }
 

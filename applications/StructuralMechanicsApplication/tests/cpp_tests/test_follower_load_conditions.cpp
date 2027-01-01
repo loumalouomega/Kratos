@@ -138,6 +138,86 @@ KRATOS_TEST_CASE_IN_SUITE(AdjointFollowerLoadConditionsStiffnessMatrixWithoutMov
     }
 }
 
+// The nodes of the shells and beams have rotations. All the contributions of the condition must include them
+KRATOS_TEST_CASE_IN_SUITE(AdjointLineLoadConditionsWithRotations, KratosStructuralMechanicsFastSuite)
+{
+    const std::vector<std::pair<std::string, bool>> cases{
+        {"LineLoadCondition3D2N", true}, {"LineLoadCondition3D2N", false}, {"SmallDisplacementLineLoadCondition3D2N", true}, {"LineLoadCondition2D2N", true}};
+    for (const auto& [name, move] : cases) {
+        Model current_model;
+        auto& r_primal_part = current_model.CreateModelPart("Primal", 2);
+        auto& r_adjoint_part = current_model.CreateModelPart("Adjoint", 2);
+        r_adjoint_part.AddNodalSolutionStepVariable(ADJOINT_DISPLACEMENT);
+        r_adjoint_part.AddNodalSolutionStepVariable(ROTATION);
+        r_adjoint_part.AddNodalSolutionStepVariable(ADJOINT_ROTATION);
+        auto& r_process_info = r_adjoint_part.GetProcessInfo();
+        r_process_info[PERTURBATION_SIZE] = 1.0e-5;
+        auto p_primal = FollowerLoadTestUtilities::CreateLoadedCondition(r_primal_part, name, 2, 1.0, move);
+        auto p_adjoint = FollowerLoadTestUtilities::CreateLoadedCondition(r_adjoint_part, "AdjointSemiAnalytic" + name, 2, 1.0, move);
+
+        // The dofs of both problems, as the adjoint model part shares the nodes of the primal one
+        const bool is_3d = name.find("Condition3D") != std::string::npos;
+        const std::vector<const Variable<double>*> adjoint_variables = is_3d ?
+            std::vector<const Variable<double>*>{&ADJOINT_DISPLACEMENT_X, &ADJOINT_DISPLACEMENT_Y, &ADJOINT_DISPLACEMENT_Z, &ADJOINT_ROTATION_X, &ADJOINT_ROTATION_Y, &ADJOINT_ROTATION_Z} :
+            std::vector<const Variable<double>*>{&ADJOINT_DISPLACEMENT_X, &ADJOINT_DISPLACEMENT_Y, &ADJOINT_ROTATION_Z};
+        const std::size_t block_size = adjoint_variables.size();
+        const std::size_t dimension = is_3d ? 3 : 2;
+        const std::size_t size = 2 * block_size;
+        std::size_t equation_id = 0;
+        for (auto& r_node : r_adjoint_part.Nodes()) {
+            r_node.AddDof(ROTATION_X);
+            for (const auto p_variable : adjoint_variables) {
+                r_node.AddDof(*p_variable);
+                r_node.pGetDof(*p_variable)->SetEquationId(equation_id);
+                r_node.FastGetSolutionStepValue(*p_variable) = 1.0 + equation_id;
+                ++equation_id;
+            }
+        }
+
+        Condition::EquationIdVectorType ids;
+        Condition::DofsVectorType dofs;
+        Vector values;
+        p_adjoint->EquationIdVector(ids, r_process_info);
+        p_adjoint->GetDofList(dofs, r_process_info);
+        p_adjoint->GetValuesVector(values);
+        KRATOS_EXPECT_EQ(ids.size(), size);
+        KRATOS_EXPECT_EQ(dofs.size(), size);
+        KRATOS_EXPECT_EQ(values.size(), size);
+        for (std::size_t i = 0; i < ids.size(); ++i) {
+            KRATOS_EXPECT_EQ(ids[i], i);
+            KRATOS_EXPECT_EQ(dofs[i]->EquationId(), i);
+            KRATOS_EXPECT_NEAR(values[i], 1.0 + i, 1.0e-12);
+        }
+
+        // The pseudo loads
+        Matrix sensitivity;
+        p_adjoint->CalculateSensitivityMatrix(LINE_LOAD, sensitivity, r_process_info);
+        KRATOS_EXPECT_EQ(sensitivity.size2(), size);
+        p_adjoint->CalculateSensitivityMatrix(SHAPE_SENSITIVITY, sensitivity, r_process_info);
+        KRATOS_EXPECT_EQ(sensitivity.size2(), size);
+
+        // The small displacement condition has no matrix
+        Matrix lhs;
+        p_adjoint->CalculateLeftHandSide(lhs, r_process_info);
+        if (name.find("SmallDisplacement") != std::string::npos) {
+            KRATOS_EXPECT_EQ(lhs.size1(), 0);
+            continue;
+        }
+        KRATOS_EXPECT_EQ(lhs.size1(), size);
+        KRATOS_EXPECT_EQ(lhs.size2(), size);
+        const Matrix displacement_reference = FollowerLoadTestUtilities::CalculateNumericalStiffness(*p_primal, r_process_info);
+        Matrix reference = ZeroMatrix(size, size);
+        if (move) { // Without movement the load of the line has no stiffness
+            for (std::size_t i = 0; i < 2 * dimension; ++i) {
+                for (std::size_t j = 0; j < 2 * dimension; ++j) {
+                    reference(i / dimension * block_size + i % dimension, j / dimension * block_size + j % dimension) = displacement_reference(j, i);
+                }
+            }
+        }
+        KRATOS_EXPECT_MATRIX_NEAR(lhs, reference, 1.0e-6);
+    }
+}
+
 // The thickness is not used by the pressure forces, so it must not appear in their stiffness
 KRATOS_TEST_CASE_IN_SUITE(LineLoadCondition2D2NPressureStiffnessMatrix, KratosStructuralMechanicsFastSuite)
 {

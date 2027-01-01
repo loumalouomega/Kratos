@@ -367,6 +367,11 @@ protected:
     ///@name Protected Operations
     ///@{
 
+    /**
+     * @brief Returns the number of DoFs per node, which include the rotations if the primal condition has them
+     */
+    SizeType GetBlockSize() const;
+
     ///@}
     ///@name Protected  Access
     ///@{
