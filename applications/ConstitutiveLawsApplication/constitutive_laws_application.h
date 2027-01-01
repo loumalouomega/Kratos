@@ -47,6 +47,7 @@
 #include "custom_constitutive/small_strains/explicit/models/mu_damage_model.h"
 #include "custom_constitutive/small_strains/explicit/models/swelling_clay_model.h"
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
+#include "custom_constitutive/small_strains/implicit/models/principal_stress_plasticity_model.h"
 #include "custom_constitutive/small_strains/implicit/models/critical_state_model.h"
 #include "custom_constitutive/small_strains/implicit/models/critical_state_model.h"
 #include "custom_constitutive/small_strains/implicit/models/lee_fenves_model.h"
@@ -400,6 +401,15 @@ private:
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 6> mSmallStrainImplicitVonMises3D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 4> mSmallStrainImplicitVonMisesAxisymmetric2D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 3> mSmallStrainImplicitVonMisesPlaneStrain2D;
+    const SmallStrainImplicitLaw<SmoothMohrCoulombModel, 6> mSmallStrainImplicitSmoothMohrCoulomb3D;
+    const SmallStrainImplicitLaw<SmoothMohrCoulombModel, 4> mSmallStrainImplicitSmoothMohrCoulombAxisymmetric2D;
+    const SmallStrainImplicitLaw<SmoothMohrCoulombModel, 3> mSmallStrainImplicitSmoothMohrCoulombPlaneStrain2D;
+    const SmallStrainImplicitLaw<MohrCoulombModel, 6> mSmallStrainImplicitMohrCoulomb3D;
+    const SmallStrainImplicitLaw<MohrCoulombModel, 4> mSmallStrainImplicitMohrCoulombAxisymmetric2D;
+    const SmallStrainImplicitLaw<MohrCoulombModel, 3> mSmallStrainImplicitMohrCoulombPlaneStrain2D;
+    const SmallStrainImplicitLaw<HoekBrownModel, 6> mSmallStrainImplicitHoekBrown3D;
+    const SmallStrainImplicitLaw<HoekBrownModel, 4> mSmallStrainImplicitHoekBrownAxisymmetric2D;
+    const SmallStrainImplicitLaw<HoekBrownModel, 3> mSmallStrainImplicitHoekBrownPlaneStrain2D;
     const SmallStrainImplicitLaw<BarcelonaBasicModel, 6> mSmallStrainImplicitBarcelonaBasic3D;
     const SmallStrainImplicitLaw<BarcelonaBasicModel, 4> mSmallStrainImplicitBarcelonaBasicAxisymmetric2D;
     const SmallStrainImplicitLaw<BarcelonaBasicModel, 3> mSmallStrainImplicitBarcelonaBasicPlaneStrain2D;

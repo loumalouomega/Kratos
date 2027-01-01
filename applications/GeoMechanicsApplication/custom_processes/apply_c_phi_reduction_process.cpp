@@ -17,10 +17,12 @@
 #include "containers/model.h"
 #include "custom_constitutive/constitutive_law_dimension.h"
 #include "custom_constitutive/mohr_coulomb_law.h"
+#include "custom_constitutive/solid_law_adapter.h"
 #include "custom_utilities/check_utilities.hpp"
 #include "custom_utilities/constitutive_law_utilities.h"
 #include "custom_utilities/process_utilities.h"
 #include "geo_mechanics_application_variables.h"
+#include "includes/kratos_components.h"
 #include "includes/model_part.h"
 #include "utilities/math_utils.h"
 
@@ -38,6 +40,23 @@ bool UsesUmatParameters(const Properties& rProperties)
 
     const auto law_name = rProperties[CONSTITUTIVE_LAW]->Info();
     return law_name.find("UMAT") != std::string::npos || law_name.find("UDSM") != std::string::npos;
+}
+
+// The laws of other applications reduce their strength themselves
+bool UsesStrengthReductionFactor(const Properties& rProperties)
+{
+    KRATOS_ERROR_IF_NOT(rProperties.Has(CONSTITUTIVE_LAW))
+        << "Properties do not have CONSTITUTIVE_LAW" << std::endl;
+
+    return dynamic_cast<const GeoSolidLawAdapter*>(rProperties[CONSTITUTIVE_LAW].get()) != nullptr;
+}
+
+const Variable<double>& GetStrengthReductionFactorVariable()
+{
+    const auto name = "STRENGTH_REDUCTION_FACTOR"s;
+    KRATOS_ERROR_IF_NOT(KratosComponents<Variable<double>>::Has(name))
+        << "The variable " << name << " is not registered. Import ConstitutiveLawsApplication." << std::endl;
+    return KratosComponents<Variable<double>>::Get(name);
 }
 
 bool UsesInternalMohrCoulombModel(const Element& rElement)
@@ -72,27 +91,17 @@ void ApplyCPhiReductionProcess::ExecuteInitializeSolutionStep()
         << 1. / mReductionFactor << ") Previous reduction = " << mPreviousReductionFactor
         << " Reduction increment = " << mReductionIncrement << std::endl;
 
-    double    phi                  = 0.;
-    double    reduced_phi          = 0.;
-    double    c                    = 0.;
-    double    reduced_c            = 0.;
-    IndexType previous_property_Id = -1;
-
     for (const auto& r_model_part : mrModelParts) {
         // Apply C/Phi Reduction procedure for the model part:
-        block_for_each(r_model_part.get().Elements(), [this, &r_model_part, &phi, &reduced_phi, &c, &reduced_c,
-                                                       &previous_property_Id](Element& rElement) {
-            // Only compute new c and phi if the Id changes
-            if (const auto element_property_Id = rElement.GetProperties().Id();
-                element_property_Id != previous_property_Id) {
-                const auto& r_part_properties = r_model_part.get().GetProperties(element_property_Id);
-                phi                  = GetAndCheckPhi(r_part_properties, element_property_Id);
-                reduced_phi          = ComputeReducedPhi(phi);
-                c                    = GetAndCheckC(r_part_properties);
-                reduced_c            = mReductionFactor * c;
-                previous_property_Id = element_property_Id;
+        block_for_each(r_model_part.get().Elements(), [this, &r_model_part](Element& rElement) {
+            const auto  property_id       = rElement.GetProperties().Id();
+            const auto& r_part_properties = r_model_part.get().GetProperties(property_id);
+            if (UsesStrengthReductionFactor(r_part_properties)) {
+                SetStrengthReductionFactorAtElement(rElement, r_part_properties);
+                return;
             }
-            SetCPhiAtElement(rElement, reduced_phi, reduced_c);
+            SetCPhiAtElement(rElement, ComputeReducedPhi(GetAndCheckPhi(r_part_properties, property_id)),
+                             mReductionFactor * GetAndCheckC(r_part_properties));
         });
     }
     KRATOS_CATCH("")
@@ -127,6 +136,10 @@ int ApplyCPhiReductionProcess::Check()
                                        static_cast<int>(r_properties[UMAT_PARAMETERS].size()));
                 check_properties.Check(INDEX_OF_UMAT_C_PARAMETER, 1,
                                        static_cast<int>(r_properties[UMAT_PARAMETERS].size()));
+            } else if (UsesStrengthReductionFactor(r_properties)) {
+                KRATOS_ERROR_IF_NOT(r_properties[CONSTITUTIVE_LAW]->Has(GetStrengthReductionFactorVariable()))
+                    << "The constitutive law of the properties with Id " << r_properties.Id()
+                    << " does not have a strength that can be reduced." << std::endl;
             } else {
                 check_properties.Check(GEO_COHESION);
                 check_properties.Check(GEO_FRICTION_ANGLE);
@@ -186,6 +199,16 @@ void ApplyCPhiReductionProcess::SetCPhiAtElement(Element& rElement, double Reduc
 
     if (UsesInternalMohrCoulombModel(rElement))
         InitializeParametersForInternalMohrCoulombModel(rElement);
+}
+
+void ApplyCPhiReductionProcess::SetStrengthReductionFactorAtElement(Element& rElement, const Properties& rModelPartProperties) const
+{
+    const auto& r_variable     = GetStrengthReductionFactorVariable();
+    const auto  initial_factor = rModelPartProperties.Has(r_variable) ? rModelPartProperties[r_variable] : 1.0;
+
+    auto p_new_properties = Kratos::make_shared<Properties>(rElement.GetProperties());
+    p_new_properties->SetValue(r_variable, initial_factor / mReductionFactor);
+    rElement.SetProperties(p_new_properties);
 }
 
 void ApplyCPhiReductionProcess::InitializeParametersForInternalMohrCoulombModel(Element& rElement)

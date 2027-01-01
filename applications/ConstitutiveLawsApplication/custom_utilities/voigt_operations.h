@@ -104,17 +104,14 @@ VoigtVector<T> ElasticStress(const VoigtVector<T>& rElasticStrain, const double 
     return stress;
 }
 
-/**
- * @brief Principal values of a stress or a strain, in any order, with the iterations of Jacobi
- * @details With dual numbers the derivatives are n_i n_i, with n the principal directions. With repeated values they depend on the
- * directions found, but not the derivatives of a symmetric function of the three values
- */
+/// Principal directions of a stress or a strain, in the columns of rDirections and in any order, with the iterations of Jacobi
 template<class T>
-std::array<T, 3> PrincipalValues(const VoigtVector<T>& rVector, const bool IsStrain)
+void PrincipalDirections(const VoigtVector<T>& rVector, const bool IsStrain, std::array<std::array<double, 3>, 3>& rDirections)
 {
     using std::abs;
     const double shear_factor = IsStrain ? 0.5 : 1.0;
-    std::array<std::array<double, 3>, 3> matrix, directions = {{{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}}};
+    std::array<std::array<double, 3>, 3> matrix;
+    rDirections = {{{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}}};
     for (std::size_t i = 0; i < 3; ++i) matrix[i][i] = GetScalarValue(rVector[i]);
     matrix[0][1] = matrix[1][0] = shear_factor * GetScalarValue(rVector[3]);
     matrix[1][2] = matrix[2][1] = shear_factor * GetScalarValue(rVector[4]);
@@ -138,13 +135,26 @@ std::array<T, 3> PrincipalValues(const VoigtVector<T>& rVector, const bool IsStr
                     const double a = matrix[p][k], b = matrix[q][k];
                     matrix[p][k] = cosine * a - sine * b;
                     matrix[q][k] = sine * a + cosine * b;
-                    const double c = directions[k][p], d = directions[k][q];
-                    directions[k][p] = cosine * c - sine * d;
-                    directions[k][q] = sine * c + cosine * d;
+                    const double c = rDirections[k][p], d = rDirections[k][q];
+                    rDirections[k][p] = cosine * c - sine * d;
+                    rDirections[k][q] = sine * c + cosine * d;
                 }
             }
         }
     }
+}
+
+/**
+ * @brief Principal values of a stress or a strain, in any order, with the iterations of Jacobi
+ * @details With dual numbers the derivatives are n_i n_i, with n the principal directions. With repeated values they depend on the
+ * directions found, but not the derivatives of a symmetric function of the three values
+ */
+template<class T>
+std::array<T, 3> PrincipalValues(const VoigtVector<T>& rVector, const bool IsStrain)
+{
+    const double shear_factor = IsStrain ? 0.5 : 1.0;
+    std::array<std::array<double, 3>, 3> directions;
+    PrincipalDirections(rVector, IsStrain, directions);
 
     std::array<T, 3> values;
     for (std::size_t i = 0; i < 3; ++i) {

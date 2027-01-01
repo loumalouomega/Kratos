@@ -15,6 +15,7 @@
 
 // Application includes
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
+#include "custom_constitutive/small_strains/implicit/models/principal_stress_plasticity_model.h"
 #include "custom_constitutive/small_strains/implicit/models/critical_state_model.h"
 #include "custom_constitutive/small_strains/implicit/models/lee_fenves_model.h"
 #include "custom_constitutive/small_strains/implicit/models/chaboche_model.h"
@@ -184,6 +185,10 @@ template<class TModel, std::size_t TVoigtSize>
 bool SmallStrainImplicitLaw<TModel, TVoigtSize>::Has(const Variable<double>& rThisVariable)
 {
     if (TVoigtSize == 3 && rThisVariable == OUT_OF_PLANE_STRESS) return true;
+    // The parameter of the properties that the strength reduction method changes
+    if constexpr (requires { TModel::HasStrengthReduction; }) {
+        if (rThisVariable == STRENGTH_REDUCTION_FACTOR) return true;
+    }
     double value;
     return TModel::GetInternalVariable(mState, rThisVariable, value);
 }
@@ -364,6 +369,15 @@ template class SmallStrainImplicitLaw<BarcelonaBasicModel, 6>;
 template class SmallStrainImplicitLaw<ModifiedCamClayModel, 3>;
 template class SmallStrainImplicitLaw<ModifiedCamClayModel, 4>;
 template class SmallStrainImplicitLaw<ModifiedCamClayModel, 6>;
+template class SmallStrainImplicitLaw<HoekBrownModel, 3>;
+template class SmallStrainImplicitLaw<HoekBrownModel, 4>;
+template class SmallStrainImplicitLaw<HoekBrownModel, 6>;
+template class SmallStrainImplicitLaw<MohrCoulombModel, 3>;
+template class SmallStrainImplicitLaw<MohrCoulombModel, 4>;
+template class SmallStrainImplicitLaw<MohrCoulombModel, 6>;
+template class SmallStrainImplicitLaw<SmoothMohrCoulombModel, 3>;
+template class SmallStrainImplicitLaw<SmoothMohrCoulombModel, 4>;
+template class SmallStrainImplicitLaw<SmoothMohrCoulombModel, 6>;
 template class SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 3>;
 template class SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 4>;
 template class SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 6>;

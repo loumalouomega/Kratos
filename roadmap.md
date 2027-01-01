@@ -211,7 +211,7 @@ Smaller observations:
 | [CL-10](#cl-10) | Metallurgical phases and transformation plasticity | CLA | High | L | 3 | [FND-08](#fnd-08), [CL-01](#cl-01) | TODO |
 | [CL-11](#cl-11) | Crystal plasticity and polycrystals | CLA | Medium | L | 3 | [FND-08](#fnd-08) | TODO |
 | [CL-12](#cl-12) | Modified Cam-Clay and Barcelona Basic Model | CLA, Geo | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08) | DONE |
-| [CL-13](#cl-13) | Hoek-Brown | CLA, Geo | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08) | TODO |
+| [CL-13](#cl-13) | Hoek-Brown | CLA, Geo | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08) | DONE |
 | [CL-14](#cl-14) | Small-strain cyclic soil laws: Iwan, CSSM, HS-small | CLA, Geo | High | M | 2 | [FND-08](#fnd-08), [CL-12](#cl-12) | TODO |
 | [CL-15](#cl-15) | Advanced cyclic soil: SANISAND, PM4Sand, Hujeux | CLA, Geo | Medium | XL | 4 | [CL-14](#cl-14) | TODO |
 | [CL-16](#cl-16) | Global laws for reinforced-concrete plates | CLA, SMA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
@@ -2393,7 +2393,7 @@ instead), and a dependence of `M` on the Lode angle.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA, Geo | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08) | none | none |
+| DONE | CLA, Geo | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08) | none | none |
 
 **Why.** The standard strength criterion for rock masses in tunnelling and slopes. Geo has Mohr-Coulomb only.
 
@@ -2444,6 +2444,28 @@ for this criterion.
 **Validation.** `GSI = 50`, `mi = 10`, `D = 0` give `mb` = 1.6768, `s` = 0.003866, `a` = 0.50573. With `sci` = 50 MPa
 and `s3` = 5 MPa, `s1` = 25.50 MPa. Circular tunnel under isotropic stress: published ground reaction curve.
 Code_Aster tests: `ssna116b`; smoothed Mohr-Coulomb in `ssnv232a`, `ssnv233a`, `ssnp104a`.
+
+**Implementation.** Done in CLA and not as a new Geo law: `PrincipalStressPlasticityModel<TCriterion>` with `HoekBrownCriterion`, `MohrCoulombCriterion`
+(exact corners) and `SmoothMohrCoulombCriterion`, as `SmallStrainImplicit{HoekBrown,MohrCoulomb,SmoothMohrCoulomb}{3D,...}Law`. Geo uses
+them with `GeoSolidLawAdapter` ([CL-12](#cl-12)). The old `MohrCoulombLaw` of Geo does not change. Tests: `test_principal_stress_laws.py` (CLA) and
+`test_solid_law_adapter.py` (Geo).
+
+- Hoek-Brown is written as `f = S(q) - s3`, with `S` the value of `s3` on the surface. It is convex and its slope in the apex is finite; the
+  usual form has an infinite one.
+- Strength reduction is exact: `STRENGTH_REDUCTION_FACTOR` divides the Mohr envelope for each normal stress, in closed form with one scalar
+  equation. No equivalent Hoek-Brown curve is fitted. `ApplyCPhiReductionProcess` gives this factor to the laws in the adapter. Its loop also
+  had variables shared between threads, which could mix the strengths of two materials; this is fixed.
+- The coefficients of the rounded corner are the Taylor polynomial in `sin(3 theta)`, so there is no badly conditioned system.
+- In an edge the stiffness of one shear strain is zero, and in the apex all of it. Stress-controlled triaxial tests need equal lateral
+  strains, and the apex has a stiffness of 1e-6 of the elastic one in the tangent.
+- Slopes need `LineSearchStrategy`. With full integration and 12x8 quadratic elements: Mohr-Coulomb 1.40 and smooth 1.38, and Bishop (own
+  calculation, circles through the toe) 1.41. Hoek-Brown with associated flow 1.19, and 1.17 with 20x14 elements, and Bishop 1.16. Without dilatancy it is
+  1.11 to 1.13. With 24x16 elements the exact law stops at 1.10 and the smooth one reaches 1.36, so the smooth law is the more robust one.
+  Its difference in the safety factor is 1.4 % and not below 1 %.
+- Tunnel with isotropic stress: convergence within 0.5 % of the solution of the differential equation of the plastic zone.
+
+Not done: published charts for Hoek-Brown slopes (the paper was not reachable), a tension cut-off in these laws, and the comparison of the
+number of iterations with the old law of Geo.
 
 <a id="cl-14"></a>
 ### CL-14 · Small-strain cyclic soil laws: Iwan, CSSM, HS-small

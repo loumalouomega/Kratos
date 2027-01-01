@@ -52,6 +52,7 @@ private:
     [[nodiscard]] static double GetAndCheckC(const Properties& rModelPartProperties);
 
     static void SetCPhiAtElement(Element& rElement, double ReducedPhi, double ReducedC);
+    void        SetStrengthReductionFactorAtElement(Element& rElement, const Properties& rModelPartProperties) const;
     static void InitializeParametersForInternalMohrCoulombModel(Element& rElement);
 
     [[nodiscard]] bool IsStepRestarted() const;

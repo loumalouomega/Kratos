@@ -191,6 +191,42 @@ class TestSolidLawAdapter(KratosUnittest.TestCase):
                 with self.subTest(law=name, check=result.name):
                     self.assertTrue(result.passed, msg=str(result))
 
+    def test_strength_reduction(self):
+        """The c-phi reduction process gives the factor to the laws that reduce their own strength"""
+        soil = {"YOUNG_MODULUS" : 1.0e4, "POISSON_RATIO" : 0.3, "COHESION" : 10.0, "FRICTION_ANGLE" : 30.0, "DILATANCY_ANGLE" : 0.0}
+        model = KM.Model()
+        model_part, nodes = _create_model(model, [0.0, 1.0], [0.0, 1.0], soil, "SmallStrainImplicitMohrCoulomb3DLaw", "{}", [-100.0, -100.0, -100.0, 0.0], 1.0)
+        for (i, j), node in nodes.items():
+            node.Fix(KM.WATER_PRESSURE)
+            node.Fix(KM.DISPLACEMENT_Y)
+            if i == 0: node.Fix(KM.DISPLACEMENT_X)
+            if i == 2:
+                model_part.CreateNewCondition("PointLoadCondition2D1N", node.Id, [node.Id], model_part.Properties[1])
+                node.SetSolutionStepValue(SMA.POINT_LOAD_X, -100.0 * (4.0 if j == 1 else 1.0) / 6.0)
+        process = Geo.ApplyCPhiReductionProcess(model, KM.Parameters('{"model_part_name" : "soil"}'))
+        process.Check()
+        strategy = _create_strategy(model_part)
+        element = next(iter(model_part.Elements))
+        for step, factor in enumerate((1.0, 0.9, 0.8)):
+            if step > 0: process.ExecuteInitializeSolutionStep()
+            def update():
+                for (i, j), node in nodes.items(): node.SetSolutionStepValue(KM.DISPLACEMENT_Y, -0.05 * 0.5 * j)
+            self.assertTrue(_solve(model_part, strategy, float(step + 1), update))
+            if step > 0:
+                process.ExecuteFinalizeSolutionStep()
+                self.assertAlmostEqual(element.Properties[KM.KratosGlobals.GetVariable("STRENGTH_REDUCTION_FACTOR")], 1.0 / factor, 12)
+            angle = math.atan(factor * math.tan(math.radians(30.0)))
+            slope = (1.0 + math.sin(angle)) / (1.0 - math.sin(angle))
+            stress = element.CalculateOnIntegrationPoints(KM.CAUCHY_STRESS_VECTOR, model_part.ProcessInfo)[0]
+            self.assertAlmostEqual(-stress[0], 100.0, 4)
+            self.assertAlmostEqual(-stress[1] / (100.0 * slope + 2.0 * factor * 10.0 * math.sqrt(slope)), 1.0, 6)
+
+        # A law without strength reduction
+        model = KM.Model()
+        _create_model(model, [0.0, 1.0], [0.0, 1.0], CLAY, "SmallStrainImplicitModifiedCamClay3DLaw", "{}", [-100.0, -100.0, -100.0, 0.0], 1.0)
+        with self.assertRaisesRegex(RuntimeError, "strength that can be reduced"):
+            Geo.ApplyCPhiReductionProcess(model, KM.Parameters('{"model_part_name" : "soil"}')).Check()
+
     def test_errors(self):
         law = KM.KratosGlobals.GetConstitutiveLaw("GeoSolidLawAdapterPlaneStrain2D")
         with self.assertRaisesRegex(RuntimeError, "is not registered"):

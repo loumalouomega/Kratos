@@ -201,6 +201,15 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitVonMises3DLaw", mSmallStrainImplicitVonMises3D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitVonMisesAxisymmetric2DLaw", mSmallStrainImplicitVonMisesAxisymmetric2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitVonMisesPlaneStrain2DLaw", mSmallStrainImplicitVonMisesPlaneStrain2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitSmoothMohrCoulomb3DLaw", mSmallStrainImplicitSmoothMohrCoulomb3D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitSmoothMohrCoulombAxisymmetric2DLaw", mSmallStrainImplicitSmoothMohrCoulombAxisymmetric2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitSmoothMohrCoulombPlaneStrain2DLaw", mSmallStrainImplicitSmoothMohrCoulombPlaneStrain2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitMohrCoulomb3DLaw", mSmallStrainImplicitMohrCoulomb3D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitMohrCoulombAxisymmetric2DLaw", mSmallStrainImplicitMohrCoulombAxisymmetric2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitMohrCoulombPlaneStrain2DLaw", mSmallStrainImplicitMohrCoulombPlaneStrain2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitHoekBrown3DLaw", mSmallStrainImplicitHoekBrown3D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitHoekBrownAxisymmetric2DLaw", mSmallStrainImplicitHoekBrownAxisymmetric2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitHoekBrownPlaneStrain2DLaw", mSmallStrainImplicitHoekBrownPlaneStrain2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitBarcelonaBasic3DLaw", mSmallStrainImplicitBarcelonaBasic3D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitBarcelonaBasicAxisymmetric2DLaw", mSmallStrainImplicitBarcelonaBasicAxisymmetric2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitBarcelonaBasicPlaneStrain2DLaw", mSmallStrainImplicitBarcelonaBasicPlaneStrain2D);
@@ -689,6 +698,22 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_VARIABLE(LOCAL_INTEGRATION_FAILED)
     KRATOS_REGISTER_VARIABLE(OUT_OF_PLANE_STRESS)
     KRATOS_REGISTER_VARIABLE(OUT_OF_PLANE_STRAIN)
+    KRATOS_REGISTER_VARIABLE(LODE_ROUNDING_ANGLE)
+    KRATOS_REGISTER_VARIABLE(APEX_ROUNDING)
+    KRATOS_REGISTER_VARIABLE(SOFTENING_REFERENCE_LENGTH)
+    KRATOS_REGISTER_VARIABLE(SOFTENING_PLASTIC_STRAIN)
+    KRATOS_REGISTER_VARIABLE(RESIDUAL_FRICTION_ANGLE)
+    KRATOS_REGISTER_VARIABLE(RESIDUAL_COHESION)
+    KRATOS_REGISTER_VARIABLE(STRENGTH_REDUCTION_FACTOR)
+    KRATOS_REGISTER_VARIABLE(HOEK_BROWN_DILATION_RATIO)
+    KRATOS_REGISTER_VARIABLE(HOEK_BROWN_A)
+    KRATOS_REGISTER_VARIABLE(HOEK_BROWN_S)
+    KRATOS_REGISTER_VARIABLE(HOEK_BROWN_MB)
+    KRATOS_REGISTER_VARIABLE(DISTURBANCE_FACTOR)
+    KRATOS_REGISTER_VARIABLE(RESIDUAL_GEOLOGICAL_STRENGTH_INDEX)
+    KRATOS_REGISTER_VARIABLE(GEOLOGICAL_STRENGTH_INDEX)
+    KRATOS_REGISTER_VARIABLE(HOEK_BROWN_MI)
+    KRATOS_REGISTER_VARIABLE(UNIAXIAL_COMPRESSIVE_STRENGTH)
     KRATOS_REGISTER_VARIABLE(PLASTIC_VOLUMETRIC_COMPRESSION)
     KRATOS_REGISTER_VARIABLE(SWELLING_EXPONENT)
     KRATOS_REGISTER_VARIABLE(SWELLING_REFERENCE_SUCTION)
