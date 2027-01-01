@@ -86,7 +86,9 @@
                 "assume_master_slave"         : { "0" : ["Parts_parts_hemisphere"]},
                 "contact_model_part"          : { "0" : ["Contact_Part"]},
                 "contact_type"                : "Frictionless",
-                "alternative_formulations"    : { "axisymmetric" : true }
+                "normal_variation"            : "no_derivatives_computation_with_normal_update",
+                "alternative_formulations"    : { "axisymmetric" : true },
+                "search_parameters"           : { "search_factor" : 50.0 }
             }
         }],
         "json_check_process" : [
@@ -96,9 +98,24 @@
             "help"                  : "",
             "process_name"          : "FromJsonCheckResultProcess",
             "Parameters"            : {
-                "check_variables"      : ["DISPLACEMENT_Y", "LAGRANGE_MULTIPLIER_CONTACT_PRESSURE"],
+                "check_variables"      : ["DISPLACEMENT_Y"],
                 "input_file_name"      : "ALM_frictionless_contact_test_2D/hertz_sphere_plate_test_results.json",
                 "model_part_name"      : "Structure.Contact_Part",
+                "tolerance"            : 1.0e-6,
+                "time_frequency"       : 1.0
+            }
+        },{
+            "python_module"   : "from_json_check_result_process",
+            "kratos_module" : "KratosMultiphysics",
+            "help"                  : "",
+            "process_name"          : "FromJsonCheckResultProcess",
+            "Parameters"            : {
+                "check_variables"      : ["AUGMENTED_NORMAL_CONTACT_PRESSURE"],
+                "input_file_name"      : "ALM_frictionless_contact_test_2D/hertz_sphere_plate_test_results_LM.json",
+                "model_part_name"      : "Structure.Contact_Part",
+                "historical_value"     : false,
+                "tolerance"            : 1.0e-2,
+                "relative_tolerance"   : 1.0e-3,
                 "time_frequency"       : 1.0
             }
         }]
@@ -110,9 +127,21 @@
         "help"                  : "",
         "process_name"          : "JsonOutputProcess",
         "Parameters"            : {
-            "output_variables"     : ["DISPLACEMENT_Y", "LAGRANGE_MULTIPLIER_CONTACT_PRESSURE"],
+            "output_variables"     : ["DISPLACEMENT_Y"],
             "output_file_name"     : "ALM_frictionless_contact_test_2D/hertz_sphere_plate_test_results.json",
             "model_part_name"      : "Structure.Contact_Part",
+            "time_frequency"       : 1.0
+        }
+    },{
+        "python_module"   : "json_output_process",
+        "kratos_module" : "KratosMultiphysics",
+        "help"                  : "",
+        "process_name"          : "JsonOutputProcess",
+        "Parameters"            : {
+            "output_variables"     : ["AUGMENTED_NORMAL_CONTACT_PRESSURE"],
+            "output_file_name"     : "ALM_frictionless_contact_test_2D/hertz_sphere_plate_test_results_LM.json",
+            "model_part_name"      : "Structure.Contact_Part",
+            "historical_value"     : false,
             "time_frequency"       : 1.0
         }
     }
