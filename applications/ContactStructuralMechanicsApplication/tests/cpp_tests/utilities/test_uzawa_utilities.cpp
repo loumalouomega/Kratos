@@ -112,6 +112,9 @@ KRATOS_TEST_CASE_IN_SUITE(UzawaUpdateNormalMultiplier, KratosContactStructuralMe
     p_slave_1->FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) = -1.0; // From -6, the extrapolated value is positive
     UzawaUtilities::ExtrapolateNormalMultiplier(r_model_part, 0.5);
     KRATOS_EXPECT_NEAR(p_slave_1->FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER), 0.0, tolerance);
+    p_slave_1->FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) = -3.0; // From -1, with a negative momentum only a part of the increment is considered
+    UzawaUtilities::ExtrapolateNormalMultiplier(r_model_part, -0.5);
+    KRATOS_EXPECT_NEAR(p_slave_1->FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER), -2.0, tolerance);
 
     KRATOS_EXPECT_NEAR(UzawaUtilities::CalculateMeanSlaveSize(r_model_part), 2.0, tolerance);
 
@@ -202,6 +205,30 @@ KRATOS_TEST_CASE_IN_SUITE(UzawaPairGapOffset, KratosContactStructuralMechanicsFa
         KRATOS_EXPECT_GT(std::abs(offset_1), 1.0e-5);
         KRATOS_EXPECT_NEAR(offset_1 + offset_2, 0.0, tolerance);
         KRATOS_EXPECT_NEAR(gap[0][i_node] - offset_1, area[0][i_node]/total_area * weighted_gap, tolerance);
+    }
+
+    // The second node is open, but the mean of the gaps of its pairs is negative. Once that the multiplier is zero the node must remain open
+    for (std::size_t i_node = 3; i_node <= 4; ++i_node) r_contact_model_part.GetNode(i_node).Y() = 1.0e-3;
+    for (std::size_t i_node = 5; i_node <= 6; ++i_node) r_contact_model_part.GetNode(i_node).Y() = -1.5e-3;
+    double mean_gap = 0.0;
+    for (auto& r_node : r_slave_geometry) r_node.FastGetSolutionStepValue(WEIGHTED_GAP) = 0.0;
+    for (std::size_t i = 0; i < 2; ++i) {
+        auto& r_condition = r_computing_model_part.GetCondition(4 + i);
+        r_condition.Calculate(PAIR_NODAL_AREA, area[i], r_process_info);
+        r_condition.Calculate(PAIR_WEIGHTED_GAP, gap[i], r_process_info);
+        for (std::size_t i_node = 0; i_node < 2; ++i_node) r_slave_geometry[i_node].FastGetSolutionStepValue(WEIGHTED_GAP) += gap[i][i_node];
+        mean_gap += area[i][1] * gap[i][1];
+        r_condition.SetValue(UZAWA_PAIR_GAP_OFFSET, ZeroVector(2));
+    }
+    auto& r_open_node = r_slave_geometry[1];
+    KRATOS_EXPECT_GT(r_open_node.FastGetSolutionStepValue(WEIGHTED_GAP), 1.0e-5);
+    KRATOS_EXPECT_LT(mean_gap, -1.0e-5);
+    r_open_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) = 0.0;
+    UzawaUtilities::UpdateNormalMultiplier(r_model_part);
+    KRATOS_EXPECT_LT(r_open_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER), 0.0); // Without offsets
+    for (std::size_t i = 0; i < 4; ++i) {
+        UzawaUtilities::UpdateNormalMultiplier(r_model_part);
+        KRATOS_EXPECT_EQ(r_open_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER), 0.0);
     }
 
     // The pairs do not overlap any more, but there is a residual gap in the nodes

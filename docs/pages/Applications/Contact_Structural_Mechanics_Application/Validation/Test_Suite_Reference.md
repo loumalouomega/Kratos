@@ -118,7 +118,7 @@ The reference results of `ALMHyperSimplePatchFrictionalTestContact` were obtaine
 `TestUzawaContactFriction` uses the same blocks. The upper one is pressed in the first step and moved in the next two:
 
 - `test_slip_2D`, `test_slip_3D` ($$\mu = 0.1$$ and $$0.3$$): the resultant must be $$\mu N$$ in the direction of the motion, with a tolerance of $$10^{-3}$$.
-- `test_stick_2D` ($$\mu = 10$$ and a small motion): the forces must be the ones of the ALM within 0.5%.
+- `test_stick_2D` ($$\mu = 10$$) and `test_stick_3D` ($$\mu = 1$$, $$3$$ and $$10$$), with a small motion: the forces of each step must be the ones of the ALM within 0.5%.
 - `test_penalty_slip_2D`, `test_penalty_slip_3D`: the same resultants without the loop, also when the motion is reversed (within 0.5% in the last case).
 - `test_penalty_small_reversal`: a reversed motion that is too small to slide converges, with a force between both Coulomb limits.
 - `test_penalty_reversals`: small and abrupt reversals with $$\mu = 0.2$$, $$0.3$$ and $$0.4$$ and a `tangent_factor` larger than the default one. They only converge with the relaxation of the increment.

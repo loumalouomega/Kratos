@@ -465,13 +465,13 @@ class TestUzawaContactFriction(TestUzawaContactBlocks):
             limit = - friction_coefficient * node.GetSolutionStepValue(CSMA.UZAWA_NORMAL_MULTIPLIER)
             self.assertLessEqual(node.GetSolutionStepValue(CSMA.UZAWA_TANGENT_MULTIPLIER).norm_2(), limit * (1.0 + 1.0e-3))
 
-    def _CheckStick(self, mesh, displacement, tangent_factor):
-        friction_coefficient = 10.0
+    def _CheckStick(self, mesh, friction_coefficient, displacement, tangent_factor):
         alm_forces, _ = self._RunFriction(mesh, "ALMContactFrictional", friction_coefficient, displacement)
         forces, _ = self._RunFriction(mesh, "PenaltyContactFrictional", friction_coefficient, displacement, tangent_factor)
-        modulus = math.hypot(*alm_forces[1][:-1])
-        for component, alm_component in zip(forces[1], alm_forces[1]):
-            self.assertAlmostEqual(component, alm_component, delta = 5.0e-3 * modulus)
+        for force, alm_force in zip(forces[1:], alm_forces[1:]):
+            modulus = math.hypot(*alm_force[:-1])
+            for component, alm_component in zip(force, alm_force):
+                self.assertAlmostEqual(component, alm_component, delta = 5.0e-3 * modulus)
 
     def test_slip_2D(self):
         mesh = ("SmallDisplacementElement2D4N", (6, 2), (3, 2))
@@ -486,7 +486,14 @@ class TestUzawaContactFriction(TestUzawaContactBlocks):
                 self._CheckSlip(mesh, friction_coefficient, (1.0e-3, 5.0e-4), 0.3)
 
     def test_stick_2D(self):
-        self._CheckStick(("SmallDisplacementElement2D4N", (6, 2), (3, 2)), (1.0e-4,), 1.0e-2)
+        self._CheckStick(("SmallDisplacementElement2D4N", (6, 2), (3, 2)), 10.0, (1.0e-4,), 1.0e-2)
+
+    def test_stick_3D(self):
+        """In the last step a part of the contact opens. With the largest coefficients the multiplier oscillates, and a node of the boundary of the contact must not open and close in each outer iteration"""
+        mesh = ("SmallDisplacementElement3D4N", (4, 4, 1), (3, 3, 1))
+        for friction_coefficient, tangent_factor in ((1.0, 0.3), (3.0, 0.3), (10.0, 1.0)):
+            with self.subTest(friction_coefficient = friction_coefficient):
+                self._CheckStick(mesh, friction_coefficient, (1.0e-4, 5.0e-5), tangent_factor)
 
     def _CheckPenaltySlip(self, mesh, displacement):
         """Without the loop the friction force must be also the one of the Coulomb law"""
@@ -521,13 +528,6 @@ class TestUzawaContactFriction(TestUzawaContactBlocks):
                 self.assertAlmostEqual(forces[2][0], limit, delta = 1.0e-3 * limit)
                 self.assertLess(abs(forces[3][0]), 0.9 * limit)
 
-    def test_penalty_stick(self):
-        """The stick is regularized without the loop, so the force is close to the one of ALM but not the same"""
-        for mesh, displacement, friction_coefficient in (
-            (("SmallDisplacementElement2D4N", (6, 2), (3, 2)), (1.0e-4,), 10.0),
-            (("SmallDisplacementElement3D4N", (4, 4, 1), (3, 3, 1)), (1.0e-4, 5.0e-5), 1.0)):
-            with self.subTest(displacement = displacement):
-                alm_forces, _ = self._RunFriction(mesh, "ALMContactFrictional", friction_coefficient, displacement)
     def test_penalty_reversals(self):
         """With larger coefficients the increment must be relaxed, as the iterations oscillate without converging with the approximated tangent matrix"""
         mesh = ("SmallDisplacementElement2D4N", (6, 2), (3, 2))
@@ -547,6 +547,13 @@ class TestUzawaContactFriction(TestUzawaContactBlocks):
                 for force, previous_force in zip(forces[3:], forces[2:]): # The motion is the opposite one
                     self.assertLess(force[0], previous_force[0])
 
+    def test_penalty_stick(self):
+        """The stick is regularized without the loop, so the force is close to the one of ALM but not the same"""
+        for mesh, displacement, friction_coefficient in (
+            (("SmallDisplacementElement2D4N", (6, 2), (3, 2)), (1.0e-4,), 10.0),
+            (("SmallDisplacementElement3D4N", (4, 4, 1), (3, 3, 1)), (1.0e-4, 5.0e-5), 1.0)):
+            with self.subTest(displacement = displacement):
+                alm_forces, _ = self._RunFriction(mesh, "ALMContactFrictional", friction_coefficient, displacement)
                 forces, _ = self._RunFriction(mesh, "PenaltyContactFrictional", friction_coefficient, displacement, 1.0e-1, uzawa = False)
                 for force, alm_force in zip(forces[1:], alm_forces[1:]):
                     modulus = math.hypot(*alm_force[:-1])

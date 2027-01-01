@@ -60,7 +60,7 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 
 **The Uzawa loop does not converge** (`uzawa_settings`). The warning tells what failed:
 - *The inner problem did not converge*: if the active set alternates, or the residual stagnates, enable [`active_set_anti_cycling`](Solver_Settings_Reference.html#active_set_anti_cycling) and use a smaller penalty (`stiffness_factor` `0.1`, which is $$10\,E/h$$). If the residual grows because a body supported only by the contact is lost, use a larger one.
-- *Outer iterations reached*: use `"acceleration": "nesterov"`, `"adaptive_penalty": true` or more `max_outer_iterations`. With friction increase also the `tangent_factor` of the process (`1.0e-2` to `0.3`).
+- *Outer iterations reached*: use `"acceleration": "nesterov"`, `"adaptive_penalty": true` or more `max_outer_iterations`. With friction increase also the `tangent_factor` of the process, it is usually what reduces more the iterations if the nodes stick (see the [recommended values](Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop)). With very large friction coefficients (3 or more) in 3D the loop may not converge with `0.1`, use `0.3` to `1.0`.
 - The change of the multiplier is also small if the convergence is slow, so the loop can finish too early. If it needs many outer iterations, repeat the analysis with a smaller `multiplier_relative_tolerance` or a larger penalty and compare the pressures.
 
 ## Search troubleshooting

@@ -228,6 +228,7 @@ private:
     ///@{
 
     static constexpr double InitialInnerToleranceFactor = 1.0e2; /// The factor of the inner tolerance in the first outer iteration, if "inexact_inner_solve"
+    static constexpr IndexType MaximumIncreases = 4;             /// The number of increases of the change of the multiplier after which the update is relaxed (only frictional)
 
     ///@}
     ///@name Member Variables
@@ -289,6 +290,7 @@ private:
         UzawaUtilities::UpdateMeasures measures;
         double t = 1.0;                                                     // Nesterov sequence
         double previous_change = std::numeric_limits<double>::max();        // Dual residual of the previous outer iteration
+        IndexType number_increases = 0;                                     // The number of times that the dual residual has increased
         double previous_penetration = std::numeric_limits<double>::max();   // Maximum penetration of the previous outer iteration
         double penetration_tolerance = 0.0;
         double inner_tolerance_factor = mInexactInnerSolve ? InitialInnerToleranceFactor : 1.0; // Relative to the tolerance of the inner problem
@@ -337,12 +339,22 @@ private:
             }
             previous_penetration = measures.MaximumPenetration;
 
-            // The last multiplier is not extrapolated, as it is not going to be used
-            if (mNesterovAcceleration && mNumberOfOuterIterations < static_cast<IndexType>(mMaxOuterIterations)) {
-                if (measures.MultiplierChange > previous_change) t = 1.0; // Restart
-                const double next_t = 0.5 * (1.0 + std::sqrt(1.0 + 4.0 * t * t));
-                UzawaUtilities::ExtrapolateNormalMultiplier(r_model_part, (t - 1.0)/next_t);
-                t = next_t;
+            // The last multiplier is not modified, as it is not going to be used
+            if ((mNesterovAcceleration || is_frictional) && mNumberOfOuterIterations < static_cast<IndexType>(mMaxOuterIterations)) {
+                const bool is_increasing = measures.MultiplierChange > previous_change;
+                if (is_increasing) {
+                    t = 1.0; // Restart
+                    ++number_increases;
+                }
+                double momentum = 0.0;
+                if (is_frictional && is_increasing && number_increases > MaximumIncreases) { // The slip nodes can oscillate around the solution if the friction coefficient is large, so only half of the increment is considered
+                    momentum = -0.5;
+                } else if (mNesterovAcceleration) {
+                    const double next_t = 0.5 * (1.0 + std::sqrt(1.0 + 4.0 * t * t));
+                    momentum = (t - 1.0)/next_t;
+                    t = next_t;
+                }
+                UzawaUtilities::ExtrapolateNormalMultiplier(r_model_part, momentum);
                 previous_change = measures.MultiplierChange;
             }
         }

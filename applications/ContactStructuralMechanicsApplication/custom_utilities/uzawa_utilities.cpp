@@ -102,7 +102,7 @@ UpdateMeasures UpdateNormalMultiplier(ModelPart& rModelPart)
     r_contact_model_part.GetCommunicator().SynchronizeVariable(UZAWA_NORMAL_MULTIPLIER);
 
     // Update the offset of each pair. The sum of the offsets of a node is zero, so with a zero weighted gap the pressure of all the pairs is the multiplier
-    // NOTE: A node without multiplier but with penetration keeps the offsets. Otherwise, if the mean gap of its pairs is open, it would never be active
+    // NOTE: A node without multiplier also keeps the offsets, so the sign of the mean gap of its pairs is the one of the weighted gap. Otherwise a node with penetration may never be active, and an open node can close and open again in each outer iteration
     block_for_each(rModelPart.GetSubModelPart("ComputingContact").Conditions(), [](Condition& rCondition) {
         const Vector& r_pair_area = rCondition.GetValue(PAIR_NODAL_AREA);
         Vector offset = rCondition.GetValue(PAIR_WEIGHTED_GAP);
@@ -110,7 +110,7 @@ UpdateMeasures UpdateNormalMultiplier(ModelPart& rModelPart)
         for (std::size_t i_node = 0; i_node < r_slave_geometry.size(); ++i_node) {
             const Node& r_node = r_slave_geometry[i_node];
             const double nodal_area = r_node.GetValue(NODAL_AREA);
-            if (nodal_area > 0.0 && (r_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) < 0.0 || r_node.FastGetSolutionStepValue(WEIGHTED_GAP) < 0.0)) {
+            if (nodal_area > 0.0) {
                 offset[i_node] -= r_pair_area[i_node]/nodal_area * r_node.FastGetSolutionStepValue(WEIGHTED_GAP);
             } else {
                 offset[i_node] = 0.0;
@@ -281,13 +281,13 @@ void ExtrapolateNormalMultiplier(
     block_for_each(rModelPart.GetSubModelPart("Contact").Nodes(), [&](Node& rNode) {
         double& r_multiplier = rNode.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER);
         const double updated_multiplier = r_multiplier;
-        if (Momentum > 0.0) r_multiplier = std::min(0.0, updated_multiplier + Momentum * (updated_multiplier - rNode.GetValue(UZAWA_NORMAL_MULTIPLIER)));
+        if (Momentum != 0.0) r_multiplier = std::min(0.0, updated_multiplier + Momentum * (updated_multiplier - rNode.GetValue(UZAWA_NORMAL_MULTIPLIER)));
         rNode.SetValue(UZAWA_NORMAL_MULTIPLIER, updated_multiplier);
 
         if (has_tangent_multiplier) {
             array_1d<double, 3>& r_tangent_multiplier = rNode.FastGetSolutionStepValue(UZAWA_TANGENT_MULTIPLIER);
             const array_1d<double, 3> updated_tangent_multiplier = r_tangent_multiplier;
-            if (Momentum > 0.0) noalias(r_tangent_multiplier) += Momentum * (updated_tangent_multiplier - rNode.GetValue(UZAWA_TANGENT_MULTIPLIER));
+            if (Momentum != 0.0) noalias(r_tangent_multiplier) += Momentum * (updated_tangent_multiplier - rNode.GetValue(UZAWA_TANGENT_MULTIPLIER));
             rNode.SetValue(UZAWA_TANGENT_MULTIPLIER, updated_tangent_multiplier);
         }
     });

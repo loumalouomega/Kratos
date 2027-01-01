@@ -85,7 +85,7 @@ namespace UzawaUtilities
 
     /**
      * @brief Extrapolates the multiplier (Nesterov), multiplier = min(0, multiplier + momentum * (multiplier - previous multiplier))
-     * @details To be called after UpdateNormalMultiplier. The previous multiplier is the one received by the last call to this method (not extrapolated), saved as the non-historical value of UZAWA_NORMAL_MULTIPLIER. With a zero momentum the multiplier is only saved
+     * @details To be called after UpdateNormalMultiplier. The previous multiplier is the one received by the last call to this method (not extrapolated), saved as the non-historical value of UZAWA_NORMAL_MULTIPLIER. With a zero momentum the multiplier is only saved, and with a negative one only a part of the last increment is considered (relaxation)
      * @param rModelPart The model part, which must contain the Contact submodelpart
      * @note If UZAWA_TANGENT_MULTIPLIER is in the nodal database it is extrapolated too. It does not need to be projected, as the conditions do it
      * @param Momentum The coefficient of the extrapolation

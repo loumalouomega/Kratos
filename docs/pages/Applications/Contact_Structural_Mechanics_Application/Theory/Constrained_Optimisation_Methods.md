@@ -194,7 +194,7 @@ The mortar conditions evaluate the pressure in each slave/master pair $$p$$, fro
 
    <p align="center">$$ \hat{\lambda}_j = \min \left( 0, \; \bar{\lambda}_j^k + \frac{\varepsilon}{D_j} \sum_p D_{j,p} \left( \tilde{g}_{j,p} - s_{j,p}^k \right) \right) $$</p>
 
-3. **Update of the offsets**, the part of the gap of a pair that is compensated by the other pairs of the node (zero in the nodes without pressure):
+3. **Update of the offsets**, the part of the gap of a pair that is compensated by the other pairs of the node:
 
    <p align="center">$$ s_{j,p}^{k+1} = \tilde{g}_{j,p} - \frac{D_{j,p}}{D_j} \tilde{g}_j $$</p>
 
@@ -208,11 +208,13 @@ The mortar conditions evaluate the pressure in each slave/master pair $$p$$, fro
 
    with $$t = 1$$ at the beginning, and again each time that $$\Vert \hat{\boldsymbol{\lambda}} - \bar{\boldsymbol{\lambda}}^k \Vert$$ increases.
 
+   With friction, if that norm has increased more than four times in the step, each time that it increases only half of the increment is considered, $$\bar{\lambda}_j^{k+1} = \frac{1}{2} ( \hat{\lambda}_j^{k} + \hat{\lambda}_j^{k-1} )$$, with or without acceleration. If the friction coefficient is large the pressure of the nodes in slip can oscillate around the solution, as the friction changes the normal gap.
+
 6. **Next penalty**, only with `adaptive_penalty`. If the maximum penetration is larger than 25% of the previous one, $$\varepsilon \leftarrow \min(\beta \varepsilon, \beta_{max} \varepsilon^0)$$. The initial value is recovered at the end of the step.
 
 The loop starts from the multiplier of the previous time step.
 
-**Why the offsets are needed.** The condition of the mortar method is a zero *nodal* gap $$\tilde{g}_j$$, but in a non-matching mesh the gaps of the pairs of the node are not zero one by one: they compensate each other. Without the offsets the penalty acts on each one of them, and the converged solution depends on $$\varepsilon$$. With them, at convergence $$\tilde{g}_j = 0$$ and the pressure of all the pairs of the node is $$\bar{\lambda}_j$$.
+**Why the offsets are needed.** The condition of the mortar method is a zero *nodal* gap $$\tilde{g}_j$$, but in a non-matching mesh the gaps of the pairs of the node are not zero one by one: they compensate each other. Without the offsets the penalty acts on each one of them, and the converged solution depends on $$\varepsilon$$. With them, at convergence $$\tilde{g}_j = 0$$ and the pressure of all the pairs of the node is $$\bar{\lambda}_j$$. The open nodes have offsets too. Without them the mean gap of the pairs can be negative in a node with a positive $$\tilde{g}_j$$, and the node closes and opens again in each outer iteration.
 
 **The penalty.** The multiplier is a constant load for the inner problem, so only the penalty provides contact stiffness, and with a small $$\varepsilon$$ a body supported only by the contact can be lost. If $$\varepsilon$$ is too large the inner problem is the one which may not converge. The default is $$100\,E/h$$, between the values of the ALM ($$E/h$$) and of the penalty formulation ($$10^4 E/h$$).
 

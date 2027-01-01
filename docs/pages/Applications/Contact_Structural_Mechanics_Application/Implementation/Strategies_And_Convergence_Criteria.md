@@ -83,7 +83,7 @@ SolveUzawaLoop
       UzawaUtilities::UpdateNormalMultiplier()            multiplier, pair offsets and convergence measures
       converged -> return true                            not if ACTIVE_SET_IS_FROZEN or the inner tolerance is not the actual one
       UzawaUtilities::PenaltyScaler::Scale()              only with "adaptive_penalty", if the penetration decreases slowly
-      UzawaUtilities::ExtrapolateNormalMultiplier()       only with "nesterov"
+      UzawaUtilities::ExtrapolateNormalMultiplier()       only with "nesterov" or friction (relaxation)
   warning, return false
 ```
 
