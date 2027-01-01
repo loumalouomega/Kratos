@@ -220,6 +220,8 @@ void CheckSurfaceDerivatives(
         error[0] = std::max(error[0], MaxSurfaceDifference(delta_a, dual.DeltaAe[i_dof]));
         error[1] = std::max(error[1], MaxSurfaceDifference(delta_d, operators.DeltaD[i_dof]));
         error[2] = std::max(error[2], MaxSurfaceDifference(delta_m, operators.DeltaM[i_dof]));
+        const Matrix delta_gap_d = (perturbed_operators[0].GapD - perturbed_operators[1].GapD) / (2.0 * step);
+        error[1] = std::max(error[1], MaxSurfaceDifference(delta_gap_d, operators.DeltaGapD[i_dof]));
         reference[0] = std::max(reference[0], MaxSurfaceValue(delta_a));
         reference[1] = std::max(reference[1], MaxSurfaceValue(delta_d));
         reference[2] = std::max(reference[2], MaxSurfaceValue(delta_m));
@@ -527,6 +529,50 @@ KRATOS_TEST_CASE_IN_SUITE(MortarSurfaceIntegrationRigidMotion, KratosCoreFastSui
     });
 }
 
+/// An open gap must have positive weighted gaps, also if it varies and only a narrow part of the slave has a pair
+KRATOS_TEST_CASE_IN_SUITE(MortarSurfaceIntegrationWeightedGapSign, KratosCoreFastSuite)
+{
+    ForEachQuadraticPair([](auto Slave, auto Master) {
+        constexpr std::size_t num_nodes = decltype(Slave)::value, num_nodes_master = decltype(Master)::value;
+        using Utility = MortarSurfaceIntegrationUtility<num_nodes, num_nodes_master>;
+        const auto get_corners = [](const std::vector<Point2D>& rTriangle, const std::vector<Point2D>& rQuadrilateral, auto NumCorners) {
+            std::array<Point2D, decltype(NumCorners)::value> corners;
+            std::copy_n(NumCorners == 3 ? rTriangle.begin() : rQuadrilateral.begin(), corners.size(), corners.begin());
+            return corners;
+        };
+        const auto slave = CreateSurface<num_nodes>(get_corners({{0.0, 0.0}, {1.0, 0.0}, {0.0, 1.0}}, {{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}},
+            std::integral_constant<std::size_t, NumSurfaceCorners<num_nodes>>()));
+
+        for (const double begin : {0.96, 0.99, 0.9999}) { // The slave has a pair for X > begin
+            const auto master = Transform(CreateSurface<num_nodes_master>(get_corners({{begin, -1.0}, {3.0, 0.2}, {begin, 2.0}}, {{begin, -1.0}, {3.0, -1.0}, {3.0, 2.0}, {begin, 2.0}},
+                std::integral_constant<std::size_t, NumSurfaceCorners<num_nodes_master>>())), [&begin](double X, double Y, double) -> std::array<double, 3> { return {X, Y, 0.01 + X - begin}; });
+            typename Utility::Settings settings;
+            settings.ComputeDerivatives = false;
+            settings.Alpha = MortarDualBasisUtility<num_nodes>::ContactAlpha;
+            typename Utility::DualData dual;
+            typename Utility::OperatorData operators, dual_operators;
+            settings.ConditionNumberLimit = 1.0e20;
+            KRATOS_EXPECT_TRUE(Utility::CalculatePairOperators(slave, master, settings, dual, dual_operators));
+            settings.ConditionNumberLimit = MortarDualBasisUtility<num_nodes>::ContactConditionNumberLimit;
+            KRATOS_EXPECT_TRUE(Utility::CalculatePairOperators(slave, master, settings, dual, operators));
+
+            double min_dual_gap = 0.0;
+            const double area = SumOfEntries(operators.D);
+            for (std::size_t i = 0; i < num_nodes; ++i) {
+                const double weight = sum(row(operators.D, i));
+                KRATOS_EXPECT_NEAR(sum(row(operators.GapD, i)), weight, 1.0e-12 * area);
+                KRATOS_EXPECT_NEAR(sum(row(operators.M, i)), weight, 1.0e-12 * area);
+                const double gap = inner_prod(row(operators.M, i), column(master, 2)); // The slave has Z = 0
+                KRATOS_EXPECT_GT(gap, 0.0);
+                KRATOS_EXPECT_GT(gap, (0.01 - 1.0e-6) * weight);
+                KRATOS_EXPECT_LT(gap, (0.01 + 1.0 - begin + 1.0e-6) * weight);
+                min_dual_gap = std::min(min_dual_gap, inner_prod(row(dual_operators.M, i), column(master, 2)) / weight);
+            }
+            KRATOS_EXPECT_LT(min_dual_gap, -0.1); // The dual shape functions do not have this property
+        }
+    });
+}
+
 /// The operators of the parts too small for the dual shape functions, tested on normal overlaps
 KRATOS_TEST_CASE_IN_SUITE(MortarSurfaceIntegrationSliver, KratosCoreFastSuite)
 {
@@ -544,6 +590,10 @@ KRATOS_TEST_CASE_IN_SUITE(MortarSurfaceIntegrationSliver, KratosCoreFastSuite)
         KRATOS_EXPECT_TRUE(Utility::CalculatePairOperators(slave, master, settings, dual, operators));
         settings.ConditionNumberLimit = 0.0;
         KRATOS_EXPECT_TRUE(Utility::CalculatePairOperators(slave, master, settings, dual_sliver, operators_sliver));
+
+        // Without lumping only in the gap
+        KRATOS_EXPECT_EQ(MaxSurfaceDifference(operators.GapD, operators.D), 0.0);
+        KRATOS_EXPECT_GT(MaxSurfaceDifference(operators_sliver.GapD, operators_sliver.D), 1.0e-3 * SumOfEntries(dual.De));
 
         // Same D and same sum of the rows of M. The forces of a constant multiplier are also the same
         const double tolerance = 1.0e-12 * SumOfEntries(dual.De);

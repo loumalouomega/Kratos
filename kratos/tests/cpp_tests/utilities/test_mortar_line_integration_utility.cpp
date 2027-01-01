@@ -128,6 +128,8 @@ void CheckDerivatives(
         error_a = std::max(error_a, MaxDifference(delta_a, dual.DeltaAe[i_dof]));
         error_d = std::max(error_d, MaxDifference(delta_d, operators.DeltaD[i_dof]));
         error_m = std::max(error_m, MaxDifference(delta_m, operators.DeltaM[i_dof]));
+        const Matrix delta_gap_d = (perturbed_operators[0].GapD - perturbed_operators[1].GapD) / (2.0 * step);
+        error_d = std::max(error_d, MaxDifference(delta_gap_d, operators.DeltaGapD[i_dof]));
         reference_a = std::max(reference_a, MaxValue(delta_a));
         reference_d = std::max(reference_d, MaxValue(delta_d));
         reference_m = std::max(reference_m, MaxValue(delta_m));

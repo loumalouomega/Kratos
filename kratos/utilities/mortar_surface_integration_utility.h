@@ -98,12 +98,15 @@ public:
         DualData();
     };
 
-    /// The mortar operators
+    /// The mortar operators. GapD is the operator D of the weighted gap, GapD x1 - M x2. It is only different from D if the overlap is too
+    /// small for the dual shape functions, where D is lumped. See MortarDualBasisUtility::CalculateSliverAe
     struct OperatorData
     {
         SlaveMatrixType D = ZeroMatrix(TNumNodes, TNumNodes);
+        SlaveMatrixType GapD = ZeroMatrix(TNumNodes, TNumNodes);
         MasterMatrixType M = ZeroMatrix(TNumNodes, TNumNodesMaster);
         std::array<SlaveMatrixType, NumDofs> DeltaD;
+        std::array<SlaveMatrixType, NumDofs> DeltaGapD;
         std::array<MasterMatrixType, NumDofs> DeltaM;
 
         OperatorData();

@@ -168,6 +168,7 @@ MortarLineIntegrationUtility<TNumNodes, TNumNodesMaster>::OperatorData::Operator
     const SlaveMatrixType zero_slave = ZeroMatrix(TNumNodes, TNumNodes);
     const MasterMatrixType zero_master = ZeroMatrix(TNumNodes, TNumNodesMaster);
     DeltaD.fill(zero_slave);
+    DeltaGapD.fill(zero_slave);
     DeltaM.fill(zero_master);
 }
 
@@ -481,6 +482,8 @@ bool MortarLineIntegrationUtility<TNumNodes, TNumNodesMaster>::CalculatePairOper
     for (const auto& r_point : points) {
         AddOperatorContribution(r_point, rDualData, rOperatorData);
     }
+    rOperatorData.GapD = rOperatorData.D;
+    rOperatorData.DeltaGapD = rOperatorData.DeltaD;
     if (!is_dual) {
         rOperatorData.D = rDualData.De;
         rOperatorData.DeltaD = rDualData.DeltaDe;
