@@ -23,7 +23,9 @@ from test_symbolic_generation import TestSymbolicGeneration                   as
 from test_double_curvature_integration import TestDoubleCurvatureIntegration as TTestDoubleCurvatureIntegration
 from test_dynamic_search import TestDynamicSearch                            as TTestDynamicSearch
 from test_uzawa_contact import TestUzawaContactPatch                         as TTestUzawaContactPatch
+from test_uzawa_contact import TestUzawaContactFriction                      as TTestUzawaContactFriction
 from test_uzawa_contact import TestUzawaContactHertz                         as TTestUzawaContactHertz
+from test_uzawa_contact import TestUzawaContactPressFit                      as TTestUzawaContactPressFit
 from test_mortar_mapper import TestMortarMapperCore                          as TTestMortarMapperCore
 
 # Mesh tying tests
@@ -234,6 +236,7 @@ def AssembleTestSuites():
 
         # Uzawa outer loop tests
         smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCase(TTestUzawaContactPatch))
+        smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCase(TTestUzawaContactFriction))
 
         # Components ALM frictionless tests
         smallSuite.addTest(TComponentsALMHyperSimpleTrianglePatchTestContact('test_execution'))
@@ -365,6 +368,7 @@ def AssembleTestSuites():
 
         # Uzawa outer loop tests
         validationSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCase(TTestUzawaContactHertz))
+        validationSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCase(TTestUzawaContactPressFit))
 
         # Exact integration tests
         validationSuite.addTest(TTestDoubleCurvatureIntegration('test_double_curvature_integration_triangle'))
@@ -436,7 +440,9 @@ def AssembleTestSuites():
               TTestDoubleCurvatureIntegration,
               TTestDynamicSearch,
               TTestUzawaContactPatch,
+              TTestUzawaContactFriction,
               TTestUzawaContactHertz,
+              TTestUzawaContactPressFit,
               TTestMortarMapperCore,
               ### SMALL
               TSimplePatchTestTwoDMeshTying,
