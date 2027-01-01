@@ -21,7 +21,7 @@ class TestQuadraticMeshTying(KratosUnittest.TestCase):
     def setUp(self):
         KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)
 
-    def _create_analysis(self, dimension, initial_configuration_correction = False, variable_name = "DISPLACEMENT", solver_parameters = "{}"):
+    def _create_analysis(self, dimension, initial_configuration_correction = False, variable_name = "DISPLACEMENT", solver_parameters = "{}", consider_tessellation = None):
         self.model = KM.Model()
         process_parameters = KM.Parameters("""{
             "model_part_name"             : "Structure",
@@ -31,6 +31,8 @@ class TestQuadraticMeshTying(KratosUnittest.TestCase):
         }""")
         if initial_configuration_correction:
             process_parameters.AddEmptyValue("initial_configuration_correction").SetBool(True)
+        if consider_tessellation is not None:
+            process_parameters.AddEmptyValue("consider_tessellation").SetBool(consider_tessellation)
         process_parameters.AddEmptyValue("variable_name").SetString(variable_name)
         mortar_type = "ComponentsMeshTying" if variable_name == "DISPLACEMENT" else "ScalarMeshTying"
         analysis = test_utilities.create_analysis(self.model, dimension, mortar_type, "mesh_tying_process", process_parameters, solver_parameters)
@@ -63,8 +65,12 @@ class TestQuadraticMeshTying(KratosUnittest.TestCase):
             error = max(error, max(abs(a - b) for a, b in zip(solution, displacement(node))))
         self.assertLess(error, tolerance)
 
-    def _patch_test(self, slave_element, master_element, slave_divisions, master_divisions):
-        """ Uniaxial tension. The exact solution is linear, with constant stress """
+    def _patch_test(self, slave_element, master_element, slave_divisions, master_divisions, consider_tessellation = None):
+        """ Uniaxial tension. The exact solution is linear, with constant stress
+
+        Keyword arguments:
+        consider_tessellation -- If it is not given the default of the process is used
+        """
         dimension = len(slave_divisions)
 
         # The interior nodes are moved, so the facets are not rectangles. The interface is at the height 1
@@ -77,7 +83,7 @@ class TestQuadraticMeshTying(KratosUnittest.TestCase):
                 x[i] += amplitude*(1.0 - 0.4*i)*bubble
             x[-1] += height
             return x
-        analysis = self._create_analysis(dimension)
+        analysis = self._create_analysis(dimension, consider_tessellation = consider_tessellation)
         self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: mapping(xi, 0.05, 1.0), lambda xi: mapping(xi, -0.07, 0.0))
 
         strain = 1.0e-3
@@ -88,6 +94,9 @@ class TestQuadraticMeshTying(KratosUnittest.TestCase):
         analysis.Run()
 
         self._check_displacement(displacement, 1.0e-8*strain)
+        for condition in self.main_model_part.Conditions:
+            if "Mortar" in condition.Info():
+                self.assertEqual(condition.Properties[CSMA.CONSIDER_TESSELLATION], consider_tessellation is not False) # By default is true
 
         # The Lagrange multiplier is the constant traction
         scale_factor = self.main_model_part.ProcessInfo[KM.SCALE_FACTOR]
@@ -405,6 +414,12 @@ class TestQuadraticMeshTying(KratosUnittest.TestCase):
     def test_patch_tri6_tri6(self):
         self._patch_test("3D15N", "3D15N", (3, 3, 1), (2, 2, 1))
         self._patch_test("3D10N", "3D10N", (3, 3, 1), (2, 2, 1))
+
+    def test_patch_no_tessellation_tri6_tri6(self):
+        self._patch_test("3D10N", "3D10N", (2,2,1), (3,2,1), False)
+
+    def test_patch_no_tessellation_quad8_quad8(self):
+        self._patch_test("3D20N", "3D20N", (2,2,1), (3,2,1), False)
 
     def test_patch_tri6_tri3(self):
         self._patch_test("3D10N", "3D4N", (2, 2, 1), (3, 3, 1))

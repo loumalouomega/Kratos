@@ -213,7 +213,7 @@ where each scalar entry $$D_{jk}$$, $$M_{jl}$$ is expanded to `dof_size` compone
 | `mesh_tying_property_ids` | Property id used for the created conditions of each pair (0 = a new property copied from the elements). |
 | `variable_name` | Tied variable; a scalar variable selects `ScalarMeshTying` (one `SCALAR_LAGRANGE_MULTIPLIER` per slave node), an `array_1d` variable `ComponentsMeshTying`. Written into the property `TYING_VARIABLE`. |
 | `consider_static_condensation` | Runs `AssignParentElementConditionsProcess` so that every tying condition knows its parent element (`PARENT_ELEMENT`), the information needed to condense the interface statically. |
-| `integration_order`, `consider_tessellation` | Property values `INTEGRATION_ORDER_CONTACT` and `CONSIDER_TESSELLATION` read by the condition; tessellation is *on* by default for tying (it improves the exact segmentation on warped quadrilaterals). |
+| `integration_order`, `consider_tessellation` | Property values `INTEGRATION_ORDER_CONTACT` and `CONSIDER_TESSELLATION` read by the condition; tessellation is *on* by default for tying (Delaunay triangulation of the clipping polygon, instead of a fan). |
 | `consider_quadratic_geometry`, `initial_configuration_correction` | See [Quadratic interfaces](#quadratic-interfaces). |
 | `search_parameters` | Same meaning as for contact; `database_step_update = 999999999` keeps the pairing fixed after the first step, which is what a tied interface needs. |
 | `scale_factor_parameters` | Manual or automatic (`ALMVariablesCalculationProcess`, $$k \approx$$ `stiffness_factor` $$\cdot E_{mean}/h_{mean}$$) scale factor $$k$$ of the coupling blocks. |

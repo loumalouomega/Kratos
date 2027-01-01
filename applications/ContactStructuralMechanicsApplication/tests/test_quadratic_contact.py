@@ -15,7 +15,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
     def setUp(self):
         KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)
 
-    def _create_analysis(self, dimension, formulation, normal_variation = "nodal_elemental_derivatives", solver_parameters = "{}", friction_coefficient = 0.0, penalty = 1.0e10, is_linear = False, consistent_friction_direction = True, integration_order = 2):
+    def _create_analysis(self, dimension, formulation, normal_variation = "nodal_elemental_derivatives", solver_parameters = "{}", friction_coefficient = 0.0, penalty = 1.0e10, is_linear = False, consistent_friction_direction = True, integration_order = 2, consider_tessellation = False):
         self.model = KM.Model()
         process_parameters = KM.Parameters("""{
             "model_part_name"             : "Structure",
@@ -27,6 +27,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             process_parameters["consider_quadratic_geometry"].SetBool(False)
             process_parameters.AddEmptyValue("consistent_friction_direction").SetBool(consistent_friction_direction)
         process_parameters.AddEmptyValue("integration_order").SetInt(integration_order)
+        process_parameters.AddEmptyValue("consider_tessellation").SetBool(consider_tessellation)
         process_parameters.AddEmptyValue("normal_variation").SetString(normal_variation)
         process_parameters.AddEmptyValue("contact_type").SetString({"Components" : "FrictionlessComponents", "Frictional" : "Frictional"}.get(formulation.replace("Penalty", ""), "Frictionless"))
         process = "penalty_contact_process" if "Penalty" in formulation else "alm_contact_process"
@@ -73,7 +74,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             for variable in (KM.DISPLACEMENT_X, KM.DISPLACEMENT_Y, KM.DISPLACEMENT_Z):
                 node.Fix(variable)
 
-    def _patch_test(self, slave_element, master_element, slave_divisions, master_divisions, formulation = "ALM", penalty = 1.0e10, distortion = 1.0, integration_order = 2):
+    def _patch_test(self, slave_element, master_element, slave_divisions, master_divisions, formulation = "ALM", penalty = 1.0e10, distortion = 1.0, integration_order = 2, consider_tessellation = False):
         """ Uniaxial compression on the direction normal to the interface, which is not aligned with the axes. Returns the error of the displacement
 
         Keyword arguments:
@@ -103,7 +104,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
                 x[i] += amplitude*(1.0 - 0.4*i)*bubble
             x[-1] += height
             return rotate(x)
-        analysis = self._create_analysis(dimension, formulation, penalty = penalty, is_linear = slave_element in self.linear_elements, integration_order = integration_order)
+        analysis = self._create_analysis(dimension, formulation, penalty = penalty, is_linear = slave_element in self.linear_elements, integration_order = integration_order, consider_tessellation = consider_tessellation)
         self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: mapping(xi, 0.05*distortion, 1.0), lambda xi: mapping(xi, -0.07*distortion, 0.0))
 
         strain = -1.0e-3
@@ -120,6 +121,9 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         if formulation == "Penalty": # The error is the penetration
             return error
         self.assertLess(error, 1.0e-8*abs(strain))
+        for condition in self.main_model_part.Conditions:
+            if "Mortar" in condition.Info():
+                self.assertEqual(condition.Properties[CSMA.CONSIDER_TESSELLATION], consider_tessellation)
 
         # The Lagrange multiplier is the constant pressure. The contact is integrated on the deformed area
         scale_factor = self.main_model_part.ProcessInfo[KM.SCALE_FACTOR]
@@ -467,6 +471,12 @@ class TestQuadraticContact(KratosUnittest.TestCase):
 
     def test_patch_alm_quad4_tri3(self):
         self._patch_test("3D8N", "3D4N", (3,3,1), (4,4,1), "ALM", distortion = 0.0)
+
+    def test_patch_alm_tessellation_quad4_tri3(self):
+        self._patch_test("3D8N", "3D4N", (3,3,1), (4,4,1), "ALM", distortion = 0.0, consider_tessellation = True)
+
+    def test_patch_alm_tessellation_quad8_quad8(self):
+        self._patch_test("3D20N", "3D20N", (2,2,1), (3,2,1), "ALM", consider_tessellation = True)
 
     def test_patch_components_tri3_quad4(self):
         self._patch_test("3D4N", "3D8N", (3,3,1), (4,4,1), "Components", distortion = 0.0)
