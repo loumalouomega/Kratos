@@ -142,6 +142,17 @@ KRATOS_TEST_CASE_IN_SUITE(ComputePenaltyFrictionalActiveSet, KratosContactStruct
     KRATOS_EXPECT_TRUE(!p_node2->IsDefined(SLIP));
     KRATOS_EXPECT_TRUE(p_node3->IsNot(ACTIVE));
     KRATOS_EXPECT_TRUE(!p_node3->IsDefined(SLIP));
+
+    // The tangent pressure has the direction of the slip, in the stick and in the slip state
+    array_1d<double, 3> tangent_pressure = ZeroVector(3);
+    tangent_pressure[0] = -1.0;
+    KRATOS_EXPECT_VECTOR_NEAR(p_node1->GetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE), tangent_pressure, 1.0e-12);
+
+    p_node1->SetValue(FRICTION_COEFFICIENT, 0.5);
+    ActiveSetUtilities::ComputePenaltyFrictionalActiveSet(r_model_part);
+    KRATOS_EXPECT_TRUE(p_node1->Is(SLIP));
+    tangent_pressure[0] = -0.5;
+    KRATOS_EXPECT_VECTOR_NEAR(p_node1->GetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE), tangent_pressure, 1.0e-12);
 }
 
 /**

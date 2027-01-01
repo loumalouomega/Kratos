@@ -148,7 +148,7 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
                     } else { // SLIP CASE
                         const double norm_slip = norm_2(r_gt);
                         const array_1d<double,3> tangent_direction = r_gt/norm_slip;
-                        rNode.SetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, mu * augmented_normal_pressure * tangent_direction);
+                        rNode.SetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, - mu * augmented_normal_pressure * tangent_direction);
                         if (!is_slip && !PureSlip) {
                             rNode.Set(SLIP, true);
                             AtomicAdd(is_converged_1, aux_1_index);
