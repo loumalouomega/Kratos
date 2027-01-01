@@ -15,6 +15,7 @@
 
 // Linear solvers
 #include "trilinos_linear_solver_factory.h"
+#include "spaces/default_spaces.h"
 #include "linear_solvers/fallback_linear_solver.h"
 
 #ifndef TRILINOS_EXCLUDE_AZTEC_SOLVER
@@ -51,7 +52,7 @@ namespace {
     template<class TSparseSpace>
     void RegisterSolvers()
     {
-        using TrilinosLocalSpaceType = UblasSpace<double, Matrix, Vector>;
+        using TrilinosLocalSpaceType = TDefaultDenseSpace<double>;
 
         using TrilinosFallbackLinearSolverType = FallbackLinearSolver<TSparseSpace, TrilinosLocalSpaceType>;
         const static auto TrilinosFallbackLinearSolverFactory = TrilinosLinearSolverFactory<TSparseSpace, TrilinosLocalSpaceType, TrilinosFallbackLinearSolverType>();

@@ -22,7 +22,7 @@
 #include "includes/model_part.h"
 #include "linear_solvers/linear_solver.h"
 #include "processes/process.h"
-#include "spaces/ublas_space.h"
+#include "spaces/default_spaces.h"
 
 // TrilinosApplication dependencies
 #include "trilinos_space.h"
@@ -43,7 +43,7 @@ void RegisterTrilinosUtilities(pybind11::module& m, const std::string& Prefix)
 {
     namespace py = pybind11;
 
-    using UblasLocalSpace = UblasSpace<double, Matrix, Vector>;
+    using UblasLocalSpace = TDefaultDenseSpace<double>;
     using TrilinosCommunicatorType = typename TSparseSpace::CommunicatorType;
 
     using BaseSolverSettings = SolverSettings<TSparseSpace, UblasLocalSpace, TLinearSolverType>;
@@ -96,7 +96,7 @@ void RegisterTrilinosUtilities(pybind11::module& m, const std::string& Prefix)
 
 void AddTrilinosUtilitiesToPython(pybind11::module& m)
 {
-    using UblasLocalSpace = UblasSpace<double, Matrix, Vector>;
+    using UblasLocalSpace = TDefaultDenseSpace<double>;
 
     using TrilinosSparseSpace = TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector>;
     using TrilinosLinearSolver = LinearSolver<TrilinosSparseSpace, UblasLocalSpace>;

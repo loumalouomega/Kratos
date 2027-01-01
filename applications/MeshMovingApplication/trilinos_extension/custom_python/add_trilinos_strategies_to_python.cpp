@@ -27,7 +27,7 @@
 #ifdef HAVE_TPETRA
 #include "trilinos_space_experimental.h"
 #endif
-#include "spaces/ublas_space.h"
+#include "spaces/default_spaces.h"
 
 #include "solving_strategies/strategies/solving_strategy.h"
 #include "linear_solvers/linear_solver.h"
@@ -46,7 +46,7 @@ template<class TSparseSpace>
 void RegisterMeshMovingStrategies(pybind11::module& m, const std::string& Prefix)
 {
     namespace py = pybind11;
-    typedef UblasSpace<double, Matrix, Vector> TrilinosLocalSpaceType;
+    typedef TDefaultDenseSpace<double> TrilinosLocalSpaceType;
     typedef LinearSolver<TSparseSpace, TrilinosLocalSpaceType > TrilinosLinearSolverType;
     typedef typename TSparseSpace::CommunicatorType TrilinosCommunicatorType;
 

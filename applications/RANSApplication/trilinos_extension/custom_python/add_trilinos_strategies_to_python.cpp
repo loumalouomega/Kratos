@@ -17,7 +17,7 @@
 
 // KratosCore dependencies
 #include "includes/model_part.h"
-#include "spaces/ublas_space.h"
+#include "spaces/default_spaces.h"
 
 // TrilinosApplication dependencies
 #include "trilinos_space.h"
@@ -47,7 +47,7 @@ void RegisterTrilinosStrategies(pybind11::module& m, const std::string& Prefix)
 {
     namespace py = pybind11;
 
-    using LocalSpaceType = UblasSpace<double, Matrix, Vector>;
+    using LocalSpaceType = TDefaultDenseSpace<double>;
     using MPIBaseSchemeType = Scheme<TSparseSpace, LocalSpaceType>;
 
     // add schemes

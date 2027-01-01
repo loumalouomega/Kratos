@@ -6,7 +6,7 @@
 //
 
 // External includes
-#include "spaces/ublas_space.h"
+#include "spaces/default_spaces.h"
 
 // Project includes
 #include "custom_python/add_custom_mpi_strategies_to_python.h"
@@ -48,7 +48,7 @@ namespace
 template<class TSparseSpace>
 void RegisterMPIStrategies(pybind11::module& m, const std::string& Prefix)
 {
-    typedef UblasSpace<double, Matrix, Vector> TrilinosLocalSpaceType;
+    typedef TDefaultDenseSpace<double> TrilinosLocalSpaceType;
 
     typedef Scheme< TSparseSpace, TrilinosLocalSpaceType > TrilinosBaseSchemeType;
 

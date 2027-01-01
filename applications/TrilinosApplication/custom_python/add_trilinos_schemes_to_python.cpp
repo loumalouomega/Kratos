@@ -24,7 +24,7 @@
 #ifdef HAVE_TPETRA
 #include "trilinos_space_experimental.h"
 #endif
-#include "spaces/ublas_space.h"
+#include "spaces/default_spaces.h"
 #include "includes/kratos_parameters.h"
 
 /* Schemes */
@@ -45,7 +45,7 @@ namespace Kratos::Python
 namespace py = pybind11;
 
 using TrilinosSparseSpaceType = TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector>;
-using TrilinosLocalSpaceType = UblasSpace<double, Matrix, Vector>;
+using TrilinosLocalSpaceType = TDefaultDenseSpace<double>;
 
 namespace {
     template<class TSparseSpace, class TLocalSpace>

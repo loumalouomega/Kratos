@@ -21,7 +21,7 @@
 #include "includes/model_part.h"
 #include "linear_solvers/linear_solver.h"
 #include "processes/process.h"
-#include "spaces/ublas_space.h"
+#include "spaces/default_spaces.h"
 
 // TrilinosApplication dependencies
 #include "trilinos_space.h"
@@ -41,7 +41,7 @@ namespace Python {
 
 namespace py = pybind11;
 
-typedef UblasSpace<double, Matrix, Vector> UblasLocalSpaceType;
+typedef TDefaultDenseSpace<double> UblasLocalSpaceType;
 
 namespace {
 

@@ -18,6 +18,7 @@
 // External includes
 
 // Project includes
+#include "spaces/default_spaces.h"
 #include "trilinos_space.h"
 #ifdef HAVE_TPETRA
 #include "trilinos_space_experimental.h"
@@ -110,7 +111,7 @@ using TrilinosSparseSpaceType = TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVecto
 #ifdef HAVE_TPETRA
 using TrilinosExperimentalSparseSpaceType = TrilinosSpaceExperimental<Tpetra::FECrsMatrix<>, Tpetra::FEMultiVector<>>;
 #endif
-using TrilinosLocalSpaceType = UblasSpace<double, Matrix, Vector>;
+using TrilinosLocalSpaceType = TDefaultDenseSpace<double>;
 
 using TrilinosLinearSolverFactoryType = LinearSolverFactory<TrilinosSparseSpaceType,  TrilinosLocalSpaceType>;
 #ifdef HAVE_TPETRA

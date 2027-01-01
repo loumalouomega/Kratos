@@ -21,7 +21,7 @@
 #include "containers/variable.h"
 #include "processes/process.h"
 #include "solving_strategies/schemes/scheme.h"
-#include "spaces/ublas_space.h"
+#include "spaces/default_spaces.h"
 
 // TrilinosApplication dependencies
 #include "trilinos_space.h"
@@ -44,7 +44,7 @@ void RegisterTrilinosSchemes(pybind11::module& m, const std::string& Prefix)
 {
     namespace py = pybind11;
 
-    using UblasLocalSpace = UblasSpace<double, Matrix, Vector>;
+    using UblasLocalSpace = TDefaultDenseSpace<double>;
 
     using BaseSchemeType = Scheme< TSparseSpace, UblasLocalSpace >;
 

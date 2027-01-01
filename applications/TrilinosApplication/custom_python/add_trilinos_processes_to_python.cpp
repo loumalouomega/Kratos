@@ -17,7 +17,6 @@
 // External includes
 
 // Project includes
-#include "includes/define.h"
 #include "includes/model_part.h"
 #include "linear_solvers/linear_solver.h"
 #include "processes/process.h"
@@ -26,7 +25,7 @@
 #ifdef HAVE_TPETRA
 #include "trilinos_space_experimental.h"
 #endif
-#include "spaces/ublas_space.h"
+#include "spaces/default_spaces.h"
 #include "custom_python/add_trilinos_processes_to_python.h"
 #include "custom_processes/trilinos_levelset_convection_process.h"
 #include "custom_strategies/builder_and_solvers/trilinos_block_builder_and_solver.h"
@@ -132,7 +131,7 @@ void RegisterProcesses(pybind11::module& m, const std::string& Prefix)
 void AddProcesses(pybind11::module& m)
 {
     using TrilinosSparseSpaceType = TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector>;
-    using TrilinosLocalSpaceType = UblasSpace<double, Matrix, Vector>;
+    using TrilinosLocalSpaceType = TDefaultDenseSpace<double>;
     using TrilinosLinearSolverType = LinearSolver<TrilinosSparseSpaceType, TrilinosLocalSpaceType>;
 
     RegisterProcesses<TrilinosSparseSpaceType, TrilinosLocalSpaceType, TrilinosLinearSolverType>(m, "Trilinos");

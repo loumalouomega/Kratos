@@ -21,7 +21,7 @@
 #include "includes/model_part.h"
 #include "linear_solvers/linear_solver.h"
 #include "solving_strategies/strategies/implicit_solving_strategy.h"
-#include "spaces/ublas_space.h"
+#include "spaces/default_spaces.h"
 
 // TrilinosApplication dependencies
 #include "trilinos_space.h"
@@ -51,7 +51,7 @@ void RegisterTrilinosStrategies(pybind11::module& m, const std::string& Prefix)
 {
     namespace py = pybind11;
 
-    using UblasLocalSpace = UblasSpace<double, Matrix, Vector>;
+    using UblasLocalSpace = TDefaultDenseSpace<double>;
 
     using BaseSolvingStrategyType = ImplicitSolvingStrategy< TSparseSpace, UblasLocalSpace, TLinearSolverType >;
     using BaseSolverSettings = SolverSettings<TSparseSpace, UblasLocalSpace, TLinearSolverType>;
@@ -87,7 +87,7 @@ void RegisterTrilinosStrategies(pybind11::module& m, const std::string& Prefix)
 
 void AddTrilinosStrategiesToPython(pybind11::module& m)
 {
-    using UblasLocalSpace = UblasSpace<double, Matrix, Vector>;
+    using UblasLocalSpace = TDefaultDenseSpace<double>;
 
     using TrilinosSparseSpace = TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector>;
     using TrilinosLinearSolver = LinearSolver<TrilinosSparseSpace, UblasLocalSpace>;
