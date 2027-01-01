@@ -155,6 +155,17 @@ KratosStructuralMechanicsApplication::KratosStructuralMechanicsApplication()
       mPhaseFieldDamageElement3D10N(0, Element::GeometryType::Pointer(new Tetrahedra3D10<NodeType>(Element::GeometryType::PointsArrayType(10)))),
       mPhaseFieldDamageElement3D20N(0, Element::GeometryType::Pointer(new Hexahedra3D20<NodeType>(Element::GeometryType::PointsArrayType(20)))),
       mPhaseFieldDamageElement3D27N(0, Element::GeometryType::Pointer(new Hexahedra3D27<NodeType>(Element::GeometryType::PointsArrayType(27)))),
+      mPerfectlyMatchedLayerElement2D3N(0, Element::GeometryType::Pointer(new Triangle2D3<NodeType>(Element::GeometryType::PointsArrayType(3)))),
+      mPerfectlyMatchedLayerElement2D4N(0, Element::GeometryType::Pointer(new Quadrilateral2D4<NodeType>(Element::GeometryType::PointsArrayType(4)))),
+      mPerfectlyMatchedLayerElement2D6N(0, Element::GeometryType::Pointer(new Triangle2D6<NodeType>(Element::GeometryType::PointsArrayType(6)))),
+      mPerfectlyMatchedLayerElement2D8N(0, Element::GeometryType::Pointer(new Quadrilateral2D8<NodeType>(Element::GeometryType::PointsArrayType(8)))),
+      mPerfectlyMatchedLayerElement2D9N(0, Element::GeometryType::Pointer(new Quadrilateral2D9<NodeType>(Element::GeometryType::PointsArrayType(9)))),
+      mPerfectlyMatchedLayerElement3D4N(0, Element::GeometryType::Pointer(new Tetrahedra3D4<NodeType>(Element::GeometryType::PointsArrayType(4)))),
+      mPerfectlyMatchedLayerElement3D6N(0, Element::GeometryType::Pointer(new Prism3D6<NodeType>(Element::GeometryType::PointsArrayType(6)))),
+      mPerfectlyMatchedLayerElement3D8N(0, Element::GeometryType::Pointer(new Hexahedra3D8<NodeType>(Element::GeometryType::PointsArrayType(8)))),
+      mPerfectlyMatchedLayerElement3D10N(0, Element::GeometryType::Pointer(new Tetrahedra3D10<NodeType>(Element::GeometryType::PointsArrayType(10)))),
+      mPerfectlyMatchedLayerElement3D20N(0, Element::GeometryType::Pointer(new Hexahedra3D20<NodeType>(Element::GeometryType::PointsArrayType(20)))),
+      mPerfectlyMatchedLayerElement3D27N(0, Element::GeometryType::Pointer(new Hexahedra3D27<NodeType>(Element::GeometryType::PointsArrayType(27)))),
 
       mSmallDisplacementShiftedBoundaryElement2D3N(0, Element::GeometryType::Pointer(new Triangle2D3<NodeType >(Element::GeometryType::PointsArrayType(3)))),
       mSmallDisplacementShiftedBoundaryElement3D4N(0, Element::GeometryType::Pointer(new Tetrahedra3D4<NodeType>(Element::GeometryType::PointsArrayType(4)))),
@@ -273,6 +284,13 @@ KratosStructuralMechanicsApplication::KratosStructuralMechanicsApplication()
       mPointLoadCondition3D1N(0, Condition::GeometryType::Pointer(new Point3D<NodeType >(Condition::GeometryType::PointsArrayType(1)))),
       mPointContactCondition2D1N(0, Condition::GeometryType::Pointer(new Point2D<NodeType >(Condition::GeometryType::PointsArrayType(1)))),
       mRotatingBodyLoadCondition(0, Condition::GeometryType::Pointer(new Hexahedra3D8<NodeType >(Condition::GeometryType::PointsArrayType(8)))),
+      mAbsorbingBoundaryCondition2D2N(0, Condition::GeometryType::Pointer(new Line2D2<NodeType>(Condition::GeometryType::PointsArrayType(2)))),
+      mAbsorbingBoundaryCondition2D3N(0, Condition::GeometryType::Pointer(new Line2D3<NodeType>(Condition::GeometryType::PointsArrayType(3)))),
+      mAbsorbingBoundaryCondition3D3N(0, Condition::GeometryType::Pointer(new Triangle3D3<NodeType>(Condition::GeometryType::PointsArrayType(3)))),
+      mAbsorbingBoundaryCondition3D4N(0, Condition::GeometryType::Pointer(new Quadrilateral3D4<NodeType>(Condition::GeometryType::PointsArrayType(4)))),
+      mAbsorbingBoundaryCondition3D6N(0, Condition::GeometryType::Pointer(new Triangle3D6<NodeType>(Condition::GeometryType::PointsArrayType(6)))),
+      mAbsorbingBoundaryCondition3D8N(0, Condition::GeometryType::Pointer(new Quadrilateral3D8<NodeType>(Condition::GeometryType::PointsArrayType(8)))),
+      mAbsorbingBoundaryCondition3D9N(0, Condition::GeometryType::Pointer(new Quadrilateral3D9<NodeType>(Condition::GeometryType::PointsArrayType(9)))),
       mPointContactCondition3D1N(0, Condition::GeometryType::Pointer(new Point3D<NodeType >(Condition::GeometryType::PointsArrayType(1)))),
       mImaginaryPointLoadCondition2D1N(0, Condition::GeometryType::Pointer(new Point2D<NodeType >(Condition::GeometryType::PointsArrayType(1)))),
       mImaginaryPointLoadCondition3D1N(0, Condition::GeometryType::Pointer(new Point3D<NodeType >(Condition::GeometryType::PointsArrayType(1)))),
@@ -652,6 +670,12 @@ void KratosStructuralMechanicsApplication::Register() {
     KRATOS_REGISTER_VARIABLE( PHASE_FIELD_RESIDUAL_STIFFNESS )
     KRATOS_REGISTER_VARIABLE( PHASE_FIELD_VISCOSITY )
 
+    // Boundaries that absorb waves
+    KRATOS_REGISTER_VARIABLE( ABSORBING_BOUNDARY_THICKNESS )
+    KRATOS_REGISTER_VARIABLE( ABSORBING_BOUNDARY_FLUID_MODULUS )
+    KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS( PML_STRETCHING )
+    KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS( PML_ATTENUATION )
+
     //Register the truss element
     KRATOS_REGISTER_ELEMENT("TrussElement3D2N", mTrussElement3D2N)
     KRATOS_REGISTER_ELEMENT("TrussLinearElement3D2N", mTrussLinearElement3D2N)
@@ -791,6 +815,17 @@ void KratosStructuralMechanicsApplication::Register() {
     KRATOS_REGISTER_ELEMENT("PhaseFieldDamageElement3D10N", mPhaseFieldDamageElement3D10N)
     KRATOS_REGISTER_ELEMENT("PhaseFieldDamageElement3D20N", mPhaseFieldDamageElement3D20N)
     KRATOS_REGISTER_ELEMENT("PhaseFieldDamageElement3D27N", mPhaseFieldDamageElement3D27N)
+    KRATOS_REGISTER_ELEMENT("PerfectlyMatchedLayerElement2D3N", mPerfectlyMatchedLayerElement2D3N)
+    KRATOS_REGISTER_ELEMENT("PerfectlyMatchedLayerElement2D4N", mPerfectlyMatchedLayerElement2D4N)
+    KRATOS_REGISTER_ELEMENT("PerfectlyMatchedLayerElement2D6N", mPerfectlyMatchedLayerElement2D6N)
+    KRATOS_REGISTER_ELEMENT("PerfectlyMatchedLayerElement2D8N", mPerfectlyMatchedLayerElement2D8N)
+    KRATOS_REGISTER_ELEMENT("PerfectlyMatchedLayerElement2D9N", mPerfectlyMatchedLayerElement2D9N)
+    KRATOS_REGISTER_ELEMENT("PerfectlyMatchedLayerElement3D4N", mPerfectlyMatchedLayerElement3D4N)
+    KRATOS_REGISTER_ELEMENT("PerfectlyMatchedLayerElement3D6N", mPerfectlyMatchedLayerElement3D6N)
+    KRATOS_REGISTER_ELEMENT("PerfectlyMatchedLayerElement3D8N", mPerfectlyMatchedLayerElement3D8N)
+    KRATOS_REGISTER_ELEMENT("PerfectlyMatchedLayerElement3D10N", mPerfectlyMatchedLayerElement3D10N)
+    KRATOS_REGISTER_ELEMENT("PerfectlyMatchedLayerElement3D20N", mPerfectlyMatchedLayerElement3D20N)
+    KRATOS_REGISTER_ELEMENT("PerfectlyMatchedLayerElement3D27N", mPerfectlyMatchedLayerElement3D27N)
 
     KRATOS_REGISTER_ELEMENT("AxisymSmallDisplacementElement2D3N", mAxisymSmallDisplacement2D3N)
     KRATOS_REGISTER_ELEMENT("AxisymSmallDisplacementElement2D4N", mAxisymSmallDisplacement2D4N)
@@ -901,6 +936,13 @@ void KratosStructuralMechanicsApplication::Register() {
     KRATOS_REGISTER_CONDITION("PointLoadCondition3D1N", mPointLoadCondition3D1N)
     KRATOS_REGISTER_CONDITION("PointContactCondition2D1N", mPointContactCondition2D1N)
     KRATOS_REGISTER_CONDITION("RotatingBodyLoadCondition", mRotatingBodyLoadCondition)
+    KRATOS_REGISTER_CONDITION("AbsorbingBoundaryCondition2D2N", mAbsorbingBoundaryCondition2D2N)
+    KRATOS_REGISTER_CONDITION("AbsorbingBoundaryCondition2D3N", mAbsorbingBoundaryCondition2D3N)
+    KRATOS_REGISTER_CONDITION("AbsorbingBoundaryCondition3D3N", mAbsorbingBoundaryCondition3D3N)
+    KRATOS_REGISTER_CONDITION("AbsorbingBoundaryCondition3D4N", mAbsorbingBoundaryCondition3D4N)
+    KRATOS_REGISTER_CONDITION("AbsorbingBoundaryCondition3D6N", mAbsorbingBoundaryCondition3D6N)
+    KRATOS_REGISTER_CONDITION("AbsorbingBoundaryCondition3D8N", mAbsorbingBoundaryCondition3D8N)
+    KRATOS_REGISTER_CONDITION("AbsorbingBoundaryCondition3D9N", mAbsorbingBoundaryCondition3D9N)
     KRATOS_REGISTER_CONDITION("PointContactCondition3D1N", mPointContactCondition3D1N)
     KRATOS_REGISTER_CONDITION("ImaginaryPointLoadCondition2D1N", mImaginaryPointLoadCondition2D1N)
     KRATOS_REGISTER_CONDITION("ImaginaryPointLoadCondition3D1N", mImaginaryPointLoadCondition3D1N)

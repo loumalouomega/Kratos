@@ -249,7 +249,7 @@ Smaller observations:
 | [DY-01](#dy-01) | Response-spectrum analysis | SMA | High | M | 1 | [FND-13](#fnd-13) | DONE |
 | [DY-02](#dy-02) | Transient analysis on a modal basis with local nonlinearities | SMA | High | M | 2 | [FND-13](#fnd-13) | DONE |
 | [DY-03](#dy-03) | Accelerograms and signal tools | SMA | High | S | 1 | none | DONE |
-| [DY-04](#dy-04) | Absorbing boundaries, incident waves, domain reduction | SMA, Geo | High | L | 2 | [FND-14](#fnd-14) | TODO |
+| [DY-04](#dy-04) | Absorbing boundaries, incident waves, domain reduction | SMA, Geo | High | L | 2 | [FND-14](#fnd-14) | DONE |
 | [DY-05](#dy-05) | Quadratic eigenproblem and complex modes | SMA, LinSolvers | Medium | M | 2 | [FND-13](#fnd-13) | TODO |
 | [DY-06](#dy-06) | Craig-Bampton, superelements, cyclic symmetry | SMA | High | L | 3 | [FND-13](#fnd-13) | TODO |
 | [DY-07](#dy-07) | Hysteretic and viscoelastic damping in frequency | SMA | Medium | M | 2 | [FND-06](#fnd-06) | TODO |
@@ -4124,7 +4124,7 @@ Not done: records in other formats, and comparison with the Code_Aster tests.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA, Geo | High | L | 2 | [FND-14](#fnd-14) | [DY-03](#dy-03), [DY-12](#dy-12) | [DY-15](#dy-15) |
+| DONE | SMA, Geo | High | L | 2 | [FND-14](#fnd-14) | [DY-03](#dy-03), [DY-12](#dy-12) | [DY-15](#dy-15) |
 
 **Why.** Soil and rock models need boundaries that let waves leave and let the earthquake enter. Without them the
 energy stays trapped.
@@ -4180,6 +4180,18 @@ the element layer. Works with the Bossak and explicit schemes. Geo reuses the wa
 Code_Aster tests: `sdlv120a`, `sdlv121a`, `wdnp102a`; `wdnp103` for the saturated version.
 
 **Risks.** Split into two pull requests at least: steps 1 to 4, then 5 to 7.
+
+**Implementation.** In `StructuralMechanicsApplication`: `AbsorbingBoundaryCondition`, `PerfectlyMatchedLayerElement`, `FreeFieldMotion` (plane waves and columns of layers), `AbsorbingBoundaryUtility`, `DomainReductionUtility`, `seismic/free_field.py` and the processes `absorbing_boundary_process`, `incident_wave_process` and `perfectly_matched_layer_process`. Tests in `test_absorbing_boundaries.py`.
+
+- **One formula for the base and the sides.** The traction is `s(u0).n + C (u0' - u') + K (u0 - u)` with the complete motion `u0` of the ground without structure. In the base the waves that go down cancel, and it is `2 rho V v_up - rho V v`. So a compliant base and a free-field side are the same condition.
+- **Step 1.** Reflection of a pulse below 1 % with the implicit and the explicit schemes. In the explicit one the force of the damper is half a step late, and the reflection is `w dt / 4`. With `VELOCITY` in place of `MIDDLE_VELOCITY` it is a whole step: the velocity of `ExplicitCentralDifferencesScheme` at the end of a step is the one of its beginning. The same delay is in the Rayleigh damping of the solids, which was not changed.
+- **Steps 2 and 3.** P, SV and SH waves of any angle with the reflected ones in the free surface. The error of the field goes down with the square of the size: 2 % with 2 m, for 4 Hz and 200 m/s. The SV waves over the critical angle are an error, because the reflected P wave is not plane.
+- **Step 4.** A flat site with two layers is like the column within 2 %. The column has the same levels and materials as the side, and it is linear; [DY-12](#dy-12) can add the nonlinear one.
+- **Step 5.** Without structure the motion out of the layer is 1e-13 of the one inside with the same time integration, and 4e-4 with Bossak. The solver must be initialized before, as in the analyses.
+- **Step 6.** The layer is in the time domain, in 2D and 3D, with displacements only. In place of the strains of Basu and Chopra, each component of the displacement gradient has its own equation, and the matrices are symmetric. Force in the surface of a half-space: 0.6 % of error with 8 elements, and 15 % with the viscous boundary. Stable in 4000 steps. There is no version in the frequency domain, because Kratos does not have an analysis for it.
+- **Step 7.** `"release_supports"` changes the supports of a static stage into their reactions. Without load the soil does not move. All the sides must be in the same model part, because of the corners. The matched layer starts from rest, and it does not have static stresses.
+- **Saturated soils.** With the parameter `"fluid_modulus"` (`b^2 Q`) the velocity is the undrained one, and the incident traction is the total one. It was tested in the condition, and not in a model with U-Pw elements of Geo.
+- **Not done.** Axisymmetric version, records with a horizontal delay in columns, and the comparison with the Code_Aster tests.
 
 <a id="dy-05"></a>
 ### DY-05 · Quadratic eigenproblem and complex modes

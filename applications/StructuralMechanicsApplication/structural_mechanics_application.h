@@ -84,6 +84,7 @@
 #include "custom_elements/solid_elements/axisym_updated_lagrangian.h"
 #include "custom_elements/solid_elements/small_displacement_bbar.h"
 #include "custom_elements/fracture_elements/phase_field_damage_element.h"
+#include "custom_elements/solid_elements/perfectly_matched_layer_element.h"
 #include "custom_elements/solid_elements/small_displacement_shifted_boundary_element.h"
 
 /* Adding the mixed solid elements */
@@ -110,6 +111,7 @@
 #include "custom_conditions/imaginary_point_load_condition.h"
 #include "custom_conditions/point_contact_condition.h"
 #include "custom_conditions/rotating_body_load_condition.h"
+#include "custom_conditions/absorbing_boundary_condition.h"
 #include "custom_conditions/axisym_point_load_condition.h"
 #include "custom_conditions/line_load_condition.h"
 #include "custom_conditions/small_displacement_line_load_condition.h"
@@ -414,6 +416,17 @@ private:
     const PhaseFieldDamageElement mPhaseFieldDamageElement3D10N;
     const PhaseFieldDamageElement mPhaseFieldDamageElement3D20N;
     const PhaseFieldDamageElement mPhaseFieldDamageElement3D27N;
+    const PerfectlyMatchedLayerElement mPerfectlyMatchedLayerElement2D3N;
+    const PerfectlyMatchedLayerElement mPerfectlyMatchedLayerElement2D4N;
+    const PerfectlyMatchedLayerElement mPerfectlyMatchedLayerElement2D6N;
+    const PerfectlyMatchedLayerElement mPerfectlyMatchedLayerElement2D8N;
+    const PerfectlyMatchedLayerElement mPerfectlyMatchedLayerElement2D9N;
+    const PerfectlyMatchedLayerElement mPerfectlyMatchedLayerElement3D4N;
+    const PerfectlyMatchedLayerElement mPerfectlyMatchedLayerElement3D6N;
+    const PerfectlyMatchedLayerElement mPerfectlyMatchedLayerElement3D8N;
+    const PerfectlyMatchedLayerElement mPerfectlyMatchedLayerElement3D10N;
+    const PerfectlyMatchedLayerElement mPerfectlyMatchedLayerElement3D20N;
+    const PerfectlyMatchedLayerElement mPerfectlyMatchedLayerElement3D27N;
 
     const SmallDisplacementShiftedBoundaryElement<2> mSmallDisplacementShiftedBoundaryElement2D3N;
     const SmallDisplacementShiftedBoundaryElement<3> mSmallDisplacementShiftedBoundaryElement3D4N;
@@ -539,6 +552,13 @@ private:
 
     // Inertia of a body that rotates. The geometry is the one of any solid element
     const RotatingBodyLoadCondition mRotatingBodyLoadCondition;
+    const AbsorbingBoundaryCondition mAbsorbingBoundaryCondition2D2N;
+    const AbsorbingBoundaryCondition mAbsorbingBoundaryCondition2D3N;
+    const AbsorbingBoundaryCondition mAbsorbingBoundaryCondition3D3N;
+    const AbsorbingBoundaryCondition mAbsorbingBoundaryCondition3D4N;
+    const AbsorbingBoundaryCondition mAbsorbingBoundaryCondition3D6N;
+    const AbsorbingBoundaryCondition mAbsorbingBoundaryCondition3D8N;
+    const AbsorbingBoundaryCondition mAbsorbingBoundaryCondition3D9N;
     const PointContactCondition mPointContactCondition3D1N;
     const ImaginaryPointLoadCondition mImaginaryPointLoadCondition2D1N;
     const ImaginaryPointLoadCondition mImaginaryPointLoadCondition3D1N;

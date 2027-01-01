@@ -29,6 +29,7 @@
 #include "custom_utilities/step_control_utility.h"
 #include "custom_utilities/rotating_body_load_utility.h"
 #include "custom_utilities/crack_front_utility.h"
+#include "custom_utilities/absorbing_boundary_utility.h"
 #include "custom_utilities/crack_insertion_utility.h"
 #include "custom_utilities/simplex_mesh_editor.h"
 #include "custom_utilities/phase_field_utility.h"
@@ -144,6 +145,25 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def("CalculateNodalSizes", &PhaseFieldUtility::CalculateNodalSizes, py::arg("target_size"), py::arg("phase_field_threshold"), py::arg("driving_energy_ratio"))
         .def("LimitPhaseField", &PhaseFieldUtility::LimitPhaseField)
         .def("CalculateEnergies", &PhaseFieldUtility::CalculateEnergies);
+
+    // Boundaries that absorb waves, and seismic input
+    py::class_<FreeFieldMotion, FreeFieldMotion::Pointer>(m, "FreeFieldMotion")
+        .def("Calculate", [](const FreeFieldMotion& rSelf, const array_1d<double, 3>& rPoint, const double Time) {
+            const auto values = rSelf.Calculate(rPoint, Time);
+            return std::make_tuple(values.Displacement, values.Velocity, values.Acceleration, Matrix(values.Gradient));
+        }, py::arg("point"), py::arg("time"));
+    py::class_<PlaneWavesMotion, PlaneWavesMotion::Pointer, FreeFieldMotion>(m, "PlaneWavesMotion")
+        .def(py::init<const Matrix&, const Matrix&, const array_1d<double, 3>&, const double, const Vector&, const double>(), py::arg("polarizations"), py::arg("slownesses"), py::arg("origin"), py::arg("time_step"), py::arg("acceleration"), py::arg("start_time") = 0.0);
+    py::class_<LayeredColumnMotion, LayeredColumnMotion::Pointer, FreeFieldMotion>(m, "LayeredColumnMotion")
+        .def(py::init<const int, const Vector&, const double, const Matrix&, const Matrix&, const Matrix&>(), py::arg("axis"), py::arg("levels"), py::arg("time_step"), py::arg("displacements"), py::arg("velocities"),
+            py::arg("accelerations"));
+    m.def_submodule("AbsorbingBoundaryUtility")
+        .def("CreateConditions", &AbsorbingBoundaryUtility::CreateConditions, py::arg("boundary"), py::arg("domain"), py::arg("properties") = nullptr)
+        .def("SetFreeField", &AbsorbingBoundaryUtility::SetFreeField, py::arg("boundary"), py::arg("motion"), py::arg("time"))
+        .def("ReleaseSupports", &AbsorbingBoundaryUtility::ReleaseSupports, py::arg("boundary"), py::arg("keep") = std::vector<ModelPart*>());
+    py::class_<DomainReductionUtility>(m, "DomainReductionUtility")
+        .def(py::init<ModelPart&, ModelPart&, ModelPart&, const bool>(), py::arg("layer"), py::arg("interior"), py::arg("loads"), py::arg("use_lumped_mass") = false)
+        .def("Apply", &DomainReductionUtility::Apply, py::arg("motion"), py::arg("time"));
 
     // Local approach to fracture
     py::class_<LocalApproachFractureUtility, LocalApproachFractureUtility::Pointer>(m, "LocalApproachFractureUtility")
