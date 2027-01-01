@@ -19,7 +19,6 @@
 
 // System includes
 #include <cstdint> // std::uint8_t
-#include <climits> // CHAR_BIT
 
 
 
@@ -53,19 +52,6 @@
 
 
 namespace Kratos {
-
-
-// "Hey compiler trust me, my arrays are aligned so try vectorizing my loops over them."
-// Note: Intel LLVM (icx-cl) defines __clang__ but __builtin_assume_aligned triggers an ICE
-// in its clang frontend, so we exclude it via __INTEL_LLVM_COMPILER.
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__INTEL_LLVM_COMPILER)
-#define KRATOS_GET_ALIGNED_INDEX_ARRAY(POINTER_TYPE, POINTER_NAME, POINTER_VALUE)                                                   \
-    POINTER_TYPE __restrict POINTER_NAME = (POINTER_TYPE) __builtin_assume_aligned(POINTER_VALUE, CHAR_BIT * sizeof(POINTER_TYPE));
-#else
-// Someone can figure out how to encourage AVX on MSVC/Intel LLVM, I won't.
-#define KRATOS_GET_ALIGNED_INDEX_ARRAY(POINTER_TYPE, POINTER_NAME, POINTER_VALUE)   \
-    POINTER_TYPE POINTER_NAME = POINTER_VALUE;
-#endif
 
 
 /** @brief Computes \f$ A += c * B \f$.
@@ -705,9 +691,9 @@ void BalancedProduct(const typename TLHSSparse::MatrixType& rLhs,
                                                                                                                                             \
                 auto contribution = static_cast<typename TOutputSparse::DataType>(0);                                                       \
                                                                                                                                             \
-                KRATOS_GET_ALIGNED_INDEX_ARRAY(const ColumnIndexType*, it_column, &*(rLhs.index2_data().begin() + i_begin)); \
-                KRATOS_GET_ALIGNED_INDEX_ARRAY(const typename TLHSSparse::DataType*, it_entry, &*(rLhs.value_data().begin() + i_begin));    \
-                KRATOS_GET_ALIGNED_INDEX_ARRAY(const typename TRHSSparse::DataType*, it_rhs, &*rRhs.begin());                               \
+                const ColumnIndexType* it_column = &*(rLhs.index2_data().begin() + i_begin);                                                \
+                const typename TLHSSparse::DataType* it_entry = &*(rLhs.value_data().begin() + i_begin);                                    \
+                const typename TRHSSparse::DataType* it_rhs = &*rRhs.begin();                                                               \
                                                                                                                                             \
                 for (typename TLHSSparse::IndexType i=0; i<chunk_size; ++i) {                                                               \
                     const auto i_column = it_column[i];                                                                                     \
@@ -742,9 +728,6 @@ void BalancedProduct(const typename TLHSSparse::MatrixType& rLhs,
     #undef KRATOS_BALANCED_MATRIX_VECTOR_PRODUCT
     KRATOS_CATCH("")
 }
-
-
-#undef KRATOS_GET_ALIGNED_INDEX_ARRAY
 
 
 } // namespace Kratos
