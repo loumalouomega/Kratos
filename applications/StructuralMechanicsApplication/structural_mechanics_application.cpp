@@ -336,6 +336,8 @@ void KratosStructuralMechanicsApplication::Register() {
     KRATOS_REGISTER_VARIABLE(CENTER_OF_GRAVITY);
     KRATOS_REGISTER_VARIABLE(MASS_MOMENT_OF_INERTIA);
     KRATOS_REGISTER_VARIABLE(ELASTICITY_TENSOR);
+    KRATOS_REGISTER_VARIABLE(THERMAL_EXPANSION_VECTORS);
+    KRATOS_REGISTER_VARIABLE(HOMOGENIZATION_TEMPERATURES);
 
 
     // Generalized eigenvalue problem
@@ -934,6 +936,9 @@ void KratosStructuralMechanicsApplication::Register() {
     KRATOS_REGISTER_CONSTITUTIVE_LAW("LinearElasticAxisym2DLaw", mAxisymElasticIsotropic);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("UserProvidedLinearElastic2DLaw", mUserProvidedLinearElastic2DLaw);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("UserProvidedLinearElastic3DLaw", mUserProvidedLinearElastic3DLaw);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HomogenizedElastic2DLaw", mHomogenizedElastic2DLaw);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HomogenizedElastic3DLaw", mHomogenizedElastic3DLaw);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HomogenizedElasticShellLaw", mHomogenizedElasticShellLaw);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("TimoshenkoBeamElasticConstitutiveLaw", mTimoshenkoBeamElasticConstitutiveLaw);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("TimoshenkoBeamPlaneStrainElasticConstitutiveLaw", mTimoshenkoBeamPlaneStrainElasticConstitutiveLaw);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("TimoshenkoBeamElasticConstitutiveLaw3D", mTimoshenkoBeamElasticConstitutiveLaw3D);

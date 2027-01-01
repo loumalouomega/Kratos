@@ -32,6 +32,7 @@
 #include "custom_utilities/interface_insertion_utility.h"
 #include "custom_utilities/local_approach_fracture_utility.h"
 #include "custom_utilities/modal_basis_utility.h"
+#include "custom_utilities/periodic_cell_homogenization_utility.h"
 #include "custom_utilities/embedded_entity_utility.h"
 #include "custom_utilities/modal_transient_analysis.h"
 #include "custom_utilities/notch_energy_utility.h"
@@ -381,6 +382,23 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def("GetConnectionEvents", &ModalTransientAnalysis::GetConnectionEvents)
         .def("GetNumberOfSteps", &ModalTransientAnalysis::GetNumberOfSteps)
         .def("GetNumberOfRejectedSteps", &ModalTransientAnalysis::GetNumberOfRejectedSteps)
+        ;
+
+    py::class_<PeriodicCellHomogenizationUtility, PeriodicCellHomogenizationUtility::Pointer>(m,"PeriodicCellHomogenizationUtility")
+        .def(py::init<ModelPart&, Parameters>())
+        .def(py::init<ModelPart&, Parameters, LinearSolverPointerTypeSparse>())
+        .def("Calculate", &PeriodicCellHomogenizationUtility::Calculate)
+        .def("GetStiffness", &PeriodicCellHomogenizationUtility::GetStiffness)
+        .def("GetAveragedStresses", &PeriodicCellHomogenizationUtility::GetAveragedStresses)
+        .def("GetThermalExpansion", &PeriodicCellHomogenizationUtility::GetThermalExpansion)
+        .def("GetPressureCoefficients", &PeriodicCellHomogenizationUtility::GetPressureCoefficients)
+        .def("GetConductivity", &PeriodicCellHomogenizationUtility::GetConductivity)
+        .def("GetDensity", &PeriodicCellHomogenizationUtility::GetDensity)
+        .def("GetHeatCapacity", &PeriodicCellHomogenizationUtility::GetHeatCapacity)
+        .def("GetVolumeFraction", &PeriodicCellHomogenizationUtility::GetVolumeFraction)
+        .def("GetThickness", &PeriodicCellHomogenizationUtility::GetThickness)
+        .def("Recover", &PeriodicCellHomogenizationUtility::Recover, py::arg("stress"), py::arg("temperature_increment") = 0.0, py::arg("pressure") = 0.0)
+        .def("GetIntegrationPoints", &PeriodicCellHomogenizationUtility::GetIntegrationPoints)
         ;
 
     py::class_<ModalBasisUtility, ModalBasisUtility::Pointer>(m,"ModalBasisUtility")

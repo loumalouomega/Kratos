@@ -311,7 +311,7 @@ Smaller observations:
 | [NU-03](#nu-03) | Arlequin coupling | SMA | Medium | XL | 4 | none | TODO |
 | [NU-04](#nu-04) | Low-rank direct solvers and robust domain decomposition | LinSolvers | Medium | M | 3 | none | TODO |
 | [NU-05](#nu-05) | Limit analysis by regularisation | SMA | Medium | S | 3 | [CL-02](#cl-02), [EL-03](#el-03) | TODO |
-| [NU-06](#nu-06) | Homogenised periodic cells and plates with local recovery | SMA | High | M | 2 | none | TODO |
+| [NU-06](#nu-06) | Homogenised periodic cells and plates with local recovery | SMA | High | M | 2 | none | DONE |
 | [NU-07](#nu-07) | Stability check during nonlinear runs | SMA | High | M | 2 | none | TODO |
 | [NU-08](#nu-08) | Manufactured-solution tests for solids and heat | SMA, ConvDiff | High | S | 1 | none | DONE |
 
@@ -5864,7 +5864,7 @@ upper bound decreases with `m`; the gap closes as `m` tends to 1; cylinder below
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | High | M | 2 | none | none | none |
+| DONE | SMA | High | M | 2 | none | none | none |
 
 **Why.** Perforated plates, composites, masonry and sandwich panels are too detailed to mesh in full. Compute
 equivalent properties on one cell, solve the coarse model, then recover the local stress in chosen cells.
@@ -5918,6 +5918,14 @@ planes of symmetry can use one eighth with simple supports.
 Hexagonal arrays: isotropic in the plane. Code_Aster tests: `hplv101a`, `hplv106`, `hplv108`, `hplv109`, `hplv111`.
 
 **Risks.** Recovery is not valid within about one cell of edges, supports and point loads.
+
+**Implementation.** Done with `PeriodicCellHomogenizationUtility` (C++), the class `PeriodicCellHomogenization` and `local_field_recovery_process`, and the laws `HomogenizedElastic{2D,3D,Shell}Law`, all in the StructuralMechanicsApplication. Tests: `test_periodic_cell_homogenization.py`.
+
+- Step 1: `rve_analysis.py` uses the weight of each integration point. In a distorted mesh with an inclusion the old result had an error of 5 %. Its periodicity still does not work with quadratic faces in 2D (`Line2D3` does not have the intersections that it needs); the new class does not have this limit.
+- Steps 2 and 3: exact for a solid with layers (stiffness, expansion and conductivity). With one coefficient of expansion the result is this coefficient, for any stiffness and voids. The energy and the averaged stress are equal. The pressure in the voids gives the coefficient of Biot. One eighth of a symmetric cell gives the full cell. A hexagonal array is isotropic within 2 %, which comes from the stepped edge of the fibres in the mesh.
+- Step 4: the theory of laminates is exact with quadratic elements, also with the coupling of membrane and bending: 3.1751e6 N mm in the sandwich. The transverse shear is within 0.1 % of the integral of the shear stresses, and 5/6 for the uniform plate. For cells without symmetry in Z the forces and moments of the shear problem are removed.
+- Step 5: the average of the recovered stress is the coarse stress. In the centre of a panel of 10 x 6 cells in tension, solved in full, the largest difference of the local stresses is 0.4 %. With a gradient of 10 % by cell it grows to 6 %, because the recovery only knows the stress in the centre.
+- Limits: the cells are linear. The opposite faces must have the same mesh. An anisotropic conductivity is calculated, but the elements of heat only accept an isotropic one. A temperature gradient in the thickness of a plate is not a load case. `LinearElastic3DLaw` does not read accessors, so the tables of temperature need a law that does, for example `ThermalElasticIsotropic3D`.
 
 <a id="nu-07"></a>
 ### NU-07 · Stability check during nonlinear runs

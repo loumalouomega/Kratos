@@ -127,6 +127,7 @@
 #include "custom_response_functions/adjoint_conditions/adjoint_semi_analytic_base_condition.h"
 
 /* Constitutive Laws */
+#include "custom_constitutive/homogenized_elastic_law.h"
 #include "custom_constitutive/truss_constitutive_law.h"
 #include "custom_constitutive/beam_constitutive_law.h"
 #include "custom_constitutive/elastic_isotropic_3d.h"
@@ -598,6 +599,9 @@ private:
     const LinearPlaneStress  mLinearPlaneStress;
     const UserProvidedLinearElasticLaw<2> mUserProvidedLinearElastic2DLaw;
     const UserProvidedLinearElasticLaw<3> mUserProvidedLinearElastic3DLaw;
+    const HomogenizedElasticLaw<3> mHomogenizedElastic2DLaw;
+    const HomogenizedElasticLaw<6> mHomogenizedElastic3DLaw;
+    const HomogenizedElasticLaw<8> mHomogenizedElasticShellLaw;
     const TimoshenkoBeamElasticConstitutiveLaw mTimoshenkoBeamElasticConstitutiveLaw;
     const TimoshenkoBeamElasticConstitutiveLaw3D mTimoshenkoBeamElasticConstitutiveLaw3D;
     const FiberSectionConstitutiveLaw<6> mFiberSectionConstitutiveLaw;

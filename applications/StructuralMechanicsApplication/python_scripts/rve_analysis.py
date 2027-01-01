@@ -296,13 +296,12 @@ class RVEAnalysis(StructuralMechanicsAnalysis):
 
         for elem in averaging_mp.Elements:
             tmp = elem.CalculateOnIntegrationPoints(KratosMultiphysics.PK2_STRESS_VECTOR, process_info)
-            ngauss = len(tmp)
-            A = elem.GetGeometry().Area()
-            measured_volume += A
-            # TODO: this is only valid for gauss points with the same weight. should be generalized
-            Agauss = A/ngauss
-            for item in tmp:
-                avg_stress = avg_stress + item*Agauss
+            # The weights are different in quadratic or distorted elements. The ones of the 2D elements have the thickness
+            thickness = elem.Properties[KratosMultiphysics.THICKNESS] if self.domain_size == 2 and elem.Properties.Has(KratosMultiphysics.THICKNESS) else 1.0
+            weights = elem.CalculateOnIntegrationPoints(KratosMultiphysics.INTEGRATION_WEIGHT, process_info)
+            for item, weight in zip(tmp, weights):
+                avg_stress = avg_stress + item*(weight/thickness)
+                measured_volume += weight/thickness
 
         self._GetSolver().Clear()
 

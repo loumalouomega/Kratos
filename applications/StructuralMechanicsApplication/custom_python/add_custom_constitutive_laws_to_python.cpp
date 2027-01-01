@@ -18,6 +18,7 @@
 #include "custom_python/add_custom_constitutive_laws_to_python.h"
 
 // Elastic laws
+#include "custom_constitutive/homogenized_elastic_law.h"
 #include "custom_constitutive/truss_constitutive_law.h"
 #include "custom_constitutive/beam_constitutive_law.h"
 #include "custom_constitutive/elastic_isotropic_3d.h"
@@ -86,6 +87,18 @@ void  AddCustomConstitutiveLawsToPython(pybind11::module& m)
 
     py::class_< TimoshenkoBeamPlaneStrainElasticConstitutiveLaw, typename TimoshenkoBeamPlaneStrainElasticConstitutiveLaw::Pointer, ConstitutiveLaw >
     (m, "TimoshenkoBeamPlaneStrainElasticConstitutiveLaw").def(py::init<>() )
+    ;
+
+    py::class_< HomogenizedElasticLaw<3>, typename HomogenizedElasticLaw<3>::Pointer, ConstitutiveLaw >
+    (m, "HomogenizedElastic2DLaw").def(py::init<>() )
+    ;
+
+    py::class_< HomogenizedElasticLaw<6>, typename HomogenizedElasticLaw<6>::Pointer, ConstitutiveLaw >
+    (m, "HomogenizedElastic3DLaw").def(py::init<>() )
+    ;
+
+    py::class_< HomogenizedElasticLaw<8>, typename HomogenizedElasticLaw<8>::Pointer, ConstitutiveLaw >
+    (m, "HomogenizedElasticShellLaw").def(py::init<>() )
     ;
 
     py::class_< ReissnerMindlinShellElasticConstitutiveLaw, typename ReissnerMindlinShellElasticConstitutiveLaw::Pointer, ConstitutiveLaw >
