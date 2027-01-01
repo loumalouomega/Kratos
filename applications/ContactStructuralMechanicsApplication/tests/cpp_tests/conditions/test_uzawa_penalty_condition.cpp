@@ -116,7 +116,7 @@ struct UzawaTestFriction
 {
     double Coefficient = 0.0;                   /// The friction coefficient
     double TangentFactor = 1.0;                 /// The tangent penalty relative to the normal one
-    bool Slip = false;                          /// The SLIP flag of the slave nodes
+    bool SlipFlag = false;                      /// The SLIP flag of the slave nodes
     array_1d<double, 3> SlaveMotion = ZeroVector(3); /// The displacement of the slave since the previous step
     std::size_t PerturbedDof = 0;               /// The DoF perturbed, in the order of the local system
     double Perturbation = 0.0;                  /// The value of the perturbation
@@ -182,7 +182,7 @@ void CalculateUzawaTestSystem(
             r_node.FastGetSolutionStepValue(LAGRANGE_MULTIPLIER_CONTACT_PRESSURE) = rMultipliers[i]/UzawaTestScaleFactor;
         }
         if (pFriction) {
-            r_node.Set(SLIP, pFriction->Slip);
+            r_node.Set(SLIP, pFriction->SlipFlag);
             r_node.SetValue(FRICTION_COEFFICIENT, pFriction->Coefficient);
             array_1d<double, 3>& r_tangent_multiplier = r_node.FastGetSolutionStepValue(UZAWA_TANGENT_MULTIPLIER);
             r_tangent_multiplier[0] = 2.0 + i;
@@ -364,7 +364,7 @@ KRATOS_TEST_CASE_IN_SUITE(UzawaPenaltyFrictionalConditionSlipFlag, KratosContact
             stick.Coefficient = 0.02;
             stick.SlaveMotion[0] = 0.06;
             UzawaTestFriction slip = stick;
-            slip.Slip = true;
+            slip.SlipFlag = true;
             Matrix lhs_stick, lhs_slip;
             Vector rhs_stick, rhs_slip;
             CalculateUzawaTestSystem(r_pair, "Penalty" + normal_variation + "Frictional", multipliers, active, lhs_stick, rhs_stick, Vector(), &stick);
