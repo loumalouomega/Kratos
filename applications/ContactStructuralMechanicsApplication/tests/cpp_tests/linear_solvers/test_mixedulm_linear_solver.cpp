@@ -1405,13 +1405,13 @@ KRATOS_TEST_CASE_IN_SUITE(MixedULMLinearSolverTriangularDualLM, KratosContactStr
 }
 
 /**
-* Checks the condensation with one corner node and two mid nodes in the slave side, where D has the structure of the quadratic dual LM
+* Checks the condensation with one corner node, two mid nodes and a centre in the slave side, where D has the structure of the quadratic dual LM
 */
 KRATOS_TEST_CASE_IN_SUITE(MixedULMLinearSolverQuadraticDualLM, KratosContactStructuralMechanicsFastSuite)
 {
-    // The number of nodes: other, master, corner slave and mid slaves. The LM are the last DoFs of the slave nodes
-    constexpr std::size_t num_nodes = 5;
-    constexpr std::size_t system_size = 8;
+    // The nodes: other, master, corner slave, two mid slaves and centre slave. The LM are the last DoFs of the slave nodes
+    constexpr std::size_t num_nodes = 6;
+    constexpr std::size_t system_size = 10;
 
     // The mesh tying mode, with a scalar variable, does not use the flag ACTIVE of the nodes
     for (const bool mesh_tying : {false, true}) {
@@ -1447,7 +1447,8 @@ KRATOS_TEST_CASE_IN_SUITE(MixedULMLinearSolverQuadraticDualLM, KratosContactStru
             }
             for (std::size_t i = 0; i < system_size; ++i) (dofs.begin() + i)->SetEquationId(i);
 
-            // A non-symmetric stiffness, and the blocks of D and M. The LM of the mid nodes are coupled with the corner
+            // A non-symmetric stiffness, and the blocks of D and M. The LM of the mid nodes are coupled with the corner, and the one of
+            // the centre with all of them
             Matrix dense_A = ZeroMatrix(system_size, system_size);
             for (std::size_t i = 0; i < num_nodes; ++i) {
                 for (std::size_t j = 0; j < num_nodes; ++j) {
@@ -1462,7 +1463,7 @@ KRATOS_TEST_CASE_IN_SUITE(MixedULMLinearSolverQuadraticDualLM, KratosContactStru
                 std::vector<double> coefficients(num_nodes, 0.0);
                 coefficients[1] = -0.7 - 0.1*i;
                 coefficients[i] = 0.5 + 0.2*i;
-                if (i > 2) coefficients[2] = -0.3 + 0.02*i;
+                for (std::size_t j = 2; j < (i == 5 ? i : std::min<std::size_t>(i, 3)); ++j) coefficients[j] = -0.3 + 0.02*i + 0.05*(j - 2);
                 for (std::size_t j = 0; j < num_nodes; ++j) {
                     dense_A(u_index[j], lm_index[i]) = coefficients[j];
                     dense_A(lm_index[i], u_index[j]) = coefficients[j];

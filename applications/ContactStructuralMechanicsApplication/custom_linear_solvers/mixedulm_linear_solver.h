@@ -1237,7 +1237,7 @@ protected:
         if (lm_active_size > 0) {
             double max_off_node_ratio = 0.0;
             SizeType offending_rows = ComputeDiagonalByLumping(KSALMA, mKLMAModified, mSlaveActiveNodeIds, mLMActiveNodeIds, max_off_node_ratio);
-            if (offending_rows > 0 && mAllowTriangularDualLM && InvertNodesCoupledWithoutChains(KSALMA, mKLMAModified, mSlaveActiveNodeIds, mLMActiveNodeIds)) {
+            if (offending_rows > 0 && mAllowTriangularDualLM && InvertTriangularDualLM(KSALMA, mKLMAModified, mSlaveActiveNodeIds, mLMActiveNodeIds)) {
                 offending_rows = 0;
             }
             CheckDualLMCondensation("KSALMA (active LM)", offending_rows, lm_active_size, max_off_node_ratio);
@@ -1519,7 +1519,7 @@ private:
     bool mCheckDualLMCondensation = true;        /// If the validity of the dual LM condensation is checked on each solve
     double mDualLMZeroRowTolerance = 1.0e-12;    /// Fraction of the block scale below which a row of D is considered structurally empty
     double mDualLMOffNodeTolerance = 1.0e-6; /// Maximum fraction of a row mass of D allowed to couple a different node
-    bool mAllowTriangularDualLM = false;         /// If D can couple different nodes without chains, as with the basis transformation of the quadratic dual LM
+    bool mAllowTriangularDualLM = false;         /// If D can couple different nodes without long chains, as with the basis transformation of the quadratic dual LM
     bool mMeshTying = false;                     /// If the problem is a mesh tying instead of a contact one
     const VariableData* mpTiedVariable = nullptr; /// The variable tied, only in mesh tying
 
@@ -2495,10 +2495,11 @@ private:
     }
 
     /**
-     * @brief This method inverts D when it couples different nodes, but without chains of couplings
-     * @details With the basis transformation of the quadratic dual LM the mid nodes are coupled with the corners, and the corners only
-     * with themselves. With D = Dd + N, where N contains the coefficients of different nodes, if N Dd^-1 N = 0 the inverse is
-     *      D^-1 = Dd^-1 - Dd^-1 N Dd^-1
+     * @brief This method inverts D when it couples different nodes, but without long chains of couplings
+     * @details With the basis transformation of the quadratic dual LM the centre of the quad9 is coupled with the mid nodes and the
+     * corners, the mid nodes with the corners, and the corners only with themselves. With D = Dd + N, where N contains the coefficients
+     * of different nodes, and X = Dd^-1 N, if X^3 = 0 the inverse is
+     *      D^-1 = (I - X + X^2) Dd^-1
      * The distorted cuts, where the dual shape functions cannot be computed, couple the nodes in both directions, and are rejected.
      * @param rA The matrix to be inverted
      * @param rInverseA The inverse, which already contains the inverted diagonal computed by ComputeDiagonalByLumping
@@ -2506,7 +2507,7 @@ private:
      * @param rColNodeIds The id of the node each column of rA belongs to
      * @return True if the inverse is exact. If not rInverseA is not modified
      */
-    bool InvertNodesCoupledWithoutChains(
+    bool InvertTriangularDualLM(
         const SparseMatrixType& rA,
         SparseMatrixType& rInverseA,
         const IndexVectorType& rRowNodeIds,
@@ -2521,7 +2522,7 @@ private:
         const double* values = rA.value_data().begin();
         const double* inverted_diagonal = rInverseA.value_data().begin();
 
-        // The scaled coefficients are Dd^-1 A, so the inverse is (I - Dd^-1 N) Dd^-1. Only the ones over the tolerance are considered
+        // The scaled coefficients are X = Dd^-1 N
         std::vector<std::vector<std::pair<IndexType, double>>> scaled_rows(size_A);
         const bool is_nodal_block_diagonal = IndexPartition<std::size_t>(size_A).for_each<MinReduction<int>>([&](std::size_t i) {
             for (std::size_t j = index1[i]; j < static_cast<std::size_t>(index1[i + 1]); ++j) {
@@ -2539,14 +2540,24 @@ private:
         }) == 1;
         if (!is_nodal_block_diagonal) return false;
 
-        // The square of Dd^-1 N must be zero
+        // The sum I - X + X^2, and the coefficients of X^3, which must be zero
+        std::vector<std::map<IndexType, double>> series(size_A);
         const double maximum_chain = IndexPartition<std::size_t>(size_A).for_each<MaxReduction<double>>([&](std::size_t i) {
-            double chain = 0.0;
+            std::map<IndexType, double> square;
             for (const auto& [j, value_ij] : scaled_rows[i]) {
+                for (const auto& [k, value_jk] : scaled_rows[j]) {
+                    square[k] += value_ij * value_jk;
+                }
+            }
+            double chain = 0.0;
+            for (const auto& [j, value_ij] : square) {
                 for (const auto& [k, value_jk] : scaled_rows[j]) {
                     chain = std::max(chain, std::abs(value_ij * value_jk));
                 }
             }
+            series[i] = std::move(square);
+            series[i][i] += 1.0;
+            for (const auto& [j, value_ij] : scaled_rows[i]) series[i][j] -= value_ij;
             return chain;
         });
         if (maximum_chain > mDualLMOffNodeTolerance) return false; // The dual shape functions of small overlaps have round-off errors
@@ -2556,11 +2567,9 @@ private:
         std::vector<IndexType> aux_index2;
         std::vector<double> aux_val;
         for (std::size_t i = 0; i < size_A; ++i) {
-            scaled_rows[i].emplace_back(i, -1.0);
-            std::sort(scaled_rows[i].begin(), scaled_rows[i].end());
-            for (const auto& [column, value] : scaled_rows[i]) {
+            for (const auto& [column, value] : series[i]) {
                 aux_index2.push_back(column);
-                aux_val.push_back(- value * inverted_diagonal[column]);
+                aux_val.push_back(value * inverted_diagonal[column]);
             }
             ptr[i + 1] = aux_index2.size();
         }
