@@ -1343,6 +1343,9 @@ class VectorizedCFDStage(analysis_stage.AnalysisStage):
                 if self.viscosity is not None:
                     self._UpdateViscosity(self.v_el) # v_el is up to date, see rho_conv
                     self.dt_fourier = float(self.max_fourier / xp.max(self.mu_el / (rho_el * self.h**2)))
+                    if self.gas is None:
+                        # The spectral radius of (∇w,mu(∇u+∇u^T)) is up to twice the one of the Laplacian form
+                        self.dt_fourier *= 0.5
 
                 # Get maximum allowed time step with previous substep velocity
                 max_cfl_el_id, max_dt = self._ComputeDeltaTime(rho_conv)

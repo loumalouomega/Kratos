@@ -150,6 +150,41 @@ class TestVectorizedNonNewtonian(KratosUnittest.TestCase):
         Report("Bingham Poiseuille: relative error", error)
         self.assertLess(error, 0.02)
 
+    def test_bingham_couette(self):
+        # Annulus 1 < r < 2 with the inner wall moving. The outer part is below the yield stress, so its viscosity is the
+        # maximum one. The diffusive limit of SSPRK3 for (∇w,mu(∇u+∇u^T)) is half of the one of the Laplacian form: if it
+        # is exceeded there is a spurious radial velocity (7e-3), which reduces the viscosity of the outer part
+        n_r, n_theta, maximum_viscosity = 6, 30, 20.0
+        mesh = SimplicialMesh((n_r, n_theta), (1.0, 1.0))
+        r, theta = 1.0 + mesh.X[:, 0], 2.0 * np.pi * mesh.X[:, 1]
+        # Join both ends of the strip
+        unique = mesh.X[:, 1] < 1.0 - 1.0e-9
+        ids = np.cumsum(unique) - 1
+        for i in np.where(~unique)[0]:
+            ids[i] = ids[np.where((mesh.X[:, 1] < 1.0e-9) & (np.abs(mesh.X[:, 0] - mesh.X[i, 0]) < 1.0e-9))[0][0]]
+        mesh.X[:, 0], mesh.X[:, 1] = r * np.cos(theta), r * np.sin(theta)
+        mesh.X, mesh.conn, mesh.n_nodes, r = mesh.X[unique], ids[mesh.conn], np.count_nonzero(unique), r[unique]
+
+        v_theta = 2.0 / r - 1.0
+        velocity = (-mesh.X[:, 1] * v_theta / r, mesh.X[:, 0] * v_theta / r)
+        with BackendScope():
+            stage = MeshCFDStage(mesh, {
+                "time_scheme": "SSPRK3", "time_stepping": {"time_step": 0.02, "max_fourier_number": 0.2},
+                "viscosity_settings": {"rheology": {"law": "bingham", "yield_stress": 4.555, "maximum_viscosity": maximum_viscosity}}}, mu=1.0)
+            stage.Initialize()
+            for variable, values in zip((KM.VELOCITY_X, KM.VELOCITY_Y), velocity):
+                stage.Set(variable, values)
+            FixVelocity(stage, velocity, np.where((r < 1.0 + 1.0e-9) | (r > 2.0 - 1.0e-9))[0])
+            stage.Set(KM.PRESSURE, 0.0, [0], fix=True)
+            for _ in range(5):
+                stage.Step()
+            v_r = (mesh.X[:, 0] * stage.Get(KM.VELOCITY_X) + mesh.X[:, 1] * stage.Get(KM.VELOCITY_Y)) / r
+            outer = np.linalg.norm(mesh.X[mesh.conn].mean(axis=1)[:, :2], axis=1) > 1.6
+            viscosity = cfd_utils.asnumpy(stage.mu_el)[outer].min()
+            Report("Bingham Couette: radial velocity and minimum viscosity of the plug", [np.abs(v_r).max(), viscosity])
+            self.assertLess(np.abs(v_r).max(), 1.0e-3)
+            self.assertAlmostEqual(viscosity, maximum_viscosity)
+
     def test_rejection_reduces_the_fourier_number(self):
         # A rejected substep must be repeated with a lower time step also if the viscosity is what limits it
         mesh = SimplicialMesh((8, 8), (1.0, 1.0))

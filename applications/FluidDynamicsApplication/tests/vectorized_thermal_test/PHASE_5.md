@@ -23,6 +23,7 @@ Example with all of them: `cavity_with_extensions_parameters.json`.
 | Power law Poiseuille, n = 0.5: maximum relative error with 8, 16, 24 elements | 5.7e-3, 2.1e-3, 1.0e-3 |
 | Power law Poiseuille, n = 1.5 | 7.2e-3, 2.7e-3, 1.5e-3 |
 | Bingham Poiseuille, 12 elements | 4.2e-3 |
+| Bingham Couette in an annulus, 6x30 cells, maximum viscosity 20 | radial velocity 2.4e-4, plug with the maximum viscosity |
 | Brinkman channel, 10, 20 and 40 elements | 3.0e-2, 1.1e-2, 3.1e-3 (slopes 1.49, 1.77) |
 | Forchheimer, pressure drop, porous half of a channel | relative error 2e-11 |
 | Porous medium with dt·sigma/rho = 667 | stable, relative error 5e-11 |
@@ -49,6 +50,11 @@ The temperature equation keeps the conservative form by default, as specified.
 ## Remarks
 
 - nu_t is included in the Fourier number of the momentum, of the temperature and of the scalars.
+- With a variable viscosity the diffusive time step is `0.5·max_fourier_number·rho·h^2/mu`. The spectral radius of
+  `(∇w, mu·(∇u + ∇u^T))` is up to twice the one of the Laplacian form (computed: 2.0 in right triangles, 1.8 in unstructured
+  meshes, 1.5 in tetrahedra), so the SSPRK3 limit of the structured meshes is 0.19. Without the factor the Bingham Couette
+  flow had a bounded oscillation with `max_fourier_number` = 0.2, which reduced the viscosity of the plug. The straight
+  channels did not show it. The low-Mach form has only the deviatoric part (ratio 1.35) and it is not modified.
 - The filter width is `volume^(1/dim)` of each element.
 - The porous drag is implicit on the lumped diagonal, with sigma frozen in the substep: first order in time, and exact in
   the steady state. The correction of the velocity and the pressure matrix include the same factor.
