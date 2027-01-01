@@ -611,6 +611,9 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::SearchUsingKDTr
     // If the OBB is built from the base BB
     const bool build_from_bounding_box = octree_parameters["build_from_bounding_box"].GetBool();
 
+    // The threshold considered to check the orientation of the normals
+    const double normal_orientation_threshold = mThisParameters["normal_orientation_threshold"].GetDouble();
+
     // Now we iterate over the conditions
 //     #pragma omp parallel for firstprivate(tree_points) // TODO: Make me parallel!!!
     for(int i = 0; i < num_conditions; ++i) {
@@ -658,7 +661,7 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::SearchUsingKDTr
                                 }
                             }
 
-                            const CheckResult condition_checked_right = CheckCondition(p_indexes_pairs, (*it_cond.base()), p_cond_master, this->Is(BaseContactSearchProcess::INVERTED_SEARCH));
+                            const CheckResult condition_checked_right = CheckCondition(p_indexes_pairs, (*it_cond.base()), p_cond_master, this->Is(BaseContactSearchProcess::INVERTED_SEARCH), normal_orientation_threshold);
 
                             if (condition_checked_right == CheckResult::OK)
                                 p_indexes_pairs->AddId(p_cond_master->Id());
@@ -732,6 +735,9 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::SearchUsingOcTr
     const double bounding_box_factor = octree_parameters["bounding_box_factor"].GetDouble();
     octree_parameters["bounding_box_factor"].SetDouble(bounding_box_factor * h_mean);
 
+    // The threshold considered to check the orientation of the normals
+    const double normal_orientation_threshold = mThisParameters["normal_orientation_threshold"].GetDouble();
+
     // Creating the process
     FindIntersectedGeometricalObjectsWithOBBContactSearchProcess octree_search_process(mrMainModelPart.GetModel(), octree_parameters);
     octree_search_process.ExecuteInitialize();
@@ -767,7 +773,7 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::SearchUsingOcTr
                     for (auto p_leaf : leaves) {
                         for (const auto& p_cond_master : *(p_leaf->pGetObjects())) {
                             if (p_cond_master->Is(SELECTED)) {
-                                const CheckResult condition_checked_right = CheckGeometricalObject(p_indexes_pairs, (*it_cond.base()), p_cond_master, this->Is(BaseContactSearchProcess::INVERTED_SEARCH));
+                                const CheckResult condition_checked_right = CheckGeometricalObject(p_indexes_pairs, (*it_cond.base()), p_cond_master, this->Is(BaseContactSearchProcess::INVERTED_SEARCH), normal_orientation_threshold);
 
                                 if (condition_checked_right == CheckResult::OK) {
                                     p_indexes_pairs->AddId(p_cond_master->Id());

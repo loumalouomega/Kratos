@@ -93,7 +93,7 @@ Multi-interface example (two independent contacts, the second frictional-ready):
         "dynamic_search"                      : false,
         "static_check_movement"               : false,
         "database_step_update"                : 1,
-        "normal_orientation_threshold"        : 1.0e-1,
+        "normal_orientation_threshold"        : 1.0e-8,
         "consider_gap_threshold"              : false,
         "debug_mode"                          : false,
         "predict_correct_lagrange_multiplier" : false,
@@ -197,7 +197,7 @@ The search is documented in [Search pipeline and bounding volumes](../Contact_Se
 | `dynamic_search` | `false` | Search on the positions predicted with the velocity (needs `VELOCITY`). |
 | `static_check_movement` | `false` | Static variant of the movement check. |
 | `database_step_update` | `1` | Search frequency in steps (the pairs are kept in between). |
-| `normal_orientation_threshold` | `1.0e-1` | Pairs whose unit normals differ by less than this norm are discarded (parallel facets). |
+| `normal_orientation_threshold` | `1.0e-8` | Only the pairs with `n1 · n2 <= -threshold` are considered, where `n1` and `n2` are the unit normals at the centres of the faces. So the faces must be opposed; with `1.0` exactly opposed. A value below `-1.0` accepts any orientation. |
 | `consider_gap_threshold` | `false` | Reject pairs whose gap exceeds `DISTANCE_THRESHOLD`. |
 | `predict_correct_lagrange_multiplier` | `false` | Predict / correct the multipliers from a gap–pressure regression (advanced search). |
 | `check_gap` | `check_mapping` | Gap check mode: `no_check`, `direct_check`, `check_mapping` / `mapping_check` (mortar mapper, `NormalGapProcess`). |

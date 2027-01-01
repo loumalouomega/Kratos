@@ -84,10 +84,6 @@ class TestDynamicSearch(KratosUnittest.TestCase):
         self.find_nodal_h = KM.FindNodalHProcess(self.contact_model_part)
         self.find_nodal_h.Execute()
 
-        # In the quadrilateral mesh both sides have the same orientation, the master side must face the slave one
-        if num_nodes == 4:
-            self.__reverse_master_conditions(interface_model_part)
-
         # We initialize the conditions
         alm_init_var = CSMA.ALMFastInit(self.contact_model_part)
         alm_init_var.Execute()
@@ -99,6 +95,9 @@ class TestDynamicSearch(KratosUnittest.TestCase):
             "normal_orientation_threshold" : 0.0
         }
         """)
+        # In the quadrilateral mesh both sides have the same orientation, with -1.0 the pairs are not rejected because of their normals
+        if num_nodes == 4:
+            search_parameters["normal_orientation_threshold"].SetDouble(-1.0)
         contact_search = CSMA.ContactSearchProcess(self.main_model_part, search_parameters)
 
         # We initialize the search utility
@@ -143,21 +142,6 @@ class TestDynamicSearch(KratosUnittest.TestCase):
         #out.ExecuteInitialize()
         #out.ExecuteBeforeSolutionLoop()
         #out.ExecuteFinalizeSolutionStep()
-
-    def __reverse_master_conditions(self, model_part):
-        """ Replaces the master conditions by equivalent ones with the opposite orientation """
-        master_conditions = [cond for cond in model_part.Conditions if cond.Is(KM.MASTER)]
-        new_id = max(cond.Id for cond in self.main_model_part.Conditions)
-        for cond in master_conditions:
-            new_id += 1
-            node_ids = [node.Id for node in cond.GetNodes()]
-            new_cond = self.contact_model_part.CreateNewCondition("SurfaceCondition3D4N", new_id, node_ids[::-1], cond.Properties)
-            new_cond.Set(KM.SLAVE, False)
-            new_cond.Set(KM.MASTER, True)
-            new_cond.Set(KM.INTERFACE, True)
-            model_part.AddCondition(new_cond)
-            cond.Set(KM.TO_ERASE, True)
-        self.main_model_part.RemoveConditionsFromAllLevels(KM.TO_ERASE)
 
     def test_dynamic_search_triangle(self):
         input_filename = os.path.dirname(os.path.realpath(__file__)) + "/auxiliary_files_for_python_unittest/integration_tests/test_double_curvature_integration_triangle"

@@ -19,7 +19,7 @@ The literature on self-contact for solids is scarce (the most detailed treatment
 The detection time is higher than for a standard contact search of the same size, because a preliminary stage — hardly parallelisable — has to be executed before the pairing. The steps are:
 
 1. **All-against-all initial search.** Every condition of the contact surface is potentially paired with every other condition (in the code, `SelfContactUtilities::FullAssignmentOfPairs` or the normal KD-tree/OBB search executed *without* a predefined slave/master split, see below).
-2. **Normal discrimination.** Pairs whose normals are "similar" cannot be in contact: two facets facing the same direction never touch each other, so they are removed from the candidate lists. The criterion implemented in `CheckGeometricalObject` rejects a pair when $$\Vert \mathbf{n}_1 - \mathbf{n}_2 \Vert$$, the norm of the difference of the unit normals at the centres of the two conditions, is below `normal_orientation_threshold` (default 0.1). Fig. 4.36 shows the idea: the normals $$\mathbf{n}_1$$ and $$\mathbf{n}_3$$ are almost parallel and the pair 1–3 is discarded at once, whereas the decision on the pair 1–2 depends on the threshold.
+2. **Normal discrimination.** Pairs whose normals are "similar" cannot be in contact: two facets facing the same direction never touch each other, so they are removed from the candidate lists. The criterion implemented in `CheckGeometricalObject` only accepts a pair when $$\mathbf{n}_1 \cdot \mathbf{n}_2 \le -$$`normal_orientation_threshold` (default `1.0e-8`), with the unit normals at the centres of the two conditions, this is, when the normals are opposed. Fig. 4.36 shows the idea: the normals $$\mathbf{n}_1$$ and $$\mathbf{n}_3$$ are almost parallel and the pair 1–3 is discarded at once, whereas the decision on the pair 1–2 depends on the threshold.
 
 <p align="center"><img src="images/thesis_fig_4_36.png" alt="Self-contact normals discrimination" width="440"/></p>
 <p align="center"><em>Figure: normal discrimination between candidate conditions of a self-contacting surface (thesis Fig. 4.36).</em></p>
@@ -92,7 +92,7 @@ Declare a single contact model part per pair (the whole potential self-contactin
 
 Practical remarks:
 
-- the search still uses `type_search`, `search_factor`, the OBB parameters and `normal_orientation_threshold` (see [Search pipeline](Search_Pipeline_And_Bounding_Volumes.html)); a tighter normal threshold removes more candidates and speeds up the assignment;
+- the search still uses `type_search`, `search_factor`, the OBB parameters and `normal_orientation_threshold` (see [Search pipeline](Search_Pipeline_And_Bounding_Volumes.html)); a larger normal threshold removes more candidates and speeds up the assignment;
 - `database_step_update` controls how often the roles are recomputed; for large sliding self-contact keep it at 1;
 - since the slave side is the integration side, the *default* role is master: after the assignment the master surface is usually much larger than the slave one, which is expected (see the S-shape example);
 - the ALM, penalty and MPC processes all inherit this behaviour from `SearchBaseProcess`; mesh tying does not make sense for self-contact.

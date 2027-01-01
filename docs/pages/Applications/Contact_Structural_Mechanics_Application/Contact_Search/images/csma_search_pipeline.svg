@@ -45,8 +45,8 @@
 <text x="1086" y="214" class="b">bounding_box_factor scales the box;</text>
 <text x="1086" y="232" class="b">  lower/higher_bounding_box_coefficient stretch it</text>
 <text x="1086" y="250" class="b">  asymmetrically</text>
-<text x="1086" y="268" class="b">normal_orientation_threshold discards pairs with (almost)</text>
-<text x="1086" y="286" class="b">  parallel normals: ‖n₁ − n₂‖ &lt; threshold</text>
+<text x="1086" y="268" class="b">normal_orientation_threshold discards pairs without</text>
+<text x="1086" y="286" class="b">  opposed normals: n₁ · n₂ &gt; −threshold</text>
 <text x="1086" y="304" class="k">keys: octree_search_parameters.{OBB_intersection_type,</text>
 <text x="1086" y="322" class="k">  bounding_box_factor, build_from_bounding_box, debug_obb}</text>
 <text x="1086" y="340" class="s">FindIntersectedGeometricalObjectsWithOBBContactSearchProcess</text>

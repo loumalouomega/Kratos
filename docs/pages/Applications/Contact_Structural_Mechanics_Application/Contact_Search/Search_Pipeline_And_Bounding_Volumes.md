@@ -105,7 +105,7 @@ In the `*WithOBB` variants an `OrientedBoundingBox<TDim>` is built for the slave
 Every surviving candidate goes through `CheckGeometricalObject` / `CheckCondition`, which return `Fail`, `AlreadyInTheMap` or `OK`:
 
 - a condition never pairs with itself;
-- pairs whose center normals differ by less than `normal_orientation_threshold` (default `0.1`, plus $$10^{-16}$$) are rejected – two faces looking in the *same* direction cannot be in contact (the same criterion drives the self-contact algorithm, Fig. 4.36);
+- pairs whose unit normals at the centers do not fulfil $$\mathbf{n}_1 \cdot \mathbf{n}_2 \le -$$`normal_orientation_threshold` (default `1.0e-8`) are rejected – two faces looking in the *same* direction cannot be in contact (the same criterion drives the self-contact algorithm, Fig. 4.36);
 - when the roles are not predefined, or the candidate is itself a slave, the reverse pairing is rejected if it already exists in the candidate's `INDEX_MAP`;
 - a master already present in the slave's `INDEX_MAP` is reported as `AlreadyInTheMap`.
 
@@ -248,7 +248,7 @@ The block lives inside the contact process settings (`alm_contact_process.py`, `
     "dynamic_search"                      : false,
     "static_check_movement"               : false,
     "database_step_update"                : 1,
-    "normal_orientation_threshold"        : 1.0e-1,
+    "normal_orientation_threshold"        : 1.0e-8,
     "consider_gap_threshold"              : false,
     "debug_mode"                          : false,
     "predict_correct_lagrange_multiplier" : false,
@@ -276,7 +276,7 @@ The block lives inside the contact process settings (`alm_contact_process.py`, `
 | `dynamic_search` | `false` | Search on the velocity-predicted configuration | `UpdatePointListMortar`, `PerformKDTreeSearch`, `CheckPairing` |
 | `static_check_movement` | `false` | Advanced activation: compare the weighted gap with the previous step | `AdvancedContactSearchProcess::ComputeActiveInactiveNodes` |
 | `database_step_update` | `1` | Number of steps between two searches | `SearchBaseProcess._compute_search`, `ExecuteFinalizeSolutionStep` |
-| `normal_orientation_threshold` | `0.1` | Minimum norm of the difference of the two center normals for a pair to be admissible | `CheckGeometricalObject` |
+| `normal_orientation_threshold` | `1.0e-8` | A pair is admissible if the product of the two unit center normals is lower than or equal to minus this value. A value below `-1.0` accepts any orientation | `CheckNormalOrientation` |
 | `consider_gap_threshold` | `false` | Advanced activation: enlarge the activation length to `GapThreshold` (`2.0e-4`) for nodes whose gap is not closing | `AdvancedContactSearchProcess::ComputeActiveInactiveNodes` |
 | `debug_mode` | `false` | GiD dumps of flags (`_debug_output`), text files `*_normal_debug_*.out`, `gap_active_nodes_debug_*.out`, `SELFCONTACT_*` and the integrated area | `SearchBaseProcess`, `CreateDebugFile`, `ClearDestinationListAndAssignFlags` |
 | `predict_correct_lagrange_multiplier` | `false` | Linear-regression prediction/correction of the multipliers of newly active nodes | `AdvancedContactSearchProcess::ComputeActiveInactiveNodes`, `SetActiveNodeWithRegression` |
