@@ -21,6 +21,7 @@ from test_process_factory import TestProcessFactory                          as 
 from test_check_normals_process import TestCheckNormals                      as TTestCheckNormals
 from test_symbolic_generation import TestSymbolicGeneration                   as TTestSymbolicGeneration
 from test_frictional_laws import TestFrictionalLaws                          as TTestFrictionalLaws
+from test_contact_thermo_mechanical import TestContactThermoMechanical       as TTestContactThermoMechanical
 from test_double_curvature_integration import TestDoubleCurvatureIntegration as TTestDoubleCurvatureIntegration
 from test_dynamic_search import TestDynamicSearch                            as TTestDynamicSearch
 from test_mortar_mapper import TestMortarMapperCore                          as TTestMortarMapperCore
@@ -242,6 +243,14 @@ def AssembleTestSuites():
         smallSuite.addTest(TTestFrictionalLaws('test_orthotropic_penalty_2D'))
         smallSuite.addTest(TTestFrictionalLaws('test_bristles_penalty_2D'))
         smallSuite.addTest(TTestFrictionalLaws('test_wrong_parameters'))
+        smallSuite.addTest(TTestContactThermoMechanical('test_heat_alm_2D'))
+        smallSuite.addTest(TTestContactThermoMechanical('test_heat_alm_3D'))
+        smallSuite.addTest(TTestContactThermoMechanical('test_heat_penalty_2D'))
+        smallSuite.addTest(TTestContactThermoMechanical('test_heat_penalty_3D'))
+        smallSuite.addTest(TTestContactThermoMechanical('test_coupling_alm_2D'))
+        smallSuite.addTest(TTestContactThermoMechanical('test_coupling_alm_3D'))
+        smallSuite.addTest(TTestContactThermoMechanical('test_coupling_penalty_2D'))
+        smallSuite.addTest(TTestContactThermoMechanical('test_coupling_penalty_3D'))
         if has_CL_application:
             smallSuite.addTest(TTestFrictionalLaws('test_pressure_laws_alm_3D'))
             smallSuite.addTest(TTestFrictionalLaws('test_slip_laws_alm_3D'))

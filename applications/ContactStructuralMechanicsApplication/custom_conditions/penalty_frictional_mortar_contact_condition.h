@@ -283,6 +283,25 @@ public:
     }
 
     /**
+     * @brief This method returns the part of the weights of the slave nodes (rows) which corresponds to each master node (columns), this is MASTER_SLIP_WEIGHTS. Used to distribute the frictional heat
+     * @param rVariable The variable to compute
+     * @param rOutput The weights
+     * @param rCurrentProcessInfo The current process information
+     */
+    void Calculate(
+        const Variable<Matrix>& rVariable,
+        Matrix& rOutput,
+        const ProcessInfo& rCurrentProcessInfo
+        ) override
+    {
+        if (rVariable == MASTER_SLIP_WEIGHTS) {
+            rOutput = mPreviousMortarOperators.MOperator;
+        } else {
+            BaseType::Calculate(rVariable, rOutput, rCurrentProcessInfo);
+        }
+    }
+
+    /**
      * @brief This is called during the assembling process in order
      * to calculate the condition contribution in explicit calculation.
      * NodalData is modified Inside the function, so the
