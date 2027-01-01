@@ -1,3 +1,4 @@
+import math
 from pathlib import Path
 import os
 import KratosMultiphysics
@@ -7,6 +8,21 @@ import KratosMultiphysics.KratosUnittest as KratosUnittest
 from KratosMultiphysics.python_linear_solver_factory import ConstructSolver
 
 class TestEigenDirectSolver(KratosUnittest.TestCase):
+    def test_symmetric_matrix_inertia(self):
+        """Second differences with a shift. The eigenvalues are 2 - 2 cos(k pi / (n + 1)) - shift"""
+        n = 30
+        for shift in (-0.5, 0.3, 2.01, 4.5):
+            matrix = KratosMultiphysics.CompressedMatrix(n, n)
+            for i in range(n):
+                matrix[i, i] = 2.0 - shift
+                if i > 0:
+                    matrix[i, i - 1] = -1.0
+                    matrix[i - 1, i] = -1.0
+            negative, zero, smallest = LinearSolversApplication.CalculateSymmetricMatrixInertia(matrix)
+            self.assertEqual(negative, sum(2.0 - 2.0 * math.cos(k * math.pi / (n + 1)) < shift for k in range(1, n + 1)))
+            self.assertEqual(zero, 0)
+            self.assertGreater(smallest, 1.0e-6)
+
     def __ExecuteEigenDirectSolverTest(self,
                                        class_name: str,
                                        solver_type: str) -> None:

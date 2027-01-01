@@ -32,6 +32,7 @@
 #include "custom_utilities/interface_insertion_utility.h"
 #include "custom_utilities/local_approach_fracture_utility.h"
 #include "custom_utilities/modal_basis_utility.h"
+#include "custom_utilities/stability_analysis_utility.h"
 #include "custom_utilities/periodic_cell_homogenization_utility.h"
 #include "custom_utilities/embedded_entity_utility.h"
 #include "custom_utilities/modal_transient_analysis.h"
@@ -420,6 +421,26 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def("GetDofNodeIds", &ModalBasisUtility::GetDofNodeIds)
         .def("GetDofVariableNames", &ModalBasisUtility::GetDofVariableNames)
         .def("GetFixedDofs", &ModalBasisUtility::GetFixedDofs)
+        ;
+
+    // Stability of the current state
+    py::class_<StabilityAnalysisUtility, StabilityAnalysisUtility::Pointer>(m,"StabilityAnalysisUtility")
+        .def(py::init<ModelPart&, const std::string&>())
+        .def(py::init<ModelPart&, const std::string&, LinearSolverPointerTypeSparse, bool>(), py::arg("model_part"), py::arg("formulation"), py::arg("linear_solver"), py::arg("reuse_factorization") = true)
+        .def("Update", &StabilityAnalysisUtility::Update)
+        .def("GetMatrix", &StabilityAnalysisUtility::GetMatrix, py::return_value_policy::reference_internal)
+        .def("GetTangent", &StabilityAnalysisUtility::GetTangent, py::return_value_policy::reference_internal)
+        .def("GetAsymmetry", &StabilityAnalysisUtility::GetAsymmetry)
+        .def("GetNumberOfSecondaryDofs", &StabilityAnalysisUtility::GetNumberOfSecondaryDofs)
+        .def("GetNumberOfDofs", &StabilityAnalysisUtility::GetNumberOfDofs)
+        .def("GetEquations", &StabilityAnalysisUtility::GetEquations)
+        .def("CalculateModes", &StabilityAnalysisUtility::CalculateModes, py::arg("number_of_modes"), py::arg("tolerance") = 1.0e-6, py::arg("max_iterations") = 200)
+        .def("GetModes", &StabilityAnalysisUtility::GetModes)
+        .def("AssignMode", &StabilityAnalysisUtility::AssignMode)
+        .def("AddMode", &StabilityAnalysisUtility::AddMode)
+        .def_static("CountNegativePivots", &StabilityAnalysisUtility::CountNegativePivots)
+        .def_static("CalculateIrreversibleStability", &StabilityAnalysisUtility::CalculateIrreversibleStability, py::arg("matrix"), py::arg("equations"), py::arg("linear_solver") = nullptr,
+            py::arg("reuse_factorization") = true, py::arg("tolerance") = 1.0e-8, py::arg("max_iterations") = 20000)
         ;
 }
 

@@ -63,6 +63,13 @@ class StructuralMechanicsAnalysis(AnalysisStage):
             if hasattr(process, "ExecuteBeforeFinalizeSolutionStep"):
                 process.ExecuteBeforeFinalizeSolutionStep()
 
+    def _MustStop(self):
+        """The processes with the attribute "must_stop" can finish the analysis after the current step."""
+        return any(getattr(process, "must_stop", False) for process in self._GetListOfProcesses())
+
+    def KeepAdvancingSolutionLoop(self):
+        return super().KeepAdvancingSolutionLoop() and not self._MustStop()
+
     def OutputSolutionStep(self):
         """This function printed / writes output files after the solution of a step
         """

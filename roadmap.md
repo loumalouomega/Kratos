@@ -312,7 +312,7 @@ Smaller observations:
 | [NU-04](#nu-04) | Low-rank direct solvers and robust domain decomposition | LinSolvers | Medium | M | 3 | none | TODO |
 | [NU-05](#nu-05) | Limit analysis by regularisation | SMA | Medium | S | 3 | [CL-02](#cl-02), [EL-03](#el-03) | TODO |
 | [NU-06](#nu-06) | Homogenised periodic cells and plates with local recovery | SMA | High | M | 2 | none | DONE |
-| [NU-07](#nu-07) | Stability check during nonlinear runs | SMA | High | M | 2 | none | TODO |
+| [NU-07](#nu-07) | Stability check during nonlinear runs | SMA | High | M | 2 | none | DONE |
 | [NU-08](#nu-08) | Manufactured-solution tests for solids and heat | SMA, ConvDiff | High | S | 1 | none | DONE |
 
 **Post-processing and tools**
@@ -5932,7 +5932,7 @@ Hexagonal arrays: isotropic in the plane. Code_Aster tests: `hplv101a`, `hplv106
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | High | M | 2 | none | [FND-12](#fnd-12), [FR-07](#fr-07), [NU-04](#nu-04) | none |
+| DONE | SMA | High | M | 2 | none | [FND-12](#fnd-12), [FR-07](#fr-07), [NU-04](#nu-04) | none |
 
 **Why.** A nonlinear run can pass a buckling load and go on along an unstable path without any warning. A check after
 each step finds it.
@@ -5975,6 +5975,21 @@ of LinSolvers. It writes the mode and the critical factor, and may stop the run 
 **Validation.** Cantilever of length `L` in compression: `pi^2 E I / (4 L^2)`, and `E_t` in place of `E` after yield.
 With `E` = 210000, `E_t` = 70000, yield 4 MPa, radius 10 mm, `L` = 1 m the critical stress is 12.95 MPa before yield
 and 4.318 MPa after. Code_Aster tests: `ssnl126a`, `ssll105d`.
+
+**Implementation.** Done with `StabilityAnalysisUtility` (C++) and `stability_check_process` in the StructuralMechanicsApplication, and `CalculateSymmetricMatrixInertia` in the LinearSolversApplication. Without that application, a skyline factorisation is used.
+Tests: `test_stability_check.py`.
+
+- Step 1: the factorisation does not have pivoting, so the count is not reliable with a very small pivot, and there is a warning. The pressures and multipliers are subtracted from the count (checked with a mesh of elements with volumetric strain).
+- Step 2: the elements with linear kinematics do not have the geometric stiffness, so the utility makes it for solids, bars, beams and shells. For solids (plane stress, axisymmetric and 3D) it is the same as the one of the total Lagrangian elements
+  with an initial stress. The beams only have the axial force and the shells only the membrane forces. In the column the product of the factor and the load is constant within 1e-6. A compressed square plate has its coefficient 4 within 3 % and 4 % in a coarse mesh.
+- Step 3: 12.95 MPa before the yield and 4.318 MPa after it, with fibre sections.
+- Step 4: in a shallow truss the lowest value is the vertical stiffness of the theory and goes to zero near the limit point. The column becomes unstable at its critical load. The value is relative to the displacements only, so it has the units of a stiffness and depends on the mesh.
+- Step 5: the column follows the bent path, with the deflection of the elastica within 0.01 L at 1.315 times the critical load.
+- Step 6: projected iterations with a variable step (Barzilai and Borwein), and the other unknowns eliminated. It uses all the unknowns of damage and not a reduced basis. The check uses a matrix of a bar made in the test, because there are no elements with an unknown of damage yet
+  (see [CL-06](#cl-06) and [FR-04](#fr-04)). The process has the option `irreversible_variables`, which no analysis has used.
+- To cut the step, the processes can have the method `CheckSolutionStep`, and the controllers of the steps `Reject` and `Resume`. To stop, they have the attribute `must_stop`.
+- The criterion needs a symmetric matrix. A pressure on a free face that moves gives a relative difference of only 1e-7 in the test, so the tolerance is 1e-8.
+- The Code_Aster tests were not run. The plastic column uses the numbers of this item.
 
 <a id="nu-08"></a>
 ### NU-08 · Manufactured-solution tests for solids and heat

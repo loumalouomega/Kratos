@@ -19,6 +19,7 @@
 
 // Application includes
 #include "custom_python/add_custom_utilities_to_python.h"
+#include "custom_utilities/symmetric_matrix_inertia.h"
 #if defined(USE_EIGEN_MKL)
 #include "custom_utilities/mkl_utilities.h"
 #endif
@@ -28,6 +29,8 @@ namespace Kratos::Python {
 void AddCustomUtilitiesToPython(pybind11::module& m)
 {
     namespace py = pybind11;
+
+    m.def("CalculateSymmetricMatrixInertia", &CalculateSymmetricMatrixInertia, py::arg("matrix"), py::arg("zero_tolerance") = 1.0e-14);
 
 #if defined(USE_EIGEN_MKL)
     // Expose enum MKLThreadSetting

@@ -48,6 +48,12 @@ class StepController(ABC):
         """
         pass
 
+    def Reject(self, factor: float, reason: str) -> None:
+        """A process does not accept the converged step, and proposes to repeat it with its size multiplied by the factor."""
+
+    def Resume(self) -> None:
+        """The reason of Reject has finished, and the steps can have their previous size."""
+
 class DefaultStepController(StepController):
     """\
     @brief A trivial controller that jumps directly to the final time.
@@ -274,6 +280,8 @@ class EventStepController(StepController):
         self.failures = 0
         self.number_of_attempts = 0
         self.number_of_rejected_steps = 0
+        self.size_before_rejection = 0.0
+        self.resumes = False
         self.SetInterval(time_begin, time_end)
 
     def SetInterval(self, time_begin: float, time_end: float) -> None:
@@ -327,6 +335,15 @@ class EventStepController(StepController):
         self.factor = factor
         return True
 
+    def Reject(self, factor: float, reason: str) -> None:
+        if self.size_before_rejection == 0.0:
+            self.size_before_rejection = self.solved_delta_time
+        self.factor = min(max(factor, self.settings["minimum_cut"]), self.settings["maximum_cut"])
+        self.__Print(reason)
+
+    def Resume(self) -> None:
+        self.resumes = self.size_before_rejection > 0.0
+
     def __Print(self, reason: str) -> None:
         if self.verbosity > 0:
             Kratos.Logger.PrintInfo(self.__class__.__name__, "The step of {:.6g} is rejected ({}). Factor: {:.3g}".format(self.solved_delta_time, reason, self.factor))
@@ -351,6 +368,12 @@ class EventStepController(StepController):
     def EndStep(self) -> None:
         """The size after an accepted step."""
         self.failures = 0
+        if self.resumes:
+            self.delta_time = self.size_before_rejection
+            self.size_before_rejection = 0.0
+            self.resumes = False
+            self.easy_steps = 0
+            return
         # A short step at the end of an interval gives a factor for its own size
         proposed = self.factor * self.solved_delta_time
         if self.factor < 1.0:

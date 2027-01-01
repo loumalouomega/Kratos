@@ -60,6 +60,11 @@ class StructuralMechanicsLoadSteppingAnalysis(StructuralMechanicsAnalysis):
     def _SolveAttempt(self, step_controller, model_part):
         self.InitializeSolutionStep()
         is_converged = step_controller.IsAccepted(model_part, self._GetSolver().SolveSolutionStep())
+        if is_converged and not isinstance(step_controller, DefaultStepController):
+            # The processes with the method CheckSolutionStep can ask for a smaller step
+            for process in self._GetListOfProcesses():
+                if hasattr(process, "CheckSolutionStep") and not process.CheckSolutionStep(step_controller):
+                    return False
         if is_converged:
             self._ExecuteBeforeFinalizeSolutionStep()
         return is_converged
@@ -95,7 +100,7 @@ class StructuralMechanicsLoadSteppingAnalysis(StructuralMechanicsAnalysis):
                 Kratos.Logger.PrintInfo(self.__class__.__name__, f"Did not converge for time = {self.time}.")
 
             current_step_controller_time = self.time if self.uses_events else time_begin
-            while not step_controller.IsCompleted(current_step_controller_time, self.is_converged):
+            while not step_controller.IsCompleted(current_step_controller_time, self.is_converged) and not (self.is_converged and self._MustStop()):
                 if self.is_converged:
                     Kratos.Logger.PrintInfo(self.__class__.__name__, f"Step at time = [{time_begin}, {self.time}] converged.")
                     # so the sub-step converged.
