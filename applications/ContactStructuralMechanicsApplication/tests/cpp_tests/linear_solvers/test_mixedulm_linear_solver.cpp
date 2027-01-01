@@ -1309,4 +1309,91 @@ KRATOS_TEST_CASE_IN_SUITE(MixedULMLinearSolverFallback, KratosContactStructuralM
     }
 }
 
+/**
+* @brief Compares the solution of the MixedULM solver with a direct solution in a system with an inactive slave node
+* @details The Lagrange multiplier block of an inactive node in the frictional formulation penalizes the normal and the
+* tangential components with different factors, so it is a full matrix unless the normal is aligned with the axes
+* @tparam TDim The dimension of the problem, which is also the number of Lagrange multipliers of the node
+*/
+template<std::size_t TDim>
+void TestInactiveNodeWithFullLagrangeMultiplierBlock()
+{
+    Model this_model;
+    ModelPart& r_model_part = this_model.CreateModelPart("Main", 3);
+    r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+    r_model_part.AddNodalSolutionStepVariable(VECTOR_LAGRANGE_MULTIPLIER);
+
+    auto p_master_node = r_model_part.CreateNewNode(1, 0.0, 0.0, 0.0);
+    p_master_node->Set(INTERFACE, true);
+    p_master_node->Set(MASTER, true);
+    p_master_node->Set(SLAVE, false);
+    auto p_slave_node = r_model_part.CreateNewNode(2, 0.0, 0.0, 0.0);
+    p_slave_node->Set(INTERFACE, true);
+    p_slave_node->Set(ACTIVE, false);
+    p_slave_node->Set(MASTER, false);
+    p_slave_node->Set(SLAVE, true);
+
+    const std::array<const Variable<double>*, 3> displacements {&DISPLACEMENT_X, &DISPLACEMENT_Y, &DISPLACEMENT_Z};
+    const std::array<const Variable<double>*, 3> multipliers {&VECTOR_LAGRANGE_MULTIPLIER_X, &VECTOR_LAGRANGE_MULTIPLIER_Y, &VECTOR_LAGRANGE_MULTIPLIER_Z};
+    DofsArrayType dofs;
+    for (std::size_t i = 0; i < TDim; ++i) dofs.push_back(p_master_node->pAddDof(*displacements[i]));
+    for (std::size_t i = 0; i < TDim; ++i) dofs.push_back(p_slave_node->pAddDof(*displacements[i]));
+    for (std::size_t i = 0; i < TDim; ++i) dofs.push_back(p_slave_node->pAddDof(*multipliers[i]));
+
+    // Diagonal displacement block, and multiplier block n x n + (I - n x n)/tangent_factor
+    const double tangent_factor = 2.5e-2;
+    array_1d<double, 3> normal = ZeroVector(3);
+    normal[0] = 0.6;
+    normal[1] = 0.8;
+    if constexpr (TDim == 3) {
+        normal[0] = 2.0/3.0;
+        normal[1] = 1.0/3.0;
+        normal[2] = 2.0/3.0;
+    }
+    const std::size_t system_size = 3 * TDim;
+    SparseSpaceType::MatrixType A(system_size, system_size);
+    SparseSpaceType::VectorType Dx(system_size);
+    SparseSpaceType::VectorType ref_Dx(system_size);
+    SparseSpaceType::VectorType b(system_size);
+    for (std::size_t i = 0; i < system_size; ++i) {
+        Dx[i] = 0.0;
+        ref_Dx[i] = 0.0;
+        b[i] = static_cast<double>(i + 1);
+        if (i < 2 * TDim) {
+            A.push_back(i, i, 2.0);
+        } else {
+            for (std::size_t j = 0; j < TDim; ++j) {
+                const std::size_t k = i - 2 * TDim;
+                const double normal_part = normal[k] * normal[j];
+                A.push_back(i, 2 * TDim + j, normal_part + ((k == j ? 1.0 : 0.0) - normal_part)/tangent_factor);
+            }
+        }
+    }
+
+    auto p_solver = Kratos::make_shared<SkylineLUFactorizationSolverType>();
+    p_solver->Solve(A, ref_Dx, b);
+
+    auto p_mixed_solver = Kratos::make_shared<MixedULMLinearSolverType>(p_solver);
+    p_mixed_solver->ProvideAdditionalData(A, Dx, b, dofs, r_model_part);
+    KRATOS_EXPECT_TRUE(p_mixed_solver->Solve(A, Dx, b));
+
+    KRATOS_EXPECT_VECTOR_NEAR(Dx, ref_Dx, 1.0e-10);
+}
+
+/**
+* Checks that the MixedULM solver solves the full Lagrange multiplier block of an inactive node in 2D
+*/
+KRATOS_TEST_CASE_IN_SUITE(MixedULMLinearSolverInactiveNodeFullBlock2D, KratosContactStructuralMechanicsFastSuite)
+{
+    TestInactiveNodeWithFullLagrangeMultiplierBlock<2>();
+}
+
+/**
+* Checks that the MixedULM solver solves the full Lagrange multiplier block of an inactive node in 3D
+*/
+KRATOS_TEST_CASE_IN_SUITE(MixedULMLinearSolverInactiveNodeFullBlock3D, KratosContactStructuralMechanicsFastSuite)
+{
+    TestInactiveNodeWithFullLagrangeMultiplierBlock<3>();
+}
+
 } // namespace Kratos::Testing

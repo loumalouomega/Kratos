@@ -17,6 +17,8 @@
 #include <iostream>
 #include <sstream>
 #include <cstddef>
+#include <algorithm>
+#include <unordered_map>
 
 // External includes
 
@@ -25,6 +27,7 @@
 #include "includes/model_part.h"
 #include "linear_solvers/reorderer.h"
 #include "linear_solvers/iterative_solver.h"
+#include "utilities/math_utils.h"
 #include "utilities/parallel_utilities.h"
 #include "utilities/reduction_utilities.h"
 #include "contact_structural_mechanics_application_variables.h"
@@ -975,7 +978,7 @@ protected:
         SparseMatrixType KMLMA(master_size, lm_active_size);            /// The master-active LM block (this is the big block of M)
         SparseMatrixType KLMALMA(lm_active_size, lm_active_size);       /// The active LM-active LM block
         SparseMatrixType KSALMA(slave_active_size, lm_active_size);     /// The active slave-active LM block (this is the big block of D, diagonal)
-        SparseMatrixType KLMILMI(lm_inactive_size, lm_inactive_size);   /// The inactive LM- inactive LM block (diagonal)
+        SparseMatrixType KLMILMI(lm_inactive_size, lm_inactive_size);   /// The inactive LM- inactive LM block (block-diagonal by node)
 
         IndexType* KMLMA_ptr = new IndexType[master_size + 1];
         IndexType* mKSAN_ptr = new IndexType[slave_active_size + 1];
@@ -1218,12 +1221,15 @@ protected:
         }
 
         // We compute directly the inverse of the KLMILMI matrix
-        // KLMILMI it is supposed to be a diagonal matrix (in fact it is the key point of this formulation)
+        // KLMILMI it is supposed to be a block-diagonal matrix by node (in fact it is the key point of this formulation)
         // (NOTE: technically it is not a stiffness matrix, we give that name)
         if (lm_inactive_size > 0) {
             double max_off_node_ratio = 0.0;
             const SizeType offending_rows = ComputeDiagonalByLumping(KLMILMI, mKLMIModified, mLMInactiveNodeIds, mLMInactiveNodeIds, max_off_node_ratio);
             CheckDualLMCondensation("KLMILMI (inactive LM)", offending_rows, lm_inactive_size, max_off_node_ratio);
+
+            // In the frictional formulation the block of each node is a full matrix, so its diagonal is not enough
+            ComputeInverseByNodalBlocks(KLMILMI, mKLMIModified, mLMInactiveNodeIds);
         }
 
         // Compute the P and C operators
@@ -1456,7 +1462,7 @@ private:
 
     SparseMatrixType mKDispModified; /// The modified displacement block
     SparseMatrixType mKLMAModified;  /// The modified active LM block (inverted diagonal)
-    SparseMatrixType mKLMIModified;  /// The modified inactive LM block (inverted diagonal)
+    SparseMatrixType mKLMIModified;  /// The modified inactive LM block (inverse of the nodal blocks)
 
     SparseMatrixType mKSAN;    /// The slave active-displacement block
     SparseMatrixType mKSAM;    /// The active slave-master block
@@ -2194,6 +2200,77 @@ private:
 
         rMaxOffNodeRatio = max_off_node_ratio;
         return number_of_offending_rows;
+    }
+
+    /**
+     * @brief This method inverts a matrix which is block-diagonal by node
+     * @details The entries coupling different nodes are ignored, ComputeDiagonalByLumping checks that there are none.
+     * As in ComputeDiagonalByLumping, the inverse of a row without diagonal value is 1.0
+     * @param rA The matrix to be inverted
+     * @param rInverseA The resulting inverted matrix
+     * @param rNodeIds The node id associated to each row (and column)
+     */
+    void ComputeInverseByNodalBlocks(
+        const SparseMatrixType& rA,
+        SparseMatrixType& rInverseA,
+        const IndexVectorType& rNodeIds
+        )
+    {
+        const SizeType size_A = rA.size1();
+
+        // The rows of each node, in ascending order
+        std::unordered_map<IndexType, std::vector<IndexType>> rows_of_node;
+        for (IndexType i = 0; i < size_A; ++i) {
+            rows_of_node[rNodeIds[i]].push_back(i);
+        }
+
+        std::vector<IndexType> ptr(size_A + 1, 0);
+        for (IndexType i = 0; i < size_A; ++i) {
+            ptr[i + 1] = ptr[i] + rows_of_node[rNodeIds[i]].size();
+        }
+        std::vector<IndexType> aux_index2(ptr[size_A]);
+        std::vector<double> aux_val(ptr[size_A]);
+
+        const auto* index1 = rA.index1_data().begin();
+        const auto* index2 = rA.index2_data().begin();
+        const double* values = rA.value_data().begin();
+
+        Matrix block, inverse_block;
+        double det;
+        for (const auto& [node_id, r_rows] : rows_of_node) {
+            const SizeType block_size = r_rows.size();
+            block = ZeroMatrix(block_size, block_size);
+            for (IndexType i = 0; i < block_size; ++i) {
+                const std::size_t row_end = index1[r_rows[i] + 1];
+                for (std::size_t k = index1[r_rows[i]]; k < row_end; ++k) {
+                    const auto it = std::find(r_rows.begin(), r_rows.end(), static_cast<IndexType>(index2[k]));
+                    if (it != r_rows.end()) block(i, it - r_rows.begin()) = values[k];
+                }
+            }
+
+            // Decouple the degenerate entries
+            for (IndexType i = 0; i < block_size; ++i) {
+                if (std::abs(block(i, i)) <= ZeroTolerance) {
+                    for (IndexType j = 0; j < block_size; ++j) {
+                        block(i, j) = 0.0;
+                        block(j, i) = 0.0;
+                    }
+                    block(i, i) = 1.0;
+                }
+            }
+
+            inverse_block.resize(block_size, block_size, false);
+            MathUtils<double>::InvertMatrix(block, inverse_block, det, -1.0); // The condition number is not checked
+
+            for (IndexType i = 0; i < block_size; ++i) {
+                for (IndexType j = 0; j < block_size; ++j) {
+                    aux_index2[ptr[r_rows[i]] + j] = r_rows[j];
+                    aux_val[ptr[r_rows[i]] + j] = inverse_block(i, j);
+                }
+            }
+        }
+
+        SparseMatrixMultiplicationUtility::CreateSolutionMatrix(rInverseA, size_A, size_A, ptr.data(), aux_index2.data(), aux_val.data());
     }
 
     /**
