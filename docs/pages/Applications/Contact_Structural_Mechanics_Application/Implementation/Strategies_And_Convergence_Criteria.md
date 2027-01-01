@@ -445,7 +445,7 @@ with $$\theta_{nt}$$ the `ratio_normal_tangent_threshold` and $$r$$ the absolute
 |---|---|---|---|
 | `contact_displacement_criterion` | `DisplacementContactCriteria` | `DisplacementLagrangeMultiplierFrictionalContactCriteria` | `DisplacementLagrangeMultiplierContactCriteria` |
 | `contact_residual_criterion` | `DisplacementResidualContactCriteria` | `DisplacementLagrangeMultiplierResidualFrictionalContactCriteria` | `DisplacementLagrangeMultiplierResidualContactCriteria` |
-| `contact_mixed_criterion` | `DisplacementResidualContactCriteria` (no rotation tolerances) | `DisplacementLagrangeMultiplierMixedFrictionalContactCriteria` | `DisplacementLagrangeMultiplierMixedContactCriteria` |
+| `contact_mixed_criterion` | `DisplacementResidualContactCriteria` | `DisplacementLagrangeMultiplierMixedFrictionalContactCriteria` | `DisplacementLagrangeMultiplierMixedContactCriteria` |
 | `contact_and_criterion` | `KM.AndCriteria(DisplacementResidualContactCriteria, DisplacementContactCriteria)` | (same as "otherwise") | `KM.AndCriteria(DisplacementLagrangeMultiplierResidualContactCriteria, DisplacementLagrangeMultiplierContactCriteria)` |
 | `contact_or_criterion` | `KM.OrCriteria(...)` of the same pair | (same as "otherwise") | `KM.OrCriteria(...)` of the same pair |
 | `adaptative_remesh_criteria` | `None` (the adaptive-remeshing analysis builds `ContactErrorMeshCriteria` itself) | | |

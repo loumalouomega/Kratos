@@ -280,6 +280,23 @@ class TestUzawaContactPatch(TestUzawaContactBlocks):
         self.assertGreater(penalty_penetration, 0.0)
         self.assertLess(penetration, 0.1 * penalty_penetration)
 
+    def test_convergence_criteria(self):
+        """All the contact criteria must work with the penalty, with and without the loop"""
+        mesh = ("SmallDisplacementElement2D4N", (4, 2), (3, 2))
+        for active in ("false", "true"):
+            contact_settings = '{"mortar_type" : "PenaltyContactFrictionless", "uzawa_settings" : {"active" : %s}}' % active
+            # NOTE: The round-off of the residual of this problem is about 1.0e-19
+            solver_settings = '{"convergence_criterion" : "%s", "residual_absolute_tolerance" : 1.0e-18}'
+            reference_analysis, reference_model_part = self._Run(*mesh, contact_settings, solver_settings % "contact_residual_criterion")
+            self.assertEqual(reference_analysis.converged, [True])
+            for criterion in ("contact_displacement_criterion", "contact_mixed_criterion", "contact_and_criterion", "contact_or_criterion"):
+                with self.subTest(uzawa = active, criterion = criterion):
+                    analysis, main_model_part = self._Run(*mesh, contact_settings, solver_settings % criterion)
+                    self.assertEqual(analysis.converged, [True])
+                    for node in main_model_part.Nodes:
+                        for a, b in zip(node.GetSolutionStepValue(KM.DISPLACEMENT), reference_model_part.GetNode(node.Id).GetSolutionStepValue(KM.DISPLACEMENT)):
+                            self.assertAlmostEqual(a, b, delta = 1.0e-3 * self.pressure * self.height/self.young_modulus)
+
     def test_disabled_by_default(self):
         analysis, main_model_part = self._Run("SmallDisplacementElement2D4N", (3, 2), (3, 2), '{"mortar_type" : "PenaltyContactFrictionless"}')
         self.assertFalse(main_model_part.HasNodalSolutionStepVariable(CSMA.UZAWA_NORMAL_MULTIPLIER))
