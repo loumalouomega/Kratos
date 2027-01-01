@@ -274,64 +274,6 @@ public:
         );
 
     /**
-     * @brief Returns a matrix with the increment of displacements, that can be used for compute the Jacobian reference (current) configuration
-     * @param rDeltaPosition The matrix with the increment of displacements
-     * @param rThisGeometry The geometry considered
-     * @param rLocalCoordinates The array containing the local coordinates of the exact integration segment
-     */
-    Matrix& CalculateDeltaPosition(
-        Matrix& rDeltaPosition,
-        const GeometryType& rThisGeometry,
-        const ConditionArrayType& rLocalCoordinates
-        );
-
-    /**
-     * @brief Returns a vector with the increment of displacements
-     * @param rDeltaPosition The resulting vector with the increment of position
-     * @param rSlaveGeometry The slave geometry
-     * @param rMasterGeometry The master geometry
-     * @param IndexNode The node index
-     */
-    static inline void CalculateDeltaPosition(
-        Vector& rDeltaPosition,
-        const GeometryType& rSlaveGeometry,
-        const GeometryType& rMasterGeometry,
-        const IndexType IndexNode
-        );
-
-    /**
-     * @brief Returns a vector with the increment of displacements
-     * @param rDeltaPosition The resulting vector with the increment of position
-     * @param rSlaveGeometry The slave geometry
-     * @param rMasterGeometry The master geometry
-     * @param IndexNode The node index
-     * @param iDoF The degree of freedom index
-     */
-    static inline void CalculateDeltaPosition(
-        Vector& rDeltaPosition,
-        const GeometryType& rSlaveGeometry,
-        const GeometryType& rMasterGeometry,
-        const IndexType IndexNode,
-        const IndexType iDoF
-        );
-
-    /**
-     * @brief Returns a double with the increment of displacements
-     * @param rDeltaPosition The resulting double with the increment of position
-     * @param rSlaveGeometry The slave geometry
-     * @param rMasterGeometry The master geometry
-     * @param IndexNode The node index
-     * @param iDoF The degree of freedom index
-     */
-    static inline void CalculateDeltaPosition(
-        double& rDeltaPosition,
-        const GeometryType& rSlaveGeometry,
-        const GeometryType& rMasterGeometry,
-        const IndexType IndexNode,
-        const IndexType iDoF
-        );
-
-    /**
      * @brief Calculate Ae and DeltaAe matrices
      * @param rSlaveGeometry The geometry of the slave side
      * @param rSlaveNormal The normal of the slave side
