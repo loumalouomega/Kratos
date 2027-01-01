@@ -105,6 +105,35 @@ namespace ActiveSetUtilities
         const SizeType EchoLevel = 0
         );
 
+    /**
+     * @brief The stiffness which multiplies the weighted slip of a node to compute the direction of the friction
+     * @details The direction is the one of the multiplier plus the slip multiplied by this stiffness, so both are parallel when it
+     * converges. It does not change the solution, only the rate of convergence. UNVERIFIED: chosen with numerical tests. The default
+     * penalty is ten times the stiffness of the bodies
+     * @param rNode The node
+     * @param Penalty The penalty of the node
+     */
+    double KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) ComputeSlipStiffness(
+        const Node& rNode,
+        const double Penalty
+        );
+
+    /**
+     * @brief If the slave surface of the pairs is quadratic. All the pairs of a model part are of the same type
+     * @param rComputingContactModelPart The model part with the pairs
+     */
+    bool KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) HasQuadraticPairs(ModelPart& rComputingContactModelPart);
+
+    /**
+     * @brief Saves in NUMBER_CONTACT_PAIRS the number of pairs of each slave node, only if the slave surface is quadratic
+     * @param rContactModelPart The model part with the nodes
+     * @param rComputingContactModelPart The model part with the pairs
+     */
+    void KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) ComputeNumberOfPairs(
+        ModelPart& rContactModelPart,
+        ModelPart& rComputingContactModelPart
+        );
+
 };// namespace ActiveSetUtilities
 
 } // namespace Kratos

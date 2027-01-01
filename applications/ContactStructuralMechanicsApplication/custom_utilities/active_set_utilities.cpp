@@ -300,6 +300,7 @@ array_1d<std::size_t, 2> ComputeALMFrictionalActiveSet(
         block_for_each(r_nodes_array, [&](Node& rNode) {
             if (rNode.Is(SLAVE)) {
                 const bool is_slip = rNode.Is(SLIP);
+                const bool is_quadratic = rNode.Has(NUMBER_CONTACT_PAIRS);
                 const double epsilon = rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_epsilon;
 
                 const array_1d<double,3>& r_lagrange_multiplier = rNode.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER);
@@ -323,7 +324,14 @@ array_1d<std::size_t, 2> ComputeALMFrictionalActiveSet(
 
                     // Finally we assign and compute the norm
                     rNode.SetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, augmented_tangent_pressure_components);
-                    const double augmented_tangent_pressure = norm_2(augmented_tangent_pressure_components);
+                    double augmented_tangent_pressure = norm_2(augmented_tangent_pressure_components);
+
+                    // In the quadratic conditions the direction of the friction is part of the unknowns. The state must be consistent with it.
+                    // If the slip is opposed to the friction the node must stick, otherwise both would be reversed on each iteration
+                    if (is_quadratic) {
+                        const bool is_reversed = is_slip && inner_prod(tangent_lagrange_multiplier, r_gt) < 0.0;
+                        augmented_tangent_pressure = is_reversed ? 0.0 : norm_2(scale_factor * tangent_lagrange_multiplier + ComputeSlipStiffness(rNode, epsilon) * r_gt);
+                    }
 
                     // We activate the deactivated nodes and add the contribution
                     if (rNode.IsNot(ACTIVE)) {
@@ -333,7 +341,7 @@ array_1d<std::size_t, 2> ComputeALMFrictionalActiveSet(
                     }
 
                     // Check for the slip/stick state
-                    const double threshold_value = is_slip ? 1.0 - slip_threshold : 1.0;
+                    const double threshold_value = is_slip && !is_quadratic ? 1.0 - slip_threshold : 1.0;
                     const bool slip_check = augmented_tangent_pressure/(- mu * augmented_normal_pressure) > threshold_value ? true : false;
                     if (!slip_check) { // STICK CASE
 //                     if (augmented_tangent_pressure <= - mu * augmented_normal_pressure) { // STICK CASE // TODO: Check the <=
@@ -370,6 +378,48 @@ array_1d<std::size_t, 2> ComputeALMFrictionalActiveSet(
     }
 
     return is_converged;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+double ComputeSlipStiffness(
+    const Node& rNode,
+    const double Penalty
+    )
+{
+    const double nodal_area = rNode.GetValue(NODAL_AREA);
+    return nodal_area > 0.0 ? 0.3 * Penalty / nodal_area : 0.0;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+bool HasQuadraticPairs(ModelPart& rComputingContactModelPart)
+{
+    auto& r_conditions = rComputingContactModelPart.Conditions();
+    if (r_conditions.empty()) return false;
+    auto& r_geometry = r_conditions.begin()->GetGeometry();
+    return r_geometry.NumberOfGeometryParts() > 0 && r_geometry.GetGeometryPart(0).GetGeometryOrderType() == GeometryData::KratosGeometryOrderType::Kratos_Quadratic_Order;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void ComputeNumberOfPairs(
+    ModelPart& rContactModelPart,
+    ModelPart& rComputingContactModelPart
+    )
+{
+    if (!HasQuadraticPairs(rComputingContactModelPart)) return;
+
+    block_for_each(rContactModelPart.Nodes(), [](Node& rNode) {
+        if (rNode.Is(SLAVE)) rNode.SetValue(NUMBER_CONTACT_PAIRS, 0);
+    });
+    block_for_each(rComputingContactModelPart.Conditions(), [](Condition& rCondition) {
+        if (rCondition.Is(ISOLATED)) return;
+        for (Node& r_node : rCondition.GetGeometry().GetGeometryPart(0)) AtomicAdd(r_node.GetValue(NUMBER_CONTACT_PAIRS), 1);
+    });
 }
 
 } // namespace ActiveSetUtilities

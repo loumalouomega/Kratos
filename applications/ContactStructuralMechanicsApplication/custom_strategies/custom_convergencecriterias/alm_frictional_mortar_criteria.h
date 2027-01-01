@@ -206,7 +206,7 @@ public:
         bool slip_set_converged = r_process_info[SLIP_SET_CONVERGED];
 
         // The residual is computed with the direction of the friction of the previous solution, so it does not check it
-        if (BaseType::mOptions.IsNot(BaseType::PURE_SLIP) && r_process_info[DOMAIN_SIZE] == 3) {
+        if (BaseType::mOptions.IsNot(BaseType::PURE_SLIP)) {
             constexpr double direction_tolerance = 1.0e-3;
             const double variation = BaseType::UpdateSlidingNodesTangent(rModelPart.GetSubModelPart("Contact"));
             slip_set_converged = slip_set_converged && variation < direction_tolerance;

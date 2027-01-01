@@ -90,6 +90,7 @@ PYBIND11_MODULE(KratosContactStructuralMechanicsApplication, m)
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, ADAPT_PENALTY )                                         // To set if the penalty is recalculated or not
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, MAX_GAP_FACTOR )                                        // The factor between the nodal H and the max gap considered to recalculate the penalty
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, MAX_GAP_THRESHOLD )                                     // The gap considered as threshold to rescale penalty
+    KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, NUMBER_CONTACT_PAIRS )                                  // The number of pairs of a node of a quadratic slave surface
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, TYING_VARIABLE )                                        // The variable name for the mesh tying
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, SLAVE_OVERLAP_MASS_MATRIX )                             // The mass matrix of the slave geometry on the overlap with all its pairs
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, TRESCA_FRICTION_THRESHOLD )                             // The threshold value for Tresca frictional contact

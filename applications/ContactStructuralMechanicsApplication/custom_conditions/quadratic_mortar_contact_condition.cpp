@@ -23,6 +23,7 @@
 #include "utilities/mortar_utilities.h"
 #include "utilities/mortar_dual_basis_utility.h"
 #include "custom_conditions/quadratic_mortar_contact_condition.h"
+#include "custom_utilities/active_set_utilities.h"
 
 namespace Kratos
 {
@@ -401,6 +402,33 @@ void QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulat
 /***********************************************************************************/
 
 template<std::size_t TDim, std::size_t TNumNodes, std::size_t TNumNodesMaster, FrictionalCase TFormulation>
+void QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulation>::SetFrictionDirection(typename KernelsType::NodalData& rData) const
+{
+    if constexpr (KernelsType::IsFrictional) {
+        for (IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
+            const Node& r_node = this->GetParentGeometry()[i_node];
+            if (!rData.IsActive[i_node] || !rData.IsSlip[i_node] || !r_node.Has(NUMBER_CONTACT_PAIRS)) continue;
+
+            const double slip_stiffness = ActiveSetUtilities::ComputeSlipStiffness(r_node, rData.PenaltyParameter[i_node]);
+            const array_1d<double, 3>& r_normal = r_node.FastGetSolutionStepValue(NORMAL);
+            const array_1d<double, 3> scaled_multiplier = rData.ScaleFactor * r_node.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER);
+            array_1d<double, 3> z = scaled_multiplier + slip_stiffness * r_node.FastGetSolutionStepValue(WEIGHTED_SLIP);
+            z -= inner_prod(z, r_normal) * r_normal;
+            const double norm_z = norm_2(z);
+            if (!(norm_z > std::numeric_limits<double>::epsilon())) continue;
+
+            for (IndexType i_dim = 0; i_dim < TDim; ++i_dim) rData.Tangents(i_node, i_dim) = z[i_dim] / norm_z;
+            rData.TangentNorm[i_node] = norm_z;
+            rData.SlipStiffness[i_node] = slip_stiffness;
+            rData.TotalPressure[i_node] = r_node.GetValue(NUMBER_CONTACT_PAIRS) * inner_prod(scaled_multiplier, r_normal) + rData.PenaltyParameter[i_node] * r_node.FastGetSolutionStepValue(WEIGHTED_GAP);
+        }
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template<std::size_t TDim, std::size_t TNumNodes, std::size_t TNumNodesMaster, FrictionalCase TFormulation>
 void QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulation>::CalculateExteriorDerivatives(
     const DeltaNormalsType& rDeltaNormals,
     const OperatorData& rOperators,
@@ -599,6 +627,7 @@ void QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulat
         noalias(data.Tangents) = MortarUtilities::ComputeTangentMatrix<TNumNodes, TDim>(r_slave_geometry);
         data.TangentFactor = rCurrentProcessInfo[TANGENT_FACTOR];
         SetPreviousState(data, operators, rCurrentProcessInfo);
+        SetFrictionDirection(data);
     }
 
     if (pLeftHandSideMatrix != nullptr) {

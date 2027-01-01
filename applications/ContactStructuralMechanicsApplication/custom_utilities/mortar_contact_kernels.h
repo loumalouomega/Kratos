@@ -37,7 +37,9 @@ namespace Kratos
  *   DynamicFactor (ScaleFactor lambda + PenaltyParameter g) n . (D w1 - M w2) + ScaleFactor g w_lambda
  * The generated conditions have GapD = D. They are only different on very small overlaps, see MortarDualBasisUtility::CalculateSliverAe
  * With friction there is a tangential part too. On a sticking node the slip is constrained to zero, and on a sliding node the
- * tangential multiplier is constrained to - mu p tau, where p is the augmented pressure and tau the direction, which is constant.
+ * tangential multiplier is constrained to - mu p tau, where p is the augmented pressure and tau the direction. It is constant in the
+ * generated conditions. Here it can also be tau = z / |z|, with z = ScaleFactor lambda_t + SlipStiffness s, where s is the weighted
+ * slip of the node, the sum of the ones of its pairs. The solution is the same, because both terms are parallel.
  * The LHS is minus the derivative of the residual. The generated code grows with the number of nodes, this one does not.
  * D is not supposed to be diagonal, so it can be used with the basis transformation of the quadratic dual shape functions.
  * The order of the DoF of the system is master displacements, slave displacements and Lagrange multipliers.
@@ -90,6 +92,9 @@ public:
         SlaveNodalType Tangents;
         array_1d<double, TNumNodes> FrictionCoefficient;
         std::array<bool, TNumNodes> IsSlip;
+        array_1d<double, TNumNodes> TangentNorm = ZeroVector(TNumNodes); /// The norm of z. Zero if the direction is constant
+        array_1d<double, TNumNodes> SlipStiffness;
+        array_1d<double, TNumNodes> TotalPressure;                       /// The sum of the augmented pressures of the pairs of the node
         double TangentFactor;
         bool IsObjectiveSlip;                    /// If the slip is computed with the variation of the operators, or of the positions
         SlaveNodalType PreviousSlaveCoordinates; /// The values of the previous step
@@ -437,10 +442,18 @@ private:
             noalias(rDeltaTraction) += k * rVariation.Multiplier;
             noalias(rDeltaConstraint) = k * (delta_gap * r_normal + rState.Gap * r_delta_normal);
             if (rData.IsSlip[Node]) {
-                const NodalVectorType tangent = rData.FrictionCoefficient[Node] * row(rData.Tangents, Node);
+                const double mu = rData.FrictionCoefficient[Node];
+                const NodalVectorType tangent = row(rData.Tangents, Node);
                 const double pressure = k * inner_prod(rState.Multiplier, r_normal) + epsilon * rState.Gap;
                 const double delta_pressure = k * (inner_prod(rVariation.Multiplier, r_normal) + inner_prod(rState.Multiplier, r_delta_normal)) + epsilon * delta_gap;
-                noalias(rDeltaConstraint) -= k / epsilon * ProjectVariation(k * rState.Multiplier + pressure * tangent, k * rVariation.Multiplier + delta_pressure * tangent, r_normal, r_delta_normal);
+                NodalVectorType delta_friction = delta_pressure * tangent;
+                if (rData.TangentNorm[Node] > 0.0) {
+                    // Each pair adds its part: the multiplier is in all of them, but each one only has its own slip
+                    const NodalVectorType delta_z = pressure * k * ProjectVariation(rState.Multiplier, rVariation.Multiplier, r_normal, r_delta_normal)
+                        + rData.TotalPressure[Node] * rData.SlipStiffness[Node] * ProjectVariation(rState.Slip, rVariation.Slip, r_normal, r_delta_normal);
+                    noalias(delta_friction) += (delta_z - inner_prod(delta_z, tangent) * tangent) / rData.TangentNorm[Node];
+                }
+                noalias(rDeltaConstraint) -= k / epsilon * ProjectVariation(k * rState.Multiplier + mu * pressure * tangent, k * rVariation.Multiplier + mu * delta_friction, r_normal, r_delta_normal);
             } else {
                 const NodalVectorType delta_slip = ProjectVariation(rState.Slip, rVariation.Slip, r_normal, r_delta_normal);
                 noalias(rDeltaTraction) += rData.TangentFactor * epsilon * delta_slip;

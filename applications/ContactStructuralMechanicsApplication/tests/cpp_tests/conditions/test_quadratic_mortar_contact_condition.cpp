@@ -35,6 +35,7 @@
 #include "custom_conditions/ALM_frictional_mortar_contact_condition.h"
 #include "custom_conditions/penalty_frictionless_mortar_contact_condition.h"
 #include "custom_conditions/quadratic_mortar_contact_condition.h"
+#include "custom_utilities/active_set_utilities.h"
 #include "tests/cpp_tests/contact_structural_mechanics_fast_suite.h"
 
 namespace Kratos::Testing
@@ -343,6 +344,7 @@ void CheckTangent(const bool ObjectiveSlip = true)
     ModelPart& r_model_part = CreateContactModelPart(model, TDim);
     ModelPart& r_slave_model_part = r_model_part.CreateSubModelPart("Slave");
     ModelPart& r_master_model_part = r_model_part.CreateSubModelPart("Master");
+    ModelPart& r_computing_model_part = r_model_part.CreateSubModelPart("ComputingContact");
     auto& r_process_info = r_model_part.GetProcessInfo();
     r_process_info[CONSIDER_NORMAL_VARIATION] = static_cast<int>(NormalDerivativesComputation::NODAL_ELEMENTAL_DERIVATIVES);
 
@@ -392,11 +394,28 @@ void CheckTangent(const bool ObjectiveSlip = true)
         update_normals();
     };
 
+    const auto reset_weighted_values = [&]() {
+        for (auto& r_node : r_slave_model_part.Nodes()) {
+            r_node.FastGetSolutionStepValue(WEIGHTED_GAP) = 0.0;
+            r_node.FastGetSolutionStepValue(WEIGHTED_SLIP) = ZeroVector(3);
+        }
+    };
+    const auto increment = [&](Dof<double>& rDof, const double Increment) {
+        Node& r_node = r_model_part.GetNode(rDof.Id());
+        rDof.GetSolutionStepValue() += Increment;
+        if (rDof.GetVariable() == DISPLACEMENT_X) r_node.X() += Increment;
+        if (rDof.GetVariable() == DISPLACEMENT_Y) r_node.Y() += Increment;
+        if (rDof.GetVariable() == DISPLACEMENT_Z) r_node.Z() += Increment;
+    };
+    const double step = 1.0e-7;
+
     // The facet in the middle of the slave has neighbours on several sides
     std::size_t number_pairs = 0;
     const auto& p_slave_facet = slave_facets[slave_facets.size() / 2];
     for (const auto& p_master_facet : master_facets) {
-        ConditionType condition(++id, p_slave_facet, r_model_part.pGetProperties(0), p_master_facet);
+        auto p_condition = Kratos::make_intrusive<ConditionType>(++id, p_slave_facet, r_model_part.pGetProperties(0), p_master_facet);
+        r_computing_model_part.AddCondition(p_condition);
+        ConditionType& condition = *p_condition;
         condition.Initialize(r_process_info);
         move_to_previous(1.0);
         condition.InitializeSolutionStep(r_process_info);
@@ -404,10 +423,7 @@ void CheckTangent(const bool ObjectiveSlip = true)
         KRATOS_EXPECT_EQ(condition.Check(r_process_info), 0);
 
         // The weighted gap, and the slip, are the residual of the multiplier
-        for (auto& r_node : r_slave_model_part.Nodes()) {
-            r_node.FastGetSolutionStepValue(WEIGHTED_GAP) = 0.0;
-            r_node.FastGetSolutionStepValue(WEIGHTED_SLIP) = ZeroVector(3);
-        }
+        reset_weighted_values();
         condition.AddExplicitContribution(r_process_info);
 
         Matrix lhs, only_lhs;
@@ -454,17 +470,11 @@ void CheckTangent(const bool ObjectiveSlip = true)
         }
 
         // Central differences
-        const double step = 1.0e-7;
         Matrix difference(dofs.size(), dofs.size());
         Vector plus, minus;
         for (std::size_t i = 0; i < dofs.size(); ++i) {
-            Node& r_node = r_model_part.GetNode(dofs[i]->Id());
-            const auto& r_variable = dofs[i]->GetVariable();
             const auto evaluate = [&](const double Increment, Vector& rResult) {
-                dofs[i]->GetSolutionStepValue() += Increment;
-                if (r_variable == DISPLACEMENT_X) r_node.X() += Increment;
-                if (r_variable == DISPLACEMENT_Y) r_node.Y() += Increment;
-                if (r_variable == DISPLACEMENT_Z) r_node.Z() += Increment;
+                increment(*dofs[i], Increment);
                 if (rResult.size() > 0) return;
                 update_normals();
                 condition.CalculateRightHandSide(rResult, r_process_info);
@@ -479,6 +489,61 @@ void CheckTangent(const bool ObjectiveSlip = true)
         KRATOS_EXPECT_LT(norm_frobenius(lhs - difference), 1.0e-6 * norm_frobenius(lhs));
     }
     KRATOS_EXPECT_GT(number_pairs, 1);
+
+    // The direction of the friction depends on the slip of all the pairs of each node, so the system is the one of all of them
+    if constexpr (is_frictional) {
+        for (auto& r_node : r_slave_model_part.Nodes()) {
+            r_node.Set(SLAVE, true);
+            r_node.SetValue(NODAL_AREA, 0.02 + 0.01 * random(generator));
+        }
+
+        std::map<const Dof<double>*, std::size_t> equations;
+        std::vector<Dof<double>*> dofs;
+        Condition::DofsVectorType condition_dofs;
+        for (auto& r_condition : r_computing_model_part.Conditions()) {
+            r_condition.GetDofList(condition_dofs, r_process_info);
+            for (auto p_dof : condition_dofs) {
+                if (equations.insert({&*p_dof, dofs.size()}).second) dofs.push_back(&*p_dof);
+            }
+        }
+        const auto assemble = [&](Matrix& rLHS, Vector& rRHS) {
+            rLHS = ZeroMatrix(dofs.size(), dofs.size());
+            rRHS = ZeroVector(dofs.size());
+            reset_weighted_values();
+            for (auto& r_condition : r_computing_model_part.Conditions()) r_condition.AddExplicitContribution(r_process_info);
+            ActiveSetUtilities::ComputeNumberOfPairs(r_slave_model_part, r_computing_model_part);
+            Matrix condition_lhs;
+            Vector condition_rhs;
+            for (auto& r_condition : r_computing_model_part.Conditions()) {
+                r_condition.GetDofList(condition_dofs, r_process_info);
+                r_condition.CalculateLocalSystem(condition_lhs, condition_rhs, r_process_info);
+                for (std::size_t i = 0; i < condition_dofs.size(); ++i) {
+                    const std::size_t row = equations[&*condition_dofs[i]];
+                    rRHS[row] += condition_rhs[i];
+                    for (std::size_t j = 0; j < condition_dofs.size(); ++j) rLHS(row, equations[&*condition_dofs[j]]) += condition_lhs(i, j);
+                }
+            }
+        };
+
+        Matrix lhs, other_lhs, difference(dofs.size(), dofs.size());
+        Vector rhs, plus, minus;
+        assemble(lhs, rhs);
+        for (const Node& r_node : *p_slave_facet) KRATOS_EXPECT_EQ(r_node.GetValue(NUMBER_CONTACT_PAIRS), static_cast<int>(number_pairs));
+        for (std::size_t j = 0; j < dofs.size(); ++j) {
+            increment(*dofs[j], step);
+            update_normals();
+            assemble(other_lhs, plus);
+            increment(*dofs[j], -2.0 * step);
+            update_normals();
+            assemble(other_lhs, minus);
+            increment(*dofs[j], step);
+            column(difference, j) = (minus - plus) / (2.0 * step);
+        }
+        for (std::size_t i = 0; i < dofs.size(); ++i) { // By rows, because the forces are bigger than the rest. The second term is the round-off
+            const Vector error = row(lhs, i) - row(difference, i);
+            KRATOS_EXPECT_LT(norm_2(error), 1.0e-6 * norm_2(row(lhs, i)) + 1.0e-8 * norm_frobenius(lhs));
+        }
+    }
 }
 
 } // namespace

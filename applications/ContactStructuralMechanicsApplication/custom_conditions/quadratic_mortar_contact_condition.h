@@ -50,7 +50,8 @@ namespace Kratos
  * these DoF are added to the condition, after its own DoF. Otherwise only the derivative of the own facet is considered
  *
  * With friction the slip is computed with the mortar operators of the previous step, or with the increment of the positions if the
- * variation of the operators is below OPERATOR_THRESHOLD. The direction of the slip, TANGENT_XI, is constant in the linearization
+ * variation of the operators is below OPERATOR_THRESHOLD. The direction of the friction is the one of the multiplier plus the
+ * slip multiplied by a stiffness, see ActiveSetUtilities::ComputeSlipStiffness, and it is considered in the linearization
  * @tparam TDim The dimension of work
  * @tparam TNumNodes The number of nodes of the slave
  * @tparam TNumNodesMaster The number of nodes of the master
@@ -265,6 +266,12 @@ private:
         const OperatorData& rOperators,
         const ProcessInfo& rCurrentProcessInfo
         ) const;
+
+    /**
+     * @brief Sets the direction of the friction on the sliding nodes, and the values needed by its derivative. Only if the nodes have
+     * NUMBER_CONTACT_PAIRS. Otherwise the direction is TANGENT_XI
+     */
+    void SetFrictionDirection(typename KernelsType::NodalData& rData) const;
 
     /**
      * @brief Computes the derivatives of the operators respect to the exterior DoF

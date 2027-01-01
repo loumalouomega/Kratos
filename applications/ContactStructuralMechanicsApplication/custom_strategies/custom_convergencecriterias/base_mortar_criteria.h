@@ -18,6 +18,7 @@
 
 // Project includes
 #include "contact_structural_mechanics_application_variables.h"
+#include "custom_utilities/active_set_utilities.h"
 #include "custom_utilities/contact_utilities.h"
 #include "utilities/mortar_utilities.h"
 #include "utilities/variable_utils.h"
@@ -484,27 +485,28 @@ protected:
      * @brief This method moves the direction of the friction of the sliding nodes towards the direction of the slip
      * @details The direction is the one of the multiplier plus the slip multiplied by a stiffness, so both are parallel when it
      * converges. The slip alone would oscillate in the nodes where it is smaller than the deformation caused by the friction. The
-     * stiffness does not change the solution, only the rate of convergence
+     * stiffness does not change the solution, only the rate of convergence. In 2D only if the slave surface is quadratic
      * @param rContactModelPart Reference to the contact ModelPart
      * @return The maximum variation of the direction, which is a unit vector
      */
     double UpdateSlidingNodesTangent(ModelPart& rContactModelPart)
     {
-        constexpr double stiffness_factor = 0.3; // The default penalty is ten times the stiffness of the bodies
         const ProcessInfo& r_process_info = rContactModelPart.GetProcessInfo();
         const double scale_factor = r_process_info[SCALE_FACTOR];
         const double common_penalty = r_process_info[INITIAL_PENALTY];
+        const bool is_3d = r_process_info[DOMAIN_SIZE] == 3;
 
         return block_for_each<MaxReduction<double>>(rContactModelPart.Nodes(), [&](Node& rNode) {
             if (rNode.IsNot(SLAVE) || rNode.IsNot(ACTIVE) || rNode.IsNot(SLIP)) return 0.0;
+            if (!is_3d && !rNode.Has(NUMBER_CONTACT_PAIRS)) return 0.0;
 
-            const double nodal_area = rNode.GetValue(NODAL_AREA);
-            if (!(nodal_area > 0.0)) return 0.0;
             const double penalty = rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_penalty;
+            const double slip_stiffness = ActiveSetUtilities::ComputeSlipStiffness(rNode, penalty);
+            if (!(slip_stiffness > 0.0)) return 0.0;
 
             const array_1d<double, 3>& r_normal = rNode.FastGetSolutionStepValue(NORMAL);
             array_1d<double, 3> tangent = scale_factor * rNode.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER)
-                + stiffness_factor * penalty / nodal_area * rNode.FastGetSolutionStepValue(WEIGHTED_SLIP);
+                + slip_stiffness * rNode.FastGetSolutionStepValue(WEIGHTED_SLIP);
             tangent -= inner_prod(tangent, r_normal) * r_normal;
             const double norm_tangent = norm_2(tangent);
             if (!(norm_tangent > std::numeric_limits<double>::epsilon())) return 0.0;
@@ -525,7 +527,7 @@ private:
     /**
      * @brief This method computes the direction of the friction in the nodes of the problem, if there is friction
      * @details The multipliers do not determine the direction: on a sliding node they are constrained to the direction they already
-     * have. In 2D only the sign is open, but in 3D the slip is needed
+     * have, so the slip is needed
      * @param rModelPart Reference to the ModelPart containing the contact problem.
      */
     void ComputeNodesTangent(ModelPart& rModelPart)
@@ -540,9 +542,14 @@ private:
             MortarUtilities::ComputeNodesTangentModelPart(r_contact_model_part, &WEIGHTED_SLIP, 1.0, true);
         } else {
             MortarUtilities::ComputeNodesTangentModelPart(r_contact_model_part);
-            if (rModelPart.GetProcessInfo()[DOMAIN_SIZE] == 3) {
-                UpdateSlidingNodesTangent(r_contact_model_part);
+            ModelPart& r_computing_contact_model_part = rModelPart.GetSubModelPart("ComputingContact");
+            if (ActiveSetUtilities::HasQuadraticPairs(r_computing_contact_model_part)) {
+                // The direction is part of the unknowns, so the slip must be the one of the current normals
+                ResetWeightedGap(rModelPart);
+                ContactUtilities::ComputeExplicitContributionConditions(r_computing_contact_model_part);
+                ActiveSetUtilities::ComputeNumberOfPairs(r_contact_model_part, r_computing_contact_model_part);
             }
+            UpdateSlidingNodesTangent(r_contact_model_part);
         }
     }
 
