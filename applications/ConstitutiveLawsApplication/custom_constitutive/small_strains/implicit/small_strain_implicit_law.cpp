@@ -203,6 +203,27 @@ Vector& SmallStrainImplicitLaw<TModel, TVoigtSize>::GetValue(const Variable<Vect
 /***********************************************************************************/
 
 template<class TModel, std::size_t TVoigtSize>
+double& SmallStrainImplicitLaw<TModel, TVoigtSize>::CalculateValue(
+    ConstitutiveLaw::Parameters& rValues,
+    const Variable<double>& rThisVariable,
+    double& rValue)
+{
+    if (rThisVariable == STRAIN_ENERGY) {
+        // The first components of the state are the elastic strain
+        const TModel model(rValues);
+        StateType state;
+        Integrate(rValues, model, CalculateStrain(rValues, model), state, nullptr);
+        const auto stress = IntegratorType::CalculateStress(model, state);
+        rValue = 0.0;
+        for (std::size_t i = 0; i < 6; ++i) rValue += 0.5 * stress[i] * state[i];
+    }
+    return rValue;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template<class TModel, std::size_t TVoigtSize>
 void SmallStrainImplicitLaw<TModel, TVoigtSize>::SetValue(
     const Variable<Vector>& rThisVariable,
     const Vector& rValue,

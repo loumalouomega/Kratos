@@ -103,6 +103,7 @@
 #include "custom_conditions/point_load_condition.h"
 #include "custom_conditions/imaginary_point_load_condition.h"
 #include "custom_conditions/point_contact_condition.h"
+#include "custom_conditions/rotating_body_load_condition.h"
 #include "custom_conditions/axisym_point_load_condition.h"
 #include "custom_conditions/line_load_condition.h"
 #include "custom_conditions/small_displacement_line_load_condition.h"
@@ -490,6 +491,9 @@ private:
     const PointLoadCondition mPointLoadCondition2D1N;
     const PointLoadCondition mPointLoadCondition3D1N;
     const PointContactCondition mPointContactCondition2D1N;
+
+    // Inertia of a body that rotates. The geometry is the one of any solid element
+    const RotatingBodyLoadCondition mRotatingBodyLoadCondition;
     const PointContactCondition mPointContactCondition3D1N;
     const ImaginaryPointLoadCondition mImaginaryPointLoadCondition2D1N;
     const ImaginaryPointLoadCondition mImaginaryPointLoadCondition3D1N;

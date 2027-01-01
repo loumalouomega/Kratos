@@ -107,6 +107,7 @@ The application includes tests to check the proper functioning of the applicatio
 - **Processes**
     * *Automatic initial damage*
     * *Advance in time HCF*
+    * *Material stability*: `material_stability_process` gives the loss of ellipticity of the law (`LOCALIZATION_INDICATOR`, with the normal of the band) and how far the load is from a proportional one (`STRESS_PATH_INDICATOR`)
 
 - **Several python unittest, including Validation tests, and several cpp tests**
 

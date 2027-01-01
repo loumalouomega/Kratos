@@ -21,6 +21,8 @@
 #include "custom_utilities/element_results_utilities.h"
 #include "custom_utilities/fatigue_analysis_utility.h"
 #include "custom_utilities/reinforcement_design_utility.h"
+#include "custom_utilities/energy_balance_utility.h"
+#include "custom_utilities/rotating_body_load_utility.h"
 #include "custom_utilities/local_approach_fracture_utility.h"
 #include "custom_utilities/modal_basis_utility.h"
 #include "custom_utilities/notch_energy_utility.h"
@@ -74,6 +76,33 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         ;
 
     m.def("CalculateNotchEnergy", &NotchEnergyUtility::CalculateNotchEnergy);
+
+    // Rotating loads
+    m.def_submodule("RotatingBodyLoadUtility")
+        .def("SetVolumeAcceleration", &RotatingBodyLoadUtility::SetVolumeAcceleration, py::arg("model_part"), py::arg("angular_velocity"), py::arg("angular_acceleration"), py::arg("center"), py::arg("constant_acceleration"))
+        .def("CreateConditions", &RotatingBodyLoadUtility::CreateConditions, py::return_value_policy::reference_internal, py::arg("model_part"), py::arg("sub_model_part_name"))
+        .def("SetRotation", &RotatingBodyLoadUtility::SetRotation, py::arg("conditions_model_part"), py::arg("angular_velocity"), py::arg("angular_acceleration"), py::arg("center"))
+        ;
+
+    // Energy balance
+    py::class_<EnergyBalanceUtility, EnergyBalanceUtility::Pointer> energy_balance_utility(m, "EnergyBalanceUtility");
+    energy_balance_utility
+        .def(py::init<ModelPart&, Parameters>())
+        .def("Initialize", &EnergyBalanceUtility::Initialize)
+        .def("Update", [](EnergyBalanceUtility& rUtility) { return rUtility.Update(); })
+        .def("GetEnergies", [](const EnergyBalanceUtility& rUtility) { return rUtility.GetEnergies(); })
+        ;
+    py::class_<EnergyBalanceUtility::Energies>(energy_balance_utility, "Energies")
+        .def_readonly("kinetic", &EnergyBalanceUtility::Energies::Kinetic)
+        .def_readonly("internal", &EnergyBalanceUtility::Energies::Internal)
+        .def_readonly("strain", &EnergyBalanceUtility::Energies::Strain)
+        .def_readonly("dissipated", &EnergyBalanceUtility::Energies::Dissipated)
+        .def_readonly("damping", &EnergyBalanceUtility::Energies::Damping)
+        .def_readonly("external", &EnergyBalanceUtility::Energies::External)
+        .def_readonly("contact", &EnergyBalanceUtility::Energies::Contact)
+        .def_property_readonly("residual", &EnergyBalanceUtility::Energies::Residual)
+        .def_property_readonly("scale", &EnergyBalanceUtility::Energies::Scale)
+        ;
 
     // Design of reinforced concrete
     py::class_<ConcreteSectionDesign, ConcreteSectionDesign::Pointer>(m, "ConcreteSectionDesign")

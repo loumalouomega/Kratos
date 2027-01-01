@@ -541,6 +541,23 @@ double& GenericSmallStrainKinematicPlasticity<TConstLawIntegratorType>::Calculat
         this->CalculateValue(rParameterValues, UNIAXIAL_STRESS, uniaxial_stress);
         TConstLawIntegratorType::CalculateEquivalentPlasticStrain(r_stress_vector, uniaxial_stress, mPlasticStrain, 0.0, rParameterValues, rValue);
         return rValue;
+    } else if (rThisVariable == STRAIN_ENERGY) {
+        // Only the elastic part, which is the one of the stress
+        Flags& r_flags = rParameterValues.GetOptions();
+        const bool flag_const_tensor = r_flags.Is(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR);
+        const bool flag_stress = r_flags.Is(ConstitutiveLaw::COMPUTE_STRESS);
+        r_flags.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, false);
+        r_flags.Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+        CalculateMaterialResponseCauchy(rParameterValues);
+        const Vector& r_stress_vector = rParameterValues.GetStressVector();
+        Matrix elastic_matrix;
+        this->CalculateElasticMatrix(elastic_matrix, rParameterValues);
+        Vector elastic_strain(VoigtSize);
+        MathUtils<double>::Solve(elastic_matrix, elastic_strain, r_stress_vector);
+        rValue = 0.5 * inner_prod(r_stress_vector, elastic_strain);
+        r_flags.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, flag_const_tensor);
+        r_flags.Set(ConstitutiveLaw::COMPUTE_STRESS, flag_stress);
+        return rValue;
     } else {
         return this->GetValue(rThisVariable, rValue);
     }

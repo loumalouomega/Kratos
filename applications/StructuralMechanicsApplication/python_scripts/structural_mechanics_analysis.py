@@ -48,6 +48,18 @@ class StructuralMechanicsAnalysis(AnalysisStage):
             if self.echo_level == 0:
                 KratosMultiphysics.Logger.GetDefaultOutput().SetSeverity(KratosMultiphysics.Logger.Severity.WARNING)
 
+    def SolveSolutionStep(self):
+        """This function solves the solution step
+
+        The processes with the method ExecuteBeforeFinalizeSolutionStep work here with the solved step and the internal variables of the materials of its beginning. This is the only moment where the
+        elements give the forces and the tangent matrices of the step.
+        """
+        is_converged = super().SolveSolutionStep()
+        for process in self._GetListOfProcesses():
+            if hasattr(process, "ExecuteBeforeFinalizeSolutionStep"):
+                process.ExecuteBeforeFinalizeSolutionStep()
+        return is_converged
+
     def OutputSolutionStep(self):
         """This function printed / writes output files after the solution of a step
         """

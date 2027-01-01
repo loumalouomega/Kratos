@@ -41,6 +41,9 @@ from test_factory import CurveByPointsPlasticityTest
 from test_factory import ThicknessIntegratedShellConstitutiveLawTest
 from test_factory import ThicknessIntegratedShellCompositeConstitutiveLawTest
 from test_composite_shell_shear import TestCompositeShellShear
+from test_material_stability import TestMaterialStability
+from test_material_stability import TestMaterialStabilityInElements
+from test_material_stability import TestEnergyOfMaterials
 from test_factory import PlaneStressJ2Plasticity
 
 
@@ -81,7 +84,7 @@ def AssembleTestSuites():
     smallSuite.addTest(CurveByPointsPlasticityTest('test_execution'))
     smallSuite.addTest(ThicknessIntegratedShellConstitutiveLawTest('test_execution'))
     smallSuite.addTest(ThicknessIntegratedShellCompositeConstitutiveLawTest('test_execution'))
-    smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestCompositeShellShear]))
+    smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestCompositeShellShear, TestMaterialStability, TestMaterialStabilityInElements, TestEnergyOfMaterials]))
     smallSuite.addTest(PlaneStressJ2Plasticity('test_execution'))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestMaterialPointAnalysis]))
 

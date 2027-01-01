@@ -72,7 +72,7 @@ public:
         const Vector& rValue,
         const ProcessInfo& rCurrentProcessInfo) override;
 
-    /// The variables of GetValue with the current strain
+    /// The variables of GetValue with the current strain, and STRAIN_ENERGY, which is the recoverable one
     double& CalculateValue(
         ConstitutiveLaw::Parameters& rValues,
         const Variable<double>& rThisVariable,

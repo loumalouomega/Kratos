@@ -405,6 +405,19 @@ double& GenericSmallStrainIsotropicDamage<TConstLawIntegratorType>::CalculateVal
         r_flags.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, flag_const_tensor);
         r_flags.Set(ConstitutiveLaw::COMPUTE_STRESS, flag_stress);
         return rValue;
+    } else if (rThisVariable == STRAIN_ENERGY) {
+        // The one that the damaged material gives back
+        Flags& r_flags = rParameterValues.GetOptions();
+        const bool flag_const_tensor = r_flags.Is(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR);
+        const bool flag_stress = r_flags.Is(ConstitutiveLaw::COMPUTE_STRESS);
+        r_flags.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, false);
+        r_flags.Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+        CalculateMaterialResponseCauchy(rParameterValues);
+        const Vector& r_stress_vector = rParameterValues.GetStressVector();
+        rValue = 0.5 * inner_prod(r_stress_vector, rParameterValues.GetStrainVector());
+        r_flags.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, flag_const_tensor);
+        r_flags.Set(ConstitutiveLaw::COMPUTE_STRESS, flag_stress);
+        return rValue;
     } else {
         return BaseType::CalculateValue(rParameterValues, rThisVariable, rValue);
     }

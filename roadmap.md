@@ -321,7 +321,7 @@ Smaller observations:
 |---|---|---|---|---|---|---|---|
 | [PP-01](#pp-01) | Reinforcement design for concrete shells | SMA | High | S | 1 | none | DONE |
 | [PP-02](#pp-02) | Residual and goal-oriented error estimators | SMA | Medium | M | 3 | none | TODO |
-| [PP-03](#pp-03) | Centrifugal load, energy balance, localisation indicator | SMA, CLA | High | S | 1 | none | TODO |
+| [PP-03](#pp-03) | Centrifugal load, energy balance, localisation indicator | SMA, CLA | High | S | 1 | none | DONE |
 | [PP-04](#pp-04) | Progressive excavation release | Geo | Medium | S | 2 | none | TODO |
 | [PP-05](#pp-05) | Material parameter identification | CLA, SysId | Medium | S | 2 | [FND-07](#fnd-07) | TODO |
 
@@ -5746,7 +5746,7 @@ stress or in the `K` of [FR-01](#fr-01).
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA, CLA | High | S | 1 | none | none | none |
+| DONE | SMA, CLA | High | S | 1 | none | none | none |
 
 **Why.** Three short tools that users miss: rotating loads, an energy check for nonlinear runs, and a sign that a law
 has lost stability.
@@ -5782,6 +5782,17 @@ with `LOCALIZATION_INDICATOR` in a CLA utility, searched on a coarse grid of nor
 
 **Validation.** Thin ring: `rho W^2 r^2`. Solid disc in plane stress: centre stress `(3 + nu)/8 rho W^2 b^2` = 0.4125
 `rho W^2 b^2` for `nu` = 0.3.
+
+**Implementation.** Rotating load and energy balance in StructuralMechanicsApplication, indicators in ConstitutiveLawsApplication.
+
+- `rotating_body_load_process`: in the initial position it writes `VOLUME_ACCELERATION` (any element), and in the current one it creates a `RotatingBodyLoadCondition` for each solid, with the matrix of the follower force. The condition also gives its matrix to the strategies for frequencies, so the spin softening is in the modes. The Coriolis forces are for DY-11. Not for axisymmetric elements, beams or shells in the current position.
+- `energy_balance_process` (`EnergyBalanceUtility`): everything comes from the nodal forces that the elements and conditions give, so it works with any of them; only the split of the internal work in strain and dissipated energy needs `STRAIN_ENERGY` from the law. In elastic dynamics with Newmark it closes to 1e-6, also with damping, with body forces and with moving supports. What remains in the residual is the numerical dissipation of the scheme (Bossak), or a load that appears suddenly: the trapezoidal sum sees equilibrium at both ends of the step.
+- New optional method of the processes, `ExecuteBeforeFinalizeSolutionStep`, called by `StructuralMechanicsAnalysis` when the step is solved and before it is finalized. After that moment a creep law gives the stress of another step, and a plastic law can give the tangent of the unloading. Other analyses work too, but with this limit.
+- `STRAIN_ENERGY` was the one of the total strain in the generic plasticity and damage laws. Now it is the recoverable one, also in the laws made with `SmallStrainImplicitLaw` and `SmallStrainExplicitLaw`.
+- `material_stability_process` (`MaterialStabilityUtility`): `LOCALIZATION_INDICATOR`, `LOCALIZATION_DIRECTION` and `STRESS_PATH_INDICATOR`. The determinant is divided by the one of the initial matrix, so 1 is elastic. The search is a grid and then smaller and smaller steps instead of Newton, because at the exact limit the minimum is a double zero. The bands are the expected ones: 54.7° in plane stress and 45° in plane strain. In large steps the consistent matrix is stiffer or softer than the continuum one, so the indicator has an error of the size of the step.
+- Corrected: `BaseLoadCondition::GetDofList` did not give the rotations of the lines in 3D, which `EquationIdVector` does give.
+- Tests: `test_rotating_body_and_energy.py` and `test_material_stability.py`.
+- Not checked: the contact column has a test with a load as if it was contact, not with real contact conditions. To do with CT-01.
 
 <a id="pp-04"></a>
 ### PP-04 · Progressive excavation release

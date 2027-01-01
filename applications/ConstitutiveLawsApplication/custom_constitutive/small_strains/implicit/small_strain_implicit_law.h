@@ -75,6 +75,12 @@ public:
     double& GetValue(const Variable<double>& rThisVariable, double& rValue) override;
     Vector& GetValue(const Variable<Vector>& rThisVariable, Vector& rValue) override;
 
+    /// STRAIN_ENERGY, which is the elastic one
+    double& CalculateValue(
+        ConstitutiveLaw::Parameters& rValues,
+        const Variable<double>& rThisVariable,
+        double& rValue) override;
+
     /// INTERNAL_VARIABLES has the state of the model and the strain at the end of the last step
     void SetValue(
         const Variable<Vector>& rThisVariable,

@@ -186,6 +186,16 @@ double& SmallStrainExplicitLaw<TModel, TVoigtSize>::CalculateValue(
         StateType state;
         model.CalculateStress(CalculateStrain(rValues, model), mState, r_process_info.Has(DELTA_TIME) ? r_process_info[DELTA_TIME] : 0.0, stress, state);
         TModel::GetInternalVariable(state, rThisVariable, rValue);
+    } else if (rThisVariable == STRAIN_ENERGY) {
+        // The unloading goes to the origin
+        const TModel model(rValues, mCharacteristicLength);
+        const ProcessInfo& r_process_info = rValues.GetProcessInfo();
+        const StrainType strain = CalculateStrain(rValues, model);
+        StrainType stress;
+        StateType state;
+        model.CalculateStress(strain, mState, r_process_info.Has(DELTA_TIME) ? r_process_info[DELTA_TIME] : 0.0, stress, state);
+        rValue = 0.0;
+        for (std::size_t i = 0; i < 6; ++i) rValue += 0.5 * stress[i] * strain[i];
     }
     return rValue;
 }

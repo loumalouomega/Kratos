@@ -20,6 +20,7 @@
 
 // Utilities
 #include "custom_utilities/material_point_driver.h"
+#include "custom_utilities/material_stability_utility.h"
 
 
 namespace Kratos::Python {
@@ -27,6 +28,17 @@ namespace Kratos::Python {
     void  AddCustomUtilitiesToPython(pybind11::module& m)
     {
         namespace py = pybind11;
+
+        py::class_<MaterialStabilityUtility, MaterialStabilityUtility::Pointer>(m, "MaterialStabilityUtility")
+            .def(py::init<ModelPart&>())
+            .def("Initialize", &MaterialStabilityUtility::Initialize)
+            .def("Update", &MaterialStabilityUtility::Update)
+            .def_static("CalculateLocalization", [](const Matrix& rTangent, const Matrix& rReference) {
+                const auto result = MaterialStabilityUtility::CalculateLocalization(rTangent, rReference);
+                return std::make_tuple(result.Value, result.Direction);
+            }, py::arg("tangent"), py::arg("reference"))
+            .def_static("CalculateStressPathIndicator", &MaterialStabilityUtility::CalculateStressPathIndicator, py::arg("old_stress"), py::arg("new_stress"))
+            ;
 
         py::class_<MaterialPointDriver, MaterialPointDriver::Pointer>(m, "MaterialPointDriver")
             .def(py::init<const ConstitutiveLaw&, Properties::Pointer>())
