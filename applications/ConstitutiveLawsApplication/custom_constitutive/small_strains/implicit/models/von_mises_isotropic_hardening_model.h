@@ -101,6 +101,12 @@ public:
         return {0.0, CalculateHardeningSlope(PlasticStrain)};
     }
 
+    /// The step size is the relative excess over the yield stress of the elastic predictor
+    double CalculateElasticPredictorFunction(const StateType& rPreviousState, const StrainType& rStrainIncrement, const double StepSize) const
+    {
+        return CalculateTrialStress(rPreviousState, rStrainIncrement) / CalculateYieldStress(rPreviousState[6]) - 1.0 - StepSize;
+    }
+
     bool IsElastic(const StateType& rPreviousState, const StrainType& rStrainIncrement, const double DeltaTime) const
     {
         return CalculateTrialStress(rPreviousState, rStrainIncrement) <= CalculateYieldStress(rPreviousState[6]);

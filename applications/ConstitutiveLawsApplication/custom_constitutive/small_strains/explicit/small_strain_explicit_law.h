@@ -16,6 +16,7 @@
 
 // Application includes
 #include "custom_constitutive/small_strains/small_strain_model_law.h"
+#include "custom_utilities/implex_integration.h"
 
 namespace Kratos
 {
@@ -40,6 +41,9 @@ namespace Kratos
  * and if it depends on the suction, which is given to the law with SetValue(SUCTION) or is read by the model,
  *     void SetSuction(double Suction);
  *     void SetInitialSuction(double Suction);       The one without suction strains, which is a parameter of the material if it is not given to the law
+ * If the first component of the state is the damage and there is MaximumDamage, the law can use the IMPL-EX integration (IMPLEX_INTEGRATION in the properties).
+ * For the elastic predictor of the path-following strategy it needs
+ *     double CalculateElasticPredictorFunction(const std::array<double, 6>& rStrain, const StateType& rPreviousState, double StepSize) const;
  * @tparam TVoigtSize The size of the strain vector of the element
  */
 template<class TModel, std::size_t TVoigtSize>
@@ -60,6 +64,11 @@ public:
         const Properties& rMaterialProperties,
         const GeometryType& rElementGeometry,
         const Vector& rShapeFunctionsValues) override;
+
+    bool RequiresInitializeMaterialResponse() override { return HasImplex; }
+
+    /// Only for the IMPL-EX integration
+    void InitializeMaterialResponseCauchy(ConstitutiveLaw::Parameters& rValues) override;
 
     void CalculateMaterialResponseCauchy(ConstitutiveLaw::Parameters& rValues) override;
 
@@ -99,6 +108,10 @@ private:
     double mCharacteristicLength = 1.0;
     double mSuction = -1.0;                 /// Only for the models that use it, if it is given with SetValue
     double mInitialSuction = -1.0;
+
+    ImplexIntegration mImplex;
+
+    static constexpr bool HasImplex = requires { TModel::MaximumDamage; };
 
     static constexpr bool UsesSuction = requires(TModel& rModel) { rModel.SetSuction(0.0); };
 

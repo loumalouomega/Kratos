@@ -20,6 +20,7 @@ from test_reinforced_concrete_plate import TestReinforcedConcretePlate
 from test_distributed_cracking import TestDistributedCracking
 from test_cohesive_laws import TestCohesiveLaws
 from test_cohesive_interfaces import TestCohesiveInterfaces
+from test_path_following_laws import TestPathFollowingLaws
 from test_plastic_damage_concrete import TestLeeFenvesPlasticDamage
 from test_chaboche_laws import TestChabocheLaws
 from test_automatic_steps import TestAutomaticSteps
@@ -113,7 +114,7 @@ def AssembleTestSuites():
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLawRobustnessSuite]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestImplicitLaws]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLemaitreCreep]))
-    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestConcreteDamage, TestLeeFenvesPlasticDamage, TestConcreteCreep, TestCriticalStateLaws, TestPrincipalStressLaws, TestSmallStrainSoilLaws, TestReinforcedConcretePlate, TestDistributedCracking, TestCohesiveLaws, TestCohesiveInterfaces]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestConcreteDamage, TestLeeFenvesPlasticDamage, TestConcreteCreep, TestCriticalStateLaws, TestPrincipalStressLaws, TestSmallStrainSoilLaws, TestReinforcedConcretePlate, TestDistributedCracking, TestCohesiveLaws, TestCohesiveInterfaces, TestPathFollowingLaws]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestViscousStabilisation, TestAutomaticSteps, TestChabocheLaws]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLocalApproachFracture]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestRainflowFatigueLaw]))

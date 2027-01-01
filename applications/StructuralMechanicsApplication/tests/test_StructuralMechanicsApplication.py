@@ -296,6 +296,7 @@ from test_response_spectrum_analysis import TestShellDesign as TTestShellDesign
 from test_modal_basis import TestModalBasis as TTestModalBasis
 from test_modal_basis import TestModalBasisProcess as TTestModalBasisProcess
 from test_arc_length_snap_through import TestArcLengthSnapThrough as TTestArcLengthSnapThrough
+from test_path_following import TestPathFollowing as TTestPathFollowing
 from test_step_controller import TestStepControllers as TTestStepControllers
 
 ##### RESPONSE_FUNCTION #####
@@ -519,7 +520,7 @@ def AssembleTestSuites():
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([THarmonicAnalysisTestsWithHDF5]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TDirectHarmonicAnalysisTests]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestStepControllers]))
-    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestArcLengthSnapThrough]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestArcLengthSnapThrough, TTestPathFollowing]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestRotatingBodyLoad, TTestFollowerPressure, TTestEnergyBalance, TTestSectionForces, TTestReferenceResidualCriteria, TTestAdaptiveLinearTolerance, TTestEventStepController, TTestCrackFrontGeometry, TTestCrack2D, TTestCrack3D]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestConcreteSectionDesign, TTestReinforcementDesign, TTestReinforcementDesignInShells]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestInteractionCurve, TTestReinforcementVerification, TTestLoadCombinationEnvelope, TTestReinforcementVerificationInShells, TTestConcreteSectionInteraction, TTestConcreteBeamVerification]))

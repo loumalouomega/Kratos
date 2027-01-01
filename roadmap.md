@@ -232,7 +232,7 @@ Smaller observations:
 | [FR-04](#fr-04) | Mixed interface element with exact initial rigidity | SMA | Medium | L | 3 | [FR-03](#fr-03), [FR-07](#fr-07) | TODO |
 | [FR-05](#fr-05) | Phase-field fracture (AT1, AT2, PF-CZM) | SMA, CLA | High | L | 2 | [FND-07](#fnd-07) | TODO |
 | [FR-06](#fr-06) | Gradient damage | SMA, CLA | Medium | L | 3 | [FND-08](#fnd-08), [FR-05](#fr-05) | TODO |
-| [FR-07](#fr-07) | Path-following framework and IMPL-EX | Core | High | M | 2 | [FND-02](#fnd-02) | TODO |
+| [FR-07](#fr-07) | Path-following framework and IMPL-EX | Core | High | M | 2 | [FND-02](#fnd-02) | DONE |
 | [FR-08](#fr-08) | Local approach to fracture: Beremin, Rice-Tracey, Bordet | SMA | High | S | 1 | none | DONE |
 | [FR-09](#fr-09) | Uniaxial fatigue post-processing | SMA, CLA | High | S | 1 | none | DONE |
 | [FR-10](#fr-10) | Multiaxial and critical-plane fatigue | SMA, CLA | Medium | M | 2 | [FR-09](#fr-09) | TODO |
@@ -3397,7 +3397,7 @@ N/mm, half band 50 mm, which gives `g` = 4 and `c` = 1.875 N). Others: `ssnv223`
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | Core | High | M | 2 | [FND-02](#fnd-02) | [FND-12](#fnd-12) | [FR-04](#fr-04), [DY-14](#dy-14) |
+| DONE | Core | High | M | 2 | [FND-02](#fnd-02) | [FND-12](#fnd-12) | [FR-04](#fr-04), [DY-14](#dy-14) |
 
 **Why.** Softening, debonding and collapse often have snap-back, where neither load nor displacement control works. A
 general framework lets the user control the quantity that always increases, such as crack opening or dissipated
@@ -3457,6 +3457,30 @@ that any scalar-damage or plastic law can use, with an error measure that drives
 f_t^2`, which is 666.7 mm for `E` = 30000, `G_f` = 0.1, `f_t` = 3 (N, mm). The computed branch must have slope
 `d(elongation)/d(sigma) = L/E - w_c/f_t`, with `w_c = 2 G_f/f_t`. Code_Aster tests (R5.03.80, R5.03.81): `ssnv147a`,
 `ssnv168a`, `ssls126b`, `ssnl134a`, `ssnl137a`.
+
+**Implementation.** Core: `PathFollowingStrategy` (`kratos/solving_strategies/strategies/path_following_strategy.h`) with the constraints of
+`kratos/solving_strategies/path_constraints/`, and `ProportionalLoadsUtility`, which `ArcLengthStrategy` also uses. Each iteration has one
+factorisation and two solves, if the linear solver can reuse it. The structural solver has it as `"type" : "path_following"`, and its README
+describes the settings. Constitutive laws: the function of the elastic predictor in the von Mises law with isotropic hardening, the Mazars and mu damage laws and
+the mixed-mode bilinear cohesive law, and `IMPLEX_INTEGRATION` in the two damage laws, von Mises and the Lemaitre creep.
+
+Tests: `applications/StructuralMechanicsApplication/tests/test_path_following.py` (snap-through of a truss with four controls, limit points, bifurcation of a
+perfect column, and an imperfect one compared with the elastica, constant loads, prescribed movements, master-slave constraints, restart) and
+`applications/ConstitutiveLawsApplication/tests/test_path_following_laws.py` (bar with a cohesive crack shorter and longer than the length of the snap-back with three controls, whose
+slope is the one of the theory; notched beam with snap-back; strips with damage and plasticity; IMPL-EX).
+
+Learned:
+
+- The angle rule fails at the sharp peak of the bar, and the smallest residual alone goes back along the elastic branch, which is also in equilibrium. The strategy excludes the
+  candidates that are the opposite of the last step, then it takes the smallest residual, and the angle if both are similar.
+- After a converged step the tangent of a damage law can be the one of the unloading. With it, the dissipation control found a solution with the crack closed. Each step
+  starts with 1e-6 of the last increment, which gives the tangent of the loading.
+- The increment of the damage is not a good step for cohesive laws: with a large initial stiffness the damage is almost one just after the onset. The step
+  is the increment of the opening relative to the one of the softening. Broken points do not count, otherwise a crack cannot advance.
+- The check with crossing cracks was replaced by a beam with one vertical crack, with two controls. The five problems of the step adaptation are the truss, the bar, the beam and the two strips.
+- IMPL-EX: the error is quadratic in the flow and linear at the onset in a material point. In a strip with softening the error after the peak decreases only by 1.5
+  when the steps are halved, because all the elements have an extrapolated damage at the onset. The rule of the step is the `event_step_controller` with a limit on `IMPLEX_INCREMENT`.
+- The detection of critical points needs a symmetric matrix, and it uses the one of the last iteration, so its resolution is one step.
 
 <a id="fr-08"></a>
 ### FR-08 · Local approach to fracture: Beremin, Rice-Tracey, Bordet

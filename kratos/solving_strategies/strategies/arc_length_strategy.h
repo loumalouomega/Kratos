@@ -15,9 +15,7 @@
 #define KRATOS_ARC_LENGTH_STRATEGY
 
 // System includes
-#include <algorithm>
 #include <iostream>
-#include <vector>
 
 // External includes
 
@@ -26,7 +24,7 @@
 #include "solving_strategies/strategies/residualbased_newton_raphson_strategy.h"
 #include "solving_strategies/convergencecriterias/convergence_criteria.h"
 #include "utilities/builtin_timer.h"
-#include "utilities/parallel_utilities.h"
+#include "utilities/proportional_loads_utility.h"
 
 namespace Kratos
 {
@@ -131,16 +129,7 @@ class ArcLengthStrategy
 
         // we initialize the list of load processes to be taken into account
         if (ThisParameters["loads_sub_model_part_list"].size() > 0) {
-            mSubModelPartList.resize(ThisParameters["loads_sub_model_part_list"].size());
-            mVariableNames.resize(ThisParameters["loads_variable_list"].size());
-
-            KRATOS_ERROR_IF(mSubModelPartList.size() != mVariableNames.size()) << "For each SubModelPart there must be a corresponding nodal Variable" << std::endl;
-
-            const auto& r_sub_model_parts_names = ThisParameters["loads_sub_model_part_list"].GetStringArray();
-            for (std::size_t i = 0; i < mVariableNames.size(); i++) {
-                mSubModelPartList[i] = &( r_model_part.GetSubModelPart(r_sub_model_parts_names[i]));
-                mVariableNames[i] = ThisParameters["loads_variable_list"][i].GetString();
-            }
+            mpLoads = Kratos::make_shared<ProportionalLoadsUtility>(r_model_part, ThisParameters["loads_sub_model_part_list"].GetStringArray(), ThisParameters["loads_variable_list"].GetStringArray());
         }
     }
 
@@ -237,7 +226,7 @@ class ArcLengthStrategy
             mPredictorSign = 1.0;
 
             // The present loads are the reference ones: from now on the loads are Lambda times these values
-            SaveReferenceLoads();
+            if (mpLoads) mpLoads->SaveReferenceValues();
 
             // Initialize Norm of solution
             mNormxEquilibrium = 0.0;
@@ -420,13 +409,9 @@ class ArcLengthStrategy
      */
     void UpdateExternalLoads()
     {
-        for (const auto& r_load : mReferenceLoads) {
-            ModelPart& r_sub_model_part = *r_load.pModelPart;
-            if (r_load.pScalarVariable) {
-                ApplyLoadFactor(r_sub_model_part, *r_load.pScalarVariable, r_load.NodalScalars, r_load.ConditionScalars);
-            } else {
-                ApplyLoadFactor(r_sub_model_part, *r_load.pVectorVariable, r_load.NodalVectors, r_load.ConditionVectors);
-            }
+        if (mpLoads) {
+            mpLoads->ApplyLoads(mLambda);
+            mpLoads->ApplyMovements(mLambda);
         }
     }
 
@@ -571,25 +556,6 @@ class ArcLengthStrategy
     ///@}
 
     protected:
-    ///@name Type Definitions
-    ///@{
-
-    /**
-     * @brief Values of one load variable at Lambda = 1
-     * @details The vectors are empty if the variable is not used by the nodes or by the conditions of the model part
-     */
-    struct ReferenceLoad
-    {
-        ModelPart* pModelPart = nullptr;
-        const Variable<double>* pScalarVariable = nullptr;
-        const Variable<array_1d<double, 3>>* pVectorVariable = nullptr;
-        std::vector<double> NodalScalars;
-        std::vector<double> ConditionScalars;
-        std::vector<array_1d<double, 3>> NodalVectors;
-        std::vector<array_1d<double, 3>> ConditionVectors;
-    };
-
-    ///@}
     ///@name Static Member Variables
     ///@{
 
@@ -618,9 +584,7 @@ class ArcLengthStrategy
     double mNormxEquilibrium;                  /// Norm of the solution vector in equilibrium
     double mDLambdaStep;                       /// Delta lambda of the current step
 
-    std::vector<ModelPart*> mSubModelPartList; /// List of  SubModelParts associated to an external load
-    std::vector<std::string> mVariableNames;   /// Name of the nodal variable associated to each SubModelPart
-    std::vector<ReferenceLoad> mReferenceLoads; /// Loads at Lambda = 1
+    ProportionalLoadsUtility::Pointer mpLoads; /// Loads at Lambda = 1. Null if there are no loads in the settings
 
     ///@}
     ///@name Private Operators
@@ -665,83 +629,6 @@ class ArcLengthStrategy
             }
         }
         return mPredictorSign;
-    }
-
-    /**
-     * @brief It saves the present value of the loads as the reference ones
-     */
-    void SaveReferenceLoads()
-    {
-        mReferenceLoads.clear();
-        for (std::size_t i = 0; i < mVariableNames.size(); ++i) {
-            const std::string& r_variable_name = mVariableNames[i];
-            ReferenceLoad load;
-            load.pModelPart = mSubModelPartList[i];
-            if (KratosComponents<Variable<double>>::Has(r_variable_name)) {
-                load.pScalarVariable = &KratosComponents<Variable<double>>::Get(r_variable_name);
-                SaveReferenceValues(*load.pModelPart, *load.pScalarVariable, load.NodalScalars, load.ConditionScalars);
-            } else if (KratosComponents<Variable<array_1d<double, 3>>>::Has(r_variable_name)) {
-                load.pVectorVariable = &KratosComponents<Variable<array_1d<double, 3>>>::Get(r_variable_name);
-                SaveReferenceValues(*load.pModelPart, *load.pVectorVariable, load.NodalVectors, load.ConditionVectors);
-            } else {
-                KRATOS_ERROR << "One variable of the applied loads has a non supported type. Variable: " << r_variable_name << std::endl;
-            }
-            mReferenceLoads.push_back(std::move(load));
-        }
-    }
-
-    /**
-     * @brief It saves the values of a variable in the nodes (historical) and in the conditions of a model part
-     */
-    template<class TValueType>
-    static void SaveReferenceValues(
-        ModelPart& rModelPart,
-        const Variable<TValueType>& rVariable,
-        std::vector<TValueType>& rNodalValues,
-        std::vector<TValueType>& rConditionValues
-        )
-    {
-        if (rModelPart.HasNodalSolutionStepVariable(rVariable)) {
-            rNodalValues.resize(rModelPart.NumberOfNodes());
-            IndexPartition<std::size_t>(rNodalValues.size()).for_each([&](const std::size_t Index) {
-                rNodalValues[Index] = (rModelPart.NodesBegin() + Index)->FastGetSolutionStepValue(rVariable);
-            });
-        }
-
-        const auto& r_conditions = rModelPart.Conditions();
-        if (std::any_of(r_conditions.begin(), r_conditions.end(), [&](const Condition& rCondition) { return rCondition.Has(rVariable); })) {
-            rConditionValues.resize(rModelPart.NumberOfConditions());
-            IndexPartition<std::size_t>(rConditionValues.size()).for_each([&](const std::size_t Index) {
-                const auto it_condition = rModelPart.ConditionsBegin() + Index;
-                rConditionValues[Index] = it_condition->Has(rVariable) ? it_condition->GetValue(rVariable) : rVariable.Zero();
-            });
-        }
-    }
-
-    /**
-     * @brief It sets a variable to Lambda times its reference value
-     */
-    template<class TValueType>
-    void ApplyLoadFactor(
-        ModelPart& rModelPart,
-        const Variable<TValueType>& rVariable,
-        const std::vector<TValueType>& rNodalValues,
-        const std::vector<TValueType>& rConditionValues
-        ) const
-    {
-        if (!rNodalValues.empty()) {
-            KRATOS_ERROR_IF(rNodalValues.size() != rModelPart.NumberOfNodes()) << "The number of nodes of " << rModelPart.FullName() << " changed. The reference loads are not valid" << std::endl;
-            IndexPartition<std::size_t>(rNodalValues.size()).for_each([&](const std::size_t Index) {
-                (rModelPart.NodesBegin() + Index)->FastGetSolutionStepValue(rVariable) = mLambda * rNodalValues[Index];
-            });
-        }
-
-        if (!rConditionValues.empty()) {
-            KRATOS_ERROR_IF(rConditionValues.size() != rModelPart.NumberOfConditions()) << "The number of conditions of " << rModelPart.FullName() << " changed. The reference loads are not valid" << std::endl;
-            IndexPartition<std::size_t>(rConditionValues.size()).for_each([&](const std::size_t Index) {
-                (rModelPart.ConditionsBegin() + Index)->SetValue(rVariable, mLambda * rConditionValues[Index]);
-            });
-        }
     }
 
     /**

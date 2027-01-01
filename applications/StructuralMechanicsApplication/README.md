@@ -80,6 +80,12 @@ The application includes tests to check the proper functioning of the applicatio
 
 - **Control of the solution**:
     * *Automatic steps*: `structural_mechanics_load_stepping_analysis` with `"step_controller_settings" : {"type" : "event_step_controller"}` repeats the failed steps with a smaller size, and keeps the increment of any variable near a target with `"limits"`, for example `{"variable" : "INELASTIC_STRAIN_RATIO", "location" : "integration_points", "target" : 0.02, "maximum" : 0.04}` for creep
+    * *Path following*: `"solving_strategy_settings" : {"type" : "path_following", "advanced_settings" : {...}}` for limit points and snap-back. The loads of `"loads_variable_list"` in `"loads_sub_model_part_list"` are multiplied by the load factor (also prescribed movements, if the variable is a fixed degree of freedom), and the other ones are constant. The `"constraint"` gives the size of the step:
+        * `{"type" : "arc_length", "load_scale" : 0.0, "variables" : []}`, the default one
+        * `{"type" : "dof", "terms" : [{"model_part_name" : "a", "variable" : "DISPLACEMENT_Y", "weight" : 1.0}]}`: sum of the means of each model part, for example the opening of a crack
+        * `{"type" : "dissipation"}`: the dissipated energy, for models that unload to the origin
+        * `{"type" : "strain_increment"}` and `{"type" : "elastic_predictor"}`: the most loaded point has the given strain increment, or excess of the elastic predictor. The second one is available in some laws of the [`ConstitutiveLawsApplication`](../ConstitutiveLawsApplication/README.md)
+        * With `"switch_dissipation"` the control changes to the dissipation when a step dissipates that energy. `"initial_step"` or `"initial_load_factor"` give the first size, which is adapted to the number of iterations. `"detect_critical_points" : true` tells the limit points and the bifurcations, and needs a symmetric matrix
     * *Inexact Newton*: `"adaptive_linear_tolerance_settings" : {"gamma" : 0.9}` adapts the tolerance of an AMGCL solver in each iteration
 
 - **Utilities and processes**:

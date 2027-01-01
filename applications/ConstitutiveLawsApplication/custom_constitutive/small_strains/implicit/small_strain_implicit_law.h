@@ -18,6 +18,7 @@
 // Application includes
 #include "constitutive_laws_application_variables.h"
 #include "custom_constitutive/small_strains/small_strain_model_law.h"
+#include "custom_utilities/implex_integration.h"
 #include "custom_utilities/model_integrator.h"
 
 namespace Kratos
@@ -47,6 +48,11 @@ namespace Kratos
  *     void SetInitialSuction(double Suction);       The one without suction strains, which is a parameter of the material if it is not given to the law
  * and if the elasticity is not linear,
  *     double CalculateStrainEnergy(const StateType& rState) const;
+ * For the IMPL-EX integration (IMPLEX_INTEGRATION in the properties), with a variable that makes the step linear, it needs
+ *     double CalculateImplexVariable(const StateType& rPreviousState, const StateType& rState) const;
+ *     void CalculateImplexResponse(const StateType& rPreviousState, const StrainType& rStrainIncrement, double Variable, StrainType& rStress, std::array<StrainType, 6>& rTangent) const;
+ * and for the elastic predictor of the path-following strategy,
+ *     double CalculateElasticPredictorFunction(const StateType& rPreviousState, const StrainType& rStrainIncrement, double StepSize) const;
  * @tparam TVoigtSize The size of the strain vector of the element
  */
 template<class TModel, std::size_t TVoigtSize>
@@ -71,6 +77,11 @@ public:
         const Properties& rMaterialProperties,
         const GeometryType& rElementGeometry,
         const Vector& rShapeFunctionsValues) override;
+
+    bool RequiresInitializeMaterialResponse() override { return HasImplex; }
+
+    /// Only for the IMPL-EX integration
+    void InitializeMaterialResponseCauchy(ConstitutiveLaw::Parameters& rValues) override;
 
     void CalculateMaterialResponseCauchy(ConstitutiveLaw::Parameters& rValues) override;
 
@@ -113,6 +124,10 @@ private:
     bool mIntegrationFailed = false;
     double mOutOfPlaneStress = 0.0;     /// Only in plane strain, at the end of the last step
     double mCharacteristicLength = 1.0; /// Only for the models that use it
+
+    ImplexIntegration mImplex;
+
+    static constexpr bool HasImplex = requires(const TModel& rModel, const StateType& rState) { rModel.CalculateImplexVariable(rState, rState); };
 
     static constexpr bool UsesSuction = requires(TModel& rModel) { rModel.SetSuction(0.0); };
     static constexpr bool HasInitialStateOfModel = requires(const TModel& rModel, const StrainType& rStress) { rModel.CalculateInitialState(rStress); };

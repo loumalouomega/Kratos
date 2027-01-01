@@ -91,6 +91,32 @@ public:
         }
     }
 
+    /// Damage of 1 - (1 - A) Y_0 / Y - A exp(-B (Y - Y_0))
+    template<class T>
+    static T CalculateExponentialDamage(const T& rY, const double Threshold, const double A, const double B)
+    {
+        using std::exp;
+        return 1.0 - (1.0 - A) * Threshold / rY - A * exp(-B * (rY - Threshold));
+    }
+
+    /// The Y for which the damage of this curve is d_n + StepSize (1 - d_n), where d_n is the one of PreviousY
+    static double CalculateAdvancedThreshold(const double PreviousY, const double Threshold, const double A, const double B, const double StepSize)
+    {
+        double lower = std::max(PreviousY, Threshold);
+        const double damage = CalculateExponentialDamage(lower, Threshold, A, B);
+        const double target = damage + StepSize * (1.0 - damage);
+        double upper = 2.0 * lower;
+        for (std::size_t i = 0; i < 200 && CalculateExponentialDamage(upper, Threshold, A, B) < target; ++i) {
+            lower = upper;
+            upper *= 2.0;
+        }
+        for (std::size_t i = 0; i < 45; ++i) {
+            const double middle = 0.5 * (lower + upper);
+            (CalculateExponentialDamage(middle, Threshold, A, B) < target ? lower : upper) = middle;
+        }
+        return upper;
+    }
+
     /**
      * @brief The exponent of the softening that dissipates a fracture energy in uniaxial stress
      * @details The stress is E ((1 - A) Y_0 + A Y exp(-B (Y - Y_0))), where Y is the strain multiplied by a factor. Without the part that

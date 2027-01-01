@@ -70,6 +70,34 @@ public:
         return VoigtOperations::VonMisesNormOfDeviator(VoigtOperations::Deviator(stress));
     }
 
+    /// The ratio between the plastic and the final elastic deviatoric strains. If it is known, the stress is linear with the strain
+    double CalculateImplexVariable(const StateType& rPreviousState, const StateType& rState) const
+    {
+        StrainType stress;
+        CalculateStress(rState, stress);
+        const double equivalent_stress = VoigtOperations::VonMisesNormOfDeviator(VoigtOperations::Deviator(stress));
+        return equivalent_stress > 0.0 ? 3.0 * ShearModulus * (rState[6] - rPreviousState[6]) / equivalent_stress : 0.0;
+    }
+
+    void CalculateImplexResponse(
+        const StateType& rPreviousState,
+        const StrainType& rStrainIncrement,
+        const double Variable,
+        StrainType& rStress,
+        std::array<StrainType, StrainSize>& rTangent) const
+    {
+        const double shear_modulus = ShearModulus / (1.0 + Variable);
+        StrainType strain;
+        for (std::size_t i = 0; i < StrainSize; ++i) strain[i] = rPreviousState[i] + rStrainIncrement[i];
+        rStress = VoigtOperations::ElasticStress(strain, BulkModulus, shear_modulus);
+        for (std::size_t j = 0; j < StrainSize; ++j) {
+            StrainType unit{};
+            unit[j] = 1.0;
+            const auto column = VoigtOperations::ElasticStress(unit, BulkModulus, shear_modulus);
+            for (std::size_t i = 0; i < StrainSize; ++i) rTangent[i][j] = column[i];
+        }
+    }
+
     bool IsAdmissible(const StateType& rIncrement, const StateType& rPreviousState) const
     {
         return rIncrement[6] >= 0.0;

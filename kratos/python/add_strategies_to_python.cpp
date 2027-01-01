@@ -33,6 +33,7 @@
 #include "solving_strategies/strategies/adaptive_residualbased_newton_raphson_strategy.h"
 #include "solving_strategies/strategies/line_search_strategy.h"
 #include "solving_strategies/strategies/arc_length_strategy.h"
+#include "solving_strategies/strategies/path_following_strategy.h"
 
 // Schemes
 #include "solving_strategies/schemes/scheme.h"
@@ -705,6 +706,18 @@ namespace Kratos:: Python
         py::class_< ArcLengthStrategyStrategyType, typename ArcLengthStrategyStrategyType::Pointer, ResidualBasedNewtonRaphsonStrategyType >
             (m,"ArcLengthStrategy")
             .def(py::init < ModelPart&, BaseSchemeType::Pointer, ConvergenceCriteriaType::Pointer, BuilderAndSolverType::Pointer, Parameters >())
+            ;
+
+        // PATH-FOLLOWING
+        using PathFollowingStrategyType = PathFollowingStrategy<SparseSpaceType, LocalSpaceType, LinearSolverType>;
+        py::class_<PathFollowingStrategyType, typename PathFollowingStrategyType::Pointer, ResidualBasedNewtonRaphsonStrategyType>(m, "PathFollowingStrategy")
+            .def(py::init<ModelPart&, BaseSchemeType::Pointer, ConvergenceCriteriaType::Pointer, BuilderAndSolverType::Pointer, Parameters>())
+            .def("GetLoadFactor", &PathFollowingStrategyType::GetLoadFactor)
+            .def("GetActiveConstraintName", &PathFollowingStrategyType::GetActiveConstraintName)
+            .def("GetStepSize", &PathFollowingStrategyType::GetStepSize)
+            .def("SetStepSize", &PathFollowingStrategyType::SetStepSize)
+            .def("GetNumberOfNegativePivots", &PathFollowingStrategyType::GetNumberOfNegativePivots)
+            .def("GetCriticalPoint", &PathFollowingStrategyType::GetCriticalPoint)
             ;
 
         py::class_< AdaptiveResidualBasedNewtonRaphsonStrategy< SparseSpaceType, LocalSpaceType, LinearSolverType >,

@@ -133,6 +133,15 @@ public:
         return 1.0 - (1.0 - a) * y_0 / y - a * exp(-b * (y - y_0));
     }
 
+    /// The step size is the increment of the damage in uniaxial tension or compression, relative to the part without damage. A point that is almost broken does not limit the step
+    double CalculateElasticPredictorFunction(const std::array<double, 6>& rStrain, const StateType& rPreviousState, const double StepSize) const
+    {
+        if (rPreviousState[0] > 0.99) return -1.0;
+        const auto equivalent_strains = CalculateEquivalentStrains(VoigtOperations::PrincipalValues(rStrain, true));
+        return std::max(equivalent_strains[0] / CalculateAdvancedThreshold(rPreviousState[1], mThresholdTension, mATension, mBTension, StepSize),
+            equivalent_strains[1] / CalculateAdvancedThreshold(rPreviousState[2], mThresholdCompression, mACompression, mBCompression, StepSize)) - 1.0;
+    }
+
 private:
     double mThresholdTension, mThresholdCompression, mATension, mBTension, mACompression, mBCompression, mK;
 };

@@ -68,6 +68,10 @@ public:
     void CalculateMaterialResponsePK2(ConstitutiveLaw::Parameters& rValues) override { this->CalculateMaterialResponseCauchy(rValues); }
     void CalculateMaterialResponseKirchhoff(ConstitutiveLaw::Parameters& rValues) override { this->CalculateMaterialResponseCauchy(rValues); }
 
+    void InitializeMaterialResponsePK1(ConstitutiveLaw::Parameters& rValues) override { this->InitializeMaterialResponseCauchy(rValues); }
+    void InitializeMaterialResponsePK2(ConstitutiveLaw::Parameters& rValues) override { this->InitializeMaterialResponseCauchy(rValues); }
+    void InitializeMaterialResponseKirchhoff(ConstitutiveLaw::Parameters& rValues) override { this->InitializeMaterialResponseCauchy(rValues); }
+
     void FinalizeMaterialResponsePK1(ConstitutiveLaw::Parameters& rValues) override { this->FinalizeMaterialResponseCauchy(rValues); }
     void FinalizeMaterialResponsePK2(ConstitutiveLaw::Parameters& rValues) override { this->FinalizeMaterialResponseCauchy(rValues); }
     void FinalizeMaterialResponseKirchhoff(ConstitutiveLaw::Parameters& rValues) override { this->FinalizeMaterialResponseCauchy(rValues); }

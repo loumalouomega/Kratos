@@ -118,8 +118,16 @@ public:
         tension = tension / squared_strain;
         if (tension > T(1.0)) tension = T(1.0);
 
-        const T damage = Power(tension) * CalculateDamage(y, mATension, mBTension) + Power(1.0 - tension) * CalculateDamage(y, mACompression, mBCompression);
+        const T damage = Power(tension) * CalculateExponentialDamage(y, mThreshold, mATension, mBTension) + Power(1.0 - tension) * CalculateExponentialDamage(y, mThreshold, mACompression, mBCompression);
         return damage > T(rPreviousState[0]) ? damage : T(rPreviousState[0]);
+    }
+
+    /// The step size is the increment of the damage in tension, relative to the part without damage. A point that is almost broken does not limit the step
+    double CalculateElasticPredictorFunction(const std::array<double, 6>& rStrain, const StateType& rPreviousState, const double StepSize) const
+    {
+        if (rPreviousState[0] > 0.99) return -1.0;
+        const double y = std::sqrt(CalculateSquaredEquivalentStrain(VoigtOperations::PrincipalValues(rStrain, true)));
+        return y / CalculateAdvancedThreshold(rPreviousState[1], mThreshold, mATension, mBTension, StepSize) - 1.0;
     }
 
 private:
@@ -130,13 +138,6 @@ private:
     {
         using std::pow;
         return rValue > T(0.0) ? pow(rValue, mBeta) : T(0.0);
-    }
-
-    template<class T>
-    T CalculateDamage(const T& rY, const double A, const double B) const
-    {
-        using std::exp;
-        return 1.0 - (1.0 - A) * mThreshold / rY - A * exp(-B * (rY - mThreshold));
     }
 };
 

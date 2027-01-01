@@ -9,6 +9,7 @@
 //                   license: ConstitutiveLawsApplication/license.txt
 //
 
+#pragma once
 
 // System includes
 #include <algorithm>
@@ -132,11 +133,7 @@ public:
         rState[9] = T(0.0);
         const double delta_time = rProcessInfo.Has(DELTA_TIME) ? rProcessInfo[DELTA_TIME] : 0.0;
         if (energy > 0.0) {
-            const T mode = shear / energy, stiffness = (1.0 - mode) * mNormalStiffness + mode * mShearStiffness;
-            const T factor = mode > 0.0 ? T(pow(mode, mExponent)) : T(0.0), fracture_energy = mEnergyI + (mEnergyII - mEnergyI) * factor;
-            const double onset_I = mNormalStrength * mNormalStrength / mNormalStiffness, onset_II = mShearStrength * mShearStrength / mShearStiffness;
-            const T onset_energy = mIsQuadraticOnset ? T(1.0 / ((1.0 - mode) / onset_I + mode / onset_II)) : T(onset_I + (onset_II - onset_I) * factor);
-            const T opening = sqrt(energy / stiffness), onset = sqrt(onset_energy / stiffness), final = 2.0 * fracture_energy / (stiffness * onset);
+            const auto [stiffness, opening, onset, final, onset_energy, fracture_energy] = CalculateCurve(shear, energy);
 
             T& r_damage = rState[1];
             if (opening >= final) {
@@ -182,6 +179,20 @@ public:
         }
     }
 
+    /// The step size is the increment of the opening, relative to the one of the whole softening. The damage is not used because it is almost one soon after the onset, if the initial stiffness is large
+    double CalculateElasticPredictorFunction(const std::array<double, 3>& rOpening, const StateType& rPreviousState, const double StepSize) const
+    {
+        const double shear = mShearStiffness * (rOpening[0] * rOpening[0] + rOpening[1] * rOpening[1]);
+        const double energy = shear + (rOpening[2] > 0.0 ? mNormalStiffness * rOpening[2] * rOpening[2] : 0.0);
+        if (energy <= 0.0) return -1.0;
+        const auto curve = CalculateCurve(shear, energy);
+        const double softening = curve.Final - curve.Onset;
+        const double previous = curve.Final * curve.Onset / (curve.Final - rPreviousState[1] * softening);
+        // A broken point does not limit the step
+        if (previous > curve.Final - 1.0e-3 * softening) return -1.0;
+        return curve.Opening / (previous + StepSize * softening) - 1.0;
+    }
+
     double CalculateStrainEnergy(const std::array<double, 3>& rOpening, const StateType& rState) const
     {
         const double normal = 0.5 * mNormalStiffness * rOpening[2] * rOpening[2], shear = 0.5 * mShearStiffness * (rOpening[0] * rOpening[0] + rOpening[1] * rOpening[1]);
@@ -195,6 +206,24 @@ private:
     double mNormalStiffness, mShearStiffness, mNormalStrength, mShearStrength, mEnergyI, mEnergyII, mExponent, mRelaxationTime;
     bool mIsQuadraticOnset;
     double mParisCoefficient = 0.0, mParisExponent = 0.0, mYoungModulus = 0.0, mZoneLength = 0.0, mThresholdEnergy = 0.0, mLoadRatio = 0.0, mCyclesPerTime = 0.0, mStartTime = 0.0;
+
+    /// The bilinear curve with the current mixed mode
+    template<class T>
+    struct Curve { T Stiffness, Opening, Onset, Final, OnsetEnergy, FractureEnergy; };
+
+    /// With the squares K_s s^2, and K_n o^2 + K_s s^2, which must be positive
+    template<class T>
+    Curve<T> CalculateCurve(const T& rShear, const T& rEnergy) const
+    {
+        using std::pow;
+        using std::sqrt;
+        const T mode = rShear / rEnergy, stiffness = (1.0 - mode) * mNormalStiffness + mode * mShearStiffness;
+        const T factor = mode > 0.0 ? T(pow(mode, mExponent)) : T(0.0), fracture_energy = mEnergyI + (mEnergyII - mEnergyI) * factor;
+        const double onset_I = mNormalStrength * mNormalStrength / mNormalStiffness, onset_II = mShearStrength * mShearStrength / mShearStiffness;
+        const T onset_energy = mIsQuadraticOnset ? T(1.0 / ((1.0 - mode) / onset_I + mode / onset_II)) : T(onset_I + (onset_II - onset_I) * factor);
+        const T onset = sqrt(onset_energy / stiffness);
+        return {stiffness, T(sqrt(rEnergy / stiffness)), onset, T(2.0 * fracture_energy / (stiffness * onset)), onset_energy, fracture_energy};
+    }
 
     static double GetDefaultShearStiffness(const Properties& rProperties)
     {

@@ -144,6 +144,8 @@ The application includes tests to check the proper functioning of the applicatio
     * *Automatic initial damage*
     * *Advance in time HCF*
     * *Fatigue of cohesive cracks*: `cohesive_fatigue_process`, for interfaces with one crack front
+    * *IMPL-EX*: `IMPLEX_INTEGRATION : true` in the material of the laws `SmallStrainMuDamage`, `SmallStrainMazarsDamage`, `SmallStrainImplicitVonMises` and `SmallStrainImplicitLemaitreCreep` extrapolates the damage or the plastic flow from the last step, so each step is linear. For the size of the steps use the `event_step_controller` of the *Structural Mechanics Application* with `"maximum_growth" : 1.2, "minimum_cut" : 0.5` and the limit `{"variable" : "IMPLEX_INCREMENT", "location" : "integration_points", "target" : 0.02}`. `IMPLEX_ERROR` is the error of the extrapolation
+    * *Elastic predictor* of the `path_following` strategy, for the same laws and `MixedModeBilinearCohesive`. The step is the relative excess over the yield stress, the increment of the damage relative to the part without damage, or the increment of the opening relative to the one of the softening
     * *Material stability*: `material_stability_process` gives the loss of ellipticity of the law (`LOCALIZATION_INDICATOR`, with the normal of the band) and how far the load is from a proportional one (`STRESS_PATH_INDICATOR`)
 
 - **Several python unittest, including Validation tests, and several cpp tests**

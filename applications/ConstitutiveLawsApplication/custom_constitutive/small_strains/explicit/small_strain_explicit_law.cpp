@@ -40,6 +40,7 @@ void SmallStrainExplicitLaw<TModel, TVoigtSize>::ResetMaterial(
     mState.fill(0.0);
     mSuction = -1.0;
     mInitialSuction = -1.0;
+    mImplex.Reset();
     mCharacteristicLength = ImplicitModelUtilities::CalculateRegularizationLength(rMaterialProperties, rElementGeometry);
 }
 
@@ -70,6 +71,15 @@ typename SmallStrainExplicitLaw<TModel, TVoigtSize>::StrainType SmallStrainExpli
 /***********************************************************************************/
 
 template<class TModel, std::size_t TVoigtSize>
+void SmallStrainExplicitLaw<TModel, TVoigtSize>::InitializeMaterialResponseCauchy(ConstitutiveLaw::Parameters& rValues)
+{
+    if (ImplexIntegration::IsRequired(rValues.GetMaterialProperties())) mImplex.StartStep();
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template<class TModel, std::size_t TVoigtSize>
 void SmallStrainExplicitLaw<TModel, TVoigtSize>::CalculateMaterialResponseCauchy(ConstitutiveLaw::Parameters& rValues)
 {
     KRATOS_TRY
@@ -81,6 +91,20 @@ void SmallStrainExplicitLaw<TModel, TVoigtSize>::CalculateMaterialResponseCauchy
     const TModel model = CreateModel(rValues);
     const StrainType strain = CalculateStrain(rValues, model);
     if (!compute_stress && !compute_tangent) return;
+
+    if constexpr (HasImplex) {
+        if (mImplex.IsActive(rValues.GetMaterialProperties())) {
+            StateType state = mState;
+            state[0] = std::clamp(mState[0] + mImplex.Extrapolate(rValues.GetProcessInfo()), 0.0, TModel::MaximumDamage);
+            std::array<StrainType, 6> matrix;
+            model.CalculateSecantMatrix(strain, state, matrix);
+            StrainType stress{};
+            for (std::size_t i = 0; i < 6; ++i) for (std::size_t j = 0; j < 6; ++j) stress[i] += matrix[i][j] * strain[j];
+            if (compute_stress) this->SetStress(stress, rValues.GetStressVector());
+            if (compute_tangent) this->SetTangent(matrix, rValues.GetConstitutiveMatrix());
+            return;
+        }
+    }
 
     const ProcessInfo& r_process_info = rValues.GetProcessInfo();
     const double delta_time = r_process_info.Has(DELTA_TIME) ? r_process_info[DELTA_TIME] : 0.0;
@@ -124,6 +148,9 @@ void SmallStrainExplicitLaw<TModel, TVoigtSize>::FinalizeMaterialResponseCauchy(
     StrainType stress;
     StateType state;
     model.CalculateStress(CalculateStrain(rValues, model), mState, r_process_info.Has(DELTA_TIME) ? r_process_info[DELTA_TIME] : 0.0, stress, state);
+    if constexpr (HasImplex) {
+        if (mImplex.IsActive(rValues.GetMaterialProperties())) mImplex.FinishStep(state[0] - mState[0], r_process_info);
+    }
     mState = state;
 
     KRATOS_CATCH("")
@@ -135,6 +162,8 @@ void SmallStrainExplicitLaw<TModel, TVoigtSize>::FinalizeMaterialResponseCauchy(
 template<class TModel, std::size_t TVoigtSize>
 bool SmallStrainExplicitLaw<TModel, TVoigtSize>::Has(const Variable<double>& rThisVariable)
 {
+    // During the step CalculateValue gives them
+    if (HasImplex && ImplexIntegration::Has(rThisVariable)) return !mImplex.IsStepStarted();
     double value;
     return TModel::GetInternalVariable(mState, rThisVariable, value);
 }
@@ -148,6 +177,10 @@ bool SmallStrainExplicitLaw<TModel, TVoigtSize>::Has(const Variable<Vector>& rTh
 template<class TModel, std::size_t TVoigtSize>
 double& SmallStrainExplicitLaw<TModel, TVoigtSize>::GetValue(const Variable<double>& rThisVariable, double& rValue)
 {
+    if (HasImplex && ImplexIntegration::Has(rThisVariable)) {
+        rValue = mImplex.GetValue(rThisVariable);
+        return rValue;
+    }
     TModel::GetInternalVariable(mState, rThisVariable, rValue);
     return rValue;
 }
@@ -193,7 +226,18 @@ double& SmallStrainExplicitLaw<TModel, TVoigtSize>::CalculateValue(
     const Variable<double>& rThisVariable,
     double& rValue)
 {
-    if (Has(rThisVariable)) {
+    if (HasImplex && ImplexIntegration::Has(rThisVariable)) {
+        if (!mImplex.IsStepStarted()) return GetValue(rThisVariable, rValue);
+        const TModel model = CreateModel(rValues);
+        const ProcessInfo& r_process_info = rValues.GetProcessInfo();
+        StrainType stress;
+        StateType state;
+        model.CalculateStress(CalculateStrain(rValues, model), mState, r_process_info.Has(DELTA_TIME) ? r_process_info[DELTA_TIME] : 0.0, stress, state);
+        rValue = mImplex.CalculateValue(rThisVariable, state[0] - mState[0], r_process_info);
+    } else if (rThisVariable == ELASTIC_PREDICTOR_FUNCTION) {
+        const TModel model = CreateModel(rValues);
+        if constexpr (requires { model.CalculateElasticPredictorFunction(StrainType{}, mState, 0.0); }) rValue = model.CalculateElasticPredictorFunction(CalculateStrain(rValues, model), mState, rValues.GetProcessInfo()[ELASTIC_PREDICTOR_STEP]);
+    } else if (Has(rThisVariable)) {
         const TModel model = CreateModel(rValues);
         const ProcessInfo& r_process_info = rValues.GetProcessInfo();
         StrainType stress;
@@ -228,6 +272,7 @@ int SmallStrainExplicitLaw<TModel, TVoigtSize>::Check(
     const ProcessInfo& rCurrentProcessInfo) const
 {
     const int check = ConstitutiveLaw::Check(rMaterialProperties, rElementGeometry, rCurrentProcessInfo);
+    KRATOS_ERROR_IF(!HasImplex && ImplexIntegration::IsRequired(rMaterialProperties)) << "This law does not have the IMPL-EX integration (IMPLEX_INTEGRATION)." << std::endl;
     return check != 0 ? check : TModel::Check(rMaterialProperties);
 }
 
@@ -244,6 +289,7 @@ void SmallStrainExplicitLaw<TModel, TVoigtSize>::save(Serializer& rSerializer) c
     rSerializer.save("CharacteristicLength", mCharacteristicLength);
     rSerializer.save("Suction", mSuction);
     rSerializer.save("InitialSuction", mInitialSuction);
+    rSerializer.save("Implex", mImplex);
 }
 
 template<class TModel, std::size_t TVoigtSize>
@@ -256,6 +302,7 @@ void SmallStrainExplicitLaw<TModel, TVoigtSize>::load(Serializer& rSerializer)
     rSerializer.load("CharacteristicLength", mCharacteristicLength);
     rSerializer.load("Suction", mSuction);
     rSerializer.load("InitialSuction", mInitialSuction);
+    rSerializer.load("Implex", mImplex);
 }
 
 /***********************************************************************************/

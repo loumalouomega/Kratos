@@ -158,7 +158,10 @@ double& CohesiveLaw<TModel, TDim>::CalculateValue(
     const Variable<double>& rThisVariable,
     double& rValue)
 {
-    if (Has(rThisVariable) || rThisVariable == STRAIN_ENERGY) {
+    if (rThisVariable == ELASTIC_PREDICTOR_FUNCTION) {
+        const TModel model(rValues.GetMaterialProperties());
+        if constexpr (requires { model.CalculateElasticPredictorFunction(OpeningType{}, mState, 0.0); }) rValue = model.CalculateElasticPredictorFunction(GetOpening(rValues), mState, rValues.GetProcessInfo()[ELASTIC_PREDICTOR_STEP]);
+    } else if (Has(rThisVariable) || rThisVariable == STRAIN_ENERGY) {
         const TModel model(rValues.GetMaterialProperties());
         const OpeningType opening = GetOpening(rValues);
         OpeningType traction;

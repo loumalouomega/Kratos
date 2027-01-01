@@ -9,6 +9,7 @@
 //                   license: ConstitutiveLawsApplication/license.txt
 //
 
+#pragma once
 
 // System includes
 #include <array>
@@ -34,6 +35,8 @@ namespace Kratos
  *     template<class T> void CalculateTraction(const std::array<T, 3>& rOpening, const std::array<double, StateSize>& rPreviousState, const ProcessInfo& rProcessInfo,
  *         std::array<T, 3>& rTraction, std::array<T, StateSize>& rState) const;      Two components of sliding and the opening
  *     double CalculateStrainEnergy(const std::array<double, 3>& rOpening, const StateType& rState) const;       The recoverable one
+ * and, for the elastic predictor of the path-following strategy,
+ *     double CalculateElasticPredictorFunction(const std::array<double, 3>& rOpening, const StateType& rPreviousState, double StepSize) const;
  * @tparam TDim 2 or 3
  */
 template<class TModel, std::size_t TDim>

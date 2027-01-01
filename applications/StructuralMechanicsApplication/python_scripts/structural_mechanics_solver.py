@@ -522,6 +522,8 @@ class MechanicalSolver(PythonSolver):
                 mechanical_solution_strategy = self._create_line_search_strategy()
             elif self.settings["solving_strategy_settings"]["type"].GetString() == "arc_length":
                 mechanical_solution_strategy = self._create_arc_length_strategy()
+            elif self.settings["solving_strategy_settings"]["type"].GetString() == "path_following":
+                mechanical_solution_strategy = self._create_path_following_strategy()
 
         else:
             err_msg =  "The requested analysis type \"" + analysis_type + "\" is not available!\n"
@@ -593,6 +595,16 @@ class MechanicalSolver(PythonSolver):
                                                                 self._GetBuilderAndSolver(),
                                                                 settings)
         return solving_strategy
+
+    def _create_path_following_strategy(self):
+        settings = self.settings["solving_strategy_settings"]["advanced_settings"]
+        for name in ("max_iteration", "compute_reactions", "reform_dofs_at_each_step", "move_mesh_flag"):
+            settings.AddValue(name, self.settings[name])
+        return KratosMultiphysics.PathFollowingStrategy(self.GetComputingModelPart(),
+                                                        self._GetScheme(),
+                                                        self._GetConvergenceCriterion(),
+                                                        self._GetBuilderAndSolver(),
+                                                        settings)
 
     def __ConvertDeprecatedSettings(self, settings: KratosMultiphysics.Parameters) -> None:
         old_unused_settings = [

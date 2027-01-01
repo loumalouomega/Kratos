@@ -9,6 +9,7 @@
 //                   license: ConstitutiveLawsApplication/license.txt
 //
 
+#pragma once
 
 // System includes
 #include <array>
