@@ -148,6 +148,9 @@ public:
     /// Definition of epsilon
     static constexpr double ZeroTolerance = std::numeric_limits<double>::epsilon();
 
+    /// The relative tolerance to consider that two edges are parallel or that a point is in the boundary of a 3D geometry. Above the round-off error of the coordinates
+    static constexpr double RelativeTolerance = 1.0e-10;
+
     /// Pointer definition of ExactMortarIntegrationUtility
     KRATOS_CLASS_POINTER_DEFINITION(ExactMortarIntegrationUtility);
 
@@ -466,7 +469,9 @@ protected:
         const double tolerance = 1.0e-15;
 //         const double tolerance = std::numeric_limits<double>::epsilon();
 
-        if (std::abs(denom) < tolerance) // NOTE: Collinear
+        // The sine of the angle between the edges, independent of the size of the geometries
+        const double lengths = std::hypot(s_orig1_orig2_x, s_orig1_orig2_y) * std::hypot(s_dest1_dest2_x, s_dest1_dest2_y);
+        if (std::abs(denom) <= RelativeTolerance * lengths) // NOTE: Collinear
             return false;
 
         const double s_orig1_dest1_x = r_coord_point_orig1[0] - r_coord_point_dest1[0];
@@ -642,14 +647,17 @@ protected:
         const double Tolerance
         )
     {
+        // The edges considered parallel are not clipped, so their vertices must be found here
+        const double tolerance = std::max(Tolerance, RelativeTolerance);
         for (IndexType i_node = 0; i_node < TSizeCheck; ++i_node) {
             GeometryType::CoordinatesArrayType projected_gp_local;
-            rAllInside[i_node] = rGeometry1.IsInside( rGeometry2[i_node].Coordinates( ), projected_gp_local, Tolerance) ;
+            rAllInside[i_node] = rGeometry1.IsInside( rGeometry2[i_node].Coordinates( ), projected_gp_local, tolerance) ;
         }
     }
 
     /**
      * @brief This function computes the angles indexes
+     * @details The angles are measured from the centroid, as the direction between two almost coincident points is not reliable
      * @param rPointList The intersection points
      * @param rNormal The normal vector
      */

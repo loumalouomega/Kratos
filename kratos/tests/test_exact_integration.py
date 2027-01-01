@@ -1,6 +1,9 @@
 import KratosMultiphysics
 import KratosMultiphysics.KratosUnittest as KratosUnittest
 
+import math
+import random
+
 class TestExactIntegration(KratosUnittest.TestCase):
 
     def setUp(self):
@@ -427,6 +430,54 @@ class TestExactIntegration(KratosUnittest.TestCase):
 
     def test_quadrilateral_exact_integration_2_delaunator(self):
         self._test_quadrilateral_exact_integration_2(True)
+
+    # Test the intersections with coincident edges, with and without small differences between the coordinates
+    def _check_coincident_edges(self, utility_name, pairs):
+        generator = random.Random(1)
+        model = KratosMultiphysics.Model()
+        for consider_delaunator in (False, True):
+            utility = getattr(KratosMultiphysics, utility_name)(2, 1.0e24, 0, 1.0, consider_delaunator)
+            for scale in (1.0e-3, 1.0, 1.0e3):
+                for perturbation in (0.0, 1.0e-15, 1.0e-14, 1.0e-12, 1.0e-10, 1.0e-8):
+                    for slave, master, area in pairs:
+                        for _ in range(10):
+                            # The nodes of both sides in a plane with arbitrary orientation, the normals are opposite
+                            a, b = generator.uniform(-math.pi, math.pi), generator.uniform(-math.pi, math.pi)
+                            axis_x = (math.cos(a) * math.cos(b), math.sin(a) * math.cos(b), -math.sin(b))
+                            axis_y = (-math.sin(a), math.cos(a), 0.0)
+                            model_part = model.CreateModelPart("Main")
+                            properties = model_part.CreateNewProperties(1)
+                            conditions = []
+                            for points in (slave, master[::-1]):
+                                nodes = []
+                                for point in points:
+                                    x, y = [scale * (coordinate + perturbation * generator.uniform(-1.0, 1.0)) for coordinate in point]
+                                    nodes.append(model_part.CreateNewNode(model_part.NumberOfNodes() + 1, *[x * i + y * j for i, j in zip(axis_x, axis_y)]).Id)
+                                condition = model_part.CreateNewCondition(f"SurfaceCondition3D{len(points)}N", len(conditions) + 1, nodes, properties)
+                                condition.SetValue(KratosMultiphysics.NORMAL, condition.GetGeometry().UnitNormal())
+                                conditions.append(condition)
+                            computed_area = utility.TestGetExactAreaIntegration(*conditions)
+                            self.assertAlmostEqual(computed_area/scale**2, area, delta=2.0e-7, msg=f"scale {scale}, perturbation {perturbation}, slave {slave}, master {master}, delaunator {consider_delaunator}")
+                            model.DeleteModelPart("Main")
+
+    def test_coincident_edges(self):
+        triangle = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)]
+        small_triangle = [(0.0, 0.0), (0.5, 0.0), (0.5, 0.5)]
+        crossed_triangle = [(1.0, 0.0), (0.0, 1.0), (0.0, 0.0)]
+        neighbour_triangle = [(0.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+        quadrilateral = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+        small_quadrilateral = [(0.5, 0.0), (1.0, 0.0), (1.0, 0.5), (0.5, 0.5)]
+        shifted_quadrilateral = [(0.5, 0.0), (1.5, 0.0), (1.5, 1.0), (0.5, 1.0)]
+        neighbour_quadrilateral = [(1.0, 0.0), (2.0, 0.0), (2.0, 1.0), (1.0, 1.0)]
+
+        for utility_name, pairs in {
+            "ExactMortarIntegrationUtility3D3N"   : [(triangle, triangle, 0.5), (triangle, small_triangle, 0.125), (small_triangle, triangle, 0.125), (triangle, crossed_triangle, 0.25), (triangle, neighbour_triangle, 0.0)],
+            "ExactMortarIntegrationUtility3D4N"   : [(quadrilateral, quadrilateral, 1.0), (quadrilateral, small_quadrilateral, 0.25), (small_quadrilateral, quadrilateral, 0.25), (quadrilateral, shifted_quadrilateral, 0.5), (quadrilateral, neighbour_quadrilateral, 0.0)],
+            "ExactMortarIntegrationUtility3D3N4N" : [(triangle, quadrilateral, 0.5), (triangle, small_quadrilateral, 0.25), (small_triangle, quadrilateral, 0.125), (triangle, shifted_quadrilateral, 0.375), (triangle, neighbour_quadrilateral, 0.0)],
+            "ExactMortarIntegrationUtility3D4N3N" : [(quadrilateral, triangle, 0.5), (small_quadrilateral, triangle, 0.25), (quadrilateral, small_triangle, 0.125), (shifted_quadrilateral, triangle, 0.375), (neighbour_quadrilateral, triangle, 0.0)]
+            }.items():
+            with self.subTest(utility=utility_name):
+                self._check_coincident_edges(utility_name, pairs)
 
 if __name__ == '__main__':
     KratosUnittest.main()

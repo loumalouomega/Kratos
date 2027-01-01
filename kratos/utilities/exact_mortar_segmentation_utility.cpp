@@ -1062,6 +1062,13 @@ void ExactMortarIntegrationUtility<TDim, TNumNodes, TBelong, TNumNodesMaster>::G
 
         DecompositionType decomp_geom( PointerVector<Point>{points_array} );
 
+        // The area of a triangle with (almost) coincident points can be NaN, which would discard the whole intersection. These triangles are not integrated either
+        if constexpr (TDim == 3) {
+            if (MortarUtilities::HeronCheck(decomp_geom)) {
+                continue;
+            }
+        }
+
         rArea += decomp_geom.Area();
     }
 }
@@ -1380,23 +1387,20 @@ inline std::vector<IndexType> ExactMortarIntegrationUtility<TDim, TNumNodes, TBe
 {
     const SizeType list_size = rPointList.size();
 
-    // We reorder the nodes according with the angle they form with the first node
-    std::vector<double> angles(list_size - 1);
-    const array_1d<double, 3>& ref_point_coordinates = rPointList[0].Coordinates();
-    array_1d<double, 3> v = rPointList[1].Coordinates() - ref_point_coordinates;
-
-    v /= norm_2(v);
+    // We reorder the nodes according with the angle they form with the first node, measured from the centroid
+    Point centroid(ZeroVector(3));
+    for (const auto& r_point : rPointList) {
+        noalias(centroid.Coordinates()) += r_point.Coordinates()/static_cast<double>(list_size);
+    }
+    const array_1d<double, 3> v = rPointList[0].Coordinates() - centroid.Coordinates();
     array_1d<double, 3> n;
     MathUtils<double>::CrossProduct( n, rNormal, v);
 
+    std::vector<double> angles(list_size - 1);
     for (IndexType elem = 1; elem < list_size; ++elem) {
-        angles[elem - 1] = AnglePoints(rPointList[0], rPointList[elem], v, n);
+        angles[elem - 1] = AnglePoints(centroid, rPointList[elem], v, n);
         if (angles[elem - 1] < 0.0) {
-            v = rPointList[elem].Coordinates() - ref_point_coordinates;
-            v /= norm_2(v);
-            MathUtils<double>::CrossProduct( n, rNormal, v);
-            for (IndexType aux_elem = 0; aux_elem <= (elem - 1); ++aux_elem)
-                angles[aux_elem] -= angles[elem - 1];
+            angles[elem - 1] += 2.0 * Globals::Pi;
         }
     }
 
@@ -1490,6 +1494,18 @@ inline bool ExactMortarIntegrationUtility<TDim, TNumNodes, TBelong, TNumNodesMas
         }
 
         if (mConsiderDelaunator) {
+            // The geometries only share a point or an edge, the points cannot be triangulated
+            double maximum_area = 0.0;
+            for (IndexType i = 1; i < list_size; ++i) {
+                for (IndexType j = i + 1; j < list_size; ++j) {
+                    maximum_area = std::max(maximum_area, std::abs(FastTriagleCheck2D(rPointList[0], rPointList[i], rPointList[j])));
+                }
+            }
+            if (maximum_area < RelativeTolerance) {
+                rConditionsPointsSlave.clear();
+                return false;
+            }
+
             const auto& r_triangles_list = DelaunatorUtilities::ComputeTrianglesConnectivity(reinterpret_cast<std::vector<Point>&>(rPointList));
 
             // Resize the vector
@@ -1503,21 +1519,11 @@ inline bool ExactMortarIntegrationUtility<TDim, TNumNodes, TBelong, TNumNodesMas
                 points_locals_slave[1] = rPointList[r_triangles_list[i + 1]];
                 points_locals_slave[2] = rPointList[r_triangles_list[i + 2]];
 
-            #ifdef KRATOS_DEBUG
-                const double ax = rPointList[r_triangles_list[i    ]].X();
-                const double ay = rPointList[r_triangles_list[i    ]].Y();
-                const double bx = rPointList[r_triangles_list[i + 1]].X();
-                const double by = rPointList[r_triangles_list[i + 1]].Y();
-                const double cx = rPointList[r_triangles_list[i + 2]].X();
-                const double cy = rPointList[r_triangles_list[i + 2]].Y();
-
-                const double area = std::abs((by - ay) * (cx - bx) - (bx - ax) * (cy - by));
-                if (area < GetZeroToleranceFactor() * ZeroTolerance) {
-                    KRATOS_WARNING("ExactMortarIntegrationUtility") << "The generated intersection provides a triangle of zero or negative area, skipping. Check it out: \n" << rSlaveGeometry << "\n" << rMasterGeometry << std::endl;
+                // Triangle without area (the area is computed in local coordinates, so it is relative to the slave geometry)
+                if (std::abs(FastTriagleCheck2D(points_locals_slave[0], points_locals_slave[1], points_locals_slave[2])) < RelativeTolerance) {
                     rConditionsPointsSlave.erase(rConditionsPointsSlave.begin() + aux_elem_index);
                     continue; // We skip this triangle
                 }
-            #endif
 
                 // We add the triangle to the vector
                 rConditionsPointsSlave[aux_elem_index] = points_locals_slave;
@@ -1543,6 +1549,13 @@ inline bool ExactMortarIntegrationUtility<TDim, TNumNodes, TBelong, TNumNodesMas
                 points_locals_slave[0] = rPointList[0];
                 points_locals_slave[1] = rPointList[index_vector[elem + 0] + 1];
                 points_locals_slave[2] = rPointList[index_vector[elem + 1] + 1];
+
+                // Triangle without area (the area is computed in local coordinates, so it is relative to the slave geometry)
+                if (std::abs(FastTriagleCheck2D(points_locals_slave[0], points_locals_slave[1], points_locals_slave[2])) < RelativeTolerance) {
+                    rConditionsPointsSlave.erase(rConditionsPointsSlave.begin() + aux_elem_index);
+                    continue; // We skip this triangle
+                }
+
                 points_locals_master[0] = aux_master_point_list[0];
                 points_locals_master[1] = aux_master_point_list[index_vector[elem + 0] + 1];
                 points_locals_master[2] = aux_master_point_list[index_vector[elem + 1] + 1];
