@@ -91,8 +91,7 @@ text{font-family:Helvetica,Arial,sans-serif;fill:#1f2937}
 <rect x="60" y="829" width="950" height="72" rx="8" class="box amber" />
 <text x="74" y="850" class="hd" style="fill:#d97706">5 · Update — UpdateDatabase(): u += Δu, λ += Δλ</text>
 <text x="74" y="871" class="t" style="fill:#6b7280">•</text>
-<text x="88" y="871" class="t">LineSearchContactStrategy splits Δx into displacement and LM parts and fits one parabola per block (ComputeMixedResidual</text>
-<text x="88" y="890" class="t">/ ComputeParabola, factor in [1e-3, 1]).</text>
+<text x="88" y="871" class="t">Newton–Raphson and LineSearchContactStrategy always take the full step.</text>
 <line x1="110" y1="901" x2="110" y2="921" class="ln" marker-end="url(#arr)"/>
 <rect x="60" y="921" width="950" height="91" rx="8" class="box purple" />
 <text x="74" y="942" class="hd" style="fill:#7c3aed">6 · PreCriteria — BaseMortarConvergenceCriteria::PreCriteria()</text>

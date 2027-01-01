@@ -41,7 +41,7 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 - Large penetrations at the first iteration: reduce `active_check_factor`/`search_factor` only if wrong pairs are created, otherwise reduce the step.
 - Rotating or strongly deforming interfaces: use `normal_variation: "nodal_elemental_derivatives"` (the `NV` conditions include the normal derivatives in the tangent, thesis §4.6) or at least `no_derivatives_computation_with_normal_update`.
 - Very stiff bodies against soft ones: the automatic $$\varepsilon = E_{mean}/h_{mean}$$ uses the mean Young modulus of the interface; with a rigid body set `manual_ALM` and choose $$\varepsilon$$ from the *soft* body.
-- Use `line_search` (`solving_strategy_settings.type`) — the contact line search fits separate parabolas for the displacement and multiplier increments.
+- `line_search` (`solving_strategy_settings.type`) does not help here: with contact it always takes the full Newton step. Reduce the time step instead.
 
 **The multiplier residual is large while the displacement converges.** Loosen `contact_residual_relative_tolerance` slightly or switch to `contact_mixed_criterion` (displacement residual + multiplier increment), which is less sensitive to the scaling of the multipliers.
 

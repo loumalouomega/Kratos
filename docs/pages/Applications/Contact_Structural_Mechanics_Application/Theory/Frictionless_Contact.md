@@ -495,7 +495,7 @@ The utility is called from the `PostCriteria` of `ALMFrictionlessMortarConvergen
   - `INTERACTION` not set → an outer loop `while (!is_converged && inner_iteration < inner_loop_iterations)` that resets `NL_ITERATION_NUMBER = 1`, stores `INNER_LOOP_ITERATION`, runs a complete Newton solve with the active set frozen (the utility only acts at `NL_ITERATION_NUMBER == 1`) and re-checks the active set with `PostCriteria` — the **simplified semi-smooth Newton**, bounded by `"inner_loop_iterations" : 5`.
 - The adaptive time-stepping (`adaptative_strategy`, `split_factor`, `max_number_splits`) wraps the whole step and corresponds to reducing $$\Delta t$$ at line 7 when line 18 is never satisfied.
 
-The same structure exists in `LineSearchContactStrategy` (with a split line search for the displacement and multiplier blocks) and, for the MPC formulation, in `ResidualBasedNewtonRaphsonMPCContactStrategy`.
+The same structure exists, for the MPC formulation, in `ResidualBasedNewtonRaphsonMPCContactStrategy`. `LineSearchContactStrategy` only has the full semi-smooth Newton loop, always with the full step.
 
 ### Static condensation: `MixedULMLinearSolver`
 

@@ -155,7 +155,7 @@ The tolerances come from the structural keys (`displacement_relative_tolerance`,
 
 | Structural key | Contact behaviour |
 |---|---|
-| `solving_strategy_settings.type` | `newton_raphson` → `ResidualBasedNewtonRaphsonContactStrategy`; `line_search` → `LineSearchContactStrategy`; `arc_length` → the structural arc-length strategy (no contact-specific version). The MPC solvers always use `ResidualBasedNewtonRaphsonMPCContactStrategy`. |
+| `solving_strategy_settings.type` | `newton_raphson` → `ResidualBasedNewtonRaphsonContactStrategy`; `line_search` → `LineSearchContactStrategy` (always the full Newton step, see [Strategies](../Implementation/Strategies_And_Convergence_Criteria.html)); `arc_length` → the structural arc-length strategy (no contact-specific version). The MPC solvers always use `ResidualBasedNewtonRaphsonMPCContactStrategy`. |
 | `builder_and_solver_settings.type` | `block` → `ContactResidualBasedBlockBuilderAndSolver` (fixes the multipliers of `ISOLATED` nodes); anything else → `ContactResidualBasedEliminationBuilderAndSolver`, or `…WithConstraints` when `multi_point_constraints_used` is `true`. |
 | `linear_solver_settings` | Any Kratos linear solver. For vector-multiplier formulations it becomes the *inner* solver of the `MixedULMLinearSolver` (`use_mixed_ulm_solver`). When the user solver is AMGCL, the wrapper rebuilds it with `block_size = DOMAIN_SIZE` and the fallback below. |
 | `time_stepping` | `time_step`, `time_step_table` or the legacy `time_step_intervals`; `inner_loop_adaptive` may reduce the step. |

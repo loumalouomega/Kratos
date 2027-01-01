@@ -23,10 +23,8 @@
 #include "includes/variables.h"
 #include "solving_strategies/strategies/implicit_solving_strategy.h"
 #include "solving_strategies/strategies/line_search_strategy.h"
-#include "utilities/parallel_utilities.h"
 #include "utilities/variable_utils.h"
 #include "utilities/entities_utilities.h"
-#include "utilities/atomic_utilities.h"
 
 /* Convergence criterias */
 #include "solving_strategies/convergencecriterias/convergence_criteria.h"
@@ -59,9 +57,8 @@ namespace Kratos
 /**
  * @class LineSearchContactStrategy
  * @ingroup ContactStructuralMechanicsApplication
- * @brief A strategy for solving contact problems using a line search method.
- * @details This class is a specialization of the `LineSearchStrategy` class for contact problems. It implements a line search method for solving the contact problem, which involves finding the minimum of a scalar function along a search direction. The search direction is determined by the contact forces, and the scalar function is the norm of the residual vector.
- * The class is templated on the sparse and dense linear algebra spaces, as well as the linear solver used to solve the linear system. It inherits from the `LineSearchStrategy` class and adds functionality specific to contact problems.
+ * @brief A strategy for solving contact problems derived from the line search strategy, which always takes the full Newton step.
+ * @details This class is a specialization of the `LineSearchStrategy` class for contact problems. The step is not reduced: when the contact state changes the residual can increase temporarily, and reducing the step stalls the solution.
  * @tparam TSparseSpace The sparse linear algebra space.
  * @tparam TDenseSpace The dense linear algebra space.
  * @tparam TLinearSolver The linear solver used to solve the linear system.
@@ -342,8 +339,6 @@ protected:
     ///@name Protected member Variables
     ///@{
 
-    bool mRecalculateFactor;         // To check if we recalculate or not the scale factor
-
     ///@}
     ///@name Protected Operators
     ///@{
@@ -365,7 +360,12 @@ protected:
     }
 
     /**
-     * Here the database is updated
+     * @brief Here the database is updated
+     * @details The full Newton step is always taken. Reducing the step (one factor for the displacement and other for the LM) makes the convergence worse, because the residual can increase temporarily when the contact state changes.
+     * @param A The LHS matrix
+     * @param Dx The increment of the solution
+     * @param b The RHS vector
+     * @param MoveMesh The flag that allows to move the mesh
      */
     void UpdateDatabase(
         TSystemMatrixType& A,
@@ -374,157 +374,7 @@ protected:
         const bool MoveMesh
     ) override
     {
-        typename TSchemeType::Pointer pScheme = this->GetScheme();
-        typename TBuilderAndSolverType::Pointer pBuilderAndSolver = this->GetBuilderAndSolver(); // FIXME: Separate in the parts of LM and displacement
-
-        TSystemVectorType aux(b.size()); //TODO: do it by using the space
-        TSparseSpace::Assign(aux, 0.5, Dx);
-
-        TSystemVectorType DxDisp(b.size());
-        TSystemVectorType DxLM(b.size());
-        ComputeSplitDx(Dx, DxDisp, DxLM);
-
-        // Compute residual without update
-        TSparseSpace::SetToZero(b);
-        pBuilderAndSolver->BuildRHS(pScheme, BaseType::GetModelPart(), b );
-        double roDisp;
-        double roLM;
-        ComputeMixedResidual(b, roDisp, roLM);
-
-        // Compute half step residual
-        NRBaseType::UpdateDatabase(A,aux,b,MoveMesh);
-        TSparseSpace::SetToZero(b);
-        pBuilderAndSolver->BuildRHS(pScheme, BaseType::GetModelPart(), b );
-        double rhDisp;
-        double rhLM;
-        ComputeMixedResidual(b, rhDisp, rhLM);
-
-        // Compute full step residual (add another half Dx to the previous half)
-        NRBaseType::UpdateDatabase(A,aux,b,MoveMesh);
-        TSparseSpace::SetToZero(b);
-        pBuilderAndSolver->BuildRHS(pScheme, BaseType::GetModelPart(), b );
-        double rfDisp;
-        double rfLM;
-        ComputeMixedResidual(b, rfDisp, rfLM);
-
-        // We compute the parabola
-        double XminDisp = 1e-3;
-        double XmaxDisp = 1.0;
-        double XminLM = 1e-3;
-        double XmaxLM = 1.0;
-
-        ComputeParabola(XminDisp, XmaxDisp, rfDisp, roDisp, rhDisp);
-        ComputeParabola(XminLM, XmaxLM, rfLM, roLM, rhLM);
-
-        // Perform final update
-        TSparseSpace::Assign(aux,-(1.0 - XmaxDisp), DxDisp);
-        TSparseSpace::UnaliasedAdd(aux,-(1.0 - XmaxLM), DxLM);
-        NRBaseType::UpdateDatabase(A,aux,b,MoveMesh);
-    }
-
-    /**
-     * This method split the vector of increment of DoF in displacement and LM
-     * @param Dx The increment of displacements and LM
-     * @param DxDisp The increment of displacements
-     * @param DxLM The increment of LM
-     */
-    void ComputeSplitDx(
-        TSystemVectorType& Dx,
-        TSystemVectorType& DxDisp,
-        TSystemVectorType& DxLM
-        )
-    {
-        // Now we iterate over all the nodes
-        NodesArrayType& r_nodes_array = StrategyBaseType::GetModelPart().Nodes();
-        block_for_each(r_nodes_array, [&](Node& rNode) {
-            for(auto itDoF = rNode.GetDofs().begin() ; itDoF != rNode.GetDofs().end() ; itDoF++) {
-                const int j = (**itDoF).EquationId();
-                const std::size_t CurrVar = (**itDoF).GetVariable().Key();
-
-                if ((CurrVar == DISPLACEMENT_X) || (CurrVar == DISPLACEMENT_Y) || (CurrVar == DISPLACEMENT_Z)) {
-                    DxDisp[j] = Dx[j];
-                    DxLM[j] = 0.0;
-                } else { // Corresponding with contact
-                    DxDisp[j] = 0.0;
-                    DxLM[j] = Dx[j];
-                }
-            }
-        });
-    }
-
-    /**
-     * This method calculates the norm considering one norm for the displacement and other norm for the LM
-     * @param b The residual vector
-     * @param normDisp normDisp: The norm of the displacement
-     * @param normLM The norm of the LM
-     */
-    void ComputeMixedResidual(
-        TSystemVectorType& b,
-        double& normDisp,
-        double& normLM
-        )
-    {
-        // Now we iterate over all the nodes
-        NodesArrayType& r_nodes_array = StrategyBaseType::GetModelPart().Nodes();
-        block_for_each(r_nodes_array, [&](Node& rNode) {
-            for(auto itDoF = rNode.GetDofs().begin() ; itDoF != rNode.GetDofs().end() ; itDoF++) {
-                const int j = (**itDoF).EquationId();
-                const std::size_t CurrVar = (**itDoF).GetVariable().Key();
-
-                if ((CurrVar == DISPLACEMENT_X) || (CurrVar == DISPLACEMENT_Y) || (CurrVar == DISPLACEMENT_Z)) {
-                    AtomicAdd(normDisp, b[j] * b[j]);
-                } else { // Corresponding with contact
-                    AtomicAdd(normLM, b[j] * b[j]);
-                }
-            }
-        });
-
-        normDisp = std::sqrt(normDisp);
-        normLM = std::sqrt(normLM);
-    }
-
-    /**
-     * This method computes the parabola necessary for the line search
-     * @param Xmax The maximal abscissa
-     * @param Xmin The norm of the LM
-     * @param rf The residual norm of the full step
-     * @param ro The residual norm without step
-     * @param rh The residual norm of the half step
-     */
-    void ComputeParabola(
-        double& Xmax,
-        double& Xmin,
-        const double rf,
-        const double ro,
-        const double rh
-        )
-    {
-        // Compute optimal (limited to the range 0-1)
-        // Parabola is y = a*x^2 + b*x + c -> min/max for
-        // x=0   --> r=ro
-        // x=1/2 --> r=rh
-        // x=1   --> r =
-        // c= ro,     b= 4*rh -rf -3*ro,  a= 2*rf - 4*rh + 2*ro
-        // max found if a>0 at the position  Xmax = (rf/4 - rh)/(rf - 2*rh);
-
-        const double parabole_a = 2 * rf + 2 * ro - 4 * rh;
-        const double parabole_b = 4 * rh - rf - 3 * ro;
-
-        if( parabole_a > 0.0) //  If parabola has a local minima
-        {
-            Xmax = -0.5 * parabole_b/parabole_a; // -b / 2a
-            if( Xmax > 1.0)
-                Xmax = 1.0;
-            else if(Xmax < -1.0)
-                Xmax = -1.0;
-        }
-        else // Parabola degenerates to either a line or to have a local max. best solution on either extreme
-        {
-            if(rf < ro)
-                Xmax = 1.0;
-            else
-                Xmax = Xmin; // Should be zero, but otherwise it will stagnate
-        }
+        NRBaseType::UpdateDatabase(A, Dx, b, MoveMesh);
     }
 
     /**

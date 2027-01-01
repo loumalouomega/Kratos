@@ -256,7 +256,7 @@ ResidualBasedNewtonRaphsonContactStrategy::BaseSolveSolutionStep
          └─ on invalid dual LM: configured fallback solver solves the original mixed system
 ```
 
-`BuildRHS` (called before `PostCriteria` when the RHS must be refreshed, and by the line-search strategy) goes through the same `FixIsolatedNodes` / `FreeIsolatedNodes` bracket, so the residual of an isolated multiplier is always zero and cannot pollute the residual-based convergence criteria.
+`BuildRHS` (called before `PostCriteria` when the RHS must be refreshed) goes through the same `FixIsolatedNodes` / `FreeIsolatedNodes` bracket, so the residual of an isolated multiplier is always zero and cannot pollute the residual-based convergence criteria.
 
 ### Configuration examples
 
