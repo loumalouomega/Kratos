@@ -23,6 +23,7 @@
 
 // Project includes
 #include "includes/define.h"
+#include "utilities/openmp_utils.h"
 #include "utilities/parallel_utilities.h"
 #include "utilities/reduction_utilities.h"
 #include "utilities/atomic_utilities.h"
@@ -311,10 +312,7 @@ public:
             const IndexType row_beg = index1_a[i];
             const IndexType row_end = index1_a[i+1];
 
-            int tid = 0;
-            #ifdef _OPENMP
-                tid = omp_get_thread_num();
-            #endif
+            const int tid = OpenMPUtils::ThisThread();
             CIndex* t_col = &tmp_col[tid][0];
 
             c_ptr[i+1] = ProdRowWidth(index2_a + row_beg, index2_a + row_end,
@@ -332,10 +330,7 @@ public:
             const IndexType row_beg = index1_a[i];
             const IndexType row_end = index1_a[i+1];
 
-            int tid = 0;
-            #ifdef _OPENMP
-                tid = omp_get_thread_num();
-            #endif
+            const int tid = OpenMPUtils::ThisThread();
 
             CIndex* t_col = tmp_col[tid].data();
             CValue* t_val = tmp_val[tid].data();

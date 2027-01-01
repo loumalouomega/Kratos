@@ -75,7 +75,7 @@ public:
 #ifdef _OPENMP
         return omp_get_num_threads();
 #else
-        return 1;
+        return Internals::ParallelBackend::InParallelRegion() ? ParallelUtilities::GetNumThreads() : 1;
 #endif
     }
 
@@ -110,7 +110,7 @@ public:
 #ifdef _OPENMP
         return omp_get_thread_num();
 #else
-        return 0;
+        return Internals::ParallelBackend::GetThreadIndex();
 #endif
     }
 
@@ -124,7 +124,7 @@ public:
 #ifdef _OPENMP
         return omp_in_parallel();
 #else
-        return 0;
+        return Internals::ParallelBackend::InParallelRegion();
 #endif
     }
 
@@ -149,6 +149,8 @@ public:
      is the first and position of the array that corresponds to thread k.
      The k+1 term is the end of the array, so that the vector can be used
      to iterate the array between 'k' and 'k+1' in each thread.
+     If the code is compiled without OpenMP then the parallel regions are executed only
+     by thread 0, no matter the value of NumThreads. Hence all the terms correspond to it.
      @param NumTerms Number of objects to be divided between the threads.
      @param NumThreads The number of parallel threads that will be used.
      @param Partitions This object will contain the begin and end positions
@@ -161,11 +163,17 @@ public:
         PartitionVector& Partitions)
     {
         Partitions.resize(NumThreads + 1);
+#ifdef _OPENMP
         int PartitionSize = NumTerms / NumThreads;
         Partitions[0] = 0;
         Partitions[NumThreads] = NumTerms;
         for(int i = 1; i < NumThreads; i++)
             Partitions[i] = Partitions[i-1] + PartitionSize ;
+#else
+        Partitions[0] = 0;
+        for(int i = 1; i <= NumThreads; i++)
+            Partitions[i] = NumTerms;
+#endif
     }
 
     /// Generate a partition for an std::vector-like array, providing iterators to the begin and end positions for each thread.
@@ -268,11 +276,18 @@ public:
     static inline void CreatePartition(unsigned int number_of_threads, const int number_of_rows, T& partitions)
     {
         partitions.resize(number_of_threads+1);
+#ifdef _OPENMP
         int partition_size = number_of_rows / number_of_threads;
         partitions[0] = 0;
         partitions[number_of_threads] = number_of_rows;
         for(unsigned int i = 1; i<number_of_threads; i++)
             partitions[i] = partitions[i-1] + partition_size ;
+#else
+        // see DivideInPartitions
+        partitions[0] = 0;
+        for(unsigned int i = 1; i<=number_of_threads; i++)
+            partitions[i] = number_of_rows;
+#endif
     }
 
     ///@} //Operations

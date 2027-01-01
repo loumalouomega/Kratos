@@ -37,12 +37,12 @@ int ParallelUtilities::GetNumThreads()
     int nthreads = Internals::ParallelBackend::GetMaxThreads();
     KRATOS_DEBUG_ERROR_IF(nthreads <= 0) << "GetNumThreads would devolve nthreads = " << nthreads << " which is not possible" << std::endl;
     return nthreads;
-#elif defined(KRATOS_SMP_CXX11)
+#elif defined(KRATOS_SMP_NONE)
+    return 1;
+#else
     int nthreads = GetNumberOfThreads();
     KRATOS_DEBUG_ERROR_IF(nthreads <= 0) << "GetNumThreads would devolve nthreads = " << nthreads << " which is not possible" << std::endl;
     return nthreads;
-#else
-    return 1;
 #endif
 }
 
@@ -59,29 +59,14 @@ void ParallelUtilities::SetNumThreads(const int NumThreads)
     KRATOS_WARNING_IF("ParallelUtilities", NumThreads > num_procs) << "The number of requested threads (" << NumThreads << ") exceeds the number of available threads (" << num_procs << ")!" << std::endl;
     GetNumberOfThreads() = NumThreads;
 
-#ifdef KRATOS_SMP_OPENMP
-    // external libraries included in Kratos still use OpenMP (such as AMGCL)
-    // this makes sure that they use the same number of threads as Kratos itself.
+    // with OpenMP, this makes sure that the external libraries included in Kratos
+    // (such as AMGCL) use the same number of threads as Kratos itself.
     Internals::ParallelBackend::SetMaxThreads(NumThreads);
-#endif
 }
 
 int ParallelUtilities::GetNumProcs()
 {
-#ifdef KRATOS_SMP_OPENMP
     return Internals::ParallelBackend::GetNumProcs();
-
-#elif defined(KRATOS_SMP_CXX11)
-    // NOTE: std::thread::hardware_concurrency() can return 0 in some systems!
-    int num_procs = std::thread::hardware_concurrency();
-
-    KRATOS_WARNING_IF("ParallelUtilities", num_procs == 0) << "The number of processors cannot be determined correctly on this machine. Please check your setup carefully!" << std::endl;
-
-    return std::max(1, num_procs);
-
-#else
-    return 1;
-#endif
 }
 
 std::string ParallelUtilities::GetBackendName()
@@ -117,11 +102,9 @@ int ParallelUtilities::InitializeNumberOfThreads()
 
     num_threads = std::max(1, num_threads);
 
-#ifdef KRATOS_SMP_OPENMP
-    // external libraries included in Kratos still use OpenMP (such as AMGCL)
-    // this makes sure that they use the same number of threads as Kratos itself.
+    // with OpenMP, this makes sure that the external libraries included in Kratos
+    // (such as AMGCL) use the same number of threads as Kratos itself.
     Internals::ParallelBackend::SetMaxThreads(num_threads);
-#endif
 
     return num_threads;
 #endif

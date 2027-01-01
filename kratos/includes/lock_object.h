@@ -76,10 +76,10 @@ public:
 
     inline void lock() const
     {
-#ifdef KRATOS_SMP_CXX11
-        mLock.lock();
-#elif KRATOS_SMP_OPENMP
+#ifdef KRATOS_SMP_OPENMP
         omp_set_lock(&mLock);
+#elif !defined(KRATOS_SMP_NONE)
+        mLock.lock();
 #endif
     }
 
@@ -91,10 +91,10 @@ public:
 
     inline void unlock() const
     {
-#ifdef KRATOS_SMP_CXX11
-        mLock.unlock();
-#elif KRATOS_SMP_OPENMP
+#ifdef KRATOS_SMP_OPENMP
         omp_unset_lock(&mLock);
+#elif !defined(KRATOS_SMP_NONE)
+        mLock.unlock();
 #endif
     }
 
@@ -106,10 +106,10 @@ public:
 
     inline bool try_lock() const
     {
-#ifdef KRATOS_SMP_CXX11
-        return mLock.try_lock();
-#elif KRATOS_SMP_OPENMP
+#ifdef KRATOS_SMP_OPENMP
         return omp_test_lock(&mLock);
+#elif !defined(KRATOS_SMP_NONE)
+        return mLock.try_lock();
 #endif
         return true;
     }
@@ -120,10 +120,10 @@ private:
     ///@name Member Variables
     ///@{
 
-#ifdef KRATOS_SMP_CXX11
-        mutable std::mutex mLock;
-#elif KRATOS_SMP_OPENMP
+#ifdef KRATOS_SMP_OPENMP
 	    mutable omp_lock_t mLock;
+#elif !defined(KRATOS_SMP_NONE)
+        mutable std::mutex mLock;
 #endif
 
     ///@}

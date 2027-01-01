@@ -1,0 +1,26 @@
+# Reports the "#pragma omp" in the given folders. Without OpenMP those loops are serial. Furthermore the
+# "critical" and "atomic" directives have no effect, hence they do not protect code called from a block_for_each
+function(kratos_report_openmp_usage)
+    foreach(folder ${ARGN})
+        get_filename_component(name "${folder}" NAME)
+        file(GLOB_RECURSE files "${folder}/*.h" "${folder}/*.hpp" "${folder}/*.cpp")
+        list(FILTER files EXCLUDE REGEX "/tests/|/custom_external_libraries/")
+
+        set(num_parallel 0)
+        set(num_synchronization 0)
+        foreach(file ${files})
+            file(STRINGS "${file}" pragmas REGEX "^[ \t]*#pragma omp")
+            set(synchronization_pragmas ${pragmas})
+            list(FILTER pragmas INCLUDE REGEX "omp parallel")
+            list(FILTER synchronization_pragmas INCLUDE REGEX "omp (critical|atomic)")
+            list(LENGTH pragmas num_pragmas)
+            math(EXPR num_parallel "${num_parallel} + ${num_pragmas}")
+            list(LENGTH synchronization_pragmas num_pragmas)
+            math(EXPR num_synchronization "${num_synchronization} + ${num_pragmas}")
+        endforeach()
+
+        if(num_parallel GREATER 0 OR num_synchronization GREATER 0)
+            message(STATUS "${name}: ${num_parallel} parallel regions use OpenMP directly and will be serial, ${num_synchronization} \"omp critical\"/\"omp atomic\" will be ignored")
+        endif()
+    endforeach()
+endfunction()

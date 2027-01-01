@@ -18,7 +18,6 @@
 // External includes
 
 // Project includes
-#include "utilities/openmp_utils.h"
 #include "tests/test_utilities/sparse_containers_test_utilities.h"
 
 namespace Kratos::Testing
@@ -46,11 +45,10 @@ public:
         TIndexType Ndivisions,
         TIndexType CurrentRank)
     {
-        std::vector<int> partition;
-        OpenMPUtils::DivideInPartitions(N, Ndivisions, partition);
+        const TIndexType partition_size = N / Ndivisions;
         std::vector<TIndexType> bounds{
-            static_cast<TIndexType>(partition[CurrentRank]),
-            static_cast<TIndexType>(partition[CurrentRank + 1])};
+            CurrentRank * partition_size,
+            (CurrentRank + 1 == Ndivisions) ? N : (CurrentRank + 1) * partition_size};
 
         return bounds;
     }

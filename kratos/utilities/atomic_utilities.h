@@ -22,25 +22,18 @@
 #include <omp.h>
 #endif
 
-#if !defined(__cpp_lib_atomic_ref) && defined(KRATOS_SMP_CXX11)
-#include <boost/atomic/atomic_ref.hpp>
-#endif
-
 // Project includes
 #include "includes/define.h"
 #include "containers/array_1d.h"
 
 namespace Kratos {
 
-#if defined(KRATOS_SMP_CXX11) || defined(KRATOS_COMPILED_IN_OS)
-    #if defined(__cpp_lib_atomic_ref) // C++20
-        template <class T>
-        using AtomicRef = std::atomic_ref<T>;
-    #else
-        template <class T>
-        using AtomicRef = boost::atomic_ref<T>;
-    #endif //__cpp_lib_atomic_ref
-#endif // KRATOS_SMP_CXX11
+// The backends based on threads cannot use the omp atomic
+#if (!defined(KRATOS_SMP_OPENMP) && !defined(KRATOS_SMP_NONE)) || defined(KRATOS_COMPILED_IN_OS)
+    #define KRATOS_USE_ATOMIC_REF
+    template <class T>
+    using AtomicRef = std::atomic_ref<T>;
+#endif
 
 ///@addtogroup KratosCore
 /**
@@ -54,7 +47,7 @@ namespace Kratos {
 template<class TDataType>
 inline void AtomicAdd(TDataType& target, const TDataType& value)
 {
-#if defined(KRATOS_SMP_CXX11) || defined(KRATOS_COMPILED_IN_OS)
+#ifdef KRATOS_USE_ATOMIC_REF
     AtomicRef<TDataType>{target} += value;
 #elif defined(KRATOS_SMP_OPENMP)
     #pragma omp atomic
@@ -188,7 +181,7 @@ inline T atomic_mul(std::atomic_ref<T>& ref, T factor)
 template<class TDataType>
 inline void AtomicMult(TDataType& target, const TDataType& value)
 {
-#if defined(KRATOS_SMP_CXX11) || defined(KRATOS_COMPILED_IN_OS)
+#ifdef KRATOS_USE_ATOMIC_REF
     AtomicRef<TDataType> at_ref{target};
     atomic_mul(at_ref, value);
 #elif defined(KRATOS_SMP_OPENMP)

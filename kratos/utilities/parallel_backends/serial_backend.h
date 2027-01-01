@@ -42,6 +42,11 @@ inline bool InParallelRegion()
     return false;
 }
 
+inline int GetThreadIndex()
+{
+    return 0;
+}
+
 template<class TChunkFunction>
 inline void ExecuteChunks(
     const int NumChunks,
@@ -65,5 +70,26 @@ inline void ExecuteChunks(
         rChunkFunction(i, thread_local_storage);
     }
 }
+
+/// Combines the result of each chunk as soon as it finishes, in order
+template<class TReducer>
+class ChunkReducer
+{
+public:
+    explicit ChunkReducer(const int NumChunks) {}
+
+    void Reduce(const int Chunk, TReducer& rLocalReducer)
+    {
+        mReducer.ThreadSafeReduce(rLocalReducer);
+    }
+
+    typename TReducer::return_type GetValue()
+    {
+        return mReducer.GetValue();
+    }
+
+private:
+    TReducer mReducer;
+};
 
 } // namespace Kratos::Internals::ParallelBackend

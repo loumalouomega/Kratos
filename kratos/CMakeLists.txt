@@ -139,6 +139,9 @@ if(KRATOS_USE_TBB)
 endif()
 target_link_libraries(KratosCore PUBLIC ${KRATOS_EXTERNAL_LIBRARIES})
 
+# Shared memory parallelization backend, not exposed to the applications
+target_link_libraries(KratosCore PRIVATE ${KRATOS_SMP_LIBRARIES})
+
 set_target_properties(KratosCore PROPERTIES COMPILE_DEFINITIONS "KRATOS_CORE=IMPORT,API")
 
 # Set batch size in the unity build

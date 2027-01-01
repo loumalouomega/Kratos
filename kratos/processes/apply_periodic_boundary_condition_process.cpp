@@ -215,8 +215,8 @@ void ApplyPeriodicConditionProcess::ConstraintSlaveNodeWithConditionForVectorVar
         const double constant_y = master_weight * mTransformationMatrixVariable(1,3);
         const double constant_z = master_weight * mTransformationMatrixVariable(2,3);
 
-        #pragma omp critical
         {
+            KRATOS_CRITICAL_SECTION
             int current_num_constraint = mrMasterModelPart.GetRootModelPart().NumberOfMasterSlaveConstraints();
             auto constraint1 = r_clone_constraint.Create(++current_num_constraint, master_node, r_var_x, rSlaveNode, r_var_x, master_weight * mTransformationMatrixVariable(0,0), constant_x);
             auto constraint2 = r_clone_constraint.Create(++current_num_constraint, master_node, r_var_y, rSlaveNode, r_var_x, master_weight * mTransformationMatrixVariable(0,1), constant_x);
@@ -263,8 +263,8 @@ void ApplyPeriodicConditionProcess::ConstraintSlaveNodeWithConditionForScalarVar
     for (auto& master_node : rHostedGeometry)
     {
         const double master_weight = rWeights(master_index);
-        #pragma omp critical
         {
+            KRATOS_CRITICAL_SECTION
             int current_num_constraint = mrMasterModelPart.GetRootModelPart().NumberOfMasterSlaveConstraints();
             auto constraint = r_clone_constraint.Create(++current_num_constraint,master_node, r_var, rSlaveNode, r_var, master_weight, 0.0);
             mrMasterModelPart.AddMasterSlaveConstraint(constraint);

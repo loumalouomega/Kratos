@@ -43,6 +43,11 @@ inline bool InParallelRegion()
     return omp_in_parallel();
 }
 
+inline int GetThreadIndex()
+{
+    return omp_get_thread_num();
+}
+
 template<class TChunkFunction>
 inline void ExecuteChunks(
     const int NumChunks,
@@ -71,5 +76,26 @@ inline void ExecuteChunks(
         }
     }
 }
+
+/// Combines the result of each chunk as soon as it finishes, in any order, hence ThreadSafeReduce has to be thread safe
+template<class TReducer>
+class ChunkReducer
+{
+public:
+    explicit ChunkReducer(const int NumChunks) {}
+
+    void Reduce(const int Chunk, TReducer& rLocalReducer)
+    {
+        mReducer.ThreadSafeReduce(rLocalReducer);
+    }
+
+    typename TReducer::return_type GetValue()
+    {
+        return mReducer.GetValue();
+    }
+
+private:
+    TReducer mReducer;
+};
 
 } // namespace Kratos::Internals::ParallelBackend

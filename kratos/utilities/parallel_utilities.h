@@ -15,6 +15,7 @@
 #pragma once
 
 // System includes
+#include <algorithm>
 #include <iostream>
 #include <array>
 #include <iterator>
@@ -165,11 +166,8 @@ public:
 
         const std::ptrdiff_t size_container = it_end-it_begin;
 
-        mNchunks = std::min(Nchunks, MaxThreads);
-        if (size_container != 0) {
-            // in case the container is smaller than the number of chunks
-            mNchunks = static_cast<int>(std::min<std::ptrdiff_t>(size_container, mNchunks));
-        }
+        // in case the container is smaller than the number of chunks. An empty container has a single (empty) chunk
+        mNchunks = static_cast<int>(std::clamp<std::ptrdiff_t>(size_container, 1, std::min(Nchunks, MaxThreads)));
         const std::ptrdiff_t block_partition_size = size_container / mNchunks;
         mBlockPartition[0] = it_begin;
         mBlockPartition[mNchunks] = it_end;
@@ -207,14 +205,14 @@ public:
     {
         KRATOS_PREPARE_CATCH_THREAD_EXCEPTION
 
-        TReducer global_reducer;
+        Internals::ParallelBackend::ChunkReducer<TReducer> global_reducer(mNchunks);
         Internals::ParallelBackend::ExecuteChunks(mNchunks, [&](const int i) {
             KRATOS_TRY
             TReducer local_reducer;
             for (auto it = mBlockPartition[i]; it != mBlockPartition[i+1]; ++it) {
                 local_reducer.LocalReduce(f(*it));
             }
-            global_reducer.ThreadSafeReduce(local_reducer);
+            global_reducer.Reduce(i, local_reducer);
             KRATOS_CATCH_THREAD_EXCEPTION(i)
         });
 
@@ -257,7 +255,7 @@ public:
 
         KRATOS_PREPARE_CATCH_THREAD_EXCEPTION
 
-        TReducer global_reducer;
+        Internals::ParallelBackend::ChunkReducer<TReducer> global_reducer(mNchunks);
 
         Internals::ParallelBackend::ExecuteChunks(mNchunks, rThreadLocalStoragePrototype, [&](const int i, TThreadLocalStorage& thread_local_storage) {
             KRATOS_TRY
@@ -265,7 +263,7 @@ public:
             for (auto it = mBlockPartition[i]; it != mBlockPartition[i+1]; ++it) {
                 local_reducer.LocalReduce(f(*it, thread_local_storage));
             }
-            global_reducer.ThreadSafeReduce(local_reducer);
+            global_reducer.Reduce(i, local_reducer);
             KRATOS_CATCH_THREAD_EXCEPTION(i)
         });
         KRATOS_CHECK_AND_THROW_THREAD_EXCEPTION
@@ -452,11 +450,8 @@ public:
     {
         KRATOS_ERROR_IF(Nchunks < 1) << "Number of chunks must be > 0 (and not " << Nchunks << ")" << std::endl;
 
-        mNchunks = std::min(Nchunks, TMaxThreads);
-        if (Size != 0) {
-            // in case the container is smaller than the number of chunks
-            mNchunks = static_cast<int>(std::min<std::size_t>(Size, mNchunks));
-        }
+        // in case the container is smaller than the number of chunks. An empty container has a single (empty) chunk
+        mNchunks = static_cast<int>(std::clamp<std::size_t>(Size, 1, std::min(Nchunks, TMaxThreads)));
 
         const TIndexType block_partition_size = Size / mNchunks;
         mBlockPartition[0] = 0;
@@ -526,14 +521,14 @@ public:
     {
         KRATOS_PREPARE_CATCH_THREAD_EXCEPTION
 
-        TReducer global_reducer;
+        Internals::ParallelBackend::ChunkReducer<TReducer> global_reducer(mNchunks);
         Internals::ParallelBackend::ExecuteChunks(mNchunks, [&](const int i) {
             KRATOS_TRY
             TReducer local_reducer;
             for (auto k = mBlockPartition[i]; k < mBlockPartition[i+1]; ++k) {
                 local_reducer.LocalReduce(f(k));
             }
-            global_reducer.ThreadSafeReduce(local_reducer);
+            global_reducer.Reduce(i, local_reducer);
             KRATOS_CATCH_THREAD_EXCEPTION(i)
         });
         KRATOS_CHECK_AND_THROW_THREAD_EXCEPTION
@@ -575,7 +570,7 @@ public:
 
         KRATOS_PREPARE_CATCH_THREAD_EXCEPTION
 
-        TReducer global_reducer;
+        Internals::ParallelBackend::ChunkReducer<TReducer> global_reducer(mNchunks);
 
         Internals::ParallelBackend::ExecuteChunks(mNchunks, rThreadLocalStoragePrototype, [&](const int i, TThreadLocalStorage& thread_local_storage) {
             KRATOS_TRY
@@ -583,7 +578,7 @@ public:
             for (auto k = mBlockPartition[i]; k < mBlockPartition[i+1]; ++k) {
                 local_reducer.LocalReduce(f(k, thread_local_storage));
             }
-            global_reducer.ThreadSafeReduce(local_reducer);
+            global_reducer.Reduce(i, local_reducer);
             KRATOS_CATCH_THREAD_EXCEPTION(i)
         });
         KRATOS_CHECK_AND_THROW_THREAD_EXCEPTION

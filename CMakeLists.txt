@@ -493,17 +493,25 @@ if (KRATOS_SHARED_MEMORY_PARALLELIZATION STREQUAL "OpenMP")
     add_definitions( -DKRATOS_SMP_NONE )
   endif (OPENMP_FOUND)
 
-elseif (KRATOS_SHARED_MEMORY_PARALLELIZATION STREQUAL "C++11")
-  message(STATUS "Using C++11 for shared memory parallelization")
+elseif (KRATOS_SHARED_MEMORY_PARALLELIZATION MATCHES "^(C\\+\\+11|StdThreads)$")
+  # "StdThreads" is an alias of "C++11"
+  find_package(Threads REQUIRED)
+  set(KRATOS_SMP_LIBRARIES Threads::Threads)
+  message(STATUS "Using C++11 (std::thread) for shared memory parallelization")
   add_definitions( -DKRATOS_SMP_CXX11 )
-  message(WARNING "Using C++11 for shared memory parallelization is highly experimental and not fully supported!")
 
 elseif (KRATOS_SHARED_MEMORY_PARALLELIZATION STREQUAL "None")
   add_definitions( -DKRATOS_SMP_NONE )
   message(STATUS "Shared memory parallelization is disabled!")
 
 else()
-  message(FATAL_ERROR "Invalid option chosen for \"KRATOS_SHARED_MEMORY_PARALLELIZATION\"! Available options are: \"OpenMP\", \"C++11\", \"None\"")
+  message(FATAL_ERROR "Invalid option chosen for \"KRATOS_SHARED_MEMORY_PARALLELIZATION\"! Available options are: \"OpenMP\", \"C++11\" (or its alias \"StdThreads\"), \"None\"")
+endif ()
+
+# The loops that use OpenMP directly (i.e. without the ParallelUtilities) are serial with the other backends
+if (NOT KRATOS_SHARED_MEMORY_PARALLELIZATION MATCHES "^(OpenMP|None)$")
+  include(KratosReportOpenMPUsage)
+  kratos_report_openmp_usage("${KRATOS_SOURCE_DIR}/kratos" $ENV{KRATOS_APPLICATIONS})
 endif ()
 
 option(KRATOS_USE_TBB "Enable Intel Threading Building Blocks (TBB) support" OFF)
@@ -521,12 +529,6 @@ endif( KRATOS_NO_TRY_CATCH MATCHES ON )
 
 # Boost
 include(KratosBoost)
-
-# std::atomic_ref is part of C++20, hence using boost::atomic_ref
-# boost::atomic_ref has full support from version 1.74
-if((KRATOS_SHARED_MEMORY_PARALLELIZATION STREQUAL "C++11") AND (CMAKE_CXX_STANDARD LESS 20) AND (Boost_VERSION_STRING VERSION_LESS 1.74))
-  message(FATAL_ERROR "Kratos requires at least boost version 1.74 when using C++11 for shared memory parallelization and compiling with C++17")
-endif ()
 
 ##*****************************
 # Finding cuda if needed

@@ -30,6 +30,7 @@
 #include "includes/lock_object.h"
 #include "includes/ublas_interface.h"
 #include "utilities/atomic_utilities.h"
+#include "utilities/openmp_utils.h"
 #include "utilities/parallel_utilities.h"
 #include "utilities/reduction_utilities.h"
 
@@ -524,7 +525,7 @@ KRATOS_TEST_CASE_IN_SUITE(ParallelBackendNumThreads, KratosCoreFastSuite)
     KRATOS_EXPECT_EQ(ParallelUtilities::GetNumThreads(), original_num_threads);
 }
 
-#ifdef KRATOS_SMP_OPENMP
+#ifndef KRATOS_SMP_NONE
 KRATOS_TEST_CASE_IN_SUITE(ParallelBackendChunksRunConcurrently, KratosCoreFastSuite)
 {
     const ScopedNumThreads scoped_num_threads(4);
@@ -545,7 +546,7 @@ KRATOS_TEST_CASE_IN_SUITE(ParallelBackendChunksRunConcurrently, KratosCoreFastSu
     });
     KRATOS_EXPECT_EQ(num_timeouts, 0);
 }
-#endif // KRATOS_SMP_OPENMP
+#endif // KRATOS_SMP_NONE
 
 /***********************************************************************************/
 /* Nested loops */
@@ -583,9 +584,62 @@ KRATOS_TEST_CASE_IN_SUITE(ParallelBackendNestedLoops, KratosCoreFastSuite)
     }
 }
 
+KRATOS_TEST_CASE_IN_SUITE(ParallelBackendLoopsFromUnrelatedThreads, KratosCoreFastSuite)
+{
+    const ScopedNumThreads scoped_num_threads(4);
+    constexpr std::size_t size = 1000;
+
+    // the threads are not created by the parallel utilities
+    std::vector<std::size_t> num_correct(3, 0);
+    std::vector<std::thread> threads;
+    for (std::size_t i = 0; i < num_correct.size(); ++i) {
+        threads.emplace_back([&num_correct, i]() {
+            for (int j = 0; j < 200; ++j) {
+                const std::size_t sum = IndexPartition<std::size_t>(size).for_each<SumReduction<std::size_t>>([](const std::size_t Index) {return Index;});
+                if (sum == 499500) ++num_correct[i];
+            }
+        });
+    }
+    for (auto& r_thread : threads) {
+        r_thread.join();
+    }
+    for (const std::size_t correct : num_correct) {
+        KRATOS_EXPECT_EQ(correct, 200u);
+    }
+}
+
 /***********************************************************************************/
 /* Synchronization */
 /***********************************************************************************/
+
+// The legacy code that divides the work manually must not lose part of it if the backend is not OpenMP
+KRATOS_TEST_CASE_IN_SUITE(ParallelBackendLegacyOpenMPRegions, KratosCoreFastSuite)
+{
+    for (const int num_threads : ThreadsToTest) {
+        const ScopedNumThreads scoped_num_threads(num_threads);
+        for (const int size : {0, 3, 100}) {
+            OpenMPUtils::PartitionVector partition;
+            OpenMPUtils::DivideInPartitions(size, ParallelUtilities::GetNumThreads(), partition);
+            DenseVector<unsigned int> dense_partition;
+            OpenMPUtils::CreatePartition(ParallelUtilities::GetNumThreads(), size, dense_partition);
+
+            std::vector<int> visits(size, 0);
+            #pragma omp parallel
+            {
+                const int k = OpenMPUtils::ThisThread();
+                for (int i = partition[k]; i < partition[k+1]; ++i) ++visits[i];
+                for (unsigned int i = dense_partition[k]; i < dense_partition[k+1]; ++i) ++visits[i];
+            }
+            KRATOS_EXPECT_EQ(std::count(visits.begin(), visits.end(), 2), size);
+
+            #pragma omp parallel for
+            for (int k = 0; k < ParallelUtilities::GetNumThreads(); ++k) {
+                for (int i = partition[k]; i < partition[k+1]; ++i) ++visits[i];
+            }
+            KRATOS_EXPECT_EQ(std::count(visits.begin(), visits.end(), 3), size);
+        }
+    }
+}
 
 KRATOS_TEST_CASE_IN_SUITE(ParallelBackendLocks, KratosCoreFastSuite)
 {

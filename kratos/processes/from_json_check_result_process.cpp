@@ -292,8 +292,8 @@ void FromJSONCheckResultProcess::FailMessage(
             ss << "Error checking for variable " << rVariableName << ", results:\n" << rEntityType << " " << EntityId << " " << std::setprecision(mRelevantDigits) << ValueEntity << "!=" << std::setprecision(mRelevantDigits) << ValueJSON << "; rel_tol=" << mRelativeTolerance << ", abs_tol=" << mAbsoluteTolerance << std::endl;
         }
     }
-    #pragma omp critical
     {
+        KRATOS_CRITICAL_SECTION
         mErrorMessage += ss.str();
     }
 }
