@@ -215,7 +215,7 @@ Smaller observations:
 | [CL-14](#cl-14) | Small-strain cyclic soil laws: Iwan, CSSM, HS-small | CLA, Geo | High | M | 2 | [FND-08](#fnd-08), [CL-12](#cl-12) | DONE |
 | [CL-15](#cl-15) | Advanced cyclic soil: SANISAND, PM4Sand, Hujeux | CLA, Geo | Medium | XL | 4 | [CL-14](#cl-14) | TODO |
 | [CL-16](#cl-16) | Global laws for reinforced-concrete plates | CLA, SMA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | DONE |
-| [CL-17](#cl-17) | Visco-hyperelasticity | CLA | Medium | S | 2 | [FND-07](#fnd-07) | TODO |
+| [CL-17](#cl-17) | Visco-hyperelasticity | CLA | Medium | S | 2 | [FND-07](#fnd-07) | DONE |
 | [CL-18](#cl-18) | Irradiation creep and swelling | CLA | Low | S | 4 | [CL-02](#cl-02) | TODO |
 | [CL-19](#cl-19) | Local tension-compression damage for reinforced concrete | CLA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | DONE |
 | [CL-20](#cl-20) | Rubber and foam hyperelasticity | CLA | Medium | S | 1 | [FND-07](#fnd-07) | DONE |
@@ -1004,7 +1004,7 @@ What is left, not corrected:
 | Laws | Finding |
 |---|---|
 | Finite strain plasticity | The tangent has an error of about 7e-4 |
-| `ViscousGeneralizedKelvin3D`, `ViscousGeneralizedMaxwell3D` | The tangent is wrong (Kelvin) or has an error of 1e-3 (Maxwell) |
+| `ViscousGeneralizedKelvin3D`, `ViscousGeneralizedMaxwell3D` | The tangent is wrong (Kelvin) or has an error of 1e-3 (Maxwell). Corrected in [CL-17](#cl-17) |
 | Plasticity with a Tresca, Mohr-Coulomb or modified Mohr-Coulomb surface or potential | The error does not always fall with the step (1e-2 on the path used). The Lode angle jumps to 30 degrees when `sin 3 theta` is above 0.95, so the flow direction is discontinuous |
 | Damage d+/d- with Rankine or Drucker-Prager | The tangent has an error of 4e-2 in some steps, next to the change of branch |
 | `UserProvidedLinearElastic3DLaw`, `WrinklingLinear2DLaw` | Crash when they are used without their own data |
@@ -2649,7 +2649,7 @@ Not done: the wall is solved with cyclic loads with this law, but it is not comp
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | Medium | S | 2 | [FND-07](#fnd-07) | [CL-20](#cl-20) | none |
+| DONE | CLA | Medium | S | 2 | [FND-07](#fnd-07) | [CL-20](#cl-20) | none |
 
 **Why.** Rubber bearings, seals and dampers need rate effects at large strain.
 
@@ -2684,6 +2684,17 @@ in large steps.
 
 **Validation.** Relaxation: `S(t)/S(0) = (1 + sum beta_i e^(-t/tau_i)) / (1 + sum beta_i)`. Dissipated energy per
 cycle against `pi E'' eps^2` for small amplitude. Code_Aster tests: `ssnv518a`, `ssnv519a`.
+
+**Implementation.** In `ConstitutiveLawsApplication`: `ViscoHyperelastic{3D,PlaneStrain2D,PlaneStress2D,Axisymmetric2D}Law` (`visco_hyperelastic_law.h`), with any law of [CL-20](#cl-20) as `"base_law"`. Tests in `test_visco_hyperelastic_law.py`, with the robustness suite for the four potentials.
+
+- **Step 1.** The Maxwell law has its exact tangent. The Kelvin law was worse than its tangent: a factor `dt` was missing in the viscous strain, and the stress was proportional to the time step (1.25e-3 with 400 steps and 6.2e-4 with 800, where the solution is between 0.5 and 1). Now it has the exact solution for a constant strain rate, and its tangent. The reference value of its C++ test was wrong, and it was changed.
+- **The Maxwell law still has an error in large steps.** It is of first order after a jump, and for `dt > 2 t (1 + v) / v` its stiffness is negative. It was not changed, because its results are in other tests.
+- **Step 2.** A wrapper of the base law and not of its stress: `HyperelasticPotentialLaw` has a new function `PrepareResponse`, so the thickness of the plane stress law is found with the viscous stresses. The laws that are not of `HyperelasticPotentialLaw` are an error.
+- **Step 3.** The relaxation after a jump and the constant rate with small strains are exact for any step. The dissipation of a cycle is `pi E'' e^2` within 1e-3.
+- **Step 4.** `a_T` changes the time of the step with the mean of the speeds at its two ends. A temperature under the limit of the equation is an error.
+- **Step 5.** Mullins effect of Ogden and Roxburgh, also without the viscous branches.
+- **Energies.** `STRAIN_ENERGY` is only the one of the elastic law. The model of Simo and Holzapfel does not give the energy of the branches for large strains, so there is no variable for the dissipation.
+- **Not done.** The comparison with the tests `ssnv518a` and `ssnv519a`.
 
 <a id="cl-18"></a>
 ### CL-18 · Irradiation creep and swelling

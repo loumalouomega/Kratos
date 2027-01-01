@@ -42,7 +42,18 @@ ConstitutiveLaw::Pointer Wrapper3DLaw<TVoigtSize>::CreateBaseLaw(
     const SizeType StrainSize) const
 {
     if (!Settings.Has("base_law")) return mpBaseLaw ? mpBaseLaw->Clone() : nullptr;
+    return CreateLawFromSettings(Settings, rProperties, StrainSize);
+}
 
+/***********************************************************************************/
+/***********************************************************************************/
+
+template<std::size_t TVoigtSize>
+ConstitutiveLaw::Pointer Wrapper3DLaw<TVoigtSize>::CreateLawFromSettings(
+    Kratos::Parameters Settings,
+    const Properties& rProperties,
+    const SizeType StrainSize)
+{
     Kratos::Parameters base_law_settings = Settings["base_law"];
     if (base_law_settings.IsString()) {
         const std::string name = base_law_settings.GetString();

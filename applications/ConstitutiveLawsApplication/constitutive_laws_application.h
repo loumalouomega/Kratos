@@ -61,6 +61,7 @@
 #include "custom_constitutive/small_strains/implicit/models/critical_state_model.h"
 #include "custom_constitutive/small_strains/implicit/models/lee_fenves_model.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/hyperelastic_potential_law.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/visco_hyperelastic_law.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/potentials/invariant_potentials.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/potentials/stretch_potentials.h"
 #include "custom_constitutive/small_strains/implicit/models/chaboche_model.h"
@@ -354,6 +355,10 @@ private:
     const StretchHyperelasticLaw<FoamPotential, LawHypothesis::PlaneStrain> mHyperElasticFoamPlaneStrain2D;
     const StretchHyperelasticLaw<FoamPotential, LawHypothesis::PlaneStress> mHyperElasticFoamPlaneStress2D;
     const StretchHyperelasticLaw<FoamPotential, LawHypothesis::Axisymmetric> mHyperElasticFoamAxisymmetric2D;
+    const ViscoHyperelasticLaw<LawHypothesis::ThreeDimensional> mViscoHyperelastic3D;
+    const ViscoHyperelasticLaw<LawHypothesis::PlaneStrain> mViscoHyperelasticPlaneStrain2D;
+    const ViscoHyperelasticLaw<LawHypothesis::PlaneStress> mViscoHyperelasticPlaneStress2D;
+    const ViscoHyperelasticLaw<LawHypothesis::Axisymmetric> mViscoHyperelasticAxisymmetric2D;
     const LinearElasticOrthotropic2DLaw mLinearElasticOrthotropic2DLaw;
 
     const SmallStrainJ2Plasticity3D mSmallStrainJ2Plasticity3D;

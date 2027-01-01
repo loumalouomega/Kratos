@@ -141,6 +141,15 @@ protected:
     /// rTangent += Factor (A_ik A_jl + A_il A_jk) / 2
     static void AddSymmetricProduct(const double Factor, const Tensor& rA, VoigtMatrix& rTangent);
 
+    /// It is called before the calculation of the response. The laws with memory prepare here the data of the step
+    virtual void PrepareResponse(ConstitutiveLaw::Parameters& rValues) {}
+
+    /// Right Cauchy-Green tensor from the strain or from the deformation gradient, and the response with it
+    Response CalculateElementResponse(
+        ConstitutiveLaw::Parameters& rValues,
+        const bool IsSpatial,
+        Tensor& rC) const;
+
     ///@}
 
 private:
@@ -154,12 +163,6 @@ private:
     /// Response with zero normal stress in the thickness. It writes C_zz
     Response CalculatePlaneStressResponse(
         const Properties& rProperties,
-        Tensor& rC) const;
-
-    /// Right Cauchy-Green tensor from the strain or from the deformation gradient, and the response with it
-    Response CalculateElementResponse(
-        ConstitutiveLaw::Parameters& rValues,
-        const bool IsSpatial,
         Tensor& rC) const;
 
     void CalculateMaterialResponse(

@@ -16,6 +16,7 @@ The application includes tests to check the proper functioning of the applicatio
         * Neo-Hookean
         * Kirchhoff
         * Mooney-Rivlin, Yeoh, Ogden and compressible foam: `HyperElastic{MooneyRivlin,Yeoh,Ogden,Foam}{3D,PlaneStrain2D,PlaneStress2D,Axisymmetric2D}Law`. The plane stress ones also work in membranes. A new potential only needs its derivatives (see `finite_strains/hyperelasticity/potentials`). `hyperelastic_fit.py` fits the parameters to tests, and checks the stability of the material
+        * Viscoelastic rubber: `ViscoHyperelastic{3D,PlaneStrain2D,PlaneStress2D,Axisymmetric2D}Law`, with one of the previous laws as `"base_law"`. It has the series `VISCO_HYPERELASTIC_RATIOS` and `VISCO_HYPERELASTIC_TIMES` (relative to the long-term modulus), and, if their parameters are given, the effect of the temperature (`WLF_C1`, `WLF_C2`, `REFERENCE_TEMPERATURE`) and the softening after the first load (Mullins effect, `MULLINS_R`, `MULLINS_M`, `MULLINS_BETA`).
 
             | Law | Energy | Parameters |
             |---|---|---|

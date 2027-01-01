@@ -101,7 +101,7 @@ KRATOS_TEST_CASE_IN_SUITE(ConstitutiveLawKelvin, KratosConstitutiveLawsFastSuite
     ViscousGeneralizedKelvin<ElasticIsotropic3D> kelvin_cl = ViscousGeneralizedKelvin<ElasticIsotropic3D>();
 
     std::vector<double> kelvin_res;
-    kelvin_res = {-53828.8, -53828.8, -190847, 0, 0, -1.45077e-12};
+    kelvin_res = {-5156510.3, -5156510.3, -18282172.9, 0, 0, -1.38976e-10}; // Exact solution with a constant strain rate
 
     Vector test_kelvin_stress;
     kelvin_cl.CalculateMaterialResponseCauchy(cl_parameters);

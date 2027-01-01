@@ -240,6 +240,7 @@ void HyperelasticPotentialLaw<THypothesis>::CalculateMaterialResponse(
     }
     if (!compute_stress && !compute_tangent) return;
 
+    PrepareResponse(rValues);
     Tensor C;
     Response response = CalculateElementResponse(rValues, IsSpatial, C);
     if (IsSpatial) {
@@ -295,6 +296,7 @@ double& HyperelasticPotentialLaw<THypothesis>::CalculateValue(
 {
     rValue = 0.0;
     if (rVariable == STRAIN_ENERGY || (THypothesis == LawHypothesis::PlaneStress && rVariable == OUT_OF_PLANE_STRAIN)) {
+        PrepareResponse(rValues);
         Tensor C;
         const Response response = CalculateElementResponse(rValues, false, C);
         rValue = rVariable == STRAIN_ENERGY ? response.Energy : 0.5 * (C(2, 2) - 1.0);

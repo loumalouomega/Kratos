@@ -111,6 +111,12 @@ public:
         const GeometryType& rElementGeometry,
         const ProcessInfo& rCurrentProcessInfo) const override;
 
+    /// Creates the law of "base_law", which is a name or an object with the name and the settings of the law
+    static ConstitutiveLaw::Pointer CreateLawFromSettings(
+        Kratos::Parameters Settings,
+        const Properties& rProperties,
+        const SizeType StrainSize);
+
 protected:
     /// The data that the 3D law receives by reference
     struct Data3D

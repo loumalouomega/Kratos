@@ -135,13 +135,14 @@ void ViscousGeneralizedMaxwell<TElasticBehaviourLaw>::ComputeViscoElasticity(Con
 
         if (r_flags.Is(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR)) {
             Matrix& r_constitutive_matrix = rValues.GetConstitutiveMatrix();
-            noalias(r_constitutive_matrix) = constitutive_matrix;
+            noalias(r_constitutive_matrix) = (1.0 - coef) * constitutive_matrix;
         }
     } else {
         // Elastic Matrix
         if( r_flags.Is( ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR ) ) {
             Matrix& r_constitutive_matrix = rValues.GetConstitutiveMatrix();
             BaseType::CalculateValue(rValues, CONSTITUTIVE_MATRIX, r_constitutive_matrix);
+            r_constitutive_matrix *= 1.0 - material_props[VISCOUS_PARAMETER] * time_step / ((1.0 + material_props[VISCOUS_PARAMETER]) * 2.0 * material_props[DELAY_TIME]);
         }
     }
 }

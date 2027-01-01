@@ -53,6 +53,9 @@ namespace Kratos
  *                  |---[----|
  *                   Damper C
  *
+ * The law has another equal spring in series, with the strain e - e_v, where the one of the Kelvin element follows t de_v/dt + e_v = e - e_v. The
+ * solution is exact if the strain e is linear in the step.
+ *
  * @param TElasticBehaviourLaw Defines the elastic behaviour of the constitutive law (can be hyperelastic or just linear elastic, or any desired elastic behaviour)
  * @author Alejandro Cornejo&  Lucia Barbu
  */
@@ -312,6 +315,12 @@ private:
     ///@}
     ///@name Private Operations
     ///@{
+
+    /// Strain of the Kelvin element at the end of the step. It returns its derivative with respect to the total strain
+    double CalculateInelasticStrain(
+        ConstitutiveLaw::Parameters& rValues,
+        const Matrix& rElasticMatrix,
+        Vector& rInelasticStrain) const;
 
     Vector& GetPreviousStressVector() { return mPrevStressVector; }
     void SetPreviousStressVector(const Vector& PrevStressVector) { mPrevStressVector = PrevStressVector; }

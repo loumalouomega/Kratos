@@ -111,13 +111,29 @@ void ViscousGeneralizedKelvin<TElasticBehaviourLaw>::FinalizeSolutionStep(
 /***********************************************************************************/
 
 template <class TElasticBehaviourLaw>
+double ViscousGeneralizedKelvin<TElasticBehaviourLaw>::CalculateInelasticStrain(
+    ConstitutiveLaw::Parameters& rValues,
+    const Matrix& rElasticMatrix,
+    Vector& rInelasticStrain) const
+{
+    const double ratio = 2.0 * rValues.GetProcessInfo()[DELTA_TIME] / rValues.GetMaterialProperties()[DELAY_TIME];
+    const double decay = std::exp(-ratio);
+    const double mean_decay = ratio > 0.0 ? -std::expm1(-ratio) / ratio : 1.0;
+
+    Matrix inverse_elastic_matrix;
+    double determinant = 0.0;
+    MathUtils<double>::InvertMatrix(rElasticMatrix, inverse_elastic_matrix, determinant);
+    const Vector previous_strain = mPrevInelasticStrainVector + prod(inverse_elastic_matrix, mPrevStressVector);
+    noalias(rInelasticStrain) = decay * mPrevInelasticStrainVector + 0.5 * (1.0 - mean_decay) * rValues.GetStrainVector() + 0.5 * (mean_decay - decay) * previous_strain;
+    return 0.5 * (1.0 - mean_decay);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template <class TElasticBehaviourLaw>
 void ViscousGeneralizedKelvin<TElasticBehaviourLaw>::ComputeViscoElasticity(ConstitutiveLaw::Parameters& rValues)
 {
-    // Integrate kelvin Generalized
-    const Properties& r_material_properties = rValues.GetMaterialProperties();
-    const ProcessInfo& r_process_info = rValues.GetProcessInfo();
-    const double time_step = r_process_info[DELTA_TIME];
-    const double delay_time = r_material_properties[DELAY_TIME];
     const Flags& r_flags = rValues.GetOptions();
 
     // We compute the strain in case not provided
@@ -126,46 +142,16 @@ void ViscousGeneralizedKelvin<TElasticBehaviourLaw>::ComputeViscoElasticity(Cons
         this->CalculateValue(rValues, STRAIN, r_strain_vector);
     }
 
-    // We compute the stress
-    if (r_flags.Is( ConstitutiveLaw::COMPUTE_STRESS)) {
-        // Elastic Matrix
-        Matrix constitutive_matrix, inverse_constitutive_matrix;
-        double detC = 0.0;
-        this->CalculateValue(rValues, CONSTITUTIVE_MATRIX, constitutive_matrix);
-        MathUtils<double>::InvertMatrix(constitutive_matrix, inverse_constitutive_matrix, detC);
+    const bool compute_stress = r_flags.Is(ConstitutiveLaw::COMPUTE_STRESS);
+    const bool compute_tangent = r_flags.Is(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR);
+    if (compute_stress || compute_tangent) {
+        Matrix elastic_matrix;
+        this->CalculateValue(rValues, CONSTITUTIVE_MATRIX, elastic_matrix);
+        Vector inelastic_strain(VoigtSize);
+        const double inelastic_part = CalculateInelasticStrain(rValues, elastic_matrix, inelastic_strain);
 
-        // Ineslastic terms
-        Vector inelastic_strain = this->GetPreviousInelasticStrainVector();
-        const Vector& r_previous_stress = this->GetPreviousStressVector();
-        const IndexType number_sub_increments = 10;
-        const double dt = time_step / number_sub_increments;
-
-        // Auxiliary terms
-        Vector aux_stress_vector(r_previous_stress);
-        Vector aux(VoigtSize);
-        Vector elastic_strain(VoigtSize);
-
-        // Apply increments
-        for (IndexType i = 0; i < number_sub_increments; ++i) {
-            noalias(aux) = (std::exp(-dt / delay_time) * prod(inverse_constitutive_matrix, aux_stress_vector)) / delay_time;
-            noalias(inelastic_strain) = std::exp(-dt / delay_time) * inelastic_strain + aux;
-            noalias(elastic_strain) = r_strain_vector - inelastic_strain;
-            noalias(aux_stress_vector) = prod(constitutive_matrix, elastic_strain);
-        }
-
-        Vector& integrated_stress_vector = rValues.GetStressVector(); // To be updated
-        noalias(integrated_stress_vector) = aux_stress_vector;
-
-        if (r_flags.Is(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR)) {
-            Matrix& r_constitutive_matrix = rValues.GetConstitutiveMatrix();
-            noalias(r_constitutive_matrix) = constitutive_matrix;
-        }
-    } else {
-        // Elastic Matrix
-        if( r_flags.Is( ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR ) ) {
-            Matrix& r_constitutive_matrix = rValues.GetConstitutiveMatrix();
-            this->CalculateValue(rValues, CONSTITUTIVE_MATRIX, r_constitutive_matrix);
-        }
+        if (compute_stress) noalias(rValues.GetStressVector()) = prod(elastic_matrix, r_strain_vector - inelastic_strain);
+        if (compute_tangent) noalias(rValues.GetConstitutiveMatrix()) = (1.0 - inelastic_part) * elastic_matrix;
     }
 }
 
@@ -202,11 +188,6 @@ void ViscousGeneralizedKelvin<TElasticBehaviourLaw>::FinalizeMaterialResponseKir
 template <class TElasticBehaviourLaw>
 void ViscousGeneralizedKelvin<TElasticBehaviourLaw>::FinalizeMaterialResponseCauchy(ConstitutiveLaw::Parameters& rValues)
 {
-    // Integrate kelvin Generalized
-    const Properties& r_material_properties = rValues.GetMaterialProperties();
-    const ProcessInfo& r_process_info = rValues.GetProcessInfo();
-    const double time_step = r_process_info[DELTA_TIME];
-    const double delay_time = r_material_properties[DELAY_TIME];
     const Flags& r_flags = rValues.GetOptions();
 
     // We compute the strain in case not provided
@@ -215,33 +196,13 @@ void ViscousGeneralizedKelvin<TElasticBehaviourLaw>::FinalizeMaterialResponseCau
         this->CalculateValue(rValues, STRAIN, r_strain_vector);
     }
 
-    // Elastic Matrix
-    Matrix constitutive_matrix, inverse_constitutive_matrix;
-    double detC = 0.0;
-    this->CalculateValue(rValues, CONSTITUTIVE_MATRIX, constitutive_matrix);
-    MathUtils<double>::InvertMatrix(constitutive_matrix, inverse_constitutive_matrix, detC);
+    Matrix elastic_matrix;
+    this->CalculateValue(rValues, CONSTITUTIVE_MATRIX, elastic_matrix);
+    Vector inelastic_strain(VoigtSize);
+    CalculateInelasticStrain(rValues, elastic_matrix, inelastic_strain);
 
-    // Ineslastic terms
-    Vector inelastic_strain = this->GetPreviousInelasticStrainVector();
-    const Vector& r_previous_stress = this->GetPreviousStressVector();
-    const IndexType number_sub_increments = 10;
-    const double dt = time_step / number_sub_increments;
-
-    // Auxiliary terms
-    Vector aux_stress_vector(r_previous_stress);
-    Vector aux(VoigtSize);
-    Vector elastic_strain(VoigtSize);
-
-    // Apply increments
-    for (IndexType i = 0; i < number_sub_increments; ++i) {
-        noalias(aux) = (std::exp(-dt / delay_time) * prod(inverse_constitutive_matrix, aux_stress_vector)) / delay_time;
-        noalias(inelastic_strain) = std::exp(-dt / delay_time) * inelastic_strain + aux;
-        noalias(elastic_strain) = r_strain_vector - inelastic_strain;
-        noalias(aux_stress_vector) = prod(constitutive_matrix, elastic_strain);
-    }
-
+    noalias(mPrevStressVector) = prod(elastic_matrix, r_strain_vector - inelastic_strain);
     noalias(mPrevInelasticStrainVector) = inelastic_strain;
-    noalias(mPrevStressVector) = aux_stress_vector;
 }
 
 /***********************************************************************************/
