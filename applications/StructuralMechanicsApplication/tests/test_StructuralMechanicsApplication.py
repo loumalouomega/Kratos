@@ -433,7 +433,6 @@ def AssembleTestSuites():
     nightSuite.addTest(TSprismMembranePatchTests('test_execution'))
     nightSuite.addTest(TSprismBendingPatchTests('test_execution'))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestSprismConvergence]))
-    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestSprismPan]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestArcLengthFollowerPressure]))
     # SSOLAG tests
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestSsolagCantilever]))
@@ -524,6 +523,7 @@ def AssembleTestSuites():
     validationSuite.addTest(T2D2NBeamCrTest('test_execution'))
     validationSuite.addTest(T3D2NBeamCrDynamicTest('test_execution'))
     validationSuite.addTest(TMembraneMultiLinearIsotropicPlaneStressTests('test_execution')) # TODO should be in nightSuite but is too slow
+    validationSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestSprismPan])) # NOTE: Too slow for the nightSuite without compiler optimizations
     # Pendulus tests with Solid Elements
     validationSuite.addTest(TPendulusTLTest('test_execution'))
     validationSuite.addTest(TPendulusULTest('test_execution'))
