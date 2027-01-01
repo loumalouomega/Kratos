@@ -110,6 +110,23 @@ public:
         PropertiesType::Pointer pProperties
         ) const override;
 
+    /**
+     * @brief It creates a new element pointer and clones the previous element data
+     * @param NewId the ID of the new element
+     * @param rThisNodes the nodes of the new element
+     * @return a Pointer to the new element
+     */
+    Element::Pointer Clone(
+        IndexType NewId,
+        NodesArrayType const& rThisNodes
+        ) const override;
+
+    /**
+     * @brief This function provides the place to perform checks on the completeness of the input.
+     * @param rCurrentProcessInfo The current process info instance
+     */
+    int Check(const ProcessInfo& rCurrentProcessInfo) const override;
+
     //std::string Info() const;
 
     ///@}
@@ -191,6 +208,16 @@ private:
         const GeometryType::IntegrationPointsArrayType& IntegrationPoints,
         const IndexType PointNumber,
         const double detJ
+        ) const override;
+
+    /**
+     * @brief Calculates the lumped mass vector
+     * @param rLumpedMassVector The elemental lumped mass vector
+     * @param rCurrentProcessInfo The current process info instance
+     */
+    void CalculateLumpedMassVector(
+        VectorType& rLumpedMassVector,
+        const ProcessInfo& rCurrentProcessInfo
         ) const override;
 
     ///@}

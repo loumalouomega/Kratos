@@ -202,6 +202,16 @@ private:
         const double detJ
         ) const override;
 
+    /**
+     * @brief This method provides the cross tangent matrix
+     * @param rCrossTangentMatrix The cross tangent matrix
+     * @param rTangentXi The first tangent axis
+     */
+    void GetCrossTangentMatrix(
+        BoundedMatrix<double, 2, 2>& rCrossTangentMatrix,
+        const array_1d<double, 3>& rTangentXi
+        ) const override;
+
     ///@}
     ///@name Private  Access
     ///@{

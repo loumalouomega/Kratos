@@ -635,7 +635,7 @@ void BaseSolidElement::CalculateMassMatrix(
                 r_geom, integration_points[point_number], J0);
             const double detJ0 = MathUtils<double>::Det(J0);
             const double integration_weight =
-                GetIntegrationWeight(integration_points, point_number, detJ0) * thickness;
+                GetReferenceIntegrationWeight(integration_points, point_number, detJ0) * thickness;
             const Vector& rN = row(Ncontainer,point_number);
 
             for ( IndexType i = 0; i < number_of_nodes; ++i ) {
@@ -1458,6 +1458,18 @@ double BaseSolidElement::GetIntegrationWeight(
 //***********************************************************************
 //***********************************************************************
 
+double BaseSolidElement::GetReferenceIntegrationWeight(
+    const GeometryType::IntegrationPointsArrayType& rThisIntegrationPoints,
+    const IndexType PointNumber,
+    const double detJ0
+    ) const
+{
+    return this->GetIntegrationWeight(rThisIntegrationPoints, PointNumber, detJ0);
+}
+
+//***********************************************************************
+//***********************************************************************
+
 void BaseSolidElement::CalculateShapeGradientOfMassMatrix(MatrixType& rMassMatrix, ShapeParameter Deriv) const
 {
     KRATOS_TRY;
@@ -1824,10 +1836,43 @@ void BaseSolidElement::CalculateAndAddKg(
     KRATOS_TRY
 
     const SizeType dimension = GetGeometry().WorkingSpaceDimension();
-    const Matrix stress_tensor_x_weigth = IntegrationWeight * MathUtils<double>::StressVectorToTensor( StressVector );
+    const Matrix stress_tensor = MathUtils<double>::StressVectorToTensor( StressVector );
+    // NOTE: In 2D elements the stress tensor may be 3x3 (out of plane stress), but only the in-plane block works with DN_DX
+    Matrix stress_tensor_x_weigth(dimension, dimension);
+    for (IndexType i = 0; i < dimension; ++i) {
+        for (IndexType j = 0; j < dimension; ++j) {
+            stress_tensor_x_weigth(i, j) = IntegrationWeight * stress_tensor(i, j);
+        }
+    }
     Matrix reduced_Kg(DN_DX.size1(), DN_DX.size1());
     MathUtils<double>::BDBtProductOperation(reduced_Kg, stress_tensor_x_weigth, DN_DX);
     MathUtils<double>::ExpandAndAddReducedMatrix( rLeftHandSideMatrix, reduced_Kg, dimension );
+
+    KRATOS_CATCH( "" )
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void BaseSolidElement::CalculateAndAddAxisymmetricKg(
+    MatrixType& rLeftHandSideMatrix,
+    const Vector& rN,
+    const double HoopStress,
+    const double Radius,
+    const double IntegrationWeight
+    ) const
+{
+    KRATOS_TRY
+
+    const SizeType number_of_nodes = GetGeometry().PointsNumber();
+    const double coefficient = IntegrationWeight * HoopStress / (Radius * Radius);
+
+    // Only the radial displacement contributes to the hoop strain
+    for (IndexType i = 0; i < number_of_nodes; ++i) {
+        for (IndexType j = 0; j < number_of_nodes; ++j) {
+            rLeftHandSideMatrix(2 * i, 2 * j) += coefficient * rN[i] * rN[j];
+        }
+    }
 
     KRATOS_CATCH( "" )
 }
@@ -1917,6 +1962,50 @@ void BaseSolidElement::CalculateLumpedMassVector(
         for ( IndexType j = 0; j < dimension; ++j ) {
             IndexType index = i * dimension + j;
             rLumpedMassVector[index] = temp;
+        }
+    }
+
+    KRATOS_CATCH("");
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void BaseSolidElement::CalculateAxisymmetricLumpedMassVector(VectorType& rLumpedMassVector) const
+{
+    KRATOS_TRY;
+
+    const auto& r_geom = GetGeometry();
+    const SizeType dimension = r_geom.WorkingSpaceDimension();
+    const SizeType number_of_nodes = r_geom.size();
+
+    const double density = StructuralMechanicsElementUtilities::GetDensityForMassMatrixComputation(*this);
+    const double thickness = GetProperties().Has(THICKNESS) ? GetProperties()[THICKNESS] : 1.0; // Cancels the one in the integration weight
+
+    const auto integration_method = IntegrationUtilities::GetIntegrationMethodForExactMassMatrixEvaluation(r_geom);
+    const auto& r_integration_points = r_geom.IntegrationPoints(integration_method);
+    const Matrix& r_N_container = r_geom.ShapeFunctionsValues(integration_method);
+
+    // The diagonal of the consistent mass matrix is scaled in order to preserve the total mass (HRZ lumping)
+    Matrix J0(dimension, dimension);
+    double total_mass = 0.0;
+    Vector diagonal_mass = ZeroVector(number_of_nodes);
+    for (IndexType point_number = 0; point_number < r_integration_points.size(); ++point_number) {
+        GeometryUtils::JacobianOnInitialConfiguration(r_geom, r_integration_points[point_number], J0);
+        const double mass = density * thickness * GetReferenceIntegrationWeight(r_integration_points, point_number, MathUtils<double>::Det(J0));
+        total_mass += mass;
+        for (IndexType i = 0; i < number_of_nodes; ++i) {
+            diagonal_mass[i] += mass * std::pow(r_N_container(point_number, i), 2);
+        }
+    }
+    const double scale_factor = total_mass / sum(diagonal_mass);
+
+    if (rLumpedMassVector.size() != dimension * number_of_nodes)
+        rLumpedMassVector.resize(dimension * number_of_nodes, false);
+
+    for (IndexType i = 0; i < number_of_nodes; ++i) {
+        for (IndexType j = 0; j < dimension; ++j) {
+            rLumpedMassVector[i * dimension + j] = scale_factor * diagonal_mass[i];
         }
     }
 

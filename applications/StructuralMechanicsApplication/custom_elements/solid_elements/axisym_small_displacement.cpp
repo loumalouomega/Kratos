@@ -76,6 +76,48 @@ AxisymSmallDisplacement::~AxisymSmallDisplacement()
 }
 
 //************************************************************************************
+//************************************************************************************
+
+Element::Pointer AxisymSmallDisplacement::Clone(
+    IndexType NewId,
+    NodesArrayType const& rThisNodes
+    ) const
+{
+    KRATOS_TRY
+
+    AxisymSmallDisplacement::Pointer p_new_elem = Kratos::make_intrusive<AxisymSmallDisplacement>(NewId, GetGeometry().Create(rThisNodes), pGetProperties());
+    p_new_elem->SetData(this->GetData());
+    p_new_elem->Set(Flags(*this));
+
+    // Currently selected integration methods
+    p_new_elem->SetIntegrationMethod(mThisIntegrationMethod);
+
+    // The vector containing the constitutive laws
+    p_new_elem->SetConstitutiveLawVector(mConstitutiveLawVector);
+
+    return p_new_elem;
+
+    KRATOS_CATCH("");
+}
+
+//************************************************************************************
+//************************************************************************************
+
+int AxisymSmallDisplacement::Check(const ProcessInfo& rCurrentProcessInfo) const
+{
+    KRATOS_TRY
+
+    const int check = SmallDisplacement::Check(rCurrentProcessInfo);
+
+    const SizeType strain_size = GetProperties().GetValue(CONSTITUTIVE_LAW)->GetStrainSize();
+    KRATOS_ERROR_IF_NOT(strain_size == 4) << "Wrong constitutive law used. This is an axisymmetric element! expected strain size is 4 (e.g. LinearElasticAxisym2DLaw), but it is " << strain_size << " (el id = " << this->Id() << ")" << std::endl;
+
+    return check;
+
+    KRATOS_CATCH("");
+}
+
+//************************************************************************************
 //********************************* PROTECTED ****************************************
 //************************************************************************************
 
@@ -92,7 +134,7 @@ void AxisymSmallDisplacement::CalculateB(
 
     Vector N;
     N = GetGeometry().ShapeFunctionsValues( N, IntegrationPoints[PointNumber].Coordinates() );
-    const double Radius = StructuralMechanicsMathUtilities::CalculateRadius(N, GetGeometry());
+    const double Radius = StructuralMechanicsMathUtilities::CalculateRadius(N, GetGeometry(), Initial);
 
     rB.clear();
 
@@ -119,10 +161,15 @@ void AxisymSmallDisplacement::ComputeEquivalentF(
     const Vector& rStrainVector
     ) const
 {
+    if (rF.size1() != 3 || rF.size2() != 3) {
+        rF.resize(3, 3, false);
+    }
+    noalias(rF) = IdentityMatrix(3);
     rF(0,0) = 1.0 + rStrainVector[0];
     rF(0,1) = 0.5 * rStrainVector[3];
     rF(1,0) = 0.5 * rStrainVector[3];
     rF(1,1) = 1.0 + rStrainVector[1];
+    rF(2,2) = 1.0 + rStrainVector[2];
 }
 
 //************************************************************************************
@@ -137,11 +184,22 @@ double AxisymSmallDisplacement::GetIntegrationWeight(
     // We calculate the axisymmetric coefficient
     Vector N;
     N = GetGeometry().ShapeFunctionsValues( N, IntegrationPoints[PointNumber].Coordinates() );
-    const double radius = StructuralMechanicsMathUtilities::CalculateRadius(N, GetGeometry());
+    const double radius = StructuralMechanicsMathUtilities::CalculateRadius(N, GetGeometry(), Initial);
     const double thickness = (GetProperties().Has( THICKNESS ) == true) ? this->GetProperties()[THICKNESS] : 1.0;
     const double axi_sym_coefficient = 2.0 * Globals::Pi * radius/thickness;
 
     return axi_sym_coefficient * IntegrationPoints[PointNumber].Weight() * detJ;
+}
+
+//************************************************************************************
+//************************************************************************************
+
+void AxisymSmallDisplacement::CalculateLumpedMassVector(
+    VectorType& rLumpedMassVector,
+    const ProcessInfo& rCurrentProcessInfo
+    ) const
+{
+    CalculateAxisymmetricLumpedMassVector(rLumpedMassVector);
 }
 
 

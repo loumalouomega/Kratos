@@ -870,6 +870,28 @@ protected:
         ) const;
 
     /**
+     * @brief Hoop contribution to the Geometric Stiffness Matrix in axisymmetric problems
+     * @param rLeftHandSideMatrix The local LHS of the element
+     * @param rN The shape functions of the corresponding Gauss point
+     * @param HoopStress The hoop component of the stress
+     * @param Radius The radius of the corresponding Gauss point, in the configuration where the stress is defined
+     * @param IntegrationWeight The integration weight of the corresponding Gauss point
+     */
+    void CalculateAndAddAxisymmetricKg(
+        MatrixType& rLeftHandSideMatrix,
+        const Vector& rN,
+        const double HoopStress,
+        const double Radius,
+        const double IntegrationWeight
+        ) const;
+
+    /**
+     * @brief Calculates the lumped mass vector of an axisymmetric element, considering the mass of the whole ring
+     * @param rLumpedMassVector The elemental lumped mass vector
+     */
+    void CalculateAxisymmetricLumpedMassVector(VectorType& rLumpedMassVector) const;
+
+    /**
      * @brief Calculation of the RHS
      * @param rRightHandSideVector The local component of the RHS due to external forces
      * @param rThisKinematicVariables The kinematic variables like shape functions
@@ -913,6 +935,18 @@ protected:
         const GeometryType::IntegrationPointsArrayType& rThisIntegrationPoints,
         const IndexType PointNumber,
         const double detJ
+        ) const;
+
+    /**
+     * @brief This functions computes the integration weight on the initial configuration, used to compute the mass
+     * @param rThisIntegrationPoints The array containing the integration points
+     * @param PointNumber The id of the integration point considered
+     * @param detJ0 The determinant of the jacobian of the element in the initial configuration
+     */
+    virtual double GetReferenceIntegrationWeight(
+        const GeometryType::IntegrationPointsArrayType& rThisIntegrationPoints,
+        const IndexType PointNumber,
+        const double detJ0
         ) const;
 
     /**

@@ -292,7 +292,7 @@ protected:
      * @param rCrossTangentMatrix The cross tangent matrix
      * @param rTangentXi The axis direction
      */
-    void GetCrossTangentMatrix(
+    virtual void GetCrossTangentMatrix(
         BoundedMatrix<double, TDim, TDim>& rCrossTangentMatrix,
         const array_1d<double, 3>& rTangentXi
         ) const;

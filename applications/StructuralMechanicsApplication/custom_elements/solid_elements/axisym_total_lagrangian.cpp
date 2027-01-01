@@ -75,6 +75,48 @@ AxisymTotalLagrangian::~AxisymTotalLagrangian()
 }
 
 //************************************************************************************
+//************************************************************************************
+
+Element::Pointer AxisymTotalLagrangian::Clone(
+    IndexType NewId,
+    NodesArrayType const& rThisNodes
+    ) const
+{
+    KRATOS_TRY
+
+    AxisymTotalLagrangian::Pointer p_new_elem = Kratos::make_intrusive<AxisymTotalLagrangian>(NewId, GetGeometry().Create(rThisNodes), pGetProperties());
+    p_new_elem->SetData(this->GetData());
+    p_new_elem->Set(Flags(*this));
+
+    // Currently selected integration methods
+    p_new_elem->SetIntegrationMethod(mThisIntegrationMethod);
+
+    // The vector containing the constitutive laws
+    p_new_elem->SetConstitutiveLawVector(mConstitutiveLawVector);
+
+    return p_new_elem;
+
+    KRATOS_CATCH("");
+}
+
+//************************************************************************************
+//************************************************************************************
+
+int AxisymTotalLagrangian::Check(const ProcessInfo& rCurrentProcessInfo) const
+{
+    KRATOS_TRY
+
+    const int check = TotalLagrangian::Check(rCurrentProcessInfo);
+
+    const SizeType strain_size = GetProperties().GetValue(CONSTITUTIVE_LAW)->GetStrainSize();
+    KRATOS_ERROR_IF_NOT(strain_size == 4) << "Wrong constitutive law used. This is an axisymmetric element! expected strain size is 4 (e.g. LinearElasticAxisym2DLaw), but it is " << strain_size << " (el id = " << this->Id() << ")" << std::endl;
+
+    return check;
+
+    KRATOS_CATCH("");
+}
+
+//************************************************************************************
 //********************************* PROTECTED ****************************************
 //************************************************************************************
 
@@ -87,11 +129,22 @@ double AxisymTotalLagrangian::GetIntegrationWeight(
     // We calculate the axisymmetric coefficient
     Vector N;
     N = GetGeometry().ShapeFunctionsValues( N, IntegrationPoints[PointNumber].Coordinates() );
-    const double radius = StructuralMechanicsMathUtilities::CalculateRadius(N, GetGeometry());
+    const double radius = StructuralMechanicsMathUtilities::CalculateRadius(N, GetGeometry(), Initial);
     const double thickness = (GetProperties().Has( THICKNESS ) == true) ? this->GetProperties()[THICKNESS] : 1.0;
     const double axi_sym_coefficient = 2.0 * Globals::Pi * radius/thickness;
 
     return axi_sym_coefficient * IntegrationPoints[PointNumber].Weight() * detJ;
+}
+
+//************************************************************************************
+//************************************************************************************
+
+void AxisymTotalLagrangian::CalculateLumpedMassVector(
+    VectorType& rLumpedMassVector,
+    const ProcessInfo& rCurrentProcessInfo
+    ) const
+{
+    CalculateAxisymmetricLumpedMassVector(rLumpedMassVector);
 }
 
 //************************************************************************************

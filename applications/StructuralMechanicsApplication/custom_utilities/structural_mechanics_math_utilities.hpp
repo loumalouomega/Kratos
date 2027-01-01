@@ -27,7 +27,7 @@ namespace Kratos
 
 #if !defined(INITIAL_CURRENT)
 #define INITIAL_CURRENT
-    enum Configuration {Initial = 0, Current = 1};
+    enum Configuration {Initial = 0, Current = 1, Previous = 2};
 #endif
 
 class StructuralMechanicsMathUtilities
@@ -328,13 +328,16 @@ public:
 
         for (unsigned int iNode = 0; iNode < Geom.size(); iNode++)
         {
-            // Displacement from the reference to the current configuration
             if (ThisConfiguration == Current)
             {
                 const array_1d<double, 3 > CurrentPosition = Geom[iNode].Coordinates();
                 Radius += CurrentPosition[0] * N[iNode];
             }
-            else
+            else if (ThisConfiguration == Initial)
+            {
+                Radius += Geom[iNode].X0() * N[iNode];
+            }
+            else // Previous: The configuration at the end of the previous step
             {
                 const array_1d<double, 3 > DeltaDisplacement = Geom[iNode].FastGetSolutionStepValue(DISPLACEMENT) - Geom[iNode].FastGetSolutionStepValue(DISPLACEMENT,1);
                 const array_1d<double, 3 > CurrentPosition = Geom[iNode].Coordinates();

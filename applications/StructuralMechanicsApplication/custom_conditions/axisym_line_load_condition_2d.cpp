@@ -104,10 +104,24 @@ double AxisymLineLoadCondition2D::GetIntegrationWeight(
     Vector N;
     N = GetGeometry().ShapeFunctionsValues( N, IntegrationPoints[PointNumber].Coordinates() );
     const double Radius = StructuralMechanicsMathUtilities::CalculateRadius(N, GetGeometry());
-    const double Thickness = (GetProperties().Has( THICKNESS ) == true) ? this->GetProperties()[THICKNESS] : 1.0;
-    const double AxiSymCoefficient = 2.0 * Globals::Pi * Radius/Thickness;
+    const double AxiSymCoefficient = 2.0 * Globals::Pi * Radius;
 
     return AxiSymCoefficient * IntegrationPoints[PointNumber].Weight() * detJ;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void AxisymLineLoadCondition2D::GetCrossTangentMatrix(
+    BoundedMatrix<double, 2, 2>& rCrossTangentMatrix,
+    const array_1d<double, 3>& rTangentXi
+    ) const
+{
+    // The load acts on the whole ring, so the thickness must not be considered
+    rCrossTangentMatrix(0, 0) =  0.0;
+    rCrossTangentMatrix(0, 1) =  1.0;
+    rCrossTangentMatrix(1, 0) = -1.0;
+    rCrossTangentMatrix(1, 1) =  0.0;
 }
 
 
