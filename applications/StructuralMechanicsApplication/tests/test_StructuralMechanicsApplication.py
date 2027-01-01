@@ -34,6 +34,7 @@ from test_patch_test_large_strain import TestPatchTestLargeStrain as TTestPatchT
 from test_updated_lagrangian_postprocessing import TestUpdatedLagrangianPostprocessing as TTestUpdatedLagrangianPostprocessing
 from test_almansi_strain_output import TestAlmansiStrainOutput as TTestAlmansiStrainOutput
 from test_quadratic_elements import TestQuadraticElements as TTestQuadraticElements
+from test_axisymmetric_elements import TestAxisymmetricElements as TTestAxisymmetricElements
 from test_patch_test_shells import TestPatchTestShells as TTestPatchTestShells
 from test_patch_test_truss import TestTruss3D2N as TTestTruss3D2N
 from test_patch_test_membrane import StaticPatchTestMembrane as TStaticPatchTestMembrane
@@ -311,6 +312,7 @@ def AssembleTestSuites():
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestUpdatedLagrangianPostprocessing]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestAlmansiStrainOutput]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestQuadraticElements]))
+    smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestAxisymmetricElements]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestPatchTestSmallDisplacementMixedVolumetricStrain]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestPatchTestSmallDisplacementShiftedBoundary]))
     # Shells

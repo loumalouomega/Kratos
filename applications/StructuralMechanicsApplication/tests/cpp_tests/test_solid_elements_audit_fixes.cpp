@@ -67,8 +67,8 @@ KRATOS_TEST_CASE_IN_SUITE(AxisymTotalLagrangian_CalculateB_OffDiagonalCoupling, 
 
     std::vector<double> energy_0;
     p_elem->CalculateOnIntegrationPoints(STRAIN_ENERGY, energy_0, r_pi);
-    // Element area = 0.5, 1 GP at centroid (r = 4/3 + 0.2/3 = 1.4), weight = 2*pi*r*area
-    const double weight = 2.0 * Globals::Pi * 1.4 * 0.5;
+    // Element area = 0.5, 1 GP at centroid (r = 4/3 in the reference configuration), weight = 2*pi*r*area
+    const double weight = 2.0 * Globals::Pi * 4.0/3.0 * 0.5;
     const double eps = 1e-7;
     p_n3->FastGetSolutionStepValue(DISPLACEMENT_X) += eps;
     p_n3->Coordinates() = p_n3->GetInitialPosition() + p_n3->FastGetSolutionStepValue(DISPLACEMENT);
@@ -186,21 +186,13 @@ KRATOS_TEST_CASE_IN_SUITE(TotalLagrangianQ1P0Mixed_2DAndAxisym, KratosStructural
             r_node.Coordinates() = r_node.GetInitialPosition() + r_node.FastGetSolutionStepValue(DISPLACEMENT);
         }
 
-        if (cl_name == "LinearElasticPlaneStrain2DLaw") {
-            Matrix lhs;
-            Vector rhs;
-            p_elem->CalculateLocalSystem(lhs, rhs, r_pi);
-            for (std::size_t i = 0; i < lhs.size1(); ++i) {
-                KRATOS_EXPECT_TRUE(std::isfinite(rhs[i]));
-                for (std::size_t j = 0; j < lhs.size2(); ++j) {
-                    KRATOS_EXPECT_TRUE(std::isfinite(lhs(i, j)));
-                }
-            }
-        } else {
-            Vector rhs;
-            p_elem->CalculateRightHandSide(rhs, r_pi);
-            for (std::size_t i = 0; i < rhs.size(); ++i) {
-                KRATOS_EXPECT_TRUE(std::isfinite(rhs[i]));
+        Matrix lhs;
+        Vector rhs;
+        p_elem->CalculateLocalSystem(lhs, rhs, r_pi);
+        for (std::size_t i = 0; i < lhs.size1(); ++i) {
+            KRATOS_EXPECT_TRUE(std::isfinite(rhs[i]));
+            for (std::size_t j = 0; j < lhs.size2(); ++j) {
+                KRATOS_EXPECT_TRUE(std::isfinite(lhs(i, j)));
             }
         }
         p_elem->FinalizeNonLinearIteration(r_pi);

@@ -94,7 +94,7 @@ from NightlyTests import ALMTaylorPatchTestContact                              
 from NightlyTests import ALMHertzSimpleTestContact                                   as TALMHertzSimpleTestContact
 from NightlyTests import ALMHertzSimpleSphereTestContact                             as TALMHertzSimpleSphereTestContact
 from NightlyTests import ALMBeamsTestContact                                         as TALMBeamsTestContact
-#from NightlyTests import ALMHertzSphereTestContact                                    as TALMHertzSphereTestContact
+from NightlyTests import ALMHertzSphereTestContact                                    as TALMHertzSphereTestContact
 from NightlyTests import ALMHertzCompleteTestContact                                 as TALMHertzCompleteTestContact
 
 # Components ALM frictionless tests
@@ -115,7 +115,7 @@ from NightlyTests import ComponentsALMTaylorPatchTestContact                    
 from NightlyTests import ComponentsALMHertzSimpleTestContact                                   as TComponentsALMHertzSimpleTestContact
 from NightlyTests import ComponentsALMHertzSimpleSphereTestContact                             as TComponentsALMHertzSimpleSphereTestContact
 from NightlyTests import ComponentsALMBeamsTestContact                                         as TComponentsALMBeamsTestContact
-#from NightlyTests import ComponentsALMHertzSphereTestContact                                    as TComponentsALMHertzSphereTestContact
+from NightlyTests import ComponentsALMHertzSphereTestContact                                    as TComponentsALMHertzSphereTestContact
 from NightlyTests import ComponentsALMHertzCompleteTestContact                                 as TComponentsALMHertzCompleteTestContact
 
 # ALM frictional tests
@@ -345,12 +345,12 @@ def AssembleTestSuites():
         validationSuite.addTests(nightlySuite)
 
         # ALM frictionless tests
-        #nightlySuite.addTest(TALMHertzSphereTestContact('test_execution'))
+        validationSuite.addTest(TALMHertzSphereTestContact('test_execution'))
         validationSuite.addTest(TALMHertzSimpleTestContact('test_execution'))
         validationSuite.addTest(TALMHertzCompleteTestContact('test_execution'))
 
         # Components ALM frictionless tests
-        #nightlySuite.addTest(TComponentsALMHertzSphereTestContact('test_execution'))
+        validationSuite.addTest(TComponentsALMHertzSphereTestContact('test_execution'))
         validationSuite.addTest(TComponentsALMHertzSimpleTestContact('test_execution'))
         validationSuite.addTest(TComponentsALMHertzCompleteTestContact('test_execution'))
 
@@ -495,7 +495,7 @@ def AssembleTestSuites():
               TThreeDPatchNotMatchingTestContact,
               #### NIGHTLY
               TALMTaylorPatchTestContact,
-              #####TALMHertzSphereTestContact,  # FIXME: This test requires the axisymmetric to work (memory error, correct it)
+              TALMHertzSphereTestContact,
               TALMHertzSimpleSphereTestContact,
               TComponentsALMTaylorPatchTestContact,
               TALMPureFrictionalTestContact,
@@ -510,7 +510,7 @@ def AssembleTestSuites():
               TBeamContactWithFrictionTest,
               TPlateTest,  # TODO: Fix this
               ### VALIDATION
-              #####TComponentsALMHertzSphereTestContact,  # FIXME: This test requires the axisymmetric to work (memory error, correct it)
+              TComponentsALMHertzSphereTestContact,
               TALMHertzSimpleTestContact,
               TALMHertzCompleteTestContact,
               TALMBeamsTestContact,

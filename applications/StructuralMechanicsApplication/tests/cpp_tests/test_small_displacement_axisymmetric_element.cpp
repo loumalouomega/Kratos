@@ -76,9 +76,9 @@ namespace Testing
         p_element->FinalizeNonLinearIteration(const_procinfo_ref);
         p_element->FinalizeSolutionStep(const_procinfo_ref);
 
-        const double reference_von_mises_pk2 = 167301.0;
-        const std::vector<double> reference_strain = {0.02,-0.01,0.0654206,0.1,0.0,0.0};
-        const std::vector<double> reference_stress = {117793,71639.1,187671,76923.1,0.0,0.0};
+        const double reference_von_mises_pk2 = 171315.8;
+        const std::vector<double> reference_strain = {0.02,-0.01,0.07,0.1,0.0,0.0};
+        const std::vector<double> reference_stress = {123077,76923.1,200000,76923.1,0.0,0.0};
 
         std::vector<Vector> output_strains(1);
         p_element->CalculateOnIntegrationPoints(GREEN_LAGRANGE_STRAIN_VECTOR, output_strains, r_model_part.GetProcessInfo());
