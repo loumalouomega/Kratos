@@ -44,11 +44,11 @@ The `Name()` string is the value of the `"name"` key of `GetDefaultParameters()`
 
 The Python solvers copy exactly these four keys (`adaptative_strategy`, `split_factor`, `max_number_splits`, `inner_loop_iterations`) from `contact_settings` into the strategy parameters (`AuxiliaryNewton`, `auxiliary_methods_solvers.py`). What the class changes with respect to the base strategy:
 
-**Contact-aware `Predict()`** (`residualbased_newton_raphson_contact_strategy.h:313-348`). The base predictor is *not* called (the call is commented out with the remark "May cause problems in dynamics"). Instead, if the `Contact` sub-model-part nodes carry `WEIGHTED_GAP`, the strategy
+**Contact-aware `Predict()`** (`residualbased_newton_raphson_contact_strategy.h`). `AnalysisStage` calls it *before* `InitializeSolutionStep`. The strategy
 
-1. sets `WEIGHTED_GAP` to zero on the `Contact` nodes, and `WEIGHTED_SLIP` to zero too when the model part `Is(SLIP)` (frictional problem);
-2. calls `ContactUtilities::ComputeExplicitContributionConditions` on `ComputingContact`, so that every pair condition integrates its mortar operators and accumulates the current weighted gap $$\tilde{g}_n$$ on the slave nodes;
-3. moves the nodal coordinates by the displacement increment: `DISPLACEMENT` at `STEP == 1`, `DISPLACEMENT - DISPLACEMENT(1)` afterwards.
+1. if the model part `Is(SLIP)` (frictional problem), calls `InitializeSolutionStep` of the conditions of `ComputingContact`. The conditions then save the mortar operators of the last converged configuration, which are needed by the objective slip. It must be done before the next point: in a dynamic problem the scheme predicts a displacement and the mesh moves, and the slip would be computed from the predicted configuration;
+2. calls the base predictor, which predicts with the scheme and moves the mesh;
+3. if the `Contact` sub-model-part nodes carry `WEIGHTED_GAP`, sets `WEIGHTED_GAP` to zero on them, and `WEIGHTED_SLIP` to zero too in a frictional problem, and calls `ContactUtilities::ComputeExplicitContributionConditions` on `ComputingContact`, so that every pair condition integrates its mortar operators and accumulates the current weighted gap $$\tilde{g}_n$$ on the slave nodes.
 
 No prediction of the Lagrange multipliers is made here (the corresponding block is commented out); the `predict_correct_lagrange_multiplier` option of the search process takes care of it.
 

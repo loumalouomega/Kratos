@@ -47,7 +47,7 @@ def _Displacement(name, value, interval):
         }
     }
 
-def _CreateParameters(dim, method, contact_type, law_settings, drag_factor, drag_time, time_step):
+def _CreateParameters(dim, method, contact_type, law_settings, drag_factor, drag_time, time_step, solver_settings):
     import json
     mesh = _MESHES[dim]
     parameters = {
@@ -96,12 +96,13 @@ def _CreateParameters(dim, method, contact_type, law_settings, drag_factor, drag
         }
     }
     parameters["processes"]["contact_process_list"][0]["Parameters"].update(law_settings)
+    parameters["solver_settings"].update(solver_settings)
     return KM.Parameters(json.dumps(parameters))
 
 class _Analysis(structural_mechanics_analysis.StructuralMechanicsAnalysis):
     """Analysis with the materials defined here"""
 
-    def __init__(self, dim, method, contact_type, law_settings, drag_factor=1.0, drag_time=1.0, time_step=1.0):
+    def __init__(self, dim, method, contact_type, law_settings, drag_factor=1.0, drag_time=1.0, time_step=1.0, solver_settings=None):
         self.dim = dim
         self.materials_file = os.path.abspath("frictional_laws_test_materials_{}.json".format(os.getpid()))
         materials = KM.Parameters("""{"properties" : []}""")
@@ -111,7 +112,7 @@ class _Analysis(structural_mechanics_analysis.StructuralMechanicsAnalysis):
             material.AddInt("properties_id", i + 1)
             material["Material"]["constitutive_law"].AddString("name", _MESHES[dim]["law"])
             materials["properties"].Append(material)
-        parameters = _CreateParameters(dim, method, contact_type, law_settings, drag_factor, drag_time, time_step)
+        parameters = _CreateParameters(dim, method, contact_type, law_settings, drag_factor, drag_time, time_step, solver_settings or {})
         parameters["solver_settings"]["material_import_settings"]["materials_filename"].SetString(self.materials_file)
         with open(self.materials_file, "w") as materials_file:
             materials_file.write(materials.PrettyPrintJsonString())
@@ -190,9 +191,9 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
     def tearDown(self):
         KM.Logger.GetDefaultOutput().SetSeverity(self.severity)
 
-    def _Run(self, dim, method, contact_type="Frictional", law_settings=None, nodal_thresholds=None, drag_factor=1.0, drag_time=1.0, time_step=1.0, temperature=None):
+    def _Run(self, dim, method, contact_type="Frictional", law_settings=None, nodal_thresholds=None, drag_factor=1.0, drag_time=1.0, time_step=1.0, temperature=None, solver_settings=None):
         with controlledExecutionScope(os.path.dirname(os.path.realpath(__file__))):
-            analysis = _Analysis(dim, method, contact_type, law_settings or {}, drag_factor, drag_time, time_step)
+            analysis = _Analysis(dim, method, contact_type, law_settings or {}, drag_factor, drag_time, time_step, solver_settings)
             analysis.Initialize()
             for node in analysis.SlaveNodes():
                 if nodal_thresholds is not None: # The value of the node has priority over the one of the properties
@@ -556,6 +557,19 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
 
     def test_bristles_penalty_3D(self):
         self._CheckBristles(3, "Penalty")
+
+    def test_dynamic_slip_alm_3D(self):
+        # The inertia is negligible, so the slip and the forces must be the static ones, although the time integration predicts a movement of the surfaces. Without operator threshold the slip is always computed with the mortar operators of the last converged configuration
+        settings = {"law_settings" : {"friction_coefficients" : {"0" : _MU}, "operator_threshold" : 0.0}, "time_step" : 0.25}
+        static = self._Run(3, "ALM", **settings)
+        self._CheckSlip(static)
+        dynamic = self._Run(3, "ALM", solver_settings={"solver_type" : "Dynamic"}, **settings)
+        self._CheckSlip(dynamic)
+        for dynamic_node, static_node in zip(dynamic.SlaveNodes(), static.SlaveNodes()):
+            static_slip = static_node.GetSolutionStepValue(CSMA.WEIGHTED_SLIP)
+            self.assertVectorAlmostEqual(dynamic_node.GetSolutionStepValue(CSMA.WEIGHTED_SLIP)/static_slip.norm_2(), static_slip/static_slip.norm_2(), 4)
+        for dynamic_force, static_force in zip(dynamic.Forces(), static.Forces()):
+            self.assertAlmostEqual(dynamic_force/static_force, 1.0, 4)
 
     def test_wrong_parameters(self):
         with self.assertRaisesRegex(NameError, "FRICTION_FACTOR.*is not a parameter of CoulombFrictionalLaw"):

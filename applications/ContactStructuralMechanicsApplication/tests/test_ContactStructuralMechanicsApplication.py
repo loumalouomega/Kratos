@@ -218,6 +218,7 @@ def AssembleTestSuites():
         smallSuite.addTest(TTestFrictionalLaws('test_alm_2D'))
         if has_CL_application:
             smallSuite.addTest(TTestFrictionalLaws('test_alm_3D'))
+            smallSuite.addTest(TTestFrictionalLaws('test_dynamic_slip_alm_3D'))
         smallSuite.addTest(TTestFrictionalLaws('test_penalty_2D'))
         if has_CL_application:
             smallSuite.addTest(TTestFrictionalLaws('test_penalty_3D'))

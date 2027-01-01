@@ -33,6 +33,8 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 
 **The frictional ALM fails when the sliding starts.** With a low friction coefficient, the change from stick to slip of the whole interface in one step may end in a singular matrix. It happens with $$\mu \le 0.1$$ in the mesh of `mesh_moving_notmatching_test`. Reduce the step, or use `FrictionalPureSlip` if it is known that the surfaces slide.
 
+**A dynamic problem fails in the first step, with or without friction.** The `bossak` scheme predicts the displacement with the velocity and the acceleration, and if the movement imposed in one step is larger than the elements of the contact surface the prediction inverts them. Use `"scheme_type": "backward_euler"` or `"bdf2"`, or reduce the step.
+
 **The thermo-mechanical coupling does not converge.** With `ThermalCoulomb` the heat changes the friction. If the temperature increases too much in one step the iterations between both solvers do not converge, and there is a warning. Reduce the step.
 
 **Residual ratio stalls or diverges.**

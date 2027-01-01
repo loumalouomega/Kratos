@@ -27,6 +27,7 @@
 
 /* Utilities */
 #include "utilities/variable_utils.h"
+#include "utilities/entities_utilities.h"
 #include "utilities/color_utilities.h"
 #include "utilities/math_utils.h"
 #include "custom_python/process_factory_utility.h"
@@ -314,15 +315,22 @@ public:
     {
         KRATOS_TRY
 
+        ModelPart& r_model_part = StrategyBaseType::GetModelPart();
+        const bool frictional = r_model_part.Is(SLIP);
+
+        // The frictional conditions save the mortar operators of the last converged configuration, this must be done before the prediction moves the mesh. Otherwise the slip is computed from the predicted configuration
+        if (frictional) {
+            BaseType::Initialize();
+            EntitiesUtilities::InitializeSolutionStepEntities<Condition>(r_model_part.GetSubModelPart("ComputingContact"));
+        }
+
         BaseType::Predict();
 
         // Auxiliary zero array
         const array_1d<double, 3> zero_array = ZeroVector(3);
 
         // Set to zero the weighted gap
-        ModelPart& r_model_part = StrategyBaseType::GetModelPart();
         NodesArrayType& r_nodes_array = r_model_part.GetSubModelPart("Contact").Nodes();
-        const bool frictional = r_model_part.Is(SLIP);
 
         // We predict contact pressure in case of contact problem
         if (r_nodes_array.begin()->SolutionStepsDataHas(WEIGHTED_GAP)) {

@@ -138,7 +138,7 @@ for all slave nodes j:
 `WEIGHTED_GAP` is a historical variable and its buffer is used as a one-step memory of the gap:
 
 - `BaseMortarConvergenceCriteria::PostCriteria` copies `WEIGHTED_GAP` into buffer position 1 before recomputing it; `static_check_movement` in the advanced activation and `ComputeDynamicFactorProcess` read the previous value from there.
-- `ResidualBasedNewtonRaphsonContactStrategy::Predict` does **not** call the base predictor. It zeroes `WEIGHTED_GAP` (and `WEIGHTED_SLIP` for frictional problems) on the `Contact` nodes, recomputes the explicit contribution with the current geometry and then advances the nodal coordinates by the displacement of the step (`DISPLACEMENT` at step 1, `DISPLACEMENT − DISPLACEMENT(1)` afterwards), so that the first iteration works on the predicted configuration.
+- `ResidualBasedNewtonRaphsonContactStrategy::Predict` calls the base predictor, which moves the mesh, then zeroes `WEIGHTED_GAP` (and `WEIGHTED_SLIP` for frictional problems) on the `Contact` nodes and recomputes the explicit contribution, so that the first iteration works on the predicted configuration. For frictional problems the previous mortar operators are saved before the mesh moves.
 - `ComputeDynamicFactorProcess` (executed in `PreCriteria` when the problem is dynamic and `compute_dynamic_factor` is on in the convergence criterion, or directly by `ExplicitPenaltyContactProcess`) computes, for every active slave node, $$g_n = \tilde{g}_n / A$$ (stored in `NORMAL_GAP`) and its previous value, and when the node passes from gap to penetration sets
 
 <p align="center">$$ \text{DYNAMIC\_FACTOR} = \min\!\left( 1, \ \frac{\vert g_n \vert}{\vert g_n - g_n^{prev} \vert} \right), $$</p>
