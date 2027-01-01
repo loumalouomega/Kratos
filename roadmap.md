@@ -248,7 +248,7 @@ Smaller observations:
 |---|---|---|---|---|---|---|---|
 | [DY-01](#dy-01) | Response-spectrum analysis | SMA | High | M | 1 | [FND-13](#fnd-13) | TODO |
 | [DY-02](#dy-02) | Transient analysis on a modal basis with local nonlinearities | SMA | High | M | 2 | [FND-13](#fnd-13) | TODO |
-| [DY-03](#dy-03) | Accelerograms and signal tools | SMA | High | S | 1 | none | TODO |
+| [DY-03](#dy-03) | Accelerograms and signal tools | SMA | High | S | 1 | none | DONE |
 | [DY-04](#dy-04) | Absorbing boundaries, incident waves, domain reduction | SMA, Geo | High | L | 2 | [FND-14](#fnd-14) | TODO |
 | [DY-05](#dy-05) | Quadratic eigenproblem and complex modes | SMA, LinSolvers | Medium | M | 2 | [FND-13](#fnd-13) | TODO |
 | [DY-06](#dy-06) | Craig-Bampton, superelements, cyclic symmetry | SMA | High | L | 3 | [FND-13](#fnd-13) | TODO |
@@ -3727,7 +3727,7 @@ exact modes. Code_Aster tests: `sdld21a`, `sdld103a`, `sdld325a`, `sdnd104a` (we
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | High | S | 1 | none | none | [DY-12](#dy-12), [DY-19](#dy-19), [EN-05](#en-05) |
+| DONE | SMA | High | S | 1 | none | none | [DY-12](#dy-12), [DY-19](#dy-19), [EN-05](#en-05) |
 
 **Why.** Every seismic transient starts with a ground motion that must be read, corrected, checked against a spectrum,
 or generated.
@@ -3768,6 +3768,22 @@ components:    a_2 = c a_1 + sqrt(1 - c^2) b,   b independent of a_1 with the sa
 
 **Validation.** `a = a0 sin(2 pi f t)` over a whole number of cycles and duration `T`: `Ia = pi a0^2 T / (4 g)`,
 `CAV = 2 a0 T / pi`. Code_Aster tests: `zzzz317a`, `zzzz317e`.
+
+**Implementation.** Folder `applications/StructuralMechanicsApplication/python_scripts/seismic/` (`accelerogram`,
+`response_spectrum_tools`, `accelerogram_generator`) and `seismic_base_motion_process`. Only NumPy is needed. Tests in
+`tests/test_seismic.py`.
+
+- Step 2: the recurrence is exact for a linear acceleration, and the maximum is searched in at least 32 instants of each period, also inside the
+  steps of the record. Amplitude and frequency of the steady peak within 0.5 %.
+- Step 4: the Butterworth filter is applied to the spectrum of the record, without phase. The final velocity and displacement are made exactly
+  zero with a smooth function.
+- Step 5: the mean of 10 records is between -10 % and +30 % of an EN 1998-1 spectrum in the band. `MatchSpectrum` has the wavelets of Al Atik and
+  Abrahamson (2010): 5 % from the target, with a correlation of 0.87 with the original record.
+- Step 6: exact correlation of the components, delay of the wave and Luco and Wong coherency (checked as a mean of 40 samples).
+- Step 7: the relative and the absolute formulations give the same moment in a column within 1 %. The difference is the one between the time
+  integrator and the exact displacement of the record. In the absolute one the damping proportional to the mass is not the same.
+
+Not done: records in other formats, and comparison with the Code_Aster tests.
 
 <a id="dy-04"></a>
 ### DY-04 · Absorbing boundaries, incident waves, domain reduction

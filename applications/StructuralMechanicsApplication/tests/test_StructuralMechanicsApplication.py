@@ -259,6 +259,10 @@ from restart_tests import TestUpdatedLagrangian3D8N  as TTestUpdatedLagrangian3D
 from test_fatigue import TestRainflow as TTestRainflow
 from test_fatigue import TestFatigueDamageModel as TTestFatigueDamageModel
 from test_fatigue import TestFatigueAnalysis as TTestFatigueAnalysis
+from test_seismic import TestAccelerogram as TTestAccelerogram
+from test_seismic import TestResponseSpectrum as TTestResponseSpectrum
+from test_seismic import TestAccelerogramGenerator as TTestAccelerogramGenerator
+from test_seismic import TestSeismicBaseMotionProcess as TTestSeismicBaseMotionProcess
 from test_modal_basis import TestModalBasis as TTestModalBasis
 from test_modal_basis import TestModalBasisProcess as TTestModalBasisProcess
 from test_arc_length_snap_through import TestArcLengthSnapThrough as TTestArcLengthSnapThrough
@@ -487,6 +491,7 @@ def AssembleTestSuites():
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestStepControllers]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestArcLengthSnapThrough]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestRainflow, TTestFatigueDamageModel, TTestFatigueAnalysis]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestAccelerogram, TTestResponseSpectrum, TTestAccelerogramGenerator, TTestSeismicBaseMotionProcess]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestModalBasis]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestModalBasisProcess]))
 
