@@ -154,6 +154,7 @@ from structural_mechanics_test_factory import SprismMembranePatchTests as TSpris
 from structural_mechanics_test_factory import SprismBendingPatchTests as TSprismBendingPatchTests
 from test_sprism_convergence import TestSprismConvergence as TTestSprismConvergence
 from test_sprism_pan import TestSprismPan as TTestSprismPan
+from test_arc_length_follower_pressure import TestArcLengthFollowerPressure as TTestArcLengthFollowerPressure
 # SSOLAG tests
 from test_ssolag_solid_shell import TestSsolagPatch as TTestSsolagPatch
 from test_ssolag_solid_shell import TestSsolagCantilever as TTestSsolagCantilever
@@ -430,6 +431,7 @@ def AssembleTestSuites():
     nightSuite.addTest(TSprismBendingPatchTests('test_execution'))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestSprismConvergence]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestSprismPan]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestArcLengthFollowerPressure]))
     # SSOLAG tests
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestSsolagCantilever]))
     # Mixed displacement - volumetric strain tests
