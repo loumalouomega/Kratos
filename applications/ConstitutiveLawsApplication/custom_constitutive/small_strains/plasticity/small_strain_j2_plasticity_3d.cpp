@@ -357,6 +357,9 @@ double& SmallStrainJ2Plasticity3D::CalculateValue(
 {
     if(rThisVariable == STRAIN_ENERGY){
         Vector& r_strain_vector = rValues.GetStrainVector();
+        if (rValues.GetOptions().IsNot(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN)) {
+            this->CalculateValue(rValues, STRAIN, r_strain_vector);
+        }
         if (rValues.GetProcessInfo().Has(INITIAL_STRAIN)) {
             noalias(r_strain_vector) += rValues.GetProcessInfo()[INITIAL_STRAIN];
         }

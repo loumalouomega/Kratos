@@ -136,7 +136,7 @@ Response CalculateResponse(
     return response;
 }
 
-double CalculateStrainEnergy(const std::string& rLawName, const double YieldStress)
+double CalculateStrainEnergy(const std::string& rLawName, const double YieldStress, const bool ProvideStrain)
 {
     auto p_law = KratosComponents<ConstitutiveLaw>::Get(rLawName).Clone();
 
@@ -154,12 +154,12 @@ double CalculateStrainEnergy(const std::string& rLawName, const double YieldStre
     p_law->InitializeMaterial(properties, *p_geometry, shape_functions);
 
     const Matrix F = CreateDeformationGradient(3);
-    Vector strain = CalculateStrain(F, 6);
+    Vector strain = ProvideStrain ? CalculateStrain(F, 6) : Vector(ZeroVector(6));
     Vector stress = ZeroVector(6);
     Matrix tangent = ZeroMatrix(6, 6);
 
     ConstitutiveLaw::Parameters parameters(*p_geometry, properties, process_info);
-    parameters.GetOptions().Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, true);
+    parameters.GetOptions().Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, ProvideStrain);
     parameters.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS, true);
     parameters.SetShapeFunctionsValues(shape_functions);
     parameters.SetDeformationGradientF(F);
@@ -168,6 +168,9 @@ double CalculateStrainEnergy(const std::string& rLawName, const double YieldStre
     parameters.SetConstitutiveMatrix(tangent);
     p_law->FinalizeMaterialResponsePK2(parameters);
 
+    if (!ProvideStrain) {
+        noalias(strain) = ZeroVector(6); // The Lagrangian elements ask for the energy without calculating the strain
+    }
     double strain_energy = 0.0;
     return p_law->CalculateValue(parameters, STRAIN_ENERGY, strain_energy);
 }
@@ -242,10 +245,14 @@ KRATOS_TEST_CASE_IN_SUITE(PlasticityIsotropicKinematicJ2StrainEnergy, KratosCons
     for (const double yield_stress : {1.0e9, 250.0}) { // Elastic and plastic
         std::vector<double> energies;
         for (const std::string law_name : {"SmallStrainJ2Plasticity3DLaw", "PlasticityIsotropicKinematicJ2Law"}) {
-            energies.push_back(J2StrainTestUtilities::CalculateStrainEnergy(law_name, yield_stress));
+            for (const bool provide_strain : {true, false}) {
+                energies.push_back(J2StrainTestUtilities::CalculateStrainEnergy(law_name, yield_stress, provide_strain));
+            }
         }
         KRATOS_EXPECT_GT(energies[0], 0.1);
-        KRATOS_EXPECT_RELATIVE_NEAR(energies[1], energies[0], 1.0e-10);
+        for (const double energy : energies) {
+            KRATOS_EXPECT_RELATIVE_NEAR(energy, energies[0], 1.0e-10);
+        }
     }
 }
 

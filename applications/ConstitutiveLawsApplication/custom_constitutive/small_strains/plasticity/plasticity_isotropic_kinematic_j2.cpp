@@ -329,7 +329,11 @@ double& PlasticityIsotropicKinematicJ2::CalculateValue(
         const Properties& r_material_properties = rParameterValues.GetMaterialProperties();
         MatrixType elastic_tensor(VoigtSize, VoigtSize);
         CalculateElasticMatrix6(r_material_properties, elastic_tensor);
-        const BoundedArrayType elastic_strain = rParameterValues.GetStrainVector() - mPlasticStrain;
+        Vector& r_strain_vector = rParameterValues.GetStrainVector();
+        if (rParameterValues.GetOptions().IsNot(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN)) {
+            ConstitutiveLawUtilities<VoigtSize>::CalculateCauchyGreenStrain(rParameterValues, r_strain_vector);
+        }
+        const BoundedArrayType elastic_strain = r_strain_vector - mPlasticStrain;
         rValue = 0.5 * inner_prod(elastic_strain, prod(elastic_tensor, elastic_strain))
                + 0.5 * r_material_properties[ISOTROPIC_HARDENING_MODULUS] * std::pow(mEquivalentPlasticStrain, 2);
     }
