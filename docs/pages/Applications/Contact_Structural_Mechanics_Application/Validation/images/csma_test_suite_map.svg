@@ -3,13 +3,13 @@
 .h{font-size:19px;font-weight:bold}.b{font-size:15px}.s{font-size:13px;fill:#6b7280}.n{font-size:26px;font-weight:bold}.foot{font-size:13px;fill:#6b7280}</style>
 <rect width="1600" height="1150" fill="#ffffff"/>
 <text x="30" y="44" class="title">Test suite map</text>
-<text x="30" y="72" class="sub">tests/test_ContactStructuralMechanicsApplication.py (Python, 123 active tests + 5 commented out) and tests/cpp_tests (103 gtest cases in KratosContactStructuralMechanicsFastSuite)</text>
+<text x="30" y="72" class="sub">tests/test_ContactStructuralMechanicsApplication.py (Python, 124 active tests + 5 commented out) and tests/cpp_tests (103 gtest cases in KratosContactStructuralMechanicsFastSuite)</text>
 <rect x="30" y="100" width="900" height="660" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="2"/>
 <text x="46" y="128" class="h" fill="#7c3aed" text-anchor="start">validation  (-l validation)  ⊃ nightly  —  +39 tests (validation-only) · long runs</text>
 <rect x="46" y="140" width="868" height="470" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="2"/>
 <text x="62" y="168" class="h" fill="#0d9488" text-anchor="start">nightly  (-l nightly)  ⊃ small  —  +39 tests (nightly-only)</text>
 <rect x="62" y="180" width="836" height="250" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
-<text x="78" y="208" class="h" fill="#2563eb" text-anchor="start">small  (-l small, default)  —  45 tests, seconds each</text>
+<text x="78" y="208" class="h" fill="#2563eb" text-anchor="start">small  (-l small, default)  —  46 tests, seconds each</text>
 <text x="78" y="236" class="b" text-anchor="start">• TestProcessFactory (2) · TestCheckNormals (2) · mesh tying patch tests 2D/3D (3)</text>
 <text x="78" y="262" class="b" text-anchor="start">• ALM frictionless hyper-simple patch tests: block / elimination / with constraints / slope / triangles</text>
 <text x="78" y="284" class="b" text-anchor="start">/ 3D (6) + Components (5)</text>

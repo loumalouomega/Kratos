@@ -83,7 +83,6 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 ## Known limitations
 
 - Uzawa outer loop (`uzawa_settings`): only frictionless, not axisymmetric, and with the Newton–Raphson strategy. In the frictionless ALM cases of the test suite with contact, run with the penalty formulation and the default penalty, 12 of 16 converge (13 with `nesterov`), with about 2 to 4 times the Newton iterations of the ALM, and up to 9 in the worst one. The ones that do not converge are `hyper_simple_patch_triangles_test` and `3D_contact_simplest_patch_matching_triquad_test` (they do with $$10\,E/h$$), `simple_patch_notmatching_a_test` (it does with `nesterov`) and `3D_contact_simplest_patch_matching_test` (neither does the ALM with the settings of the test).
-- The exact integration of 3D surfaces may lose part of the area of a pair when the edges of both sides coincide except for differences of the order of the round-off error (measured with aligned meshes: up to 37% of the area with perturbations between $$10^{-14}$$ and $$10^{-8}$$, none with $$10^{-6}$$ or without perturbation). The gap and the forces then change between iterations and the Newton–Raphson may stall, in particular with the penalty and the Uzawa loop. Avoid 3D interfaces with exactly aligned edges.
 - No MPI / distributed memory support; no higher-order (quadratic) contact geometries; 2D axisymmetry only for the scalar and frictional ALM and the penalty families.
 - Frictional laws: only Coulomb is wired into the conditions; the `frictional_law` key and the `TrescaFrictionalLaw` class exist but are not used by the conditions (`FRICTIONAL_LAW` variable registered, never read).
 - Contact with beams/shells relies on their skin conditions and displacement DoFs only; rotations are not coupled.
@@ -103,6 +102,6 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 | `automatic_differentiation/ALM_frictional_mortar_condition/alm_frictional_mortar_contact_condition.tex` | Unfilled template stub; the components `.tex` is byte-identical to the frictionless one. | Documentation only. |
 | `tests/test_ContactStructuralMechanicsApplication.py` | `TALMHertzSphereTestContact` / `TComponentsALMHertzSphereTestContact` (axisymmetric, memory), `TALMIroningTestContact`, `TALMIroningDieTestContact`, `TMultiLayerContactTest` are commented out; one Components elimination test is skipped on Windows. | Reduced coverage of the validation suite. |
 | `automatic_differentiation/*` | The generators need sympy 1.2 (symbol-to-function conversion removed in 1.3). | Regeneration requires a dedicated environment. |
-| `README.md` of the application | Advertised test counts are outdated (the runner registers 123 active tests). | Documentation only. |
+| `README.md` of the application | Advertised test counts are outdated (the runner registers 124 active tests). | Documentation only. |
 
 Please report new issues on the [Kratos issue tracker](https://github.com/KratosMultiphysics/Kratos/issues) with the label of the application.

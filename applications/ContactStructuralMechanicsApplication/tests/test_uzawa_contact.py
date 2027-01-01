@@ -40,13 +40,13 @@ def GetSlavePressures(main_model_part):
 class TestUzawaContactPatch(KratosUnittest.TestCase):
     """Two blocks with guided sides, loaded with an uniform pressure on the top. The contact pressure must be the applied one.
 
-    In 3D the lower block is fixed and wider than the upper one, so the edges of the faces of both sides never coincide. The
-    intersection of 3D geometries (ExactMortarIntegrationUtility) may lose part of the area with coincident edges and
-    perturbations of the order of the round-off error.
+    In 3D the lower block is fixed and wider than the upper one, so the edges of the faces of both sides do not coincide, except
+    in the tests with aligned edges.
     """
     young_modulus = 1.0e4
     pressure = 1.0
     height = 0.5
+    aligned_edges = False
 
     def setUp(self):
         KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)
@@ -126,8 +126,9 @@ class TestUzawaContactPatch(KratosUnittest.TestCase):
         law = "LinearElasticPlaneStrain2DLaw" if dim == 2 else "LinearElastic3DLaw"
         properties.SetValue(KM.CONSTITUTIVE_LAW, KM.KratosGlobals.GetConstitutiveLaw(law).Clone())
 
-        lower_width = 1.0 if dim == 2 else 1.3
-        _, interface_faces = self._CreateBlock(main_model_part, "lower", element, lower_divisions, [0.5 * (1.0 - lower_width)] * (dim - 1) + [0.0], lower_width, [0.3, 0.2])
+        lower_width = 1.0 if dim == 2 or self.aligned_edges else 1.3
+        distortion = [0.0, 0.0] if self.aligned_edges else [0.3, 0.2]
+        _, interface_faces = self._CreateBlock(main_model_part, "lower", element, lower_divisions, [0.5 * (1.0 - lower_width)] * (dim - 1) + [0.0], lower_width, distortion)
         upper_faces, faces = self._CreateBlock(main_model_part, "upper", element, upper_divisions, [0.0] * (dim - 1) + [self.height], 1.0, [0.0, 0.0])
         interface_faces += upper_faces
 
@@ -245,6 +246,11 @@ class TestUzawaContactPatch(KratosUnittest.TestCase):
         self._CheckPatch("SmallDisplacementElement2D4N", (4, 2), (3, 2))
 
     def test_patch_3D_linear(self):
+        self._CheckPatch("SmallDisplacementElement3D4N", (2, 2, 1), (3, 3, 1))
+
+    def test_patch_3D_aligned_edges(self):
+        self.aligned_edges = True
+        self._CheckPatch("SmallDisplacementElement3D4N", (2, 2, 1), (2, 2, 1))
         self._CheckPatch("SmallDisplacementElement3D4N", (2, 2, 1), (3, 3, 1))
 
     def test_patch_3D_hexahedra(self):

@@ -174,7 +174,7 @@ The values used are printed at start-up (`SCALE_FACTOR: …`, `INITIAL_PENALTY: 
 |---|---|---|
 | `integration_order` | `2` | Gauss order per integration cell (`INTEGRATION_ORDER_CONTACT`, 1–5); see [Mortar integration](../Theory/Mortar_Integration_And_Dual_Lagrange_Multipliers.html). |
 | `consider_tessellation` | `false` | Tessellate warped quadrilaterals before the segmentation (`CONSIDER_TESSELLATION`). Mesh tying defaults to `true`. |
-| `zero_tolerance_factor` | `1.0` | Multiplies the machine epsilon used as geometric tolerance in the segmentation (`ZERO_TOLERANCE_FACTOR`). |
+| `zero_tolerance_factor` | `1.0` | Multiplies the machine epsilon used as geometric tolerance in the segmentation (`ZERO_TOLERANCE_FACTOR`). In 3D the relative tolerance is never below $$10^{-10}$$. |
 | `normal_check_proportion` | `0.1` | Offset (fraction of the element size) used by `NormalCheckProcess` to detect inverted condition normals. |
 | `clear_inactive_for_post` | `true` | Zero the augmented pressures of inactive nodes before writing output. |
 

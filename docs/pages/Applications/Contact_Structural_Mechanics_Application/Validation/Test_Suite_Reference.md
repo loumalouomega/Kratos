@@ -37,9 +37,9 @@ Requirements: the compiled `StructuralMechanicsApplication` and `ContactStructur
 
 | Level | Added tests | Content | Typical duration |
 |---|---|---|---|
-| `small` | 45 | patch tests of every formulation, normals check, process factory | seconds |
-| `nightly` | +39 (84 total) | complex geometries, non-matching and mixed meshes, Taylor and Hertz sphere, beams, integration, mapping, remeshing | minutes |
-| `validation` | +39 (123 total) | large problems: Hertz complete (ALM and Uzawa), large displacements, mesh moving, self-contact, multi-layer, frictional block, explicit dynamics, dynamic search | tens of minutes |
+| `small` | 46 | patch tests of every formulation, normals check, process factory | seconds |
+| `nightly` | +39 (85 total) | complex geometries, non-matching and mixed meshes, Taylor and Hertz sphere, beams, integration, mapping, remeshing | minutes |
+| `validation` | +39 (124 total) | large problems: Hertz complete (ALM and Uzawa), large displacements, mesh moving, self-contact, multi-layer, frictional block, explicit dynamics, dynamic search | tens of minutes |
 | `all` | = nightly | alias used by the runner (`validation` also adds `all`) | |
 
 Five validation tests are registered but commented out: `TALMHertzSphereTestContact` and `TComponentsALMHertzSphereTestContact` (`# FIXME: requires axisymmetric to work (memory error)`), `TALMIroningTestContact`, `TALMIroningDieTestContact` and `TMultiLayerContactTest`. `TComponentsALMHyperSimplePatchTestWithEliminationContact` is skipped on Windows (random failure noted in the source).
@@ -85,7 +85,7 @@ Each case has `<name>.mdpa`, `<name>_parameters.json`, `<name>_materials.json` a
 | Beams / structures | – | `ALMBeamsTestContact` (+ twin) | – | contact between beam-modelled bodies |
 | ALM frictional | `ALMHyperSimplePatchFrictionalTestContact`, `ALMNoFriction…`, `ALMPerfectStick…`, `ALMThresholdSlip…`, `ALM…FrictionalSlipTest…`, `ALM…FrictionalStickTest…` | `ALMPureFrictionalTestContact`, `ALMBasicFrictionTestContact`, `ALMStaticEvolutionLoadFrictionTestContact` | `ALMEvolutionLoadFrictionTestContact`, `ALMBlockTestFrictionalContact`, `ALMMeshMovingMatching/NotMatchingTestFrictionalPureSlipContact` | Coulomb stick, slip, threshold, zero friction, evolving loads (thesis §4.5.3, §4.5.4.1.2.2) |
 | Penalty | `PenaltyFrictionlessHyperSimplePatchTestContact`, `PenaltyThreeDSimplestPatchMatchingTestContact`, `PenaltyNoFriction…`, `PenaltyPerfectStick…`, `PenaltyThresholdSlip…`, `Penalty…FrictionalSlip/StickTestContact` | – | `ExplicitPenaltyThreeDSimplestPatchMatchingTestContact` | penalty frictionless / frictional, implicit and explicit |
-| Uzawa outer loop | `TestUzawaContactPatch` (10) | – | `TestUzawaContactHertz` (2) | patch tests and Hertz compared with the exact solution and with the ALM, see [below](#uzawa-outer-loop) |
+| Uzawa outer loop | `TestUzawaContactPatch` (11) | – | `TestUzawaContactHertz` (2) | patch tests and Hertz compared with the exact solution and with the ALM, see [below](#uzawa-outer-loop) |
 | MPC contact | `TwoDSimplestPatchMatchingTestContact`, `TwoDSimplestWithFriction…`, `ThreeDSimplestPatchMatching…`, `ThreeDSimplestWithFriction…`, `ThreeDSimplestPatchMatchingSlope…`, `ThreeDPatchMatching/NotMatchingTestContact` | `BeamAxilSimpleContactTest`, `BeamContactTest`, `BeamContactWithTyingTest`, `BeamContactWithFrictionTest` | `BeamAxilContactTest`, `BeamAxilTetraContactTest`, `PlateTest` | constraint-based contact incl. friction and tying (thesis App. D.5) |
 | Adaptive remeshing | – | `ALMThreeDSimplestPatchMatchingAdaptativeTestContact` (+ twin; needs `MeshingApplication`) | – | error-driven remeshing path (thesis Ch. 6) |
 | Integration | – | `TestDoubleCurvatureIntegration.test_moving_mesh_integration_quad` | `test_double_curvature_integration_triangle/_quad`, `test_moving_mesh_integration_quad` (+ `test_integration_quad_non_matching` in the file) | exact mortar integration on doubly curved and moving meshes (thesis App. A.2) |
@@ -100,6 +100,7 @@ The mapping between the thesis benchmarks and these classes is given in [Benchma
 `test_uzawa_contact.py` tests the [`uzawa_settings`](../Usage/Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop) without reference files. `TestUzawaContactPatch` creates its own meshes, two blocks with guided sides under an uniform pressure:
 
 - `test_patch_2D_matching`, `test_patch_2D_not_matching`, `test_patch_3D_linear` (tetrahedra) and `test_patch_3D_quadratic` (`Tetrahedra3D10`, with the mid-side nodes constrained by `PrepareLinearConstraintsForQuadraticContactProcess`): the pressure of each node must be the applied one and the one of the ALM with a relative tolerance of $$10^{-6}$$, with and without `nesterov`. The outer tolerances are tightened by the test, because the default ones do not reach this accuracy (see the table).
+- `test_patch_3D_aligned_edges`: the same checks with the edges of both sides aligned, where the vertices of the segmentation are almost coincident.
 - `test_patch_3D_hexahedra`: only compared with the ALM. The contact splits the quadrilaterals into triangles, so the nodal pressure is not uniform in any of the formulations (25% below and 50% above the applied one).
 - `test_default_settings`, `test_disabled_by_default`, `test_not_converged`, `test_not_compatible_settings` and `test_not_implemented_settings`: behaviour of the settings.
 
