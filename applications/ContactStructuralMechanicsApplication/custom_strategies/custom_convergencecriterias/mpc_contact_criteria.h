@@ -13,6 +13,7 @@
 #pragma once
 
 // System includes
+#include <unordered_map>
 
 // External includes
 
@@ -239,6 +240,10 @@ public:
             const double young_modulus = p_properties->Has(YOUNG_MODULUS) ? p_properties->GetValue(YOUNG_MODULUS) : 0.0;
             const double auxiliary_check = young_modulus > 0.0 ? -(reaction_check_stiffness_factor * young_modulus) : 0.0;
 
+            // The gap of the closed nodes is only numerical error, so its sign cannot be used. The limit is relative to the size of the elements
+            const double gap_tolerance_factor = 1.0e-9;
+            const bool is_mesh_tying = rModelPart.IsNot(SLIP) && rModelPart.Is(RIGID);
+
             // We check the active/inactive set during the first non-linear iteration or for the general semi-smooth case
             auto& r_nodes_array = r_contact_model_part.Nodes();
 
@@ -255,7 +260,10 @@ public:
                         const double contact_force = inner_prod(r_total_force, r_normal);
                         const double contact_pressure = contact_force/rNode.GetValue(NODAL_MAUX);
 
-                        if (contact_pressure < auxiliary_check || gap < 0.0) { // NOTE: This could be conflictive (< or <=)
+                        const bool is_penetrating = gap < - gap_tolerance_factor * rNode.FastGetSolutionStepValue(NODAL_H);
+                        // The tied nodes are released when the traction is larger than the limit, and tied again if they penetrate. In contact a compression is required
+                        const bool is_active = is_mesh_tying && rNode.Is(ACTIVE) ? contact_pressure <= - auxiliary_check : is_penetrating || (!is_mesh_tying && contact_pressure < auxiliary_check);
+                        if (is_active) {
                             // We save the contact force
                             rNode.SetValue(CONTACT_FORCE, contact_force/rNode.GetValue(NODAL_PAUX) * r_normal);
                             rNode.SetValue(NORMAL_CONTACT_STRESS, contact_pressure);
@@ -286,7 +294,7 @@ public:
                         const double contact_force = inner_prod(r_total_force, r_normal);
                         const double normal_contact_pressure = contact_force/rNode.GetValue(NODAL_MAUX);
 
-                        if (normal_contact_pressure < auxiliary_check || gap < 0.0) { // NOTE: This could be conflictive (< or <=)
+                        if (normal_contact_pressure < auxiliary_check || gap < - gap_tolerance_factor * rNode.FastGetSolutionStepValue(NODAL_H)) { // NOTE: This could be conflictive (< or <=)
                             // We save the contact force
                             rNode.SetValue(CONTACT_FORCE, r_total_force/rNode.GetValue(NODAL_PAUX));
                             rNode.SetValue(NORMAL_CONTACT_STRESS, normal_contact_pressure);
@@ -327,7 +335,7 @@ public:
 
             // We set the constraints active and inactive in function of the active set
             auto& r_conditions_array = rModelPart.GetSubModelPart("ComputingContact").Conditions();
-            block_for_each(r_conditions_array, [&](Condition& rCond) {
+            const IndexType number_of_reactivated_constraints = block_for_each<SumReduction<IndexType>>(r_conditions_array, [&](Condition& rCond) {
                 const auto& r_slave_geometry = rCond.GetGeometry().GetGeometryPart(CouplingGeometryType::Master);
                 std::size_t counter = 0;
                 for (auto& r_node : r_slave_geometry) {
@@ -336,20 +344,24 @@ public:
                     }
                 }
 
-                // In case of traction we deactivate
-                if (counter == r_slave_geometry.size()) {
-                    rCond.Set(ACTIVE, false);
-                    // We deactivate the constraints on inactive conditions
-                    if (rCond.Has(CONSTRAINT_POINTER)) {
-                        auto p_const = rCond.GetValue(CONSTRAINT_POINTER);
-
-                        // In case of traction we deactivate
-                        p_const->Set(ACTIVE, false);
-                    } else {
-                        KRATOS_ERROR << "Contact conditions must have defined CONSTRAINT_POINTER" << std::endl;
-                    }
+                // In case of traction we deactivate, and we activate again if any node is active
+                const bool is_active = counter < r_slave_geometry.size();
+                if (is_active != rCond.IsActive()) {
+                    KRATOS_ERROR_IF_NOT(rCond.Has(CONSTRAINT_POINTER)) << "Contact conditions must have defined CONSTRAINT_POINTER" << std::endl;
+                    auto p_const = rCond.GetValue(CONSTRAINT_POINTER);
+                    rCond.Set(ACTIVE, is_active);
+                    p_const->Set(ACTIVE, is_active);
+                    p_const->Set(MODIFIED, is_active);
+                    return is_active ? 1 : 0;
                 }
+                return 0;
             });
+
+            // The constraints are imposed in the increments, so the nodes must be placed on the constraints activated again
+            if (number_of_reactivated_constraints > 0) {
+                ApplyReactivatedConstraints(rModelPart);
+                is_active_set_converged += number_of_reactivated_constraints;
+            }
 
             // We save to the process info if the active set has converged
             const bool active_set_converged = (is_active_set_converged == 0 ? true : false);
@@ -500,6 +512,60 @@ private:
 
         // Compute the contribution
         ContactUtilities::ComputeExplicitContributionConditions(rModelPart.GetSubModelPart("ComputingContact"));
+    }
+
+    /**
+     * @brief This method sets the slave DoFs of the constraints activated again (MODIFIED) to the value given by the constraints
+     * @details As in the prediction, the contributions of all the constraints of the DoF are added. The DoFs with any inactive constraint are free, and they are not modified
+     * @param rModelPart Reference to the ModelPart containing the contact problem.
+     */
+    void ApplyReactivatedConstraints(ModelPart& rModelPart)
+    {
+        const auto& r_process_info = rModelPart.GetProcessInfo();
+        auto& r_conditions_array = rModelPart.GetSubModelPart("ComputingContact").Conditions();
+
+        // The DoFs to be modified
+        std::unordered_map<Dof<double>*, double> slave_values;
+        for (auto& r_cond : r_conditions_array) {
+            auto p_const = r_cond.GetValue(CONSTRAINT_POINTER);
+            if (p_const->Is(MODIFIED)) {
+                for (auto& p_dof : p_const->GetSlaveDofsVector()) {
+                    if (!p_dof->IsFixed()) slave_values[&*p_dof] = 0.0;
+                }
+                p_const->Set(MODIFIED, false);
+            }
+        }
+        for (auto& r_cond : r_conditions_array) {
+            if (!r_cond.IsActive()) {
+                for (auto& p_dof : r_cond.GetValue(CONSTRAINT_POINTER)->GetSlaveDofsVector()) {
+                    slave_values.erase(&*p_dof);
+                }
+            }
+        }
+
+        // The values given by the constraints
+        Matrix relation_matrix;
+        Vector constant_vector;
+        for (auto& r_cond : r_conditions_array) {
+            if (r_cond.IsActive()) {
+                auto p_const = r_cond.GetValue(CONSTRAINT_POINTER);
+                p_const->CalculateLocalSystem(relation_matrix, constant_vector, r_process_info);
+                const auto& r_slave_dofs = p_const->GetSlaveDofsVector();
+                const auto& r_master_dofs = p_const->GetMasterDofsVector();
+                for (IndexType i = 0; i < r_slave_dofs.size(); ++i) {
+                    auto it_value = slave_values.find(&*r_slave_dofs[i]);
+                    if (it_value != slave_values.end()) {
+                        it_value->second += constant_vector[i];
+                        for (IndexType j = 0; j < r_master_dofs.size(); ++j) {
+                            it_value->second += relation_matrix(i, j) * r_master_dofs[j]->GetSolutionStepValue();
+                        }
+                    }
+                }
+            }
+        }
+        for (auto& r_value : slave_values) {
+            r_value.first->GetSolutionStepValue() = r_value.second;
+        }
     }
 
     /**

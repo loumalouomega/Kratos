@@ -58,7 +58,7 @@
                     "0" : ["CONTACT_Contact_slave_Auto1"]
                 },
                 "contact_type"        : "MeshTying",
-                "reaction_check_stiffness_factor" : 2.0e-3
+                "reaction_check_stiffness_factor" : 1.0e-3
             }
         }],
         "loads_process_list"       : [{

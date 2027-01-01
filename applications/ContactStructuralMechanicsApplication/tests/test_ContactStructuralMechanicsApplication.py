@@ -20,6 +20,7 @@ sys.path.insert(0, GetFilePath('../../../kratos/tests/'))
 from test_process_factory import TestProcessFactory                          as TTestProcessFactory
 from test_check_normals_process import TestCheckNormals                      as TTestCheckNormals
 from test_contact_convergence_criteria_factory import TestContactConvergenceCriteriaFactory as TTestContactConvergenceCriteriaFactory
+from test_mpc_contact_criteria import TestMPCContactCriteria as TTestMPCContactCriteria
 from test_symbolic_generation import TestSymbolicGeneration                   as TTestSymbolicGeneration
 from test_double_curvature_integration import TestDoubleCurvatureIntegration as TTestDoubleCurvatureIntegration
 from test_dynamic_search import TestDynamicSearch                            as TTestDynamicSearch
@@ -214,6 +215,9 @@ def AssembleTestSuites():
         # Test the tolerances given to the frictional convergence criteria
         smallSuite.addTest(TTestContactConvergenceCriteriaFactory('test_frictional_displacement_criterion'))
         smallSuite.addTest(TTestContactConvergenceCriteriaFactory('test_frictional_residual_criterion'))
+        smallSuite.addTest(TTestMPCContactCriteria('test_tying_rounding_gap'))
+        smallSuite.addTest(TTestMPCContactCriteria('test_tying_release'))
+        smallSuite.addTest(TTestMPCContactCriteria('test_contact_rounding_gap'))
 
         # Test symbolic generation of the conditions (requires sympy)
         smallSuite.addTest(TTestSymbolicGeneration('test_alm_frictionless_2d2n'))
@@ -521,7 +525,7 @@ def AssembleTestSuites():
               TBeamContactTest,
               TBeamContactWithTyingTest,
               TBeamContactWithFrictionTest,
-              TPlateTest,  # TODO: Fix this
+              TPlateTest,
               ### VALIDATION
               #####TComponentsALMHertzSphereTestContact,  # FIXME: This test requires the axisymmetric to work (memory error, correct it)
               TALMHertzSimpleTestContact,
