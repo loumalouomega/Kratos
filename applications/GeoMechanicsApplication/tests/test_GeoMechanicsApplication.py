@@ -82,6 +82,7 @@ from seepage_tests.test_seepage import KratosGeoMechanicsSeepageTests
 from grouted_anchor_tests.test_grouted_anchor import KratosGeoMechanicsGroutedAnchorTests
 from levee_seepage.test_levee_seepage import KratosGeoMechanicsLeveeSeepageTests
 from prestress_tests.test_prestress import KratosGeoMechanicsPrestressTests
+from test_solid_law_adapter import TestSolidLawAdapter
 
 def AssembleTestSuites():
     ''' Populates the test suites to run.
@@ -167,6 +168,7 @@ def AssembleTestSuites():
                         KratosGeoMechanics1DConsolidation,
                         KratosGeoMechanics1DConsolidationCppRoute,
                         KratosGeoMechanicsMovingColumnWithFixedPressureAbovePhreaticLine,
+                        TestSolidLawAdapter,
                         ]
     night_test_cases.extend(small_test_cases)
 
