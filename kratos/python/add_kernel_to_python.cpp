@@ -74,6 +74,7 @@ bool HasConstitutiveLaw(Kernel& rKernel, const std::string& constitutive_law_nam
 
 const ConstitutiveLaw& GetConstitutiveLaw(Kernel& rKernel, const std::string& constitutive_law_name)
 {
+    KRATOS_ERROR_IF_NOT(KratosComponents<ConstitutiveLaw>::Has(constitutive_law_name)) << "The constitutive law \"" << constitutive_law_name << "\" is not registered. Maybe you need to import the application where it is defined." << std::endl;
     return KratosComponents<ConstitutiveLaw>::Get(constitutive_law_name);
 }
 

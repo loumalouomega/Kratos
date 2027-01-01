@@ -17,6 +17,8 @@
 // External includes
 
 // Project includes
+#include "includes/kratos_components.h"
+#include "constitutive_laws_application.h"
 #include "custom_python/add_custom_constitutive_laws_to_python.h"
 
 // Elastic laws
@@ -262,117 +264,117 @@ void AddCustomConstitutiveLawsToPython(pybind11::module& m)
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<VonMisesYieldSurface<VonMisesPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<VonMisesYieldSurface<VonMisesPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainVonMisesVonMises").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainVonMisesVonMises").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<VonMisesYieldSurface<ModifiedMohrCoulombPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<VonMisesYieldSurface<ModifiedMohrCoulombPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainVonMisesModifiedMohrCoulomb").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainVonMisesModifiedMohrCoulomb").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<VonMisesYieldSurface<DruckerPragerPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<VonMisesYieldSurface<DruckerPragerPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainVonMisesDruckerPrager").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainVonMisesDruckerPrager").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<VonMisesYieldSurface<TrescaPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<VonMisesYieldSurface<TrescaPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainVonMisesTresca").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainVonMisesTresca").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<ModifiedMohrCoulombYieldSurface<VonMisesPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<ModifiedMohrCoulombYieldSurface<VonMisesPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainModifiedMohrCoulombVonMises").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainModifiedMohrCoulombVonMises").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<ModifiedMohrCoulombYieldSurface<ModifiedMohrCoulombPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<ModifiedMohrCoulombYieldSurface<ModifiedMohrCoulombPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainModifiedMohrCoulombModifiedMohrCoulomb").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainModifiedMohrCoulombModifiedMohrCoulomb").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<ModifiedMohrCoulombYieldSurface<DruckerPragerPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<ModifiedMohrCoulombYieldSurface<DruckerPragerPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainModifiedMohrCoulombDruckerPrager").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainModifiedMohrCoulombDruckerPrager").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<ModifiedMohrCoulombYieldSurface<TrescaPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<ModifiedMohrCoulombYieldSurface<TrescaPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainModifiedMohrCoulombTresca").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainModifiedMohrCoulombTresca").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<TrescaYieldSurface<VonMisesPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<TrescaYieldSurface<VonMisesPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainTrescaVonMises").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainTrescaVonMises").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<TrescaYieldSurface<ModifiedMohrCoulombPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<TrescaYieldSurface<ModifiedMohrCoulombPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainTrescaModifiedMohrCoulomb").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainTrescaModifiedMohrCoulomb").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<TrescaYieldSurface<DruckerPragerPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<TrescaYieldSurface<DruckerPragerPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainTrescaDruckerPrager").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainTrescaDruckerPrager").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<TrescaYieldSurface<TrescaPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<TrescaYieldSurface<TrescaPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainTrescaTresca").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainTrescaTresca").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<DruckerPragerYieldSurface<VonMisesPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<DruckerPragerYieldSurface<VonMisesPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainDruckerPragerVonMises").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainDruckerPragerVonMises").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<DruckerPragerYieldSurface<ModifiedMohrCoulombPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<DruckerPragerYieldSurface<ModifiedMohrCoulombPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainDruckerPragerModifiedMohrCoulomb").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainDruckerPragerModifiedMohrCoulomb").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<DruckerPragerYieldSurface<DruckerPragerPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<DruckerPragerYieldSurface<DruckerPragerPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainDruckerPragerDruckerPrager").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainDruckerPragerDruckerPrager").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<DruckerPragerYieldSurface<TrescaPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<DruckerPragerYieldSurface<TrescaPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainDruckerPragerTresca").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainDruckerPragerTresca").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<VonMisesYieldSurface<MohrCoulombPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<VonMisesYieldSurface<MohrCoulombPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainVonMisesMohrCoulomb").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainVonMisesMohrCoulomb").def(py::init<>());
 
 	py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<MohrCoulombYieldSurface<VonMisesPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<MohrCoulombYieldSurface<VonMisesPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainMohrCoulombVonMises").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainMohrCoulombVonMises").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<MohrCoulombYieldSurface<MohrCoulombPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<MohrCoulombYieldSurface<MohrCoulombPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainMohrCoulombMohrCoulomb").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainMohrCoulombMohrCoulomb").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<MohrCoulombYieldSurface<DruckerPragerPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<MohrCoulombYieldSurface<DruckerPragerPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainMohrCoulombDruckerPrager").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainMohrCoulombDruckerPrager").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<MohrCoulombYieldSurface<TrescaPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<MohrCoulombYieldSurface<TrescaPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainMohrCoulombTresca").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainMohrCoulombTresca").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<TrescaYieldSurface<MohrCoulombPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<TrescaYieldSurface<MohrCoulombPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainTrescaMohrCoulomb").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainTrescaMohrCoulomb").def(py::init<>());
 
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<DruckerPragerYieldSurface<MohrCoulombPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<DruckerPragerYieldSurface<MohrCoulombPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainIsotropicPlasticityPlaneStrainDruckerPragerMohrCoulomb").def(py::init<>());
+    (m,"LegacySmallStrainIsotropicPlasticityPlaneStrainDruckerPragerMohrCoulomb").def(py::init<>());
 
     // Isotropic Plasticity 3D
     py::class_< GenericSmallStrainIsotropicPlasticity <GenericConstitutiveLawIntegratorPlasticity<VonMisesYieldSurface<VonMisesPlasticPotential<6>>>>,
@@ -513,82 +515,82 @@ void AddCustomConstitutiveLawsToPython(pybind11::module& m)
 	py::class_< GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<VonMisesYieldSurface<VonMisesPlasticPotential<3>>>>,
     typename GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<VonMisesYieldSurface<VonMisesPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainKinematicPlasticityPlaneStrainVonMisesVonMises").def(py::init<>());
+    (m,"LegacySmallStrainKinematicPlasticityPlaneStrainVonMisesVonMises").def(py::init<>());
 
 	py::class_< GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<VonMisesYieldSurface<ModifiedMohrCoulombPlasticPotential<3>>>>,
     typename GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<VonMisesYieldSurface<ModifiedMohrCoulombPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainKinematicPlasticityPlaneStrainVonMisesModifiedMohrCoulomb").def(py::init<>());
+    (m,"LegacySmallStrainKinematicPlasticityPlaneStrainVonMisesModifiedMohrCoulomb").def(py::init<>());
 
 	py::class_< GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<VonMisesYieldSurface<DruckerPragerPlasticPotential<3>>>>,
     typename GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<VonMisesYieldSurface<DruckerPragerPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainKinematicPlasticityPlaneStrainVonMisesDruckerPrager").def(py::init<>());
+    (m,"LegacySmallStrainKinematicPlasticityPlaneStrainVonMisesDruckerPrager").def(py::init<>());
 
 	py::class_< GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<VonMisesYieldSurface<TrescaPlasticPotential<3>>>>,
     typename GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<VonMisesYieldSurface<TrescaPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainKinematicPlasticityPlaneStrainVonMisesTresca").def(py::init<>());
+    (m,"LegacySmallStrainKinematicPlasticityPlaneStrainVonMisesTresca").def(py::init<>());
 
 	py::class_< GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<ModifiedMohrCoulombYieldSurface<VonMisesPlasticPotential<3>>>>,
     typename GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<ModifiedMohrCoulombYieldSurface<VonMisesPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainKinematicPlasticityPlaneStrainModifiedMohrCoulombVonMises").def(py::init<>());
+    (m,"LegacySmallStrainKinematicPlasticityPlaneStrainModifiedMohrCoulombVonMises").def(py::init<>());
 
 	py::class_< GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<ModifiedMohrCoulombYieldSurface<ModifiedMohrCoulombPlasticPotential<3>>>>,
     typename GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<ModifiedMohrCoulombYieldSurface<ModifiedMohrCoulombPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainKinematicPlasticityPlaneStrainModifiedMohrCoulombModifiedMohrCoulomb").def(py::init<>());
+    (m,"LegacySmallStrainKinematicPlasticityPlaneStrainModifiedMohrCoulombModifiedMohrCoulomb").def(py::init<>());
 
 	py::class_< GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<ModifiedMohrCoulombYieldSurface<DruckerPragerPlasticPotential<3>>>>,
     typename GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<ModifiedMohrCoulombYieldSurface<DruckerPragerPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainKinematicPlasticityPlaneStrainModifiedMohrCoulombDruckerPrager").def(py::init<>());
+    (m,"LegacySmallStrainKinematicPlasticityPlaneStrainModifiedMohrCoulombDruckerPrager").def(py::init<>());
 
 	py::class_< GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<ModifiedMohrCoulombYieldSurface<TrescaPlasticPotential<3>>>>,
     typename GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<ModifiedMohrCoulombYieldSurface<TrescaPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainKinematicPlasticityPlaneStrainModifiedMohrCoulombTresca").def(py::init<>());
+    (m,"LegacySmallStrainKinematicPlasticityPlaneStrainModifiedMohrCoulombTresca").def(py::init<>());
 
 	py::class_< GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<TrescaYieldSurface<VonMisesPlasticPotential<3>>>>,
     typename GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<TrescaYieldSurface<VonMisesPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainKinematicPlasticityPlaneStrainTrescaVonMises").def(py::init<>());
+    (m,"LegacySmallStrainKinematicPlasticityPlaneStrainTrescaVonMises").def(py::init<>());
 
 	py::class_< GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<TrescaYieldSurface<ModifiedMohrCoulombPlasticPotential<3>>>>,
     typename GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<TrescaYieldSurface<ModifiedMohrCoulombPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainKinematicPlasticityPlaneStrainTrescaModifiedMohrCoulomb").def(py::init<>());
+    (m,"LegacySmallStrainKinematicPlasticityPlaneStrainTrescaModifiedMohrCoulomb").def(py::init<>());
 
 	py::class_< GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<TrescaYieldSurface<DruckerPragerPlasticPotential<3>>>>,
     typename GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<TrescaYieldSurface<DruckerPragerPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainKinematicPlasticityPlaneStrainTrescaDruckerPrager").def(py::init<>());
+    (m,"LegacySmallStrainKinematicPlasticityPlaneStrainTrescaDruckerPrager").def(py::init<>());
 
 	py::class_< GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<TrescaYieldSurface<TrescaPlasticPotential<3>>>>,
     typename GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<TrescaYieldSurface<TrescaPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainKinematicPlasticityPlaneStrainTrescaTresca").def(py::init<>());
+    (m,"LegacySmallStrainKinematicPlasticityPlaneStrainTrescaTresca").def(py::init<>());
 
 	py::class_< GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<DruckerPragerYieldSurface<VonMisesPlasticPotential<3>>>>,
     typename GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<DruckerPragerYieldSurface<VonMisesPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainKinematicPlasticityPlaneStrainDruckerPragerVonMises").def(py::init<>());
+    (m,"LegacySmallStrainKinematicPlasticityPlaneStrainDruckerPragerVonMises").def(py::init<>());
 
 	py::class_< GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<DruckerPragerYieldSurface<ModifiedMohrCoulombPlasticPotential<3>>>>,
     typename GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<DruckerPragerYieldSurface<ModifiedMohrCoulombPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainKinematicPlasticityPlaneStrainDruckerPragerModifiedMohrCoulomb").def(py::init<>());
+    (m,"LegacySmallStrainKinematicPlasticityPlaneStrainDruckerPragerModifiedMohrCoulomb").def(py::init<>());
 
 	py::class_< GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<DruckerPragerYieldSurface<DruckerPragerPlasticPotential<3>>>>,
     typename GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<DruckerPragerYieldSurface<DruckerPragerPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainKinematicPlasticityPlaneStrainDruckerPragerDruckerPrager").def(py::init<>());
+    (m,"LegacySmallStrainKinematicPlasticityPlaneStrainDruckerPragerDruckerPrager").def(py::init<>());
 
 	py::class_< GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<DruckerPragerYieldSurface<TrescaPlasticPotential<3>>>>,
     typename GenericSmallStrainKinematicPlasticity <GenericConstitutiveLawIntegratorKinematicPlasticity<DruckerPragerYieldSurface<TrescaPlasticPotential<3>>>>::Pointer,
     ConstitutiveLaw >
-    (m,"SmallStrainKinematicPlasticityPlaneStrainDruckerPragerTresca").def(py::init<>());
+    (m,"LegacySmallStrainKinematicPlasticityPlaneStrainDruckerPragerTresca").def(py::init<>());
 
 
     // Kinematic isotropic 3D plasticity
@@ -947,31 +949,31 @@ void AddCustomConstitutiveLawsToPython(pybind11::module& m)
     // damage plane strain
     py::class_<  GenericSmallStrainIsotropicDamage <GenericConstitutiveLawIntegratorDamage<VonMisesYieldSurface<VonMisesPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicDamage <GenericConstitutiveLawIntegratorDamage<VonMisesYieldSurface<VonMisesPlasticPotential<3>>>>::Pointer,
-    ConstitutiveLaw > (m,"SmallStrainIsotropicDamagePlaneStrainVonMises").def(py::init<>());
+    ConstitutiveLaw > (m,"LegacySmallStrainIsotropicDamagePlaneStrainVonMises").def(py::init<>());
 
     py::class_<  GenericSmallStrainIsotropicDamage <GenericConstitutiveLawIntegratorDamage<ModifiedMohrCoulombYieldSurface<ModifiedMohrCoulombPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicDamage <GenericConstitutiveLawIntegratorDamage<ModifiedMohrCoulombYieldSurface<ModifiedMohrCoulombPlasticPotential<3>>>>::Pointer,
-    ConstitutiveLaw > (m,"SmallStrainIsotropicDamagePlaneStrainModifiedMohrCoulomb").def(py::init<>());
+    ConstitutiveLaw > (m,"LegacySmallStrainIsotropicDamagePlaneStrainModifiedMohrCoulomb").def(py::init<>());
 
     py::class_<  GenericSmallStrainIsotropicDamage <GenericConstitutiveLawIntegratorDamage<TrescaYieldSurface<TrescaPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicDamage <GenericConstitutiveLawIntegratorDamage<TrescaYieldSurface<TrescaPlasticPotential<3>>>>::Pointer,
-    ConstitutiveLaw > (m,"SmallStrainIsotropicDamagePlaneStrainTresca").def(py::init<>());
+    ConstitutiveLaw > (m,"LegacySmallStrainIsotropicDamagePlaneStrainTresca").def(py::init<>());
 
     py::class_<  GenericSmallStrainIsotropicDamage <GenericConstitutiveLawIntegratorDamage<DruckerPragerYieldSurface<DruckerPragerPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicDamage <GenericConstitutiveLawIntegratorDamage<DruckerPragerYieldSurface<DruckerPragerPlasticPotential<3>>>>::Pointer,
-    ConstitutiveLaw > (m,"SmallStrainIsotropicDamagePlaneStrainDruckerPrager").def(py::init<>());
+    ConstitutiveLaw > (m,"LegacySmallStrainIsotropicDamagePlaneStrainDruckerPrager").def(py::init<>());
 
     py::class_<  GenericSmallStrainIsotropicDamage <GenericConstitutiveLawIntegratorDamage<SimoJuYieldSurface<VonMisesPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicDamage <GenericConstitutiveLawIntegratorDamage<SimoJuYieldSurface<VonMisesPlasticPotential<3>>>>::Pointer,
-    ConstitutiveLaw > (m,"SmallStrainIsotropicDamagePlaneStrainSimoJu").def(py::init<>());
+    ConstitutiveLaw > (m,"LegacySmallStrainIsotropicDamagePlaneStrainSimoJu").def(py::init<>());
 
     py::class_<  GenericSmallStrainIsotropicDamage <GenericConstitutiveLawIntegratorDamage<MohrCoulombYieldSurface<MohrCoulombPlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicDamage <GenericConstitutiveLawIntegratorDamage<MohrCoulombYieldSurface<MohrCoulombPlasticPotential<3>>>>::Pointer,
-    ConstitutiveLaw > (m,"SmallStrainIsotropicDamagePlaneStrainMohrCoulomb").def(py::init<>());
+    ConstitutiveLaw > (m,"LegacySmallStrainIsotropicDamagePlaneStrainMohrCoulomb").def(py::init<>());
 
     py::class_<  GenericSmallStrainIsotropicDamage <GenericConstitutiveLawIntegratorDamage<RankineYieldSurface<RankinePlasticPotential<3>>>>,
     typename GenericSmallStrainIsotropicDamage <GenericConstitutiveLawIntegratorDamage<RankineYieldSurface<RankinePlasticPotential<3>>>>::Pointer,
-    ConstitutiveLaw > (m,"SmallStrainIsotropicDamagePlaneStrainRankine").def(py::init<>());
+    ConstitutiveLaw > (m,"LegacySmallStrainIsotropicDamagePlaneStrainRankine").def(py::init<>());
 
     // damage plane stress
     py::class_<  GenericSmallStrainIsotropicDamagePlaneStress <GenericConstitutiveLawIntegratorDamage<VonMisesYieldSurface<VonMisesPlasticPotential<3>>>>,
@@ -1466,31 +1468,31 @@ void AddCustomConstitutiveLawsToPython(pybind11::module& m)
     // damage plane strain
     py::class_<  GenericSmallStrainThermalIsotropicDamage <GenericConstitutiveLawIntegratorDamage<ThermalVonMisesYieldSurface<VonMisesPlasticPotential<3>>>>,
     typename GenericSmallStrainThermalIsotropicDamage <GenericConstitutiveLawIntegratorDamage<ThermalVonMisesYieldSurface<VonMisesPlasticPotential<3>>>>::Pointer,
-    ConstitutiveLaw > (m,"SmallStrainThermalIsotropicDamagePlaneStrainVonMises").def(py::init<>());
+    ConstitutiveLaw > (m,"LegacySmallStrainThermalIsotropicDamagePlaneStrainVonMises").def(py::init<>());
 
     py::class_<  GenericSmallStrainThermalIsotropicDamage <GenericConstitutiveLawIntegratorDamage<ThermalModifiedMohrCoulombYieldSurface<VonMisesPlasticPotential<3>>>>,
     typename GenericSmallStrainThermalIsotropicDamage <GenericConstitutiveLawIntegratorDamage<ThermalModifiedMohrCoulombYieldSurface<VonMisesPlasticPotential<3>>>>::Pointer,
-    ConstitutiveLaw > (m,"SmallStrainThermalIsotropicDamagePlaneStrainModifiedMohrCoulomb").def(py::init<>());
+    ConstitutiveLaw > (m,"LegacySmallStrainThermalIsotropicDamagePlaneStrainModifiedMohrCoulomb").def(py::init<>());
 
     py::class_<  GenericSmallStrainThermalIsotropicDamage <GenericConstitutiveLawIntegratorDamage<ThermalTrescaYieldSurface<VonMisesPlasticPotential<3>>>>,
     typename GenericSmallStrainThermalIsotropicDamage <GenericConstitutiveLawIntegratorDamage<ThermalTrescaYieldSurface<VonMisesPlasticPotential<3>>>>::Pointer,
-    ConstitutiveLaw > (m,"SmallStrainThermalIsotropicDamagePlaneStrainTresca").def(py::init<>());
+    ConstitutiveLaw > (m,"LegacySmallStrainThermalIsotropicDamagePlaneStrainTresca").def(py::init<>());
 
     py::class_<  GenericSmallStrainThermalIsotropicDamage <GenericConstitutiveLawIntegratorDamage<ThermalDruckerPragerYieldSurface<VonMisesPlasticPotential<3>>>>,
     typename GenericSmallStrainThermalIsotropicDamage <GenericConstitutiveLawIntegratorDamage<ThermalDruckerPragerYieldSurface<VonMisesPlasticPotential<3>>>>::Pointer,
-    ConstitutiveLaw > (m,"SmallStrainThermalIsotropicDamagePlaneStrainDruckerPrager").def(py::init<>());
+    ConstitutiveLaw > (m,"LegacySmallStrainThermalIsotropicDamagePlaneStrainDruckerPrager").def(py::init<>());
 
     py::class_<  GenericSmallStrainThermalIsotropicDamage <GenericConstitutiveLawIntegratorDamage<ThermalSimoJuYieldSurface<VonMisesPlasticPotential<3>>>>,
     typename GenericSmallStrainThermalIsotropicDamage <GenericConstitutiveLawIntegratorDamage<ThermalSimoJuYieldSurface<VonMisesPlasticPotential<3>>>>::Pointer,
-    ConstitutiveLaw > (m,"SmallStrainThermalIsotropicDamagePlaneStrainSimoJu").def(py::init<>());
+    ConstitutiveLaw > (m,"LegacySmallStrainThermalIsotropicDamagePlaneStrainSimoJu").def(py::init<>());
 
     py::class_<  GenericSmallStrainThermalIsotropicDamage <GenericConstitutiveLawIntegratorDamage<ThermalMohrCoulombYieldSurface<VonMisesPlasticPotential<3>>>>,
     typename GenericSmallStrainThermalIsotropicDamage <GenericConstitutiveLawIntegratorDamage<ThermalMohrCoulombYieldSurface<VonMisesPlasticPotential<3>>>>::Pointer,
-    ConstitutiveLaw > (m,"SmallStrainThermalIsotropicDamagePlaneStrainMohrCoulomb").def(py::init<>());
+    ConstitutiveLaw > (m,"LegacySmallStrainThermalIsotropicDamagePlaneStrainMohrCoulomb").def(py::init<>());
 
     py::class_<  GenericSmallStrainThermalIsotropicDamage <GenericConstitutiveLawIntegratorDamage<ThermalRankineYieldSurface<VonMisesPlasticPotential<3>>>>,
     typename GenericSmallStrainThermalIsotropicDamage <GenericConstitutiveLawIntegratorDamage<ThermalRankineYieldSurface<VonMisesPlasticPotential<3>>>>::Pointer,
-    ConstitutiveLaw > (m,"SmallStrainThermalIsotropicDamagePlaneStrainRankine").def(py::init<>());
+    ConstitutiveLaw > (m,"LegacySmallStrainThermalIsotropicDamagePlaneStrainRankine").def(py::init<>());
 
     py::class_<  GenericSmallStrainThermalIsotropicDamagePlaneStress <GenericConstitutiveLawIntegratorDamage<ThermalModifiedMohrCoulombYieldSurface<VonMisesPlasticPotential<3>>>>,
     typename GenericSmallStrainThermalIsotropicDamagePlaneStress <GenericConstitutiveLawIntegratorDamage<ThermalModifiedMohrCoulombYieldSurface<VonMisesPlasticPotential<3>>>>::Pointer,
@@ -1526,6 +1528,13 @@ void AddCustomConstitutiveLawsToPython(pybind11::module& m)
     (m,"ThicknessIntegratedCompositeConstitutiveLaw").def(py::init<>())
     ;
 
+    // The plane strain and axisymmetric laws that use a 3D one are registered with their names, without a class for each one
+    for (const auto& [r_family, r_surfaces] : KratosConstitutiveLawsApplication::GetReducedLawNames()) {
+        for (const std::string reduction : {"PlaneStrain", "Axisymmetric"}) {
+            const std::string name = r_family + reduction + r_surfaces;
+            m.def(name.c_str(), [name]() { return KratosComponents<ConstitutiveLaw>::Get(name).Clone(); });
+        }
+    }
 
 }
 

@@ -190,6 +190,13 @@ public:
 
     void Register() override;
 
+    /**
+     * @brief Names of the generic 3D laws that also have a plane strain and an axisymmetric version
+     * @return Pairs with the family and the surfaces. The name of each law has "3D", "PlaneStrain" or "Axisymmetric" between them
+     */
+    static std::vector<std::pair<std::string, std::string>> GetReducedLawNames();
+
+
     ///@}
     ///@name Access
     ///@{
@@ -721,6 +728,14 @@ private:
     ///@name Private Inquiry
     ///@{
 
+
+    // The laws that use a 3D one
+    std::vector<Kratos::shared_ptr<DimensionReductionLaw<3>>> mPlaneStrainLaws;
+    std::vector<Kratos::shared_ptr<DimensionReductionLaw<4>>> mAxisymmetricLaws;
+    std::vector<ConstitutiveLaw::Pointer> mRenamedLaws;
+
+    /// Registers the plane strain and axisymmetric versions of the generic 3D laws
+    void RegisterReducedLaws();
 
     ///@}
     ///@name Un accessible methods

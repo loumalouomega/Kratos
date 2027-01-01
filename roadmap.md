@@ -183,7 +183,7 @@ Smaller observations:
 | [FND-01](#fnd-01) | Cohesive laws: commit rule and serialisation | Poro | High | S | 0 | none | DONE |
 | [FND-02](#fnd-02) | Arc-length predictor sign and post-peak test | Core | High | S | 0 | none | DONE |
 | [FND-03](#fnd-03) | Kinematic hardening in shear | CLA | High | S | 0 | none | DONE |
-| [FND-04](#fnd-04) | Correct plane-strain and axisymmetric inelastic laws | CLA | High | M | 0 | [FND-07](#fnd-07) | TODO |
+| [FND-04](#fnd-04) | Correct plane-strain and axisymmetric inelastic laws | CLA | High | M | 0 | [FND-07](#fnd-07) | DONE |
 | [FND-05](#fnd-05) | Objective finite-strain generic plasticity | CLA | Medium | S | 0 | [FND-07](#fnd-07), [FND-10](#fnd-10) | TODO |
 | [FND-06](#fnd-06) | Damped direct harmonic analysis | SMA | High | S | 0 | none | DONE |
 | [FND-07](#fnd-07) | Material-point driver and constitutive-law robustness suite | CLA | High | M | 0 | none | DONE |
@@ -741,7 +741,7 @@ tests with the old code must be fitted again.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | M | 0 | [FND-07](#fnd-07) | none | [CL-05](#cl-05), [CL-06](#cl-06), [CL-12](#cl-12), [CL-13](#cl-13) |
+| DONE | CLA | High | M | 0 | [FND-07](#fnd-07) | none | [CL-05](#cl-05), [CL-06](#cl-06), [CL-12](#cl-12), [CL-13](#cl-13) |
 
 **Why.** Plane strain is the usual assumption for soils, dams and tunnels. A law that sets `sigma_zz = 0` yields too
 early there and has the wrong pressure sensitivity. Axisymmetric inelastic laws do not exist in CLA at all.
@@ -787,6 +787,30 @@ Fix the misspelled registered name and keep the old one as an alias that warns.
 
 **Risks.** This changes results of published models. Offer the previous behaviour for one release under explicit
 plane-stress names.
+
+**Implementation.** Done in `applications/ConstitutiveLawsApplication/`. `DimensionReductionLaw<3|4>`
+(`custom_constitutive/wrappers/dimension_reduction_law.h`) holds a 3D law and is registered as `PlaneStrainReduction2DLaw`
+and `AxisymmetricReduction2DLaw` for any 3D law of the material file. The 60 generic `...PlaneStrain...` names (isotropic
+and kinematic plasticity, damage and thermal damage) now give this law with their 3D counterpart, and there are 60 new
+`...Axisymmetric...` names. The out-of-plane stress is in the new variable `OUT_OF_PLANE_STRESS`.
+
+- The previous laws stay for one release with the prefix `Legacy`, not under plane-stress names: their elastic matrix is the
+  plane strain one, so "plane stress" would be wrong. Plane-strain tension with perfect plasticity gives `1.1547 sigma_y`
+  now and `1.000 sigma_y` with the legacy law.
+- `SmallStrainKinematicPlasticitypePlaneStrainVonMisesVonMises` has the right name, and the old one gives a warning.
+- Thick cylinder: converges at 0.99 and not at 1.02 times `0.8004 sigma_y` in axisymmetry. In plane strain the fully
+  integrated element has displacements above 100 times the elastic ones at 1.02.
+- Stress and tangent equal the 3D law to 1e-12 for plastic, damage and viscous laws.
+
+Changed reference: `thermo_mechanical_damage` of ConvectionDiffusionApplication (`DAMAGE` at the first time from 0.381 to
+0.285), because `sigma_zz = nu sigma_xx` reduces the von Mises stress; the legacy law still gives the old values. Also
+fixed: `AxisymSmallDisplacement` used the deformed radius, which changed the hoop strain of its C++ test from
+`u_r / r` to the right `u_r / R` (0.0654 to 0.07), and an unknown law name from Python stopped the program without an error.
+
+Not done: the `SmallStrainDplusDminusDamage...2D` and `SmallStrainOrthotropicDamage...2D` laws have the same problem (plane
+strain elasticity with invariants for plane stress). Their names do not say plane strain, so they were not changed;
+use `PlaneStrainReduction2DLaw` with the 3D law. The contact test `hertz_sphere_plate_test`, which uses
+`AxisymSmallDisplacement`, was not run because ContactStructuralMechanicsApplication was not compiled.
 
 <a id="fnd-05"></a>
 ### FND-05 · Objective finite-strain generic plasticity

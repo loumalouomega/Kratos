@@ -331,6 +331,98 @@ class TestDimensionReductionLaw(KratosUnittest.TestCase):
         stress = MaterialPointAnalysis(settings).Run()["CAUCHY_STRESS_VECTOR"][-1]
         self.assertAlmostEqual(stress[0] / 200.0e6, 2.0 / math.sqrt(3.0), 3)
 
+    perfect_plasticity_parameters = """{
+        "YOUNG_MODULUS"   : 200.0e9,
+        "POISSON_RATIO"   : 0.3,
+        "YIELD_STRESS"    : 200.0e6,
+        "FRACTURE_ENERGY" : 1.0e10,
+        "SOFTENING_TYPE"  : 1,
+        "HARDENING_CURVE" : 3
+    }"""
+
+    def test_registered_plane_strain_laws(self):
+        """The plane strain names use the 3D law. The ones before neglected the out of plane stress, and remain with other names."""
+        controls = """{"XX" : {"type" : "strain", "table" : [[0.0, 0.0], [1.0, 0.02]]}}"""
+        limits = {}
+        for name in ("SmallStrainIsotropicPlasticityPlaneStrainVonMisesVonMises", "LegacySmallStrainIsotropicPlasticityPlaneStrainVonMisesVonMises"):
+            settings = _settings(name, "", controls, self.perfect_plasticity_parameters, 100)
+            limits[name[:6]] = MaterialPointAnalysis(settings).Run()["CAUCHY_STRESS_VECTOR"][-1][0]
+        self.assertAlmostEqual(limits["SmallS"] / 200.0e6, 2.0 / math.sqrt(3.0), 3)
+        self.assertAlmostEqual(limits["Legacy"] / 200.0e6, 1.0, 3)
+
+    def test_registered_names(self):
+        number_of_laws = 0
+        plastic_surfaces = ("VonMises", "ModifiedMohrCoulomb", "DruckerPrager", "Tresca", "MohrCoulomb")
+        for family in ("SmallStrainIsotropicPlasticity", "SmallStrainKinematicPlasticity", "SmallStrainIsotropicDamage", "SmallStrainThermalIsotropicDamage"):
+            if "Plasticity" in family:
+                surfaces = [surface + potential for surface in plastic_surfaces for potential in plastic_surfaces
+                    if {surface, potential} != {"MohrCoulomb", "ModifiedMohrCoulomb"}]
+            else:
+                surfaces = plastic_surfaces + ("Rankine", "SimoJu")
+            for surface in surfaces:
+                self.assertEqual(getattr(CLA, family + "PlaneStrain" + surface)().GetStrainSize(), 3)
+                self.assertEqual(getattr(CLA, family + "Axisymmetric" + surface)().GetStrainSize(), 4)
+                number_of_laws += 1
+        self.assertEqual(number_of_laws, 60)
+        # The name that had a mistake
+        law = KM.KratosGlobals.GetConstitutiveLaw("SmallStrainKinematicPlasticitypePlaneStrainVonMisesVonMises").Clone()
+        self.assertEqual(law.GetStrainSize(), 3)
+        with self.assertRaisesRegex(Exception, "is not registered"):
+            KM.KratosGlobals.GetConstitutiveLaw("NotALaw")
+
+    def test_axisymmetric_patch(self):
+        """Distorted elements with a homogeneous strain have the stress of the 3D law, in plasticity and damage."""
+        # The softening depends on the size of each element. With a large fracture energy it is very small, and the strain is homogeneous
+        damage_parameters = self.damage_parameters.replace("1.0e6", "1.0e14")
+        cases = (("SmallStrainIsotropicPlasticity", "VonMisesVonMises", self.perfect_plasticity_parameters, 0.01),
+            ("SmallStrainIsotropicDamage", "VonMises", damage_parameters, 0.0003))
+        for family, surfaces, parameters, axial_strain in cases:
+            with self.subTest(family=family):
+                model = KM.Model()
+                model_part = model.CreateModelPart("Patch")
+                model_part.ProcessInfo[KM.DOMAIN_SIZE] = 2
+                model_part.AddNodalSolutionStepVariable(KM.DISPLACEMENT)
+                model_part.AddNodalSolutionStepVariable(KM.REACTION)
+                model_part.SetBufferSize(2)
+                constitutive_law, properties = CreateMaterial(family + "Axisymmetric" + surfaces, KM.Parameters(parameters))
+                properties[KM.CONSTITUTIVE_LAW] = constitutive_law
+                model_part.AddProperties(properties)
+                radial_strain = -0.3 * axial_strain
+                coordinates = ((1.0, 0.0), (2.0, 0.0), (2.0, 1.0), (1.0, 1.0), (1.3, 0.2), (1.7, 0.3), (1.8, 0.7), (1.2, 0.8))
+                for i, (r, z) in enumerate(coordinates):
+                    model_part.CreateNewNode(i + 1, r, z, 0.0)
+                for i, nodes in enumerate(([1, 2, 6, 5], [2, 3, 7, 6], [3, 4, 8, 7], [4, 1, 5, 8], [5, 6, 7, 8])):
+                    model_part.CreateNewElement("AxisymSmallDisplacementElement2D4N", i + 1, nodes, properties)
+                KM.VariableUtils().AddDof(KM.DISPLACEMENT_X, KM.REACTION_X, model_part)
+                KM.VariableUtils().AddDof(KM.DISPLACEMENT_Y, KM.REACTION_Y, model_part)
+                strategy = _create_strategy(model_part)
+                model_part.CloneTimeStep(1.0)
+                # A uniform hoop and radial strain with the same value are a homogeneous deformation
+                for node in model_part.Nodes:
+                    node.Fix(KM.DISPLACEMENT_X)
+                    node.Fix(KM.DISPLACEMENT_Y)
+                    node.SetSolutionStepValue(KM.DISPLACEMENT, [radial_strain * node.X0, axial_strain * node.Y0, 0.0])
+                for node_id in range(5, 9): # The equilibrium is checked with a free axial displacement in the middle
+                    model_part.GetNode(node_id).Free(KM.DISPLACEMENT_X)
+                    model_part.GetNode(node_id).Free(KM.DISPLACEMENT_Y)
+                strategy.InitializeSolutionStep()
+                _newton_residuals(strategy, model_part, 30, 1.0e-4)
+                for node_id in range(5, 9):
+                    node = model_part.GetNode(node_id)
+                    self.assertAlmostEqual(node.GetSolutionStepValue(KM.DISPLACEMENT_X) / (radial_strain * node.X0), 1.0, 8)
+                    self.assertAlmostEqual(node.GetSolutionStepValue(KM.DISPLACEMENT_Y) / (axial_strain * node.Y0), 1.0, 8)
+
+    def test_plane_strain_damage_has_out_of_plane_stress(self):
+        """The von Mises stress with uniaxial strain is E eps / (1 + nu), so the strain at the beginning of the damage is known."""
+        young_modulus, poisson_ratio, yield_stress = 30.0e9, 0.2, 3.0e6
+        limit_strain = yield_stress * (1.0 + poisson_ratio) / young_modulus
+        for factor, damaged in ((0.99, False), (1.01, True)):
+            controls = KM.Parameters("""{"XX" : {"type" : "strain", "table" : [[0.0, 0.0], [1.0, 0.0]]}, "YY" : {"type" : "strain", "value" : 0.0}, "XY" : {"type" : "strain", "value" : 0.0}}""")
+            controls["XX"]["table"][1][1].SetDouble(factor * limit_strain)
+            analysis = MaterialPointAnalysis(_settings("SmallStrainIsotropicDamagePlaneStrainVonMises", "", controls.WriteJsonString(), self.damage_parameters, 1))
+            analysis.Run()
+            self.assertEqual(analysis.driver.GetConstitutiveLaw().GetValue(CLA.DAMAGE) > 0.0, damaged)
+
     def _solve_cylinder(self, axisymmetric, law, pressure_factor):
         """Thick cylinder with inner radius 1 and outer 2, and perfect plasticity. Returns the inner displacement or None if it does not converge."""
         model = KM.Model()

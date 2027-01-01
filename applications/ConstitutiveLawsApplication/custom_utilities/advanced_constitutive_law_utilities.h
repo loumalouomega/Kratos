@@ -111,6 +111,8 @@ class KRATOS_API(CONSTITUTIVE_LAWS_APPLICATION) AdvancedConstitutiveLawUtilities
 
     /**
      * @brief This method computes the first invariant from a given stress vector
+     * @details With three components the out of plane stress is zero in this method and in the ones below (J2, J3, derivatives,
+     * Lode angle and principal stresses), so they are for plane stress. In plane strain the laws use the 3D ones through DimensionReductionLaw
      * @param rStressVector The stress vector on Voigt notation
      * @param rI1 The first invariant
      * @tparam TVector The themplate for the vector class
