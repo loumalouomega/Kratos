@@ -95,6 +95,7 @@ Each case has `<name>.mdpa`, `<name>_parameters.json`, `<name>_materials.json` a
 | Self-contact | – | – | `ALMSelfContactContactTest` (+ twin) | thesis §4.4.5 |
 | Frictional laws | `TestFrictionalLaws` (31) | – | – | every [frictional law](../Theory/Frictional_Laws.html) selected by name, with ALM and penalty, in 2D and 3D: transferred force, multipliers and reduction to a simpler law |
 | Friction between materials | `TestTribology` (27) | – | – | [friction defined for each pair of materials](../Theory/Friction_Between_Materials.html), with ALM and penalty: equal to the contact pair, sliding over two materials, dependence on time, position, temperature, slip, pressure and velocity, MPC, explicit and remeshing |
+| Contact pairs | `TestContactSearchPairs` (2) | – | – | the pairs already in contact are not created again in each search, with and without `assume_master_slave` and with any `check_gap` |
 | Thermo-mechanical contact | `TestContactThermoMechanical` (8) | – | – | the heat is equal to the work of the friction, and the same solution starting with any of both solvers |
 | Symbolic generation | `TestSymbolicGeneration` (2) | – | – | the frictionless ALM condition and the thresholds of the frictional laws against their symbolic definition |
 

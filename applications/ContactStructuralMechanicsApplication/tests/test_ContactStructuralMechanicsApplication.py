@@ -22,6 +22,7 @@ from test_check_normals_process import TestCheckNormals                      as 
 from test_symbolic_generation import TestSymbolicGeneration                   as TTestSymbolicGeneration
 from test_frictional_laws import TestFrictionalLaws                          as TTestFrictionalLaws
 from test_tribology import TestTribology                                     as TTestTribology
+from test_contact_search_pairs import TestContactSearchPairs                 as TTestContactSearchPairs
 from test_contact_thermo_mechanical import TestContactThermoMechanical       as TTestContactThermoMechanical
 from test_double_curvature_integration import TestDoubleCurvatureIntegration as TTestDoubleCurvatureIntegration
 from test_dynamic_search import TestDynamicSearch                            as TTestDynamicSearch
@@ -245,6 +246,10 @@ def AssembleTestSuites():
         smallSuite.addTest(TTestFrictionalLaws('test_orthotropic_penalty_2D'))
         smallSuite.addTest(TTestFrictionalLaws('test_bristles_penalty_2D'))
         smallSuite.addTest(TTestFrictionalLaws('test_wrong_parameters'))
+
+        # Pairs of the contact search
+        smallSuite.addTest(TTestContactSearchPairs('test_pairs_implicit_penalty_3D'))
+        smallSuite.addTest(TTestContactSearchPairs('test_pairs_explicit_penalty_3D'))
 
         # Friction between materials
         smallSuite.addTest(TTestTribology('test_contact_pair_alm_2D'))

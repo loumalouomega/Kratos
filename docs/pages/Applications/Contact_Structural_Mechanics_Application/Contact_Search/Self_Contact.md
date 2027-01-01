@@ -66,7 +66,7 @@ All three are exposed to Python in the submodule `KratosMultiphysics.ContactStru
 
 Inside `BaseContactSearchProcess` the behaviour is governed by the local flag `PREDEFINE_MASTER_SLAVE`, set from the JSON key `predefined_master_slave`:
 
-- `UpdateMortarConditions()` — when the flag is *not* set, the destination point list is filled with **all** conditions and the `MASTER`/`SLAVE` flags are reset (`ClearDestinationListAndAssignFlags`), the tree/OBB search runs against that list, then `SelfContactUtilities::NotPredefinedMasterSlave` makes the flags consistent with the pairs actually found;
+- `UpdateMortarConditions()` — when the flag is *not* set, the destination point list is filled with **all** conditions and the `MASTER`/`SLAVE` flags are reset (`ClearDestinationListAndAssignFlags`, which keeps the pairs already active if their sides have not changed), the tree/OBB search runs against that list, then `SelfContactUtilities::NotPredefinedMasterSlave` makes the flags consistent with the pairs actually found;
 - `SearchUsingKDTree` — after collecting the candidate pairs, `SelfContactUtilities::ComputeSelfContactPairing` arranges the database into a consistent master/slave structure (with the debug GiD output when `debug_mode` is true);
 - the pair acceptance checks (`CheckCondition`) skip the "candidate must be slave" test when the flag is not set, so that any condition can be paired with any other.
 

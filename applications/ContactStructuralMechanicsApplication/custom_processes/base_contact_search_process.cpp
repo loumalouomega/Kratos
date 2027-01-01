@@ -1111,6 +1111,16 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::ClearDestinatio
 {
     KRATOS_TRY
 
+    /* The pairs which already have a paired condition (slave, Id of the master and Id of the paired condition) */
+    std::vector<std::tuple<Condition::Pointer, IndexType, IndexType>> existing_pairs;
+    for (auto it_cond = rSubContactModelPart.ConditionsBegin(); it_cond != rSubContactModelPart.ConditionsEnd(); ++it_cond) {
+        for (const auto& r_pair : *(it_cond->GetValue(INDEX_MAP))) {
+            if (r_pair.second != 0) {
+                existing_pairs.push_back({*it_cond.base(), r_pair.first, r_pair.second});
+            }
+        }
+    }
+
     /* First of all we fill the database */
 
     // Some auxiliary values
@@ -1231,6 +1241,16 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::ClearDestinatio
     block_for_each(r_conditions_array,[&](Condition& rCond) {
         rCond.GetValue(INDEX_MAP)->clear();
     });
+
+    /* The existing pairs are kept, otherwise their conditions would be duplicated, except if the master/slave sides have changed */
+    for (const auto& [p_slave, master_id, pair_id] : existing_pairs) {
+        if (p_slave->Is(SLAVE) && mrMainModelPart.GetCondition(master_id).Is(MASTER)) {
+            p_slave->GetValue(INDEX_MAP)->AddId(master_id, pair_id);
+        } else {
+            mrMainModelPart.GetCondition(pair_id).Set(TO_ERASE, true);
+        }
+    }
+    mrMainModelPart.RemoveConditionsFromAllLevels(TO_ERASE);
 
     KRATOS_CATCH("")
 }
@@ -1427,7 +1447,7 @@ inline void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::AddPoten
         }
     }
 
-    if (at_least_one_node_potential_contact)
+    if (at_least_one_node_potential_contact && !pIndexesPairs->Has(pObjectMaster->Id())) // NOTE: The existing pairs already have a condition
         AddPairing(rComputingModelPart, rConditionId, pObjectSlave, rSlaveNormal, pObjectMaster, rMasterNormal, pIndexesPairs, pProperties);
 
     KRATOS_CATCH("")
