@@ -217,7 +217,7 @@ Smaller observations:
 | [CL-16](#cl-16) | Global laws for reinforced-concrete plates | CLA, SMA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | DONE |
 | [CL-17](#cl-17) | Visco-hyperelasticity | CLA | Medium | S | 2 | [FND-07](#fnd-07) | TODO |
 | [CL-18](#cl-18) | Irradiation creep and swelling | CLA | Low | S | 4 | [CL-02](#cl-02) | TODO |
-| [CL-19](#cl-19) | Local tension-compression damage for reinforced concrete | CLA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
+| [CL-19](#cl-19) | Local tension-compression damage for reinforced concrete | CLA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | DONE |
 | [CL-20](#cl-20) | Rubber and foam hyperelasticity | CLA | Medium | S | 1 | [FND-07](#fnd-07) | DONE |
 | [CL-21](#cl-21) | Viscous stabilisation for softening laws | CLA | High | S | 1 | [FND-07](#fnd-07) | DONE |
 | [CL-22](#cl-22) | Two-branch law for polyethylene pipes | CLA | Low | S | 3 | [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
@@ -2716,7 +2716,7 @@ form.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | [CL-21](#cl-21), [FR-07](#fr-07), [EL-05](#el-05) | none |
+| DONE | CLA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | [CL-21](#cl-21), [FR-07](#fr-07), [EL-05](#el-05) | none |
 
 **Why.** In walls, slabs and containment shells the rebar forces many fine cracks at a regular spacing. A nonlocal
 model then costs a very fine mesh for no benefit. A local law whose fracture energy is spread over the crack spacing
@@ -2783,6 +2783,19 @@ concrete with cracks every 30 cm (`Gf` = 125 N/m):
 **Risks.** In plain concrete, or when one crack dominates, the law localises in one row of elements and `L` has no
 meaning. Use [FR-06](#fr-06) there. There is no permanent strain; use [CL-06](#cl-06) when it matters. The crack
 spacing is an input, not a result.
+
+**Implementation.** `SmallStrainImplicitDistributedCracking{3D,Axisymmetric2D,PlaneStrain2D}Law` (CLA, model `distributed_cracking_model.h`), and plane stress with `PlaneStressReduction2DLaw`. Tests:
+`test_distributed_cracking.py`. The formulas above are right: 34.28 MPa, 4.631e-4 and 4.169e-4 MPa are reproduced.
+
+- Without compression in the cracking direction, `a = 1` is always a solution of the criterion. The scalar equation removes it, and with compression a bracket is enough.
+- **Condition of the steel.** After the first crack the concrete has a slope of about `-E / (w m0 / 2 - 1)`. The tie has uniform strains, and a result independent of the mesh, only if the bars have more stiffness than this.
+  With the values of the validation (cracks every 300 mm) this needs more than 5 % of steel, so "elements smaller than `L`" is not enough for step 6. The test uses 100 mm and 6 %, with and without a weak zone.
+  Otherwise the strains localise as in plain concrete.
+- **Biaxial tests (step 4).** The strength in tension does not change until the lateral compression is `sig_0`. Compared with the line of Kupfer and Gerstle (1973), `1 + 0.8 s2 / fc`, it is too large: 1.0 and not 0.6 at half of `fc`. This belongs to
+  the model and is documented in the law.
+- `DAMAGE_RELAXATION_TIME` is the rate form of `a`, and it converges to the law without it. The branch of [CL-21](#cl-21) works as with the other laws.
+
+Not done: the Code_Aster tests were not run.
 
 <a id="cl-20"></a>
 ### CL-20 · Rubber and foam hyperelasticity

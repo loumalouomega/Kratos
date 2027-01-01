@@ -201,6 +201,9 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitVonMises3DLaw", mSmallStrainImplicitVonMises3D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitVonMisesAxisymmetric2DLaw", mSmallStrainImplicitVonMisesAxisymmetric2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitVonMisesPlaneStrain2DLaw", mSmallStrainImplicitVonMisesPlaneStrain2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitDistributedCracking3DLaw", mSmallStrainImplicitDistributedCracking3D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitDistributedCrackingAxisymmetric2DLaw", mSmallStrainImplicitDistributedCrackingAxisymmetric2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitDistributedCrackingPlaneStrain2DLaw", mSmallStrainImplicitDistributedCrackingPlaneStrain2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitHardeningSoilSmall3DLaw", mSmallStrainImplicitHardeningSoilSmall3D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitHardeningSoilSmallAxisymmetric2DLaw", mSmallStrainImplicitHardeningSoilSmallAxisymmetric2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitHardeningSoilSmallPlaneStrain2DLaw", mSmallStrainImplicitHardeningSoilSmallPlaneStrain2D);
@@ -708,6 +711,9 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_VARIABLE(LOCAL_INTEGRATION_FAILED)
     KRATOS_REGISTER_VARIABLE(OUT_OF_PLANE_STRESS)
     KRATOS_REGISTER_VARIABLE(OUT_OF_PLANE_STRAIN)
+    KRATOS_REGISTER_VARIABLE(DAMAGE_RELAXATION_TIME)
+    KRATOS_REGISTER_VARIABLE(SOFTENING_SHAPE_PARAMETER)
+    KRATOS_REGISTER_VARIABLE(CRACK_SPACING)
     KRATOS_REGISTER_VARIABLE(DAMAGE_BOTTOM_FACE)
     KRATOS_REGISTER_VARIABLE(DAMAGE_TOP_FACE)
     KRATOS_REGISTER_VARIABLE(STEEL_HARDENING_MODULUS)

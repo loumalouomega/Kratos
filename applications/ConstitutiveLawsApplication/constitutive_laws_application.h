@@ -47,6 +47,7 @@
 #include "custom_constitutive/small_strains/explicit/models/mu_damage_model.h"
 #include "custom_constitutive/small_strains/explicit/models/swelling_clay_model.h"
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
+#include "custom_constitutive/small_strains/implicit/models/distributed_cracking_model.h"
 #include "custom_constitutive/small_strains/implicit/models/hardening_soil_model.h"
 #include "custom_constitutive/small_strains/implicit/models/multi_surface_model.h"
 #include "custom_constitutive/small_strains/implicit/models/principal_stress_plasticity_model.h"
@@ -404,6 +405,9 @@ private:
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 6> mSmallStrainImplicitVonMises3D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 4> mSmallStrainImplicitVonMisesAxisymmetric2D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 3> mSmallStrainImplicitVonMisesPlaneStrain2D;
+    const SmallStrainImplicitLaw<DistributedCrackingModel, 6> mSmallStrainImplicitDistributedCracking3D;
+    const SmallStrainImplicitLaw<DistributedCrackingModel, 4> mSmallStrainImplicitDistributedCrackingAxisymmetric2D;
+    const SmallStrainImplicitLaw<DistributedCrackingModel, 3> mSmallStrainImplicitDistributedCrackingPlaneStrain2D;
     const SmallStrainImplicitLaw<HardeningSoilSmallModel, 6> mSmallStrainImplicitHardeningSoilSmall3D;
     const SmallStrainImplicitLaw<HardeningSoilSmallModel, 4> mSmallStrainImplicitHardeningSoilSmallAxisymmetric2D;
     const SmallStrainImplicitLaw<HardeningSoilSmallModel, 3> mSmallStrainImplicitHardeningSoilSmallPlaneStrain2D;
