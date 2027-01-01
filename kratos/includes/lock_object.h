@@ -14,7 +14,9 @@
 #pragma once
 
 // System includes
+#include <atomic>
 #include <mutex>
+#include <thread>
 
 // External includes
 #ifdef KRATOS_SMP_OPENMP
@@ -79,7 +81,11 @@ public:
 #ifdef KRATOS_SMP_OPENMP
         omp_set_lock(&mLock);
 #elif !defined(KRATOS_SMP_NONE)
-        mLock.lock();
+        while (mLock.test_and_set(std::memory_order_acquire)) {
+            while (mLock.test(std::memory_order_relaxed)) {
+                std::this_thread::yield();
+            }
+        }
 #endif
     }
 
@@ -94,7 +100,7 @@ public:
 #ifdef KRATOS_SMP_OPENMP
         omp_unset_lock(&mLock);
 #elif !defined(KRATOS_SMP_NONE)
-        mLock.unlock();
+        mLock.clear(std::memory_order_release);
 #endif
     }
 
@@ -109,7 +115,7 @@ public:
 #ifdef KRATOS_SMP_OPENMP
         return omp_test_lock(&mLock);
 #elif !defined(KRATOS_SMP_NONE)
-        return mLock.try_lock();
+        return !mLock.test_and_set(std::memory_order_acquire);
 #endif
         return true;
     }
@@ -123,7 +129,8 @@ private:
 #ifdef KRATOS_SMP_OPENMP
 	    mutable omp_lock_t mLock;
 #elif !defined(KRATOS_SMP_NONE)
-        mutable std::mutex mLock;
+        // Much smaller than std::mutex, as every node has one
+        mutable std::atomic_flag mLock;
 #endif
 
     ///@}
