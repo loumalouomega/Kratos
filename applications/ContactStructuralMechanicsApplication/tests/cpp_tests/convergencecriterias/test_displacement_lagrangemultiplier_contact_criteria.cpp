@@ -245,7 +245,7 @@ KRATOS_TEST_CASE_IN_SUITE(DisplacementLagrangeMultiplierResidualFrictionalContac
 }
 
 /**
-* Checks that ensure_contact only throws an error if there are not active nodes, and not if the residual is zero because the problem is already solved
+* Checks that ensure_contact only throws an error if there are not active nodes, and not if the residual is zero because the problem is already solved, or if the multiplier is too small
 */
 template<class TCriteria>
 void TestEnsureContact()
@@ -285,6 +285,26 @@ void TestEnsureContact()
             KRATOS_EXPECT_EXCEPTION_IS_THROWN(criteria.PostCriteria(r_model_part, dof_set, A, Dx, b), "CONTACT LOST");
         }
     }
+}
+
+KRATOS_TEST_CASE_IN_SUITE(DisplacementLagrangeMultiplierContactCriteriaEnsureContact, KratosContactStructuralMechanicsFastSuite)
+{
+    TestEnsureContact<DisplacementLagrangeMultiplierContactCriteria<SparseSpaceType, LocalSpaceType>>();
+}
+
+KRATOS_TEST_CASE_IN_SUITE(DisplacementLagrangeMultiplierMixedContactCriteriaEnsureContact, KratosContactStructuralMechanicsFastSuite)
+{
+    TestEnsureContact<DisplacementLagrangeMultiplierMixedContactCriteria<SparseSpaceType, LocalSpaceType>>();
+}
+
+KRATOS_TEST_CASE_IN_SUITE(DisplacementLagrangeMultiplierFrictionalContactCriteriaEnsureContact, KratosContactStructuralMechanicsFastSuite)
+{
+    TestEnsureContact<DisplacementLagrangeMultiplierFrictionalContactCriteria<SparseSpaceType, LocalSpaceType>>();
+}
+
+KRATOS_TEST_CASE_IN_SUITE(DisplacementLagrangeMultiplierMixedFrictionalContactCriteriaEnsureContact, KratosContactStructuralMechanicsFastSuite)
+{
+    TestEnsureContact<DisplacementLagrangeMultiplierMixedFrictionalContactCriteria<SparseSpaceType, LocalSpaceType>>();
 }
 
 KRATOS_TEST_CASE_IN_SUITE(DisplacementLagrangeMultiplierResidualContactCriteriaEnsureContact, KratosContactStructuralMechanicsFastSuite)

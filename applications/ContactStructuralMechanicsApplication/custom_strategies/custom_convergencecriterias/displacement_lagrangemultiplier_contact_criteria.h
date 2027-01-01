@@ -266,7 +266,8 @@ public:
             if (disp_solution_norm < Tolerance) disp_solution_norm = 1.0;
             if (rot_solution_norm < Tolerance) rot_solution_norm = 1.0;
 
-            KRATOS_ERROR_IF(mOptions.Is(DisplacementLagrangeMultiplierContactCriteria::ENSURE_CONTACT) && lm_solution_norm < Tolerance) << "WARNING::CONTACT LOST::ARE YOU SURE YOU ARE SUPPOSED TO HAVE CONTACT?" << std::endl;
+            // NOTE: The norm of the multiplier cannot be used to check this, as it can be very small with active contact
+            KRATOS_ERROR_IF(mOptions.Is(DisplacementLagrangeMultiplierContactCriteria::ENSURE_CONTACT) && !ContactUtilities::CheckActivity(rModelPart, false)) << "WARNING::CONTACT LOST::ARE YOU SURE YOU ARE SUPPOSED TO HAVE CONTACT?" << std::endl;
 
             const double disp_ratio = std::sqrt(disp_increase_norm/disp_solution_norm);
             const double rot_ratio = std::sqrt(rot_increase_norm/rot_solution_norm);
