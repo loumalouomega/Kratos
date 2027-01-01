@@ -18,6 +18,7 @@
 #include "spaces/default_spaces.h"
 
 //Utilities
+#include "custom_utilities/element_results_utilities.h"
 #include "custom_utilities/modal_basis_utility.h"
 #include "custom_utilities/rayleigh_damping_coefficients_utilities.h"
 #include "custom_utilities/explicit_integration_utilities.h"
@@ -47,6 +48,11 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
 
     // ExplicitIntegrationUtilities
     m.def("CalculateDeltaTime",&ExplicitIntegrationUtilities::CalculateDeltaTime);
+
+    // ElementResultsUtilities
+    auto element_results_utilities = m.def_submodule("ElementResultsUtilities", "Integrals of the results of the elements");
+    element_results_utilities.def("CalculateIntegral", &ElementResultsUtilities::CalculateIntegral);
+    element_results_utilities.def("CalculateWeights", &ElementResultsUtilities::CalculateWeights);
 
     py::class_<ProjectVectorOnSurfaceUtility>(m,"ProjectVectorOnSurfaceUtility")
         .def_static("Execute",&ProjectVectorOnSurfaceUtility::Execute);

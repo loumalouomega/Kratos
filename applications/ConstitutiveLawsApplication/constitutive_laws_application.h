@@ -52,6 +52,7 @@
 #include "custom_constitutive/wrappers/dimension_reduction_law.h"
 #include "custom_constitutive/wrappers/logarithmic_strain_law.h"
 #include "custom_constitutive/wrappers/stress_state_reduction_law.h"
+#include "custom_constitutive/wrappers/viscous_stabilisation_law.h"
 #include "custom_constitutive/small_strains/implicit/models/von_mises_isotropic_hardening_model.h"
 #include "custom_constitutive/small_strains/damage/small_strain_isotropic_damage_3d.h"
 #include "custom_constitutive/small_strains/damage/small_strain_isotropic_damage_implex_3d.h"
@@ -324,6 +325,10 @@ private:
     const LogarithmicStrainLaw<3> mLogarithmicStrainPlaneStress2D{Kratos::make_shared<StressStateReductionLaw<3>>()};
     const DimensionReductionLaw<4> mAxisymmetricReduction2D;
     const DimensionReductionLaw<3> mPlaneStrainReduction2D;
+    const ViscousStabilisationLaw<6> mViscousStabilisation3D;
+    const ViscousStabilisationLaw<4> mViscousStabilisationAxisymmetric2D;
+    const ViscousStabilisationLaw<3> mViscousStabilisation2D;
+    const ViscousStabilisationLaw<1> mViscousStabilisation1D;
     const StressStateReductionLaw<3> mPlaneStressReduction2D;
     const StressStateReductionLaw<1> mUniaxialReduction1D;
 

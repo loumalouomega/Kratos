@@ -27,8 +27,8 @@ int Wrapper3DLaw<TVoigtSize>::Check(
     const ProcessInfo& rCurrentProcessInfo) const
 {
     KRATOS_ERROR_IF_NOT(mpBaseLaw) << "The law needs the setting \"base_law\" in the material file, with the name of a three-dimensional law." << std::endl;
-    KRATOS_ERROR_IF(mpBaseLaw->GetStrainSize() != GetBaseStrainSize()) << "The base law must be three-dimensional, but its strain has "
-        << mpBaseLaw->GetStrainSize() << " components." << std::endl;
+    KRATOS_ERROR_IF(mpBaseLaw->GetStrainSize() != GetBaseStrainSize()) << "The strain of the base law must have " << GetBaseStrainSize()
+        << " components, but it has " << mpBaseLaw->GetStrainSize() << "." << std::endl;
     return mpBaseLaw->Check(rMaterialProperties, rElementGeometry, rCurrentProcessInfo);
 }
 
@@ -38,7 +38,8 @@ int Wrapper3DLaw<TVoigtSize>::Check(
 template<std::size_t TVoigtSize>
 ConstitutiveLaw::Pointer Wrapper3DLaw<TVoigtSize>::CreateBaseLaw(
     Kratos::Parameters Settings,
-    const Properties& rProperties) const
+    const Properties& rProperties,
+    const SizeType StrainSize) const
 {
     if (!Settings.Has("base_law")) return mpBaseLaw ? mpBaseLaw->Clone() : nullptr;
 
@@ -54,8 +55,8 @@ ConstitutiveLaw::Pointer Wrapper3DLaw<TVoigtSize>::CreateBaseLaw(
     base_law_settings["name"].SetString(name);
     KRATOS_ERROR_IF_NOT(KratosComponents<ConstitutiveLaw>::Has(name)) << "The base law \"" << name << "\" is not registered." << std::endl;
     auto p_law = KratosComponents<ConstitutiveLaw>::Get(name).Create(base_law_settings, rProperties);
-    KRATOS_ERROR_IF(p_law->GetStrainSize() != 6) << "The base law must be three-dimensional, but the strain of \"" << name << "\" has "
-        << p_law->GetStrainSize() << " components." << std::endl;
+    KRATOS_ERROR_IF(p_law->GetStrainSize() != StrainSize) << "The strain of the base law must have " << StrainSize << " components, but the one of \"" << name
+        << "\" has " << p_law->GetStrainSize() << "." << std::endl;
     return p_law;
 }
 

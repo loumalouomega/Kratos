@@ -137,7 +137,8 @@ protected:
     /// Creates the law used inside from the settings of the material file. If there is not any, it is the one that this law already has
     ConstitutiveLaw::Pointer CreateBaseLaw(
         Kratos::Parameters Settings,
-        const Properties& rProperties) const;
+        const Properties& rProperties,
+        const SizeType StrainSize = 6) const;
 
     /// Parameters for the 3D law, with the deformation gradient completed with the out of plane direction. The strain is not computed
     ConstitutiveLaw::Parameters CreateParameters3D(

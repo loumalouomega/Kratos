@@ -219,7 +219,7 @@ Smaller observations:
 | [CL-18](#cl-18) | Irradiation creep and swelling | CLA | Low | S | 4 | [CL-02](#cl-02) | TODO |
 | [CL-19](#cl-19) | Local tension-compression damage for reinforced concrete | CLA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
 | [CL-20](#cl-20) | Rubber and foam hyperelasticity | CLA | Medium | S | 1 | [FND-07](#fnd-07) | TODO |
-| [CL-21](#cl-21) | Viscous stabilisation for softening laws | CLA | High | S | 1 | [FND-07](#fnd-07) | TODO |
+| [CL-21](#cl-21) | Viscous stabilisation for softening laws | CLA | High | S | 1 | [FND-07](#fnd-07) | DONE |
 | [CL-22](#cl-22) | Two-branch law for polyethylene pipes | CLA | Low | S | 3 | [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
 
 **Fracture, damage and fatigue**
@@ -2653,7 +2653,7 @@ needs a mixed element ([EL-03](#el-03)).
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | S | 1 | [FND-07](#fnd-07) | [FND-10](#fnd-10) | none |
+| DONE | CLA | High | S | 1 | [FND-07](#fnd-07) | [FND-10](#fnd-10) | none |
 
 **Why.** Softening laws often fail to converge where a crack forms suddenly. A small viscous stress in parallel lets
 the solution pass the jump. As a wrapper it serves every damage, cohesive and ductile law at once.
@@ -2696,6 +2696,20 @@ adds six history values and outputs the stored and dissipated viscous energies. 
 
 **Risks.** Too much viscosity hides the failure load. The energy report of step 3 is part of the feature, not an
 option. This does not cure mesh dependence.
+
+**Implementation.** `ViscousStabilisation{3D,Axisymmetric2D,2D,1D}Law` in `applications/ConstitutiveLawsApplication/custom_constitutive/wrappers/`, for
+any base law with the same number of components. Parameters `VISCOUS_STABILISATION_STIFFNESS` and `VISCOUS_STABILISATION_TIME`.
+It works inside `LogarithmicStrain...Law`.
+
+- Steps 1 and 2: validation value with 1, 3 and 300 steps in the four sizes; `k = 0` equal bit for bit; stored plus dissipated energy
+  equal to the work (the dissipation is integrated exactly, the work `STRESS_WORK` with the trapezoidal rule); robustness suite.
+- Step 3: `viscous_stabilisation_report_process` (`maximum_ratio`, `output_file`). In the first elastic steps the ratio is always large, because
+  the total energy is small: the value at the end is the one to look at. It uses the new `ElementResultsUtilities::CalculateIntegral` of
+  StructuralMechanicsApplication, which integrates any result of the integration points.
+- Step 4: in a softening bar of `SmallStrainMuDamage` the excess of the peak load goes to zero in proportion to `tau` (2.9, 0.72 and 0.18 %).
+  The bar needs the same iterations with and without the branch, so it does not show the gain in convergence. The notched beam
+  is left for [FR-05](#fr-05) and the ductile case for [CL-06](#cl-06).
+- In plane stress laws the branch has no stress from the strain of the thickness.
 
 <a id="cl-22"></a>
 ### CL-22 · Two-branch law for polyethylene pipes
