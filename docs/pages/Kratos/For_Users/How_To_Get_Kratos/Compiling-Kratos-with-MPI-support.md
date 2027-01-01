@@ -44,7 +44,11 @@ On Ubuntu/Debian-based distributions:
       libtrilinos-tpetra-dev \
       libtrilinos-kokkos-dev \
       libtrilinos-kokkos-kernels-dev \
-      libtrilinos-shylu-dev
+      libtrilinos-shylu-dev \
+      libtrilinos-belos-dev \
+      libtrilinos-ifpack2-dev \
+      libtrilinos-muelu-dev \
+      libtrilinos-xpetra-dev
   ```
 
 ### Option B: Compiling Dependencies from Source
@@ -243,4 +247,4 @@ Now, you are ready to execute Kratos with MPI:
 
 ```bash
 mpirun -np <number_of_processes> python3 run_simulation.py
-```
+```

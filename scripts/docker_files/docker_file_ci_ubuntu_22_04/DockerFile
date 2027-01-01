@@ -47,6 +47,10 @@ RUN apt-get install -y --no-install-recommends \
     libtrilinos-kokkos-dev \
     libtrilinos-kokkos-kernels-dev \
     libtrilinos-shylu-dev \
+    libtrilinos-belos-dev \
+    libtrilinos-ifpack2-dev \
+    libtrilinos-muelu-dev \
+    libtrilinos-xpetra-dev \
     libsuitesparse-dev \
     libmedc-dev \
     openmpi-bin \
