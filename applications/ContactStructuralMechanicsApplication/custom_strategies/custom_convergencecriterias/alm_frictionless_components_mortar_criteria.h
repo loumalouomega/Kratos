@@ -164,6 +164,9 @@ public:
     {
         BaseType::PreCriteria(rModelPart, rDofSet, rA, rDx, rb);
 
+        // The normals may have been updated
+        ProjectLagrangeMultiplierToNormal(rModelPart);
+
         return true;
     }
 
@@ -254,6 +257,28 @@ public:
     }
 
     /**
+     * @brief This function initializes the solution step
+     * @param rModelPart Reference to the ModelPart containing the contact problem.
+     * @param rDofSet Reference to the container of the problem's degrees of freedom (stored by the BuilderAndSolver)
+     * @param rA System matrix (unused)
+     * @param rDx Vector of results (variations on nodal variables)
+     * @param rb RHS vector (residual)
+     */
+    void InitializeSolutionStep(
+        ModelPart& rModelPart,
+        DofsArrayType& rDofSet,
+        const TSystemMatrixType& rA,
+        const TSystemVectorType& rDx,
+        const TSystemVectorType& rb
+        ) override
+    {
+        // The base class updates the normals
+        BaseType::InitializeSolutionStep(rModelPart, rDofSet, rA, rDx, rb);
+
+        ProjectLagrangeMultiplierToNormal(rModelPart);
+    }
+
+    /**
      * @brief This method provides the defaults parameters to avoid conflicts between the different constructors
      * @return The default parameters
      */
@@ -338,6 +363,26 @@ protected:
         // Set local flags
         BaseType::mOptions.Set(ALMFrictionlessComponentsMortarConvergenceCriteria::PRINTING_OUTPUT, ThisParameters["print_convergence_criterion"].GetBool());
         BaseType::mOptions.Set(ALMFrictionlessComponentsMortarConvergenceCriteria::TABLE_IS_INITIALIZED, false);
+    }
+
+    ///@}
+private:
+    ///@name Private Operations
+    ///@{
+
+    /**
+     * @brief This method removes the tangential part of the vector Lagrange multiplier
+     * @details Without friction the multiplier is normal to the surface. When the normals are updated it keeps the previous direction, and the tangential part is not physical
+     * @param rModelPart Reference to the ModelPart containing the contact problem.
+     */
+    void ProjectLagrangeMultiplierToNormal(ModelPart& rModelPart)
+    {
+        block_for_each(rModelPart.GetSubModelPart("Contact").Nodes(), [](Node& rNode) {
+            const array_1d<double, 3>& r_normal = rNode.FastGetSolutionStepValue(NORMAL);
+            array_1d<double, 3>& r_lagrange_multiplier = rNode.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER);
+            const double normal_lagrange_multiplier = inner_prod(r_lagrange_multiplier, r_normal);
+            noalias(r_lagrange_multiplier) = normal_lagrange_multiplier * r_normal;
+        });
     }
 
     ///@}

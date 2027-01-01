@@ -21,6 +21,7 @@ from test_process_factory import TestProcessFactory                          as 
 from test_check_normals_process import TestCheckNormals                      as TTestCheckNormals
 from test_contact_convergence_criteria_factory import TestContactConvergenceCriteriaFactory as TTestContactConvergenceCriteriaFactory
 from test_mpc_contact_criteria import TestMPCContactCriteria as TTestMPCContactCriteria
+from test_alm_frictionless_components_criteria import TestALMFrictionlessComponentsCriteria as TTestALMFrictionlessComponentsCriteria
 from test_symbolic_generation import TestSymbolicGeneration                   as TTestSymbolicGeneration
 from test_double_curvature_integration import TestDoubleCurvatureIntegration as TTestDoubleCurvatureIntegration
 from test_dynamic_search import TestDynamicSearch                            as TTestDynamicSearch
@@ -218,6 +219,8 @@ def AssembleTestSuites():
         smallSuite.addTest(TTestMPCContactCriteria('test_tying_rounding_gap'))
         smallSuite.addTest(TTestMPCContactCriteria('test_tying_release'))
         smallSuite.addTest(TTestMPCContactCriteria('test_contact_rounding_gap'))
+        smallSuite.addTest(TTestALMFrictionlessComponentsCriteria('test_initialize_solution_step'))
+        smallSuite.addTest(TTestALMFrictionlessComponentsCriteria('test_normal_update_in_iterations'))
 
         # Test symbolic generation of the conditions (requires sympy)
         smallSuite.addTest(TTestSymbolicGeneration('test_alm_frictionless_2d2n'))
