@@ -517,18 +517,19 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
     def __check_integration_order(self):
         """ This method warns if the integration order may not be enough to compute the dual shape functions. The ones of four nodes need at least
         four integration points, and the overlap of two faces can be one single triangle, which has three with order two. Then the standard shape
-        functions are used, but the system of the formulations with a vector as multiplier is solved as if they were the dual ones
+        functions are used, but the system of the formulations with a vector as multiplier is solved as if they were the dual ones. The rule of order
+        three has four points but one negative weight, so the multipliers are not accurate
 
         Keyword arguments:
         self -- It signifies an instance of a class.
         """
-        if self.dimension != 3 or self.settings["integration_order"].GetInt() > 2 or self.settings["consider_quadratic_geometry"].GetBool():
+        if self.dimension != 3 or self.settings["integration_order"].GetInt() > 3 or self.settings["consider_quadratic_geometry"].GetBool():
             return
         if self._get_condition_name() not in ("ALMFrictionlessComponentsMortarContact", "ALMNVFrictionlessComponentsMortarContact", "ALMFrictionalMortarContact", "ALMNVFrictionalMortarContact"):
             return
         for cond in self._get_process_model_part().Conditions:
             if cond.IsNot(KM.MASTER) and len(cond.GetNodes()) == 4: # Without predefined slaves there are no flags yet
-                KM.Logger.PrintWarning("::[ALMContactProcess]:: ", "The slave has faces with four nodes. With \"integration_order\" lower than 3 the contact may not converge if the meshes do not match. We recommend to set \"integration_order\" : 3")
+                KM.Logger.PrintWarning("::[ALMContactProcess]:: ", "The slave has faces with four nodes. With \"integration_order\" lower than 4 the contact may not converge, or the multipliers may not be accurate, if the meshes do not match. We recommend to set \"integration_order\" : 4")
                 return
 
     def _reset_slip_flag(self):

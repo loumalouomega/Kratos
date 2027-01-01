@@ -335,7 +335,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         """ With a slave of four nodes some overlaps are one single triangle, where the dual shape functions need more than the three integration points of the default order.
         The conditions without the linearization of the direction of the friction. The master mesh is rotated """
         friction_coefficient = 0.1
-        is_converged, analysis = self._solve_linear_pairs(master_element, (3,3,1), (4,4,1), formulation, lambda node: [4.0e-3, 2.0e-3, -1.0e-3], 15, friction_coefficient = friction_coefficient, integration_order = 3)
+        is_converged, analysis = self._solve_linear_pairs(master_element, (3,3,1), (4,4,1), formulation, lambda node: [4.0e-3, 2.0e-3, -1.0e-3], 15, friction_coefficient = friction_coefficient, integration_order = 4)
         self.assertTrue(is_converged)
         analysis.FinalizeSolutionStep()
 
@@ -532,7 +532,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         self._patch_test("3D4N", "3D8N", (3,3,1), (4,4,1), "Components", distortion = 0.0)
 
     def test_patch_components_quad4_tri3(self):
-        self._patch_test("3D8N", "3D4N", (3,3,1), (4,4,1), "Components", distortion = 0.0, integration_order = 3)
+        self._patch_test("3D8N", "3D4N", (3,3,1), (4,4,1), "Components", distortion = 0.0, integration_order = 4)
 
     def test_patch_components_line3_line3(self):
         self._patch_test("2D8N", "2D9N", (3,1), (2,1), "Components")
@@ -688,8 +688,8 @@ class TestQuadraticContact(KratosUnittest.TestCase):
     def test_integration_order_settings(self):
         """ The order arrives to the conditions of the pairs, and there is a warning if it is not enough for the dual shape functions """
         for formulation, slave_element, integration_order, consistent, is_warning in (
-            ("Components", "3D8N", 2, False, True), ("Components", "3D8N", 3, False, False), ("Components", "3D4N", 2, False, False),
-            ("Frictional", "3D8N", 2, False, True), ("Frictional", "3D8N", 3, False, False), ("Frictional", "3D8N", 2, True, False),
+            ("Components", "3D8N", 2, False, True), ("Components", "3D8N", 3, False, True), ("Components", "3D8N", 4, False, False), ("Components", "3D4N", 2, False, False),
+            ("Frictional", "3D8N", 2, False, True), ("Frictional", "3D8N", 3, False, True), ("Frictional", "3D8N", 4, False, False), ("Frictional", "3D8N", 2, True, False),
             ("ALM", "3D8N", 2, False, False), ("Penalty", "3D8N", 3, False, False), ("PenaltyFrictional", "3D8N", 2, False, False)):
             with self.subTest(formulation = formulation, slave_element = slave_element, integration_order = integration_order, consistent = consistent):
                 analysis = self._create_analysis(3, formulation, friction_coefficient = 0.1, is_linear = True, consistent_friction_direction = consistent, integration_order = integration_order)
