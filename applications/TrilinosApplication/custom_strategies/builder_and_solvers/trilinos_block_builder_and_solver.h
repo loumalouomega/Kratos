@@ -1057,6 +1057,8 @@ public:
             fixed_col.doImport(fixed_owned, dirichlet_importer, Tpetra::INSERT);
             auto fixed_col_view = fixed_col.getLocalViewHost(Tpetra::Access::ReadOnly);
 
+            // NOTE: The values can only be replaced if the matrix is open. Otherwise they are silently ignored
+            rA.beginModify();
             auto rb_view = rb.getLocalViewHost(Tpetra::Access::ReadWrite);
             for (LO local_row = 0; local_row < num_local_rows; ++local_row) {
                 const GO global_row = p_row_map->getGlobalElement(local_row);
@@ -1083,6 +1085,7 @@ public:
                 }
                 rA.replaceLocalValues(local_row, num_entries, new_vals.data(), cols_view.data());
             }
+            rA.endModify();
         #else
             KRATOS_ERROR << "You must compile Kratos with TPETRA support" << std::endl;
         #endif

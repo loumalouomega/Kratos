@@ -350,7 +350,7 @@ public:
         auto p_fe_rA = dynamic_cast<MatrixType*>(&rA);
         if (p_fe_rA) {
             if (!rA.isFillActive()) {
-                p_fe_rA->beginAssembly();
+                BeginAssembly(rA);
             }
             p_fe_rA->endAssembly();
         } else if (rA.isFillActive()) {
@@ -359,18 +359,68 @@ public:
     }
 
     /**
-     * @brief Global assembly on a Tpetra Vector.
-     * @param rV The vector to assemble (no-op)
-     * @note No-op: vectors in this space use a null importer (no overlap),
-     * so all RHS contributions go directly to locally owned entries via
-     * sumIntoGlobalValue. No FE state-machine management or cross-process
-     * communication is required.
+     * @brief Global assembly on a Tpetra FEMultiVector — adds the shared entries to the owning processes.
+     * @details As the matrices, the vector is opened by AssembleRHS in the processes that have contributions, but this is a collective operation.
+     * @param rV The vector to assemble. Nothing is done if it was not created with CreateAssemblyVector
      */
     static void GlobalAssemble(VectorType& rV)
     {
-        // No-op: vectors in this space use a null importer (no overlap),
-        // so all RHS contributions go directly to locally owned entries via
-        // sumIntoGlobalValue. No FE state-machine management or cross-process communication is required.
+        if (!IsOpenForAssembly(rV)) {
+            BeginAssembly(rV);
+        }
+        if (IsOpenForAssembly(rV)) {
+            rV.endAssembly();
+        }
+    }
+
+    /**
+     * @brief Opens a (closed) matrix for assembly
+     * @param rA The matrix to open. The values of the owned rows are kept
+     */
+    static void BeginAssembly(MatrixType& rA)
+    {
+        const LO number_of_owned_rows = Detail::GetNumLocalRows(rA);
+        rA.beginAssembly();
+
+        // The shared rows still have the contributions of the previous assembly, which were already added to the owning process
+        const LO number_of_rows = Detail::GetNumLocalRows(rA);
+        for (LO i = number_of_owned_rows; i < number_of_rows; ++i) {
+            typename MatrixType::local_inds_host_view_type local_cols;
+            typename MatrixType::values_host_view_type values;
+            rA.getLocalRowView(i, local_cols, values);
+            const std::vector<ST> zeros(local_cols.extent(0), static_cast<ST>(0));
+            rA.replaceLocalValues(i, static_cast<LO>(zeros.size()), zeros.data(), local_cols.data());
+        }
+    }
+
+    /**
+     * @brief Opens a (closed) vector for assembly
+     * @param rX The vector to open. The values of the owned entries are kept. It remains closed if it was not created with CreateAssemblyVector
+     */
+    static void BeginAssembly(VectorType& rX)
+    {
+        const std::size_t number_of_owned_entries = rX.getLocalLength();
+        rX.beginAssembly();
+        if (IsOpenForAssembly(rX)) {
+            // The shared entries still have the contributions of the previous assembly
+            auto local_view = rX.getLocalViewHost(Tpetra::Access::ReadWrite);
+            for (std::size_t i = number_of_owned_entries; i < rX.getLocalLength(); ++i) {
+                local_view(i, 0) = static_cast<ST>(0);
+            }
+        } else {
+            rX.endAssembly();
+        }
+    }
+
+    /**
+     * @brief Checks if the shared entries of a vector are accessible
+     * @details Tpetra does not provide this information, but then the map of the vector is the owned plus shared one
+     * @param rX The vector to check
+     * @return True if the vector is open, false otherwise
+     */
+    static bool IsOpenForAssembly(const VectorType& rX)
+    {
+        return !Teuchos::get_optional_extra_data<SizeType>(rX.getMap(), OwnedPlusSharedMapTag).is_null();
     }
 
     /**
@@ -422,6 +472,27 @@ public:
         } else {
             return Teuchos::rcp(new VectorType(pMap));
         }
+    }
+
+    /**
+     * @brief Creates a vector that accepts contributions to entries owned by other processes, which are communicated by GlobalAssemble
+     * @param pMap The map of the locally owned entries
+     * @param pOwnedPlusSharedMap The map of the entries with local contributions, created with CreateOwnedPlusSharedMap
+     * @return The pointer to the created vector
+     */
+    static VectorPointerType CreateAssemblyVector(
+        const MapPointerType& pMap,
+        const MapPointerType& pOwnedPlusSharedMap
+        )
+    {
+        if (pMap == pOwnedPlusSharedMap) {
+            return CreateVector(pMap);
+        }
+        auto p_vector = Teuchos::rcp(new VectorType(pMap, Teuchos::rcp(new ImportType(pMap, pOwnedPlusSharedMap)), 1));
+        // The shared entries are active after the construction. Assemble in order to have only the owned ones
+        p_vector->beginAssembly();
+        p_vector->endAssembly();
+        return p_vector;
     }
 
     /**
@@ -819,6 +890,7 @@ public:
         if (!rC.isFillActive()) rC.resumeFill();
         auto p_fe_rC = dynamic_cast<MatrixType*>(&rC);
         if (p_fe_rC) p_fe_rC->beginAssembly();
+        rC.setAllToScalar(static_cast<ST>(0));
         for (LO i = 0; i < Detail::GetNumLocalRows(*aux_C); ++i) {
             const auto global_row_index = aux_C->getRowMap()->getGlobalElement(i);
             typename MatrixType::local_inds_host_view_type local_cols;
@@ -885,6 +957,7 @@ public:
         if (!rC.isFillActive()) rC.resumeFill();
         auto p_fe_rC = dynamic_cast<MatrixType*>(&rC);
         if (p_fe_rC) p_fe_rC->beginAssembly();
+        rC.setAllToScalar(static_cast<ST>(0));
         for (LO i = 0; i < Detail::GetNumLocalRows(*aux_C); ++i) {
             const auto global_row_index = aux_C->getRowMap()->getGlobalElement(i);
             typename MatrixType::local_inds_host_view_type local_cols;
@@ -1256,7 +1329,7 @@ public:
     {
         const bool was_closed = !rA.isFillActive();
         if (was_closed) {
-            rA.beginAssembly();
+            BeginAssembly(rA);
         }
         const GO globalRow = static_cast<GO>(i);
         const GO globalCol = static_cast<GO>(j);
@@ -1388,6 +1461,130 @@ public:
     }
 
     /**
+     * @brief Creates the map with the locally owned ids followed by the ones that are shared with other processes
+     * @details This is a collective operation. The given map is returned if no process has shared ids
+     * @param pMap The map of the locally owned ids
+     * @param LocalSize The number of locally owned ids
+     * @param FirstMyId The first id owned by this process
+     * @param rSharedIds The ids owned by other processes which are needed by the current one. Some others can be added here
+     * @return The owned plus shared map
+     */
+    static MapPointerType CreateOwnedPlusSharedMap(
+        const MapPointerType& pMap,
+        const IndexType LocalSize,
+        const int FirstMyId,
+        std::set<GO>& rSharedIds
+        )
+    {
+        auto comm = pMap->getComm();
+        const int nproc = static_cast<int>(comm->getSize());
+
+        const GO firstId = static_cast<GO>(FirstMyId);
+        const GO lastId  = firstId + static_cast<GO>(LocalSize);
+
+        // Symmetric ghost expansion.
+        //
+        // FECrsGraph::endFill() has two code paths controlled solely by whether
+        // ownedRowsImporter_ is null.  The importer is set to null whenever the
+        // ownedMap and ownedPlusSharedMap are identical (maps_are_the_same==true).
+        // The "easy case"  (null importer) skips doExport(); the "hard case" calls it.
+        // When some processes take the easy case and others the hard case, their MPI
+        // operations diverge → MPI_ERR_TRUNCATE.
+        //
+        // Fix: every process that will *receive* ghost contributions (i.e. some other
+        // process is sending rows that fall in my owned range) must also have at least
+        // one ghost DOF so it enters the hard case.  We achieve this with an AllGather
+        // of each process's owned-DOF range, followed by a notification round-trip that
+        // tells each receiver to add a dummy ghost from the sender's range.
+
+        // Gather every process's [firstId, localSize] so we can find ownership.
+        GO myFid = firstId, mySz = static_cast<GO>(LocalSize);
+        Teuchos::Array<GO> allFirstIds(nproc), allLocalSizes(nproc);
+        Teuchos::gatherAll(*comm, 1, &myFid, nproc, allFirstIds.getRawPtr());
+        Teuchos::gatherAll(*comm, 1, &mySz,  nproc, allLocalSizes.getRawPtr());
+
+        // For each ghost GID we own locally, identify its owner process and record
+        // that we will send that process a contribution.  We notify the owner by
+        // storing our firstId in notify_to[owner].
+        Teuchos::Array<GO> notify_to(nproc, static_cast<GO>(-1));
+        for (GO g : rSharedIds) {
+            for (int p = 0; p < nproc; ++p) {
+                if (g >= allFirstIds[p] && g < allFirstIds[p] + allLocalSizes[p]) {
+                    if (p != static_cast<int>(comm->getRank()))
+                        notify_to[p] = firstId;
+                    break;
+                }
+            }
+        }
+
+        // AllGather the full nproc×nproc notification matrix.
+        // notify_all[q*nproc + k] = value that process q put in notify_to[k].
+        Teuchos::Array<GO> notify_all(nproc * nproc, static_cast<GO>(-1));
+        Teuchos::gatherAll(*comm, nproc, notify_to.getRawPtr(),
+                           nproc * nproc, notify_all.getRawPtr());
+
+        // Each process k checks column k of notify_all.  If process q will send it
+        // data (notify_all[q*nproc+k] != -1), add q's firstId as a dummy ghost so
+        // process k also enters the hard case.
+        const int myrank = static_cast<int>(comm->getRank());
+        for (int q = 0; q < nproc; ++q) {
+            if (notify_all[q * nproc + myrank] != static_cast<GO>(-1)) {
+                const GO q_first = allFirstIds[q];
+                if (q_first < firstId || q_first >= lastId)   // not already owned
+                    rSharedIds.insert(q_first);
+            }
+        }
+
+        // Force ALL ranks into the FECrsGraph "hard case" if any rank has ghosts.
+        // Idle ranks (e.g. LocalSize==0, no elements) would otherwise take the
+        // "easy path" in endAssembly(), which skips the MPI collectives that
+        // active ranks call, causing a collective mismatch and crash.
+        {
+            GO has_ghosts_local = rSharedIds.empty() ? GO(0) : GO(1);
+            GO has_ghosts_global = GO(0);
+            Teuchos::reduceAll(*comm, Teuchos::REDUCE_MAX, 1, &has_ghosts_local, &has_ghosts_global);
+            if (has_ghosts_global > GO(0) && rSharedIds.empty()) {
+                // Add a dummy ghost from the first rank that owns any DOFs.
+                for (int p = 0; p < nproc; ++p) {
+                    const GO q_first = allFirstIds[p];
+                    if (allLocalSizes[p] > 0 && (q_first < firstId || q_first >= lastId)) {
+                        rSharedIds.insert(q_first);
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Build OWNED_PLUS_SHARED map.
+        // After symmetric expansion every process with any cross-partition elements
+        // has a non-trivially-different OPS map → all enter FECrsGraph's hard case
+        // → all call doExport during endAssembly → no MPI divergence.
+        if (rSharedIds.empty()) {
+            // Purely serial or identical partition — safe easy case for ALL processes.
+            return pMap;
+        }
+
+        // Owned GIDs first (required by FECrsGraph::setup locality check),
+        // then ghost GIDs.
+        std::vector<GO> ops_gids;
+        ops_gids.reserve(LocalSize + rSharedIds.size());
+        for (IndexType i = 0; i < LocalSize; ++i)
+            ops_gids.push_back(firstId + static_cast<GO>(i));
+        for (GO g : rSharedIds)
+            ops_gids.push_back(g);
+        MapPointerType p_owned_plus_shared_map = Teuchos::rcp(new MapType(
+            Teuchos::OrdinalTraits<Tpetra::global_size_t>::invalid(),
+            Teuchos::ArrayView<const GO>(ops_gids.data(),
+                                        static_cast<int>(ops_gids.size())),
+            0, pMap->getComm()));
+
+        // The map is marked with the global size of the system in order to recognize the vectors which are open for assembly (see IsOpenForAssembly)
+        Teuchos::set_extra_data(static_cast<SizeType>(pMap->getGlobalNumElements()), OwnedPlusSharedMapTag, Teuchos::inOutArg(p_owned_plus_shared_map));
+
+        return p_owned_plus_shared_map;
+    }
+
+    /**
      * @brief Build Tpetra FECrsGraph and create new system matrix + vectors.
      * @details Uses a proper OWNED_PLUS_SHARED map that includes ghost DOFs
      *          (equation IDs referenced by local elements but owned by other
@@ -1418,13 +1615,10 @@ public:
         const IndexType equationSystemSize,
         MapPointerType pMap)
     {
-        auto comm = pMap->getComm();
-        const int nproc = static_cast<int>(comm->getSize());
-
         const GO firstId = static_cast<GO>(FirstMyId);
         const GO lastId  = firstId + static_cast<GO>(LocalSize);
 
-        // Step 1: collect locally-visible ghost DOF GIDs (referenced by local elements
+        // Step 1: Collect locally-visible ghost DOF GIDs (referenced by local elements
         // but owned by other processes, i.e. outside [firstId, lastId)).
         std::set<GO> ghost_gids_set;
         for (const auto& eq_ids : rAllEquationIds) {
@@ -1435,104 +1629,10 @@ public:
             }
         }
 
-        // Step 2: Symmetric ghost expansion.
-        //
-        // FECrsGraph::endFill() has two code paths controlled solely by whether
-        // ownedRowsImporter_ is null.  The importer is set to null whenever the
-        // ownedMap and ownedPlusSharedMap are identical (maps_are_the_same==true).
-        // The "easy case"  (null importer) skips doExport(); the "hard case" calls it.
-        // When some processes take the easy case and others the hard case, their MPI
-        // operations diverge → MPI_ERR_TRUNCATE.
-        //
-        // Fix: every process that will *receive* ghost contributions (i.e. some other
-        // process is sending rows that fall in my owned range) must also have at least
-        // one ghost DOF so it enters the hard case.  We achieve this with an AllGather
-        // of each process's owned-DOF range, followed by a notification round-trip that
-        // tells each receiver to add a dummy ghost from the sender's range.
+        // Step 2: Build OWNED_PLUS_SHARED map.
+        const MapPointerType owned_plus_shared_map = CreateOwnedPlusSharedMap(pMap, LocalSize, FirstMyId, ghost_gids_set);
 
-        // Gather every process's [firstId, localSize] so we can find ownership.
-        GO myFid = firstId, mySz = static_cast<GO>(LocalSize);
-        Teuchos::Array<GO> allFirstIds(nproc), allLocalSizes(nproc);
-        Teuchos::gatherAll(*comm, 1, &myFid, nproc, allFirstIds.getRawPtr());
-        Teuchos::gatherAll(*comm, 1, &mySz,  nproc, allLocalSizes.getRawPtr());
-
-        // For each ghost GID we own locally, identify its owner process and record
-        // that we will send that process a contribution.  We notify the owner by
-        // storing our firstId in notify_to[owner].
-        Teuchos::Array<GO> notify_to(nproc, static_cast<GO>(-1));
-        for (GO g : ghost_gids_set) {
-            for (int p = 0; p < nproc; ++p) {
-                if (g >= allFirstIds[p] && g < allFirstIds[p] + allLocalSizes[p]) {
-                    if (p != static_cast<int>(comm->getRank()))
-                        notify_to[p] = firstId;
-                    break;
-                }
-            }
-        }
-
-        // AllGather the full nproc×nproc notification matrix.
-        // notify_all[q*nproc + k] = value that process q put in notify_to[k].
-        Teuchos::Array<GO> notify_all(nproc * nproc, static_cast<GO>(-1));
-        Teuchos::gatherAll(*comm, nproc, notify_to.getRawPtr(),
-                           nproc * nproc, notify_all.getRawPtr());
-
-        // Each process k checks column k of notify_all.  If process q will send it
-        // data (notify_all[q*nproc+k] != -1), add q's firstId as a dummy ghost so
-        // process k also enters the hard case.
-        const int myrank = static_cast<int>(comm->getRank());
-        for (int q = 0; q < nproc; ++q) {
-            if (notify_all[q * nproc + myrank] != static_cast<GO>(-1)) {
-                const GO q_first = allFirstIds[q];
-                if (q_first < firstId || q_first >= lastId)   // not already owned
-                    ghost_gids_set.insert(q_first);
-            }
-        }
-
-        // Force ALL ranks into the FECrsGraph "hard case" if any rank has ghosts.
-        // Idle ranks (e.g. LocalSize==0, no elements) would otherwise take the
-        // "easy path" in endAssembly(), which skips the MPI collectives that
-        // active ranks call, causing a collective mismatch and crash.
-        {
-            GO has_ghosts_local = ghost_gids_set.empty() ? GO(0) : GO(1);
-            GO has_ghosts_global = GO(0);
-            Teuchos::reduceAll(*comm, Teuchos::REDUCE_MAX, 1, &has_ghosts_local, &has_ghosts_global);
-            if (has_ghosts_global > GO(0) && ghost_gids_set.empty()) {
-                // Add a dummy ghost from the first rank that owns any DOFs.
-                for (int p = 0; p < nproc; ++p) {
-                    const GO q_first = allFirstIds[p];
-                    if (allLocalSizes[p] > 0 && (q_first < firstId || q_first >= lastId)) {
-                        ghost_gids_set.insert(q_first);
-                        break;
-                    }
-                }
-            }
-        }
-
-        // Step 3: Build OWNED_PLUS_SHARED map.
-        // After symmetric expansion every process with any cross-partition elements
-        // has a non-trivially-different OPS map → all enter FECrsGraph's hard case
-        // → all call doExport during endAssembly → no MPI divergence.
-        MapPointerType owned_plus_shared_map;
-        if (ghost_gids_set.empty()) {
-            // Purely serial or identical partition — safe easy case for ALL processes.
-            owned_plus_shared_map = pMap;
-        } else {
-            // Owned GIDs first (required by FECrsGraph::setup locality check),
-            // then ghost GIDs.
-            std::vector<GO> ops_gids;
-            ops_gids.reserve(LocalSize + ghost_gids_set.size());
-            for (IndexType i = 0; i < LocalSize; ++i)
-                ops_gids.push_back(firstId + static_cast<GO>(i));
-            for (GO g : ghost_gids_set)
-                ops_gids.push_back(g);
-            owned_plus_shared_map = Teuchos::rcp(new MapType(
-                Teuchos::OrdinalTraits<Tpetra::global_size_t>::invalid(),
-                Teuchos::ArrayView<const GO>(ops_gids.data(),
-                                            static_cast<int>(ops_gids.size())),
-                0, pMap->getComm()));
-        }
-
-        // Step 4: Build FECrsGraph with (ownedMap, ownedPlusSharedMap).
+        // Step 3: Build FECrsGraph with (ownedMap, ownedPlusSharedMap).
         Teuchos::RCP<GraphType> graph =
             Teuchos::rcp(new GraphType(pMap, owned_plus_shared_map, GuessRowSize));
         graph->beginAssembly();
@@ -1562,9 +1662,11 @@ public:
         // but fillState_=closed (internal beginFill→resumeFill).  Call fillComplete()
         // to reset so GlobalAssemble does not incorrectly call endAssembly().
         if (rpA->isFillActive()) rpA->fillComplete();
+        // The shared rows are active after the construction. Assemble in order to have only the owned ones
+        GlobalAssemble(*rpA);
 
-        if (!rpb || Size(*rpb) != equationSystemSize)
-            rpb = CreateVector(pMap);
+        // The shared entries depend on the graph, hence the RHS cannot be reused
+        rpb = CreateAssemblyVector(pMap, owned_plus_shared_map);
         if (!rpDx || Size(*rpDx) != equationSystemSize)
             rpDx = CreateVector(pMap);
         if (!rpReactions)
@@ -1606,8 +1708,6 @@ public:
         KRATOS_ERROR_IF(rAllRowEquationIds.size() != rAllColEquationIds.size())
             << "BuildSystemStructure: row and column block lists must have the same size" << std::endl;
 
-        auto comm = pMap->getComm();
-        const int nproc = static_cast<int>(comm->getSize());
         const GO firstId = static_cast<GO>(FirstMyId);
         const GO lastId  = firstId + static_cast<GO>(LocalSize);
 
@@ -1624,70 +1724,8 @@ public:
             }
         }
 
-        // Symmetric ghost expansion (same logic as the single-block overload)
-        GO myFid = firstId, mySz = static_cast<GO>(LocalSize);
-        Teuchos::Array<GO> allFirstIds(nproc), allLocalSizes(nproc);
-        Teuchos::gatherAll(*comm, 1, &myFid, nproc, allFirstIds.getRawPtr());
-        Teuchos::gatherAll(*comm, 1, &mySz,  nproc, allLocalSizes.getRawPtr());
-
-        Teuchos::Array<GO> notify_to(nproc, static_cast<GO>(-1));
-        for (GO g : ghost_gids_set) {
-            for (int p = 0; p < nproc; ++p) {
-                if (g >= allFirstIds[p] && g < allFirstIds[p] + allLocalSizes[p]) {
-                    if (p != static_cast<int>(comm->getRank()))
-                        notify_to[p] = firstId;
-                    break;
-                }
-            }
-        }
-
-        Teuchos::Array<GO> notify_all(nproc * nproc, static_cast<GO>(-1));
-        Teuchos::gatherAll(*comm, nproc, notify_to.getRawPtr(),
-                           nproc * nproc, notify_all.getRawPtr());
-
-        const int myrank = static_cast<int>(comm->getRank());
-        for (int q = 0; q < nproc; ++q) {
-            if (notify_all[q * nproc + myrank] != static_cast<GO>(-1)) {
-                const GO q_first = allFirstIds[q];
-                if (q_first < firstId || q_first >= lastId)
-                    ghost_gids_set.insert(q_first);
-            }
-        }
-
-        // Force ALL ranks into the FECrsGraph "hard case" if any rank has ghosts.
-        // (same logic as the single-block overload above)
-        {
-            GO has_ghosts_local = ghost_gids_set.empty() ? GO(0) : GO(1);
-            GO has_ghosts_global = GO(0);
-            Teuchos::reduceAll(*comm, Teuchos::REDUCE_MAX, 1, &has_ghosts_local, &has_ghosts_global);
-            if (has_ghosts_global > GO(0) && ghost_gids_set.empty()) {
-                for (int p = 0; p < nproc; ++p) {
-                    const GO q_first = allFirstIds[p];
-                    if (allLocalSizes[p] > 0 && (q_first < firstId || q_first >= lastId)) {
-                        ghost_gids_set.insert(q_first);
-                        break;
-                    }
-                }
-            }
-        }
-
         // Build OWNED_PLUS_SHARED map
-        MapPointerType owned_plus_shared_map;
-        if (ghost_gids_set.empty()) {
-            owned_plus_shared_map = pMap;
-        } else {
-            std::vector<GO> ops_gids;
-            ops_gids.reserve(LocalSize + ghost_gids_set.size());
-            for (IndexType i = 0; i < LocalSize; ++i)
-                ops_gids.push_back(firstId + static_cast<GO>(i));
-            for (GO g : ghost_gids_set)
-                ops_gids.push_back(g);
-            owned_plus_shared_map = Teuchos::rcp(new MapType(
-                Teuchos::OrdinalTraits<Tpetra::global_size_t>::invalid(),
-                Teuchos::ArrayView<const GO>(ops_gids.data(),
-                                            static_cast<int>(ops_gids.size())),
-                0, pMap->getComm()));
-        }
+        const MapPointerType owned_plus_shared_map = CreateOwnedPlusSharedMap(pMap, LocalSize, FirstMyId, ghost_gids_set);
 
         // Build FECrsGraph inserting row_ids × col_ids blocks
         Teuchos::RCP<GraphType> graph =
@@ -1718,9 +1756,10 @@ public:
         rpA = Teuchos::rcp(new MatrixType(
             Teuchos::rcp_const_cast<const GraphType>(graph)));
         if (rpA->isFillActive()) rpA->fillComplete();
+        GlobalAssemble(*rpA);
 
-        if (!rpb || Size(*rpb) != EquationSystemSize)
-            rpb = CreateVector(pMap);
+        // The shared entries depend on the graph, hence the RHS cannot be reused
+        rpb = CreateAssemblyVector(pMap, owned_plus_shared_map);
         if (!rpDx || Size(*rpDx) != EquationSystemSize)
             rpDx = CreateVector(pMap);
         if (!rpReactions)
@@ -1751,7 +1790,17 @@ public:
         MapPointerType pMap
         )
     {
-        Teuchos::RCP<GraphType> graph = Teuchos::rcp(new GraphType(pMap, pMap, GuessRowSize));
+        // The slaves of the local constraints can belong to other processes
+        std::set<GO> shared_slave_ids;
+        for (const auto& r_slave_ids : rSlaveEquationIds) {
+            for (const int slave_id : r_slave_ids) {
+                if (!pMap->isNodeGlobalElement(static_cast<GO>(slave_id))) shared_slave_ids.insert(static_cast<GO>(slave_id));
+            }
+        }
+        const MapPointerType p_owned_plus_shared_map = CreateOwnedPlusSharedMap(pMap, LocalSize, FirstMyId, shared_slave_ids);
+
+        Teuchos::RCP<GraphType> graph = Teuchos::rcp(new GraphType(pMap, p_owned_plus_shared_map, GuessRowSize));
+        graph->beginAssembly();
         for (IndexType i = 0; i < LocalSize; ++i) {
             const GO gid = static_cast<GO>(FirstMyId + static_cast<int>(i));
             graph->insertGlobalIndices(gid, Teuchos::ArrayView<const GO>(&gid, 1));
@@ -1768,11 +1817,11 @@ public:
                     Teuchos::ArrayView<const GO>(master_gids.data(), static_cast<int>(master_gids.size())));
             }
         }
-        if (graph->isFillActive()) graph->fillComplete();
+        graph->endAssembly();
         rpT = Teuchos::rcp(new MatrixType(Teuchos::rcp_const_cast<const GraphType>(graph)));
         // Post-construction normalization (same as BuildSystemStructure above).
         if (rpT->isFillActive()) rpT->fillComplete();
-        rpConstantVector = CreateVector(pMap);
+        rpConstantVector = CreateAssemblyVector(pMap, p_owned_plus_shared_map);
     }
 
     /**
@@ -1789,12 +1838,12 @@ public:
     {
         // Lazily open for FE assembly on first call in a Build() cycle.
         // GlobalAssemble() will close it at the end.
-        auto p_fe_rA = dynamic_cast<MatrixType*>(&rA);
-        if (p_fe_rA && !rA.isFillActive()) {
-            p_fe_rA->beginAssembly();
+        if (!rA.isFillActive()) {
+            BeginAssembly(rA);
         }
 
-        const std::size_t system_size = rA.getGlobalNumRows();
+        // NOTE: The shared rows are counted more than once in the number of rows, as the matrix is open
+        const std::size_t system_size = rA.getDomainMap()->getGlobalNumElements();
 
         // Collect the active (non fixed) indices, keeping their original position in the
         // local contribution so the correct entries are read when some DOFs are filtered out
@@ -1836,13 +1885,21 @@ public:
         const std::vector<std::size_t>& rEquationId
         )
     {
-        const std::size_t system_size = rb.getGlobalLength();
+        // Lazily open for FE assembly, as in AssembleLHS. GlobalAssemble() will close it
+        if (!IsOpenForAssembly(rb)) {
+            BeginAssembly(rb);
+        }
 
-        // Collect the active (non fixed) indices, keeping their original position in the
-        // local contribution so the correct entries are read when some DOFs are filtered out
+        const auto p_map = rb.getMap();
+        const auto p_system_size = Teuchos::get_optional_extra_data<SizeType>(p_map, OwnedPlusSharedMapTag);
+        const SizeType system_size = p_system_size.is_null() ? rb.getGlobalLength() : *p_system_size;
+
+        // Only the active (non fixed) indices are assembled
         for (std::size_t i = 0; i < rEquationId.size(); ++i) {
             if (rEquationId[i] < system_size) {
-                rb.sumIntoGlobalValue(static_cast<GO>(rEquationId[i]), size_t(0), static_cast<ST>(rRHSContribution[i]));
+                const LO local_index = p_map->getLocalElement(static_cast<GO>(rEquationId[i]));
+                KRATOS_ERROR_IF(local_index == Teuchos::OrdinalTraits<LO>::invalid()) << "The equation " << rEquationId[i] << " belongs to another process and the vector was not created to be assembled with it" << std::endl;
+                rb.sumIntoLocalValue(local_index, size_t(0), static_cast<ST>(rRHSContribution[i]));
             }
         }
     }
@@ -1980,7 +2037,7 @@ public:
     {
         const bool was_closed = !rA.isFillActive();
         if (was_closed) {
-            rA.beginAssembly();
+            BeginAssembly(rA);
         }
         const GO globalRow = static_cast<GO>(i);
         const GO globalCol = static_cast<GO>(j);
@@ -2009,7 +2066,7 @@ public:
         )
     {
         if (!rA.isFillActive()) {
-            rA.beginAssembly();
+            BeginAssembly(rA);
         }
         const GO globalRow = static_cast<GO>(i);
         const GO globalCol = static_cast<GO>(j);
@@ -2036,7 +2093,7 @@ public:
     {
         const bool was_closed = !rA.isFillActive();
         if (was_closed) {
-            rA.beginAssembly();
+            BeginAssembly(rA);
         }
         const LO local_row = static_cast<LO>(i);
         const LO local_col = static_cast<LO>(j);
@@ -2065,7 +2122,7 @@ public:
         )
     {
         if (!rA.isFillActive()) {
-            rA.beginAssembly();
+            BeginAssembly(rA);
         }
         const LO local_row = static_cast<LO>(i);
         const LO local_col = static_cast<LO>(j);
@@ -2657,6 +2714,13 @@ public:
 
     ///@}
 private:
+    ///@name Static Member Variables
+    ///@{
+
+    /// Name of the data that marks the maps created by CreateOwnedPlusSharedMap. It contains the global size of the system
+    static constexpr const char* OwnedPlusSharedMapTag = "KratosOwnedPlusSharedMap";
+
+    ///@}
     ///@name Private Operations
     ///@{
 

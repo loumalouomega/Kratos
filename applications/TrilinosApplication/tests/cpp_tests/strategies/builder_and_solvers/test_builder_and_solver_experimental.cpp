@@ -911,6 +911,20 @@ namespace Kratos::Testing
         // Check assembly
         TrilinosCPPTestExperimentalUtilities::CheckSparseMatrix(rA, row_indexes, column_indexes, values);
 
+        // Check that the couplings of the fixed DoF (the equation 0) with the free ones are removed
+        for (std::size_t i = 0; i < Detail::GetNumLocalRows(rA); ++i) {
+            const auto row = rA.getRowMap()->getGlobalElement(i);
+            TrilinosSparseSpaceType::MatrixType::local_inds_host_view_type columns;
+            TrilinosSparseSpaceType::MatrixType::values_host_view_type row_values;
+            rA.getLocalRowView(i, columns, row_values);
+            for (std::size_t j = 0; j < columns.size(); ++j) {
+                const auto column = rA.getColMap()->getGlobalElement(columns[j]);
+                if (row != column && (row == 0 || column == 0)) {
+                    KRATOS_EXPECT_EQ(row_values[j], 0.0);
+                }
+            }
+        }
+
         // Testing scale
         parameters["diagonal_values_for_dirichlet_dofs"].SetString("defined_in_process_info");
         r_model_part.GetProcessInfo().SetValue(BUILD_SCALE_FACTOR, 2.26648e+10);

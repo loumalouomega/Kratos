@@ -2,20 +2,26 @@
 
 ## Distributed matrices and linear solvers
 
-Kratos Multiphysics uses several components of the [Trilinos project](https://trilinos.org/) for its MPI capabilities. The most relevant of these are the __distributed-memory matrix and vector classes__ from the Epetra module and the __linear solvers__ provided by the *AztecOO*, *Amesos* and *ML* packages. In addition, it also contains the **MPI** version of the **AMGCL** solver.
+Kratos Multiphysics uses several components of the [Trilinos project](https://trilinos.org/) for its MPI capabilities. The most relevant of these are the __distributed-memory matrix and vector classes__, and the __linear solvers__. In addition, it also contains the **MPI** version of the **AMGCL** solver.
+
+There are two linear algebra libraries (or _backends_) available:
+
+- **Tpetra**, which is the default one. Its solvers are provided by the *Belos* (with *Ifpack2*), *Amesos2* and *MueLu* packages.
+- **Epetra**, which was removed in *Trilinos* 17.0, together with its solver packages: *AztecOO*, *Ifpack*, *Amesos* and *ML*.
+
+See [Tpetra and Epetra](#tpetra-and-epetra) for the details.
 
 ### Main solver classes
 
 - `TrilinosLinearSolver`
-- `AztecSolver`
-- `AmesosSolver`
 - `Amesos2Solver`
-- `MultiLevelSolver`
 - `AMGCL Mpi-based Solver`
+- `BelosSolver` and `MueLuSolver` (only with Tpetra)
+- `AztecSolver`, `AmesosSolver` and `MultiLevelSolver` (only with Epetra)
 
 ## Kratos interface extension
 
-The `TrilinosApplication` also provides __MPI versions of most of the core classes of Kratos__, adapted to work with Epetra distributed matrices where necessary. Hence it provide its own version of the following Kratos classes:
+The `TrilinosApplication` also provides __MPI versions of most of the core classes of Kratos__, adapted to work with distributed matrices where necessary. Hence it provide its own version of the following Kratos classes:
 
 ### Builder and solvers
 
@@ -40,8 +46,56 @@ The `TrilinosApplication` also provides __MPI versions of most of the core class
 
 For more information about these please refer to their serial version (without _Trilinos_ prefix) in the main Kratos documentation.
 
+## Tpetra and Epetra
+
+### Selecting the backend
+
+Only one backend is active in each process, and it is selected when the application is imported. It is Tpetra if it was compiled, and Epetra otherwise. The environment variable `KRATOS_TRILINOS_BACKEND` overrides it:
+
+```console
+export KRATOS_TRILINOS_BACKEND=epetra  # or tpetra
+```
+
+The Python names are the same for both of them (`TrilinosSparseSpace`, `TrilinosBlockBuilderAndSolver`, `TrilinosNewtonRaphsonStrategy`, ...), so the scripts do not depend on the backend. The only requirement is to create the communicator with:
+
+```python
+import KratosMultiphysics.TrilinosApplication as KratosTrilinos
+
+communicator = KratosTrilinos.CreateTrilinosCommunicator(model_part.GetCommunicator().GetDataCommunicator())
+KratosTrilinos.GetTrilinosBackend()  # "tpetra" or "epetra"
+```
+
+The old functions `CreateCommunicator` and `CreateEpetraCommunicator` are deprecated. They return the communicator of the active backend. The former names with _Experimental_ (e.g. `TrilinosExperimentalBlockBuilderAndSolver`) are deprecated too, and only exist if Tpetra is active.
+
+In C++ both spaces can be used at the same time: `TrilinosSpace` (Epetra) and `TrilinosSpaceExperimental` (Tpetra). The macros `HAVE_EPETRA` and `HAVE_TPETRA` tell which ones are compiled, and `TrilinosBackend::CallWithActiveSpace` (`custom_utilities/trilinos_backend.h`) calls a function with the active one.
+
+### Linear solver settings
+
+The settings of the Epetra solvers are still valid with Tpetra. They are translated to the ones of the equivalent solver, and a deprecation warning shows the result together with the settings that were ignored because they have no equivalent.
+
+| `solver_type` with Epetra | With Tpetra | Translated settings |
+|---|---|---|
+| `aztec`, `cg`, `gmres`, `bicgstab` | *Belos* solver of the same type (`gmres` by default) | `AZ_solver`, `AZ_kspace` and `AZ_output` of `trilinos_aztec_parameter_list`. The preconditioners `icc` and `amesos` are replaced by `ilu0` and `ilut` |
+| `klu`, `super_lu_dist`, `mumps` | *Amesos2*: `klu2`, `super_lu_dist2`, `mumps2` | |
+| `amesos` with `amesos_solver_type` | *Amesos2*: the same three solvers | `amesos_solver_type` |
+| `multi_level` | *MueLu* | `symmetric` (`false` by default), `max_levels`, `trilinos_aztec_parameter_list` (as above), and `max levels`, `coarse: max size`, `PDE equations` and `ML output` of `trilinos_ml_parameter_list` |
+
+`scaling`, `overlap_level` and `"reform_preconditioner_at_each_step" : false` have no equivalent. Use `belos`, `muelu` and `amesos2` to have access to all the settings of the Tpetra solvers.
+
+### What still requires Epetra
+
+- `TrilinosCuttingApplication` and `TrilinosCuttingIsosurfaceApplication`, hence also the cuts of the *GiD* output in **MPI**.
+- `TrilinosRefineMesh`.
+- The scripts `MonolithicMultiLevelSolver.py` and `PressureMultiLevelSolver.py`.
+
+They are available whenever Epetra is compiled, whichever the active backend is (except the scripts, which also need Epetra to be active).
+
 ## Components reference
 
+- [__Tpetra__](https://trilinos.github.io/tpetra.html)
+- [__Belos__](https://trilinos.github.io/belos.html)
+- [__Ifpack2__](https://trilinos.github.io/ifpack2.html)
+- [__MueLu__](https://trilinos.github.io/muelu.html)
 - [__Epetra__](https://trilinos.github.io/epetra.html)
 - [__Aztec__](https://trilinos.github.io/aztecoo.html)
 - [__Amesos__](https://trilinos.github.io/amesos.html)
@@ -109,25 +163,34 @@ Check the [docker of the CI](https://github.com/KratosMultiphysics/Kratos/blob/m
 At the moment, the list of required packages is:
 
 ```console
+# Tpetra
+sudo apt install \
+        libtrilinos-amesos2-dev \
+        libtrilinos-belos-dev \
+        libtrilinos-ifpack2-dev \
+        libtrilinos-kokkos-dev \
+        libtrilinos-kokkos-kernels-dev \
+        libtrilinos-muelu-dev \
+        libtrilinos-shylu-dev \
+        libtrilinos-teuchos-dev \
+        libtrilinos-tpetra-dev \
+        libtrilinos-xpetra-dev
+
+# Epetra (optional if Tpetra is available)
 sudo apt install \
         libtrilinos-amesos-dev \
-        libtrilinos-amesos2-dev \
         libtrilinos-aztecoo-dev \
         libtrilinos-epetra-dev \
         libtrilinos-epetraext-dev \
         libtrilinos-ifpack-dev \
-        libtrilinos-ml-dev \
-        libtrilinos-teuchos-dev \
-        libtrilinos-tpetra-dev \
-        libtrilinos-kokkos-dev \
-        libtrilinos-kokkos-kernels-dev \
-        libtrilinos-shylu-dev
+        libtrilinos-ml-dev
 ```
 
--It is possible to do a minimal installation of the TrilinosApplication only using the Epetra package.
+-It is possible to do a minimal installation of the TrilinosApplication only using the Tpetra or the Epetra package.
 Other packages can be disabled with the following flags:
 
 ```console
+-DTRILINOS_EXCLUDE_EPETRA=ON  # do not use Epetra, nor the packages that depend on it, even if they are found
 -DTRILINOS_EXCLUDE_ML_SOLVER=ON  # exclude the interface to the Trilinos ML solver package
 -DTRILINOS_EXCLUDE_AZTEC_SOLVER=ON  # exclude solvers from the Trilinos AztecOO package
 -DTRILINOS_EXCLUDE_AMESOS_SOLVER=ON  # exclude solvers using features of the Trilinos Amesos package

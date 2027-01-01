@@ -152,13 +152,12 @@ public:
         #if (HAVE_TPETRA)
             using GO = typename MatrixType::global_ordinal_type;
             using ST = typename MatrixType::scalar_type;
-            const std::size_t system_size = rT.getGlobalNumRows();
 
             // Open for FE assembly if not already active (mirrors lazy-open in AssembleLHS).
-            auto p_fe_T = dynamic_cast<MatrixType*>(&rT);
-            if (p_fe_T && !rT.isFillActive()) {
-                p_fe_T->beginAssembly();
+            if (!rT.isFillActive()) {
+                TSparseSpace::BeginAssembly(rT);
             }
+            const std::size_t system_size = rT.getDomainMap()->getGlobalNumElements();
 
             for (std::size_t i = 0; i < rSlaveEquationId.size(); ++i) {
                 if (rSlaveEquationId[i] < system_size) {
@@ -172,7 +171,8 @@ public:
                         }
                     }
                     if (indices.size() > 0) {
-                        rT.sumIntoGlobalValues(global_id, indices.size(), values.data(), indices.data());
+                        const int ierr = rT.sumIntoGlobalValues(global_id, indices.size(), values.data(), indices.data());
+                        KRATOS_ERROR_IF(ierr != static_cast<int>(indices.size())) << "Tpetra failure found" << std::endl;
                     }
                 }
             }
@@ -229,17 +229,7 @@ public:
         #endif
         } else if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::TPETRA) {
         #if (HAVE_TPETRA)
-            using GO = typename VectorType::global_ordinal_type;
-            using ST = typename VectorType::scalar_type;
-            const std::size_t system_size = rC.getGlobalLength();
-
-            for (std::size_t i = 0; i < rSlaveEquationId.size(); ++i) {
-                if (rSlaveEquationId[i] < system_size) {
-                    const GO global_id = static_cast<GO>(rSlaveEquationId[i]);
-                    const ST val = static_cast<ST>(rConstantContribution[i]);
-                    rC.sumIntoGlobalValue(global_id, size_t(0), val);
-                }
-            }
+            TSparseSpace::AssembleRHS(rC, rConstantContribution, rSlaveEquationId);
         #else
             KRATOS_ERROR << "You must compile Kratos with TPETRA support" << std::endl;
         #endif

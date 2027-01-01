@@ -11,6 +11,7 @@
 //
 
 // System includes
+#include <numeric>
 
 // External includes
 
@@ -22,6 +23,7 @@
 #include "mpi/includes/mpi_data_communicator.h"
 #include "trilinos_cpp_test_experimental_utilities.h"
 #include "utilities/math_utils.h"
+#include "custom_utilities/trilinos_assembling_utilities.h"
 
 namespace Kratos::Testing
 {
@@ -908,6 +910,100 @@ KRATOS_TEST_CASE_IN_SUITE(TrilinosExperimentalBuildSystemStructure, KratosTrilin
     KRATOS_EXPECT_EQ(static_cast<std::size_t>(system_size), TrilinosSparseSpaceType::Size1(*pA));
 }
 
+KRATOS_TEST_CASE_IN_SUITE(TrilinosExperimentalAssembleSharedEquations, KratosTrilinosApplicationMPITestSuite)
+{
+    // A ring of elements with two equations. The first one is owned by the process and the second one by the next process
+    const auto& r_comm = Testing::GetDefaultDataCommunicator();
+    Teuchos::MpiComm<int> tpetra_comm(MPIDataCommunicator::GetMPICommunicator(r_comm));
+    const int rank = r_comm.Rank();
+    const int size = r_comm.Size();
+    const int next = (rank + 1) % size;
+    if (size == 1) return;
+
+    TrilinosSparseSpaceType::MatrixPointerType p_A;
+    TrilinosSparseSpaceType::VectorPointerType p_b, p_dx, p_reactions;
+    auto p_map = TrilinosSparseSpaceType::GetOrCreateMap(tpetra_comm, 1, rank);
+    TrilinosSparseSpaceType::BuildSystemStructure(tpetra_comm, 1, rank, 3, {{rank, next}}, p_A, p_b, p_dx, p_reactions, size, p_map);
+
+    Matrix lhs_contribution(2, 2);
+    lhs_contribution(0, 0) = 1.0;
+    lhs_contribution(0, 1) = 2.0;
+    lhs_contribution(1, 0) = 3.0;
+    lhs_contribution(1, 1) = 4.0;
+    Vector rhs_contribution(2);
+    rhs_contribution[0] = 1.0;
+    rhs_contribution[1] = 10.0;
+    const std::vector<std::size_t> equation_ids = {static_cast<std::size_t>(rank), static_cast<std::size_t>(next)};
+
+    // The references are global, hence they are the same in all the processes
+    std::vector<int> diagonal_ids(size);
+    std::iota(diagonal_ids.begin(), diagonal_ids.end(), 0);
+    const std::vector<double> diagonal_values(size, 5.0);
+    const auto check = [&]() {
+        KRATOS_EXPECT_EQ(TrilinosSparseSpaceType::Size(*p_b), static_cast<std::size_t>(size));
+        KRATOS_EXPECT_EQ(TrilinosSparseSpaceType::Size1(*p_A), static_cast<std::size_t>(size));
+        KRATOS_EXPECT_DOUBLE_EQ(TrilinosSparseSpaceType::GetValue(*p_b, rank), 11.0);
+        TrilinosCPPTestExperimentalUtilities::CheckSparseMatrix(*p_A, diagonal_ids, diagonal_ids, diagonal_values);
+    };
+
+    // The second time checks that the previous contributions are not added again
+    for (int i = 0; i < 2; ++i) {
+        TrilinosSparseSpaceType::SetToZero(*p_A);
+        TrilinosSparseSpaceType::SetToZero(*p_b);
+        TrilinosSparseSpaceType::AssembleLHS(*p_A, lhs_contribution, equation_ids);
+        TrilinosSparseSpaceType::AssembleRHS(*p_b, rhs_contribution, equation_ids);
+        TrilinosSparseSpaceType::GlobalAssemble(*p_A);
+        TrilinosSparseSpaceType::GlobalAssemble(*p_b);
+        check();
+    }
+
+    // Neither if it is assembled without new contributions
+    TrilinosSparseSpaceType::GlobalAssemble(*p_A);
+    TrilinosSparseSpaceType::GlobalAssemble(*p_b);
+    check();
+
+    // A vector without the shared entries cannot be assembled
+    auto p_vector = TrilinosSparseSpaceType::CreateVector(p_map);
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(TrilinosSparseSpaceType::AssembleRHS(*p_vector, rhs_contribution, equation_ids), "belongs to another process");
+}
+
+KRATOS_TEST_CASE_IN_SUITE(TrilinosExperimentalAssembleConstraintsOfOtherProcesses, KratosTrilinosApplicationMPITestSuite)
+{
+    // The slave of the local constraint is owned by the next process
+    const auto& r_comm = Testing::GetDefaultDataCommunicator();
+    Teuchos::MpiComm<int> tpetra_comm(MPIDataCommunicator::GetMPICommunicator(r_comm));
+    const int rank = r_comm.Rank();
+    const int size = r_comm.Size();
+    const int master = 2 * rank;
+    const int slave = 2 * ((rank + 1) % size) + 1;
+
+    TrilinosSparseSpaceType::MatrixPointerType p_T;
+    TrilinosSparseSpaceType::VectorPointerType p_constant_vector;
+    auto p_map = TrilinosSparseSpaceType::GetOrCreateMap(tpetra_comm, 2, 2 * rank);
+    TrilinosSparseSpaceType::BuildConstraintsStructure(tpetra_comm, 2, 2 * rank, 3, {{slave}}, {{master}}, p_T, p_constant_vector, p_map);
+
+    TrilinosSparseSpaceType::SetToZero(*p_T);
+    using AssemblingUtilitiesType = TrilinosAssemblingUtilities<TrilinosSparseSpaceType>;
+    AssemblingUtilitiesType::AssembleRelationMatrixT(*p_T, ScalarMatrix(1, 1, 0.5), {static_cast<std::size_t>(slave)}, {static_cast<std::size_t>(master)});
+    AssemblingUtilitiesType::AssembleConstantVector(*p_constant_vector, ScalarVector(1, 3.0), {static_cast<std::size_t>(slave)});
+    AssemblingUtilitiesType::SetGlobalValueWithoutGlobalAssembly(*p_T, master, master, 1.0);
+    AssemblingUtilitiesType::SetGlobalValueWithoutGlobalAssembly(*p_constant_vector, master, 0.0);
+    TrilinosSparseSpaceType::GlobalAssemble(*p_T);
+    TrilinosSparseSpaceType::GlobalAssemble(*p_constant_vector);
+
+    // The references are global, hence they are the same in all the processes
+    std::vector<int> row_indexes, column_indexes;
+    std::vector<double> values;
+    for (int i = 0; i < size; ++i) {
+        row_indexes.insert(row_indexes.end(), {2 * i, 2 * ((i + 1) % size) + 1});
+        column_indexes.insert(column_indexes.end(), {2 * i, 2 * i});
+        values.insert(values.end(), {1.0, 0.5});
+    }
+    TrilinosCPPTestExperimentalUtilities::CheckSparseMatrix(*p_T, row_indexes, column_indexes, values);
+    KRATOS_EXPECT_DOUBLE_EQ(TrilinosSparseSpaceType::GetValue(*p_constant_vector, master), 0.0);
+    KRATOS_EXPECT_DOUBLE_EQ(TrilinosSparseSpaceType::GetValue(*p_constant_vector, 2 * rank + 1), 3.0);
+}
+
 KRATOS_TEST_CASE_IN_SUITE(TrilinosExperimentalBuildSystemStructureRowColumnBlocks, KratosTrilinosApplicationMPITestSuite)
 {
     const auto& r_comm = Testing::GetDefaultDataCommunicator();
@@ -1367,17 +1463,13 @@ KRATOS_TEST_CASE_IN_SUITE(TrilinosExperimentalAssembleRHS, KratosTrilinosApplica
     auto p_b = TrilinosSparseSpaceType::CreateVector(map);
     auto& b = *p_b;
 
-    auto p_fe_b = dynamic_cast<TrilinosVectorType*>(&b);
-    if (p_fe_b) p_fe_b->beginAssembly();
-
     Vector local_vec(2);
     local_vec[0] = 7.0;
     local_vec[1] = 3.0;
     std::vector<std::size_t> eq_ids = {static_cast<std::size_t>(first_my_id),
                                         static_cast<std::size_t>(first_my_id + 1)};
     TrilinosSparseSpaceType::AssembleRHS(b, local_vec, eq_ids);
-
-    if (p_fe_b) p_fe_b->endAssembly();
+    TrilinosSparseSpaceType::GlobalAssemble(b);
 
     using GO = TrilinosSparseSpaceType::GO;
     using LO = TrilinosSparseSpaceType::LO;
