@@ -1,0 +1,30 @@
+{
+    "properties": [
+        {
+            "model_part_name": "PorousDomain.soil",
+            "properties_id": 1,
+            "Material": {
+                "constitutive_law": {
+                    "name": "GeoLinearElasticPlaneStrain2DLaw"
+                },
+                "Variables": {
+                    "YOUNG_MODULUS": 117000000.0,
+                    "POISSON_RATIO": 0.3,
+                    "DENSITY_SOLID": 2538.4615384615386,
+                    "DENSITY_WATER": 1000.0,
+                    "POROSITY": 0.35,
+                    "BULK_MODULUS_SOLID": 1e+20,
+                    "BULK_MODULUS_FLUID": 2220000000.0,
+                    "PERMEABILITY_XX": 1e-15,
+                    "PERMEABILITY_YY": 1e-15,
+                    "PERMEABILITY_XY": 0.0,
+                    "DYNAMIC_VISCOSITY": 0.001,
+                    "RETENTION_LAW": "SaturatedLaw",
+                    "SATURATED_SATURATION": 1.0,
+                    "RESIDUAL_SATURATION": 1e-10,
+                    "BIOT_COEFFICIENT": 1.0
+                }
+            }
+        }
+    ]
+}

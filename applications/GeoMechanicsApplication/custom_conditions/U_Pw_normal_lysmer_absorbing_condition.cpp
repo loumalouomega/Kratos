@@ -14,8 +14,10 @@
 // Application includes
 #include "custom_conditions/U_Pw_normal_lysmer_absorbing_condition.h"
 #include "custom_utilities/condition_utilities.hpp"
+#include "custom_utilities/constitutive_law_utilities.h"
 #include "custom_utilities/dof_utilities.hpp"
 #include "custom_utilities/extrapolation_utilities.h"
+#include "custom_utilities/transport_equation_utilities.hpp"
 
 namespace Kratos
 {
@@ -167,15 +169,15 @@ void UPwLysmerAbsorbingCondition<TDim, TNumNodes>::CalculateDampingMatrix(Matrix
 
     for (unsigned int g_point = 0; g_point < num_g_points; ++g_point) {
         // calculate
-        absorbing_variables.rho = 0.0;
-        absorbing_variables.Ec  = 0.0;
-        absorbing_variables.G   = 0.0;
+        absorbing_variables.rho    = 0.0;
+        absorbing_variables.EcWave = 0.0;
+        absorbing_variables.G      = 0.0;
         for (unsigned int node = 0; node < r_geom.size(); ++node) {
             absorbing_variables.rho += r_n_container(g_point, node) * absorbing_variables.rhoNodes[node];
-            absorbing_variables.Ec += r_n_container(g_point, node) * absorbing_variables.EcNodes[node];
+            absorbing_variables.EcWave += r_n_container(g_point, node) * absorbing_variables.EcWaveNodes[node];
             absorbing_variables.G += r_n_container(g_point, node) * absorbing_variables.GNodes[node];
         }
-        absorbing_variables.vp = sqrt(absorbing_variables.Ec / absorbing_variables.rho);
+        absorbing_variables.vp = sqrt(absorbing_variables.EcWave / absorbing_variables.rho);
         absorbing_variables.vs = sqrt(absorbing_variables.G / absorbing_variables.rho);
 
         this->CalculateNodalDampingMatrix(absorbing_variables, r_geom);
@@ -289,6 +291,7 @@ void UPwLysmerAbsorbingCondition<TDim, TNumNodes>::GetNeighbourElementVariables(
     }
 
     rVariables.EcNodes.resize(TNumNodes);
+    rVariables.EcWaveNodes.resize(TNumNodes);
     rVariables.GNodes.resize(TNumNodes);
     rVariables.rhoNodes.resize(TNumNodes);
 
@@ -307,6 +310,7 @@ void UPwLysmerAbsorbingCondition<TDim, TNumNodes>::GetNeighbourElementVariables(
     std::vector<double> saturation_std_vector;
     Vector              density_vector(num_g_points_neighbour);
     Vector              confined_stiffness_vector(num_g_points_neighbour);
+    Vector              wave_stiffness_vector(num_g_points_neighbour);
     Vector              shear_stiffness_vector(num_g_points_neighbour);
 
     std::vector<double> confined_stiffness_std_vector(num_g_points_neighbour);
@@ -318,10 +322,19 @@ void UPwLysmerAbsorbingCondition<TDim, TNumNodes>::GetNeighbourElementVariables(
         CONFINED_STIFFNESS, confined_stiffness_std_vector, rCurrentProcessInfo);
     r_neighbour_element.CalculateOnIntegrationPoints(SHEAR_STIFFNESS, shear_stiffness_std_vector, rCurrentProcessInfo);
 
+    const bool is_undrained = !this->Has(UNDRAINED_ABSORBING_BOUNDARY) || this->GetValue(UNDRAINED_ABSORBING_BOUNDARY);
+
     for (unsigned int g_point = 0; g_point < num_g_points_neighbour; ++g_point) {
         // transform std vectors to boost vectors
         confined_stiffness_vector[g_point] = confined_stiffness_std_vector[g_point];
         shear_stiffness_vector[g_point]    = shear_stiffness_std_vector[g_point];
+
+        wave_stiffness_vector[g_point] = confined_stiffness_vector[g_point];
+        if (is_undrained) {
+            wave_stiffness_vector[g_point] += CalculateWaterStiffness(
+                prop_neighbour, confined_stiffness_vector[g_point], shear_stiffness_vector[g_point],
+                saturation_std_vector[g_point]);
+        }
 
         // calculate density mixture
         density_vector[g_point] =
@@ -332,21 +345,48 @@ void UPwLysmerAbsorbingCondition<TDim, TNumNodes>::GetNeighbourElementVariables(
     Matrix extrapolation_matrix = ExtrapolationUtilities::CalculateExtrapolationMatrix(r_neighbour_element);
 
     // project parameters on neighbour nodes
-    Vector Ec_nodes_neighbour  = prod(extrapolation_matrix, confined_stiffness_vector);
-    Vector G_nodes_neighbour   = prod(extrapolation_matrix, shear_stiffness_vector);
-    Vector rho_nodes_neighbour = prod(extrapolation_matrix, density_vector);
+    Vector Ec_nodes_neighbour   = prod(extrapolation_matrix, confined_stiffness_vector);
+    Vector wave_nodes_neighbour = prod(extrapolation_matrix, wave_stiffness_vector);
+    Vector G_nodes_neighbour    = prod(extrapolation_matrix, shear_stiffness_vector);
+    Vector rho_nodes_neighbour  = prod(extrapolation_matrix, density_vector);
 
     // add parameters to condition nodes
     for (unsigned int k = 0; k < num_nodes_neighbour; ++k) {
         for (unsigned int node = 0; node < TNumNodes; ++node) {
             // add parameter if neighbour node id and condition node id are the same
             if (r_neighbour_geom[k].Id() == r_geom[node].Id()) {
-                rVariables.EcNodes[node]  = Ec_nodes_neighbour(k);
-                rVariables.GNodes[node]   = G_nodes_neighbour(k);
-                rVariables.rhoNodes[node] = rho_nodes_neighbour(k);
+                rVariables.EcNodes[node]     = Ec_nodes_neighbour(k);
+                rVariables.EcWaveNodes[node] = wave_nodes_neighbour(k);
+                rVariables.GNodes[node]      = G_nodes_neighbour(k);
+                rVariables.rhoNodes[node]    = rho_nodes_neighbour(k);
             }
         }
     }
+}
+
+template <unsigned int TDim, unsigned int TNumNodes>
+double UPwLysmerAbsorbingCondition<TDim, TNumNodes>::CalculateWaterStiffness(const Properties& rProperties,
+                                                                             double ConfinedStiffness,
+                                                                             double ShearStiffness,
+                                                                             double DegreeOfSaturation)
+{
+    // With the other drainage types the water is not coupled, or it is already in the stiffness of the constitutive law.
+    // The air makes the fluid much more compressible, so without full saturation the water does not increase the stiffness
+    const double maximum_saturation =
+        rProperties.Has(SATURATED_SATURATION) ? rProperties[SATURATED_SATURATION] : 1.0;
+    if (DegreeOfSaturation < maximum_saturation * (1.0 - 1.0e-6) ||
+        !GeoMechanicsConstitutiveLawUtilities::IsFullyCoupled(rProperties) ||
+        !rProperties.Has(BULK_MODULUS_FLUID) || rProperties[BULK_MODULUS_FLUID] <= 0.0) {
+        return 0.0;
+    }
+
+    const double skeleton_bulk_modulus = ConfinedStiffness - 4.0 / 3.0 * ShearStiffness;
+    const double biot_coefficient      = rProperties.Has(BIOT_COEFFICIENT)
+                                             ? rProperties[BIOT_COEFFICIENT]
+                                             : 1.0 - skeleton_bulk_modulus / rProperties[BULK_MODULUS_SOLID];
+    const double inverse_biot_modulus = GeoTransportEquationUtilities::CalculateInverseBiotModuli(
+        {biot_coefficient}, {DegreeOfSaturation}, {0.0}, rProperties[BULK_MODULUS_FLUID], rProperties)[0];
+    return DegreeOfSaturation * biot_coefficient * biot_coefficient / inverse_biot_modulus;
 }
 
 template <unsigned int TDim, unsigned int TNumNodes>

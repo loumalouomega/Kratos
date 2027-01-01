@@ -12,6 +12,7 @@ Documented processes:
 - [GeoApplyConstantScalarValueProcess](#Geo-Apply-Constant-Scalar-Value-Process)
 - [ApplyComponentTableProcess](#Apply-Component-Table-Process)
 - [ApplySeepageBoundaryProcess](#apply-seepage-boundary-process)
+- [SetAbsorbingBoundaryParametersProcess](#set-absorbing-boundary-parameters-process)
 
 ## $c-\phi$ reduction process
 For the assessment of a safety factor to characterize slope stability, a Mohr-Coulomb material based $c-\phi$ reduction 
@@ -260,6 +261,33 @@ The `ApplyComponentTableProcess` is used internally for setting Dirichlet type b
 ## Apply Seepage Boundary Process
 
 The `ApplySeepageBoundaryProcess` is used to mark the free element boundaries where seepage may occur. It requires a single parameter named `model_part_name` which provides the name of the model part that represents the seepage boundary. When a process instance is created, it checks whether or not `model_part_name` has been provided. If yes, it also checks whether or not the model part name corresponds to an existing model part. The simple fact of having this process in the list of constraint processes ensures that the corresponding boundary conditions are applied to the computational model part.
+
+## Set Absorbing Boundary Parameters Process
+Sets the parameters of the Lysmer absorbing boundary conditions. The boundary has a damper with the traction $\rho v_p \dot{u}$
+in the normal direction and $\rho v_s \dot{u}$ in the tangential ones, and a spring with the stiffness of a virtual layer.
+
+```json
+{
+    "python_module": "set_absorbing_boundary_parameters_process",
+    "kratos_module": "KratosMultiphysics.GeoMechanicsApplication",
+    "process_name":  "SetAbsorbingBoundaryParametersProcess",
+    "Parameters":    {
+        "model_part_name":         "PorousDomain.absorbing_boundary",
+        "absorbing_factors":       [1.0, 1.0],
+        "virtual_thickness":       1e10,
+        "undrained_wave_velocity": true,
+        "main_frequency":          0.0
+    }
+}
+```
+
+- `undrained_wave_velocity`: in saturated soil the water does not have time to flow while a wave passes, and the velocity of
+  the p waves is $v_p = \sqrt{(E_c + b^2 Q) / \rho}$, where $E_c$ is the confined stiffness of the skeleton, $b$ the Biot
+  coefficient and $Q$ the Biot modulus. With `false` the term $b^2 Q$ is neglected. It is never added when the soil is not
+  fully saturated or when `GEO_DRAINAGE_TYPE` is not `FULLY_COUPLED`, because then the water is not coupled or is already in
+  the stiffness of the material. The spring always has the stiffness of the skeleton, which is the one of the long term.
+- `main_frequency`: optional main frequency of the load in Hz. There is a warning if it is above a tenth of
+  $b^2 \mu / (2 \pi \rho k)$, where the permeability $k$ is large enough for the water to flow during a period.
 
 ## References
 <a id="1">[1]</a> Brinkgreve, R.B.J., Bakker, H.L., 1991. Non-linear finite element analysis of safety factors, Computer Methods and Advances in Geomechanics, Beer, Booker & Carterr (eds), Balkema, Rotterdam.

@@ -10,12 +10,16 @@
 //  Main authors:    Aron Noordam
 //
 
+#include <sstream>
 #include <string>
 
 // Project includes
 #include "custom_elements/U_Pw_small_strain_element.h"
 #include "custom_elements/plane_strain_stress_state.h"
+#include "custom_processes/set_absorbing_boundary_parameters_process.h"
 #include "geo_mechanics_application_variables.h"
+#include "includes/cfd_variables.h"
+#include "input_output/logger.h"
 
 #include "tests/cpp_tests/geo_mechanics_fast_suite.h"
 
@@ -357,6 +361,90 @@ static ModelPart::ConditionType::Pointer SetUpUPwLysmerAbsorbingCondition3D8NCon
     SetPropertiesAndInitialize(p_cond, p_neighbour_geometry, rModelPart);
 
     return p_cond;
+}
+
+/// <summary>
+/// The undrained velocity is wrong if the water flows during a period of the wave, for example in a coarse gravel.
+/// </summary>
+KRATOS_TEST_CASE_IN_SUITE(SetAbsorbingBoundaryParametersProcess_WarnsWhenWaterCanFlow, KratosGeoMechanicsFastSuite)
+{
+    Model      current_model;
+    ModelPart& r_model_part = current_model.CreateModelPart("Main");
+    SetUpUPwLysmerAbsorbingCondition2D2NCondition(r_model_part);
+    auto& r_properties = r_model_part.GetProperties(1);
+    r_properties.SetValue(POROSITY, 0.35);
+    r_properties.SetValue(DYNAMIC_VISCOSITY, 1.0e-3);
+
+    const auto has_warning = [&](double Permeability) {
+        r_properties.SetValue(PERMEABILITY_XX, Permeability);
+        r_properties.SetValue(PERMEABILITY_YY, Permeability);
+        std::stringstream buffer;
+        auto              p_output = Kratos::make_shared<LoggerOutput>(buffer);
+        p_output->SetSeverity(LoggerMessage::Severity::WARNING);
+        Logger::AddOutput(p_output);
+        SetAbsorbingBoundaryParametersProcess process(
+            r_model_part, Parameters(R"({"model_part_name": "Main", "main_frequency": 10.0})"));
+        process.ExecuteInitialize();
+        process.ExecuteBeforeSolutionLoop();
+        Logger::RemoveOutput(p_output);
+        return buffer.str().find("has time to flow") != std::string::npos;
+    };
+
+    // Hydraulic conductivities of 0.1 m/s (coarse gravel) and 1e-5 m/s (fine sand)
+    KRATOS_EXPECT_TRUE(has_warning(1.0e-8));
+    KRATOS_EXPECT_FALSE(has_warning(1.0e-12));
+}
+
+/// <summary>
+/// In a saturated soil the damper has the undrained wave velocity, and the spring has the stiffness of the skeleton.
+/// </summary>
+KRATOS_TEST_CASE_IN_SUITE(UPwLysmerAbsorbingCondition2D2N_UsesUndrainedWaveVelocityInSaturatedSoil,
+                          KratosGeoMechanicsFastSuite)
+{
+    Model      current_model;
+    ModelPart& r_model_part = current_model.CreateModelPart("Main");
+    const auto p_condition  = SetUpUPwLysmerAbsorbingCondition2D2NCondition(r_model_part);
+
+    // The element has a degree of saturation of 0.5
+    auto& r_properties = r_model_part.GetProperties(1);
+    r_properties.SetValue(SATURATED_SATURATION, 0.5);
+    r_properties.SetValue(POROSITY, 0.5);
+    r_properties.SetValue(BIOT_COEFFICIENT, 1.0);
+    r_properties.SetValue(BULK_MODULUS_SOLID, 1.0e30);
+    r_properties.SetValue(BULK_MODULUS_FLUID, 2.5);
+    const double density           = 0.5 * 0.5 * 1000.0 + 0.5 * 2000.0;
+    const double skeleton_modulus  = 4.0;
+    const double undrained_modulus = skeleton_modulus + 2.5 / 0.5;
+
+    const auto calculate_normal_terms = [&]() {
+        Matrix damping_matrix, stiffness_matrix;
+        p_condition->CalculateDampingMatrix(damping_matrix, r_model_part.GetProcessInfo());
+        p_condition->CalculateLeftHandSide(stiffness_matrix, r_model_part.GetProcessInfo());
+        // The sum of the terms of both nodes is the total of the edge, with a length of 1
+        return std::make_pair(damping_matrix(1, 1) + 2.0 * damping_matrix(1, 3) + damping_matrix(3, 3),
+                              stiffness_matrix(1, 1) + 2.0 * stiffness_matrix(1, 3) + stiffness_matrix(3, 3));
+    };
+
+    const auto [undrained_damping, undrained_stiffness] = calculate_normal_terms();
+    KRATOS_EXPECT_NEAR(undrained_damping, std::sqrt(undrained_modulus * density), 1.0e-9);
+    KRATOS_EXPECT_NEAR(undrained_stiffness, skeleton_modulus / 100.0, 1.0e-12);
+
+    p_condition->SetValue(UNDRAINED_ABSORBING_BOUNDARY, false);
+    const auto [drained_damping, drained_stiffness] = calculate_normal_terms();
+    KRATOS_EXPECT_NEAR(drained_damping, std::sqrt(skeleton_modulus * density), 1.0e-9);
+    KRATOS_EXPECT_NEAR(drained_stiffness, undrained_stiffness, 1.0e-12);
+
+    // With air in the pores the water does not increase the stiffness
+    p_condition->SetValue(UNDRAINED_ABSORBING_BOUNDARY, true);
+    r_properties.SetValue(SATURATED_SATURATION, 1.0);
+    KRATOS_EXPECT_NEAR(calculate_normal_terms().first, drained_damping, 1.0e-9);
+
+    // With a constant water pressure there is no contribution, and with an undrained material it is already in the law
+    r_properties.SetValue(SATURATED_SATURATION, 0.5);
+    for (const std::string drainage_type : {"CONSTANT_PW_FIELD", "UNDRAINED", "DRAINED"}) {
+        r_properties.SetValue(GEO_DRAINAGE_TYPE, drainage_type);
+        KRATOS_EXPECT_NEAR(calculate_normal_terms().first, drained_damping, 1.0e-9);
+    }
 }
 
 /// <summary>

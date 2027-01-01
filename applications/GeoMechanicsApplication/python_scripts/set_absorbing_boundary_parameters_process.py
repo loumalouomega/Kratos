@@ -18,8 +18,13 @@ class SetAbsorbingBoundaryParametersProcess(KratosMultiphysics.Process):
         params.AddValue("model_part_name",settings["model_part_name"])
         params.AddValue("absorbing_factors", settings["absorbing_factors"])
         params.AddValue("virtual_thickness", settings["virtual_thickness"])
+        for name in ("undrained_wave_velocity", "main_frequency"):
+            if settings.Has(name): params.AddValue(name, settings[name])
 
         self.process = KratosGeo.SetAbsorbingBoundaryParametersProcess(model_part, params)
 
     def ExecuteInitialize(self):
         self.process.ExecuteInitialize()
+
+    def ExecuteBeforeSolutionLoop(self):
+        self.process.ExecuteBeforeSolutionLoop()

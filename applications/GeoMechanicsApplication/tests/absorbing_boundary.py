@@ -1,7 +1,9 @@
 import os
 import json
 
+import KratosMultiphysics as Kratos
 import KratosMultiphysics.KratosUnittest as KratosUnittest
+import KratosMultiphysics.GeoMechanicsApplication.geomechanics_analysis as analysis
 import test_helper
 
 
@@ -66,6 +68,56 @@ class KratosGeoMechanicsAbsorbingBoundaryColumnTests(KratosUnittest.TestCase):
 
         # assert
         self.assertVectorAlmostEqual(calculated_velocity, expected_results, 2)
+
+    def test_absorbing_boundary_on_saturated_column(self):
+        """
+        The water of a saturated soil increases the velocity of the p waves, because it does not have time to flow. The
+        boundary must use the undrained velocity. With the one of the skeleton most of the wave is reflected.
+        """
+        file_path = test_helper.get_file_path('lysmer_boundary_saturated_column2d_quad')
+        confined_stiffness = 117.0e6 * 0.7 / (1.3 * 0.4)
+        water_stiffness = 2.22e9 / 0.35
+        density = 2000.0
+        undrained_velocity = ((confined_stiffness + water_stiffness) / density) ** 0.5
+        drained_velocity = (confined_stiffness / density) ** 0.5
+        incident_velocity = -1.0e4 / (density * undrained_velocity)
+        reflection = (undrained_velocity - drained_velocity) / (undrained_velocity + drained_velocity)
+
+        for is_undrained, expected_reflection, delta in ((True, 0.0, 0.02), (False, reflection, 0.02)):
+            with self.subTest(is_undrained=is_undrained):
+                times, velocities = self.run_saturated_column(file_path, is_undrained)
+                # The front arrives to the boundary at H / v, and the reflected one is again there after 2 H / v more
+                arrival = self.height_column / undrained_velocity
+                plateau = [velocity for time, velocity in zip(times, velocities) if 1.3 * arrival < time < 2.9 * arrival]
+                mean_velocity = sum(plateau) / len(plateau)
+                self.assertAlmostEqual(mean_velocity / incident_velocity - 1.0, expected_reflection, delta=delta)
+
+    @staticmethod
+    def run_saturated_column(file_path, is_undrained):
+        """Returns the times and the vertical velocities of a node of the boundary"""
+        cwd = os.getcwd()
+        os.chdir(file_path)
+        try:
+            with open("ProjectParameters.json") as parameter_file:
+                parameters = Kratos.Parameters(parameter_file.read())
+            boundary = parameters["processes"]["loads_process_list"][1]["Parameters"]
+            boundary.AddBool("undrained_wave_velocity", is_undrained)
+            model = Kratos.Model()
+            simulation = analysis.GeoMechanicsAnalysis(model, parameters)
+            times, velocities = [], []
+            output_solution_step = simulation.OutputSolutionStep
+
+            def save_velocity():
+                output_solution_step()
+                model_part = model["PorousDomain"]
+                times.append(model_part.ProcessInfo[Kratos.TIME])
+                velocities.append(model_part.GetNode(21).GetSolutionStepValue(Kratos.VELOCITY_Y))
+
+            simulation.OutputSolutionStep = save_velocity
+            simulation.Run()
+        finally:
+            os.chdir(cwd)
+        return times, velocities
 
     def run_and_assert_1d_column(self, file_path, node_nbrs, direction):
         """

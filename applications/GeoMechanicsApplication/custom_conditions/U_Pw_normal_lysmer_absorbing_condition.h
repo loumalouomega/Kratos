@@ -102,7 +102,8 @@ protected:
 
     struct NormalLysmerAbsorbingVariables {
         double rho;      // density of soil mixture
-        double Ec;       // p wave modulus
+        double Ec;       // p wave modulus of the skeleton
+        double EcWave;   // p wave modulus for the wave velocity. It includes the water when it cannot flow
         double G;        // shear modulus
         double n;        // porosity
         double vp;       // p wave velocity
@@ -111,6 +112,7 @@ protected:
         double s_factor; // s wave relaxation factor
         double virtual_thickness;
         Vector EcNodes;
+        Vector EcWaveNodes;
         Vector GNodes;
         Vector SaturationNodes;
         Vector rhoNodes;
@@ -147,6 +149,21 @@ protected:
      */
     void GetNeighbourElementVariables(NormalLysmerAbsorbingVariables& rVariables,
                                       const ProcessInfo&              rCurrentProcessInfo);
+
+    /**
+     * @brief Calculates the contribution of the water to the p wave modulus, when it does not have time to flow
+     * @details It is b^2 Q, with the Biot coefficient b and the Biot modulus Q. The wave velocity of the saturated soil is
+     * then sqrt((Ec + b^2 Q) / rho). It is zero if there is air in the pores, or if the water is not coupled
+     * @param rProperties Properties of the soil
+     * @param ConfinedStiffness p wave modulus of the skeleton
+     * @param ShearStiffness Shear modulus
+     * @param DegreeOfSaturation Degree of saturation
+     * @return The contribution of the water
+     */
+    static double CalculateWaterStiffness(const Properties& rProperties,
+                                          double            ConfinedStiffness,
+                                          double            ShearStiffness,
+                                          double            DegreeOfSaturation);
 
     /**
      * @brief Gets condition variables.

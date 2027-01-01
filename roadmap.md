@@ -193,7 +193,7 @@ Smaller observations:
 | [FND-11](#fnd-11) | MGIS bridge (MFront behaviours) and general UMAT | CLA | High | L | 1 | [FND-07](#fnd-07) | TODO |
 | [FND-12](#fnd-12) | Reference-based convergence, event-driven steps, inexact Newton | Core, SMA | High | M | 1 | none | TODO |
 | [FND-13](#fnd-13) | `ModalBasis`: participation, effective mass, static modes | SMA | High | M | 0 | none | DONE |
-| [FND-14](#fnd-14) | Absorbing boundary with the undrained wave speed | Geo | High | S | 0 | none | TODO |
+| [FND-14](#fnd-14) | Absorbing boundary with the undrained wave speed | Geo | High | S | 0 | none | DONE |
 
 **Constitutive laws**
 
@@ -810,7 +810,11 @@ fixed: `AxisymSmallDisplacement` used the deformed radius, which changed the hoo
 Not done: the `SmallStrainDplusDminusDamage...2D` and `SmallStrainOrthotropicDamage...2D` laws have the same problem (plane
 strain elasticity with invariants for plane stress). Their names do not say plane strain, so they were not changed;
 use `PlaneStrainReduction2DLaw` with the 3D law. The contact test `hertz_sphere_plate_test`, which uses
-`AxisymSmallDisplacement`, was not run because ContactStructuralMechanicsApplication was not compiled.
+`AxisymSmallDisplacement`, is disabled in ContactStructuralMechanicsApplication because of a "memory error". The cause is its
+material file, which has a plane strain law (3 components) for an axisymmetric element (4). With `LinearElasticAxisym2DLaw`
+and the right path of its load process it runs, but the active set converges with only one node in contact and the sphere
+penetrates the plate, so the test is still disabled. To be seen with [CT-01](#ct-01). The stored reference is close to
+Hertz (81 against 78.6).
 
 <a id="fnd-05"></a>
 ### FND-05 · Objective finite-strain generic plasticity
@@ -1401,7 +1405,7 @@ for the first three bending modes; frequencies `w_i = (beta_i L)^2 sqrt(EI / (rh
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | Geo | High | S | 0 | none | none | [DY-04](#dy-04) |
+| DONE | Geo | High | S | 0 | none | none | [DY-04](#dy-04) |
 
 **Why.** The absorbing boundary of Geo sets its pressure-wave damper from the stiffness of the soil skeleton and the
 density of the saturated mixture. In saturated soil under fast loading the water cannot escape, so the wave travels
@@ -1454,6 +1458,20 @@ pressure carried by the incident wave must then be part of the total traction.
 
 **Risks.** Found by reading only. The solver may be used with undrained material parameters (total-stress analysis);
 there the present formula is right, and the switch must not add the water twice.
+
+**Implementation.** Confirmed by a test: with the skeleton velocity the pulse of step 1 is reflected 73.8 % (theory 73 %), and with the undrained
+one 0.15 %. Both are in `tests/absorbing_boundary.py` (`lysmer_boundary_saturated_column2d_quad`).
+
+- `UPwLysmerAbsorbingCondition` adds `b^2 Q` to the modulus of the damper when the soil is saturated and
+  `GEO_DRAINAGE_TYPE` is `FULLY_COUPLED`. With the other types the water is not coupled or is already in the law, so it is
+  not added twice. The switch is `"undrained_wave_velocity"` (default `true`) of `SetAbsorbingBoundaryParametersProcess`.
+- Different from step 3: the spring keeps the stiffness of the skeleton. The spring is for the static long-term
+  displacement, when the water has drained; with `b^2 Q` in it the settlement would depend on the water.
+- `"main_frequency"` (optional) gives the warning of step 5; the frequency is `b^2 / (2 pi rho kap)`, without the skeleton
+  stiffness. C++ tests cover the damper, the spring, partial saturation, each drainage type and the warning.
+- The existing column and condition cases give the same results. All the C++ and nightly Python tests of Geo pass.
+
+Changes of results: models with a saturated, coupled soil next to this boundary. `false` gives the old ones.
 
 <a id="track-cl"></a>
 ## 7.2 Constitutive laws (CL)

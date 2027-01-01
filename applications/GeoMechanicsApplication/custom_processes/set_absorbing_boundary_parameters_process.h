@@ -35,6 +35,9 @@ public:
     /// right after reading the model and the groups
     void ExecuteInitialize() override;
 
+    /// Checks that the undrained velocity can be used with the frequency of the load
+    void ExecuteBeforeSolutionLoop() override;
+
     std::string Info() const override;
 
 private:
@@ -42,6 +45,8 @@ private:
     ModelPart& mrModelPart;
     Vector     mAbsorbingFactors;
     double     mVirtualThickness;
+    bool       mIsUndrained;
+    double     mMainFrequency;
 };
 
 } // namespace Kratos

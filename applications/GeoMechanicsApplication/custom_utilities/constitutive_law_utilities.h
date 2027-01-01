@@ -69,6 +69,8 @@ public:
     [[nodiscard]] static DrainageType StringToDrainageType(const std::string& rDrainageTypeName);
     [[nodiscard]] static bool         IsConstantWaterPressure(const Properties& rProperties);
     [[nodiscard]] static bool         IsUndrained(const Properties& rProperties);
+    /// The water pressure is an unknown and can flow. It is the default when GEO_DRAINAGE_TYPE is not defined
+    [[nodiscard]] static bool IsFullyCoupled(const Properties& rProperties);
     static void                       ReplaceIgnoreUndrainedByDrainageType(Properties& rProperties);
 
     [[nodiscard]] static double CalculateExcessPorePressureIncrement(const Properties& rProperties,

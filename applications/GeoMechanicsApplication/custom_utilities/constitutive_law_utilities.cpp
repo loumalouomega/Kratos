@@ -297,6 +297,12 @@ bool GeoMechanicsConstitutiveLawUtilities::IsUndrained(const Properties& rProper
     return StringToDrainageType(rProperties[GEO_DRAINAGE_TYPE]) == DrainageType::UNDRAINED;
 }
 
+bool GeoMechanicsConstitutiveLawUtilities::IsFullyCoupled(const Properties& rProperties)
+{
+    return !rProperties.Has(GEO_DRAINAGE_TYPE) ||
+           StringToDrainageType(rProperties[GEO_DRAINAGE_TYPE]) == DrainageType::FULLY_COUPLED;
+}
+
 void GeoMechanicsConstitutiveLawUtilities::ReplaceIgnoreUndrainedByDrainageType(Properties& rProperties)
 {
     const auto fully_coupled_drainage_type     = "FULLY_COUPLED"s;
