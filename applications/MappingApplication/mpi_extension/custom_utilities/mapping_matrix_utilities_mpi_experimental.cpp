@@ -169,9 +169,9 @@ void MappingMatrixUtilitiesType::BuildMappingMatrix(
     ConstructRowColIdSets(rMapperLocalSystems, row_equation_ids_set, col_equation_ids_set);
 
     // ***** Creating the maps for the MappingMatrix and the SystemVectors *****
-    auto raw_mpi_comm = MPIDataCommunicator::GetMPICommunicator(rModelPartOrigin.GetCommunicator().GetDataCommunicator());
+    // NOTE: The communicators of the ModelParts cannot be used, as they can be defined only on some processes
     typename MappingSparseSpaceType::CommunicatorPointerType tpetra_comm =
-        Teuchos::rcp(new typename MappingSparseSpaceType::CommunicatorType(raw_mpi_comm));
+        Teuchos::rcp(new typename MappingSparseSpaceType::CommunicatorType(MPI_COMM_WORLD));
 
     const auto invalid_global_size = Teuchos::OrdinalTraits<Tpetra::global_size_t>::invalid();
 
