@@ -217,6 +217,9 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
         # We call to the base process
         super().ExecuteInitialize()
 
+        # We check the integration order
+        self.__check_integration_order()
+
     def ExecuteBeforeSolutionLoop(self):
         """ This method is executed before starting the time loop
 
@@ -510,6 +513,23 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
         # Initialize the ALM parameters
         alm_init_var = CSMA.ALMFastInit(self._get_process_model_part())
         alm_init_var.Execute()
+
+    def __check_integration_order(self):
+        """ This method warns if the integration order may not be enough to compute the dual shape functions. The ones of four nodes need at least
+        four integration points, and the overlap of two faces can be one single triangle, which has three with order two. Then the standard shape
+        functions are used, but the system of the formulations with a vector as multiplier is solved as if they were the dual ones
+
+        Keyword arguments:
+        self -- It signifies an instance of a class.
+        """
+        if self.dimension != 3 or self.settings["integration_order"].GetInt() > 2 or self.settings["consider_quadratic_geometry"].GetBool():
+            return
+        if self._get_condition_name() not in ("ALMFrictionlessComponentsMortarContact", "ALMNVFrictionlessComponentsMortarContact", "ALMFrictionalMortarContact", "ALMNVFrictionalMortarContact"):
+            return
+        for cond in self._get_process_model_part().Conditions:
+            if cond.IsNot(KM.MASTER) and len(cond.GetNodes()) == 4: # Without predefined slaves there are no flags yet
+                KM.Logger.PrintWarning("::[ALMContactProcess]:: ", "The slave has faces with four nodes. With \"integration_order\" lower than 3 the contact may not converge if the meshes do not match. We recommend to set \"integration_order\" : 3")
+                return
 
     def _reset_slip_flag(self):
         """ This method resets the SLIP flag

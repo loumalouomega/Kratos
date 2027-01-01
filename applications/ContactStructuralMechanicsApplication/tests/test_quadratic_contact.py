@@ -3,6 +3,7 @@ import KratosMultiphysics.ContactStructuralMechanicsApplication as CSMA
 import KratosMultiphysics.KratosUnittest as KratosUnittest
 
 import math
+import unittest.mock
 import quadratic_mortar_test_utilities as test_utilities
 
 class TestQuadraticContact(KratosUnittest.TestCase):
@@ -14,7 +15,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
     def setUp(self):
         KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)
 
-    def _create_analysis(self, dimension, formulation, normal_variation = "nodal_elemental_derivatives", solver_parameters = "{}", friction_coefficient = 0.0, penalty = 1.0e10, is_linear = False):
+    def _create_analysis(self, dimension, formulation, normal_variation = "nodal_elemental_derivatives", solver_parameters = "{}", friction_coefficient = 0.0, penalty = 1.0e10, is_linear = False, consistent_friction_direction = True, integration_order = 2):
         self.model = KM.Model()
         process_parameters = KM.Parameters("""{
             "model_part_name"             : "Structure",
@@ -24,7 +25,8 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         }""")
         if is_linear:
             process_parameters["consider_quadratic_geometry"].SetBool(False)
-            process_parameters.AddEmptyValue("consistent_friction_direction").SetBool(True)
+            process_parameters.AddEmptyValue("consistent_friction_direction").SetBool(consistent_friction_direction)
+        process_parameters.AddEmptyValue("integration_order").SetInt(integration_order)
         process_parameters.AddEmptyValue("normal_variation").SetString(normal_variation)
         process_parameters.AddEmptyValue("contact_type").SetString({"Components" : "FrictionlessComponents", "Frictional" : "Frictional"}.get(formulation.replace("Penalty", ""), "Frictionless"))
         process = "penalty_contact_process" if "Penalty" in formulation else "alm_contact_process"
@@ -71,7 +73,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             for variable in (KM.DISPLACEMENT_X, KM.DISPLACEMENT_Y, KM.DISPLACEMENT_Z):
                 node.Fix(variable)
 
-    def _patch_test(self, slave_element, master_element, slave_divisions, master_divisions, formulation = "ALM", penalty = 1.0e10, distortion = 1.0):
+    def _patch_test(self, slave_element, master_element, slave_divisions, master_divisions, formulation = "ALM", penalty = 1.0e10, distortion = 1.0, integration_order = 2):
         """ Uniaxial compression on the direction normal to the interface, which is not aligned with the axes. Returns the error of the displacement
 
         Keyword arguments:
@@ -101,7 +103,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
                 x[i] += amplitude*(1.0 - 0.4*i)*bubble
             x[-1] += height
             return rotate(x)
-        analysis = self._create_analysis(dimension, formulation, penalty = penalty, is_linear = slave_element in self.linear_elements)
+        analysis = self._create_analysis(dimension, formulation, penalty = penalty, is_linear = slave_element in self.linear_elements, integration_order = integration_order)
         self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: mapping(xi, 0.05*distortion, 1.0), lambda xi: mapping(xi, -0.07*distortion, 0.0))
 
         strain = -1.0e-3
@@ -262,6 +264,33 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             errors = [max(abs(a - b) for a, b in zip(reaction, reactions[0]))/reference for reaction in reactions[1:]]
             self.assertLess(errors[1], 7.0e-2, msg = str(errors))
             self.assertGreater(errors[0]/errors[1], 5.0, msg = str(errors))
+
+    def _integration_order_test(self, master_element, formulation):
+        """ With a slave of four nodes some overlaps are one single triangle, where the dual shape functions need more than the three integration points of the default order.
+        The conditions without the linearization of the direction of the friction. The master mesh is rotated """
+        def mapping(xi):
+            x, y = (2.4*v - 1.2 for v in xi[:-1])
+            return [0.5 + math.cos(0.5)*x - math.sin(0.5)*y, 0.5 + math.sin(0.5)*x + math.cos(0.5)*y, xi[-1] - 1.0]
+        friction_coefficient = 0.1
+        analysis = self._create_analysis(3, formulation, friction_coefficient = friction_coefficient, solver_parameters = """{"max_iteration" : 15}""", is_linear = True, consistent_friction_direction = False, integration_order = 3)
+        self._create_blocks("3D8N", master_element, (3,3,1), (4,4,1), lambda xi: xi[:], mapping)
+        self._impose_displacement(lambda node: [0.0, 0.0, 0.0])
+        analysis.Initialize()
+        solver = analysis._GetSolver()
+        analysis.time = solver.AdvanceInTime(analysis.time)
+        for node in self.slave_exterior:
+            node.SetSolutionStepValue(KM.DISPLACEMENT, [4.0e-3, 2.0e-3, -1.0e-3])
+        analysis.InitializeSolutionStep()
+        solver.Predict()
+        self.assertTrue(solver.SolveSolutionStep())
+        analysis.FinalizeSolutionStep()
+
+        reactions = [[sum(node.GetSolutionStepValue(KM.REACTION)[i] for node in nodes) for i in range(3)] for nodes in (self.slave_exterior, self.master_exterior)]
+        for a, b in zip(*reactions):
+            self.assertAlmostEqual(a, -b, delta = 1.0e-9)
+        # Without friction only the slope of the deformed interface gives a tangent force
+        friction = friction_coefficient if formulation == "Frictional" else 0.0
+        self.assertAlmostEqual(math.hypot(*reactions[0][:2])/abs(reactions[0][2]), friction, delta = 1.0e-2)
 
     def _newton_test(self, slave_element, master_element, slave_divisions, master_divisions, formulation, perturbed = False, load_steps = 1):
         """ Two curved surfaces in contact with large displacements. The iterations must converge quadratically once the active set is fixed
@@ -439,6 +468,12 @@ class TestQuadraticContact(KratosUnittest.TestCase):
     def test_patch_alm_quad4_tri3(self):
         self._patch_test("3D8N", "3D4N", (3,3,1), (4,4,1), "ALM", distortion = 0.0)
 
+    def test_patch_components_tri3_quad4(self):
+        self._patch_test("3D4N", "3D8N", (3,3,1), (4,4,1), "Components", distortion = 0.0)
+
+    def test_patch_components_quad4_tri3(self):
+        self._patch_test("3D8N", "3D4N", (3,3,1), (4,4,1), "Components", distortion = 0.0, integration_order = 3)
+
     def test_patch_components_line3_line3(self):
         self._patch_test("2D8N", "2D9N", (3,1), (2,1), "Components")
 
@@ -565,6 +600,39 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             for settings in ("""{"consistent_friction_direction" : true, "consider_quadratic_geometry" : true}""", """{"consistent_friction_direction" : true, "alternative_formulations" : {"axisymmetric" : true}}"""):
                 with self.assertRaisesRegex(Exception, "consistent_friction_direction"):
                     create_process(process_class, settings)
+
+    def test_integration_order_components_quad4_quad4(self):
+        self._integration_order_test("3D8N", "Components")
+
+    def test_integration_order_components_quad4_tri3(self):
+        self._integration_order_test("3D4N", "Components")
+
+    def test_integration_order_frictional_quad4_quad4(self):
+        self._integration_order_test("3D8N", "Frictional")
+
+    def test_integration_order_frictional_quad4_tri3(self):
+        self._integration_order_test("3D4N", "Frictional")
+
+    def test_integration_order_settings(self):
+        """ The order arrives to the conditions of the pairs, and there is a warning if it is not enough for the dual shape functions """
+        for formulation, slave_element, integration_order, consistent, is_warning in (
+            ("Components", "3D8N", 2, False, True), ("Components", "3D8N", 3, False, False), ("Components", "3D4N", 2, False, False),
+            ("Frictional", "3D8N", 2, False, True), ("Frictional", "3D8N", 3, False, False), ("Frictional", "3D8N", 2, True, False),
+            ("ALM", "3D8N", 2, False, False), ("Penalty", "3D8N", 3, False, False), ("PenaltyFrictional", "3D8N", 2, False, False)):
+            with self.subTest(formulation = formulation, slave_element = slave_element, integration_order = integration_order, consistent = consistent):
+                analysis = self._create_analysis(3, formulation, friction_coefficient = 0.1, is_linear = True, consistent_friction_direction = consistent, integration_order = integration_order)
+                self._create_blocks(slave_element, "3D8N", (1,1,1), (1,1,1), lambda xi: xi[:], lambda xi: xi[:-1] + [xi[-1] - 1.0])
+                self._impose_displacement(lambda node: [0.0, 0.0, 0.0])
+                with unittest.mock.patch.object(KM.Logger, "PrintWarning") as print_warning:
+                    analysis.Initialize()
+                self.assertEqual(any("integration_order" in str(call) for call in print_warning.call_args_list), is_warning)
+                solver = analysis._GetSolver()
+                analysis.time = solver.AdvanceInTime(analysis.time)
+                analysis.InitializeSolutionStep()
+                pairs = [condition for condition in self.main_model_part.Conditions if "Mortar" in condition.Info()]
+                self.assertGreater(len(pairs), 0)
+                for condition in pairs:
+                    self.assertEqual(condition.Properties[CSMA.INTEGRATION_ORDER_CONTACT], integration_order)
 
     def test_small_slip_line2(self):
         self._small_slip_test("2D4N", (4,2), (6,2))

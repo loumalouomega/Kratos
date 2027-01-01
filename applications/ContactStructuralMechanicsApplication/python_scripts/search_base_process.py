@@ -439,6 +439,7 @@ class SearchBaseProcess(KM.Process):
 
         # Get pair properties
         properties_pair = self._get_properties_pair(key)
+        properties_pair[CSMA.INTEGRATION_ORDER_CONTACT] = self.settings["integration_order"].GetInt() # These properties may not be in the process model part
 
         # We create the search process
         self.search_utility_list[key] = CSMA.ContactSearchProcess(self.main_model_part, search_parameters, properties_pair)
