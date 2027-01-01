@@ -71,7 +71,10 @@ void  AddCustomUtilitiesToPython(pybind11::module& m)
     // Active set utilities
     auto active_set_utilities = m.def_submodule("ActiveSetUtilities");
     active_set_utilities.def("ComputePenaltyFrictionlessActiveSet",&ActiveSetUtilities::ComputePenaltyFrictionlessActiveSet);
-    active_set_utilities.def("ComputePenaltyFrictionalActiveSet",&ActiveSetUtilities::ComputePenaltyFrictionalActiveSet);
+    active_set_utilities.def("ComputePenaltyFrictionalActiveSet", [](ModelPart& rModelPart, const bool PureSlip, const std::size_t EchoLevel) {
+        const auto is_converged = ActiveSetUtilities::ComputePenaltyFrictionalActiveSet(rModelPart, PureSlip, EchoLevel);
+        return py::make_tuple(is_converged[0], is_converged[1]);
+    }, py::arg("model_part"), py::arg("pure_slip") = false, py::arg("echo_level") = 0);
     active_set_utilities.def("FinalizePenaltyFrictionalLaws",&ActiveSetUtilities::FinalizePenaltyFrictionalLaws, "Updates the internal state of the frictional laws at the end of the step.");
 
     // Frictional heat utilities
