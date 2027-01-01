@@ -227,7 +227,7 @@ Smaller observations:
 | ID | Title | Target | Value | Size | Phase | Depends on | Status |
 |---|---|---|---|---|---|---|---|
 | [FR-01](#fr-01) | Energy release rate and stress intensity factors | SMA | High | M | 1 | none | DONE |
-| [FR-02](#fr-02) | Fatigue crack growth with remeshing | SMA, Meshing | High | L | 2 | [FR-01](#fr-01) | TODO |
+| [FR-02](#fr-02) | Fatigue crack growth with remeshing | SMA, Meshing | High | L | 2 | [FR-01](#fr-01) | DONE |
 | [FR-03](#fr-03) | Interface elements in SMA and a shared cohesive library | SMA, CLA | High | M | 2 | [FND-01](#fnd-01) | DONE |
 | [FR-04](#fr-04) | Mixed interface element with exact initial rigidity | SMA | Medium | L | 3 | [FR-03](#fr-03), [FR-07](#fr-07) | TODO |
 | [FR-05](#fr-05) | Phase-field fracture (AT1, AT2, PF-CZM) | SMA, CLA | High | L | 2 | [FND-07](#fnd-07) | TODO |
@@ -3105,7 +3105,7 @@ header of the utility has the equations and the settings.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA, Meshing | High | L | 2 | [FR-01](#fr-01) | [FR-09](#fr-09), [FR-14](#fr-14) | none |
+| DONE | SMA, Meshing | High | L | 2 | [FR-01](#fr-01) | [FR-09](#fr-09), [FR-14](#fr-14) | none |
 
 **Why.** Life of cracked components. Together with MMG, Kratos can follow a growing crack by remeshing, with no
 enriched elements.
@@ -3144,6 +3144,20 @@ duplicate the nodes of the lips with `split_internal_interfaces_process.h`, refi
 - Code_Aster tests: `sslp318`, `sslp319`, `sslp320a` to `d`.
 
 **Risks.** MMG may fail when the crack comes near a boundary. Keep the last good state and allow a manual restart.
+
+**Implementation.** Done in SMA with `CrackInsertionUtility` (`custom_utilities/crack_insertion_utility.h`) and `FatigueCrackGrowth` (`python_scripts/fatigue_crack_growth.py`). Tests: `tests/test_fatigue_crack_growth.py`.
+
+- The design changed. The level set mode of the MMG process of Kratos replaces the references of the elements, so the materials and the sub model parts would be lost. Now the edges are bisected where they cross the crack and its
+  front, or a near node is moved there, and then the nodes of the lips are duplicated. The front is exactly made of edges. The refinement near the front bisects the longest edges, and MMG is optional (`"mmg_refinement"`): the
+  intensity factors are the same with both, and in a block of 100 mm with a crack of 6 mm MMG needed 10 times more time.
+- As the material is elastic, each step starts from the mesh without crack, so nothing has to be interpolated, and a failed step does not lose the last good state. It is tried again with other sizes, and then the analysis stops.
+- Cycles from 1 mm to 10 mm: within 1 % of 245 593, with increments of 0.5 mm. Kink with only mode II: 70.53 degrees, within 0.6. Ellipse of 8 x 4: the intensity factors are within 4 % of the exact ones, and it tends to a circle.
+  Half coin in a side: 1.04 in the deepest point and 1.22 in the side, as in the literature. Coin at 45 degrees: 138.0 and 162.4 for 138.2 and 162.6, and after five steps it is turning to the normal of the tension.
+- An edge crack can go through all the plate. With a ring larger than the rest of the section the results have no meaning, so a fracture toughness should be given.
+- After a kink, the ring of the domain integral is only valid in the new part of the crack, so by default its radius is less than the increment, and the size of the elements is a quarter of it.
+- `K_III` changes the velocity but not the direction: the front does not divide in facets. In the coin at 45 degrees it does not go to zero.
+- The law uses the maximum load and the load ratio, so the loads must be proportional. There is no retardation after overloads.
+- Only meshes of linear triangles and tetrahedra, which become quadratic in the analysis. There are no crossings between cracks.
 
 <a id="fr-03"></a>
 ### FR-03 · Interface elements in SMA and a shared cohesive library

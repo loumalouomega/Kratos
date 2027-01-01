@@ -109,6 +109,20 @@ The application includes tests to check the proper functioning of the applicatio
     * *Homogenisation of periodic cells*: `PeriodicCellHomogenization` gives the equivalent stiffness, thermal expansion, conductivity and density of a 2D or 3D cell, with voids (and the pressure in them) or several materials, and the 8x8 stiffness of a plate with a periodic cell, with its transverse shear. The opposite faces need the same mesh, and it can use one eighth of a symmetric cell. `WriteMaterials` makes the JSON of the materials of the coarse model, with tables in temperature, for the laws `HomogenizedElastic2DLaw`, `HomogenizedElastic3DLaw` and `HomogenizedElasticShellLaw` (the last one for the `MITCThickShellElement3D4N` and `CSDSG3ThickShellElement3D3N` elements; its axes are the local ones of the element). `local_field_recovery_process` gives the displacements and stresses of the cell in a point of the coarse model. They are not valid at less than one cell from edges, supports and point loads
     * *Stability of the equilibrium*: `stability_check_process` counts the unstable modes of the converged steps with one factorisation, and gives the buckling factors with the current tangent (also plastic) and the mode. It can stop the analysis, cut the steps until the critical point (`StructuralMechanicsLoadSteppingAnalysis` with `"step_controller_settings" : {"type" : "event_step_controller"}`) or add the mode to the next step to follow the other branch. The formulation is `"small_displacements"` for the elements with linear kinematics, which adds the geometric stiffness of solids, bars, beams and shells, or `"large_displacements"`. It needs a symmetric stiffness, and it warns otherwise
     * *Cracks*: `compute_energy_release_rate_process` gives the energy release rate (or the `J` integral), the stress intensity factors and the T-stress along a crack front in 2D, axisymmetric and 3D models, from the results of any solid element. It has body forces, inertia, temperature and loads in the lips. See `CrackFrontUtility`, which also gives the intensity factors of vibration modes, and moves the nodes of quadratic elements to the quarter points
+    * *Growth of cracks with fatigue*: `FatigueCrackGrowth`, in `fatigue_crack_growth.py`, extends cracks with any path in 2D and 3D, with the laws of Paris, Walker or Forman. The crack has its own mesh, and in each step it is inserted in the mesh without crack of a usual static analysis, which is refined near the front. It can be stopped and continued. `CrackInsertionUtility` inserts the crack, and can also be used alone:
+
+        ```python
+        from KratosMultiphysics.StructuralMechanicsApplication.fatigue_crack_growth import FatigueCrackGrowth
+        growth = FatigueCrackGrowth({
+            "project_parameters" : "ProjectParameters.json",
+            "crack"              : {"type" : "ellipse", "center" : [0, 0, 0], "normal" : [0, 0, 1], "semi_axes" : [2.0, 1.0]},
+            "growth_law"         : {"type" : "paris", "coefficient" : 1.0e-12, "exponent" : 3.0, "load_ratio" : 0.1, "fracture_toughness" : 2500.0},
+            "maximum_increment"  : 0.5,
+            "number_of_steps"    : 20,
+            "restart_file"       : "growth.json"
+        })
+        print(growth.Run(), growth.cycles)
+        ```
     * *Local approach to fracture*: `local_approach_fracture_process` gives the probability of cleavage (Beremin and Bordet), the growth of voids (Rice and Tracey) and the energy criterion for notches from the results of an elastoplastic analysis. `weibull_parameters_fit` fits the Weibull parameters to tests
     * *Process to identify the neighbours in a prismatic mesh*
     * *Process to transform a pure shell mesh (local dimension equal to 2), to solid-shell mesh (pure 3D mesh)*

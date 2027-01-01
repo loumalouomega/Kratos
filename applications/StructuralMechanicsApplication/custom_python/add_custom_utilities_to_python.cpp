@@ -29,6 +29,7 @@
 #include "custom_utilities/step_control_utility.h"
 #include "custom_utilities/rotating_body_load_utility.h"
 #include "custom_utilities/crack_front_utility.h"
+#include "custom_utilities/crack_insertion_utility.h"
 #include "custom_utilities/interface_insertion_utility.h"
 #include "custom_utilities/local_approach_fracture_utility.h"
 #include "custom_utilities/modal_basis_utility.h"
@@ -112,6 +113,17 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def("Update", &CrackFrontUtility::Update)
         .def("GetNonProportionality", &CrackFrontUtility::GetNonProportionality)
         .def_static("MoveMidNodesToQuarterPoints", &CrackFrontUtility::MoveMidNodesToQuarterPoints);
+
+    py::class_<CrackInsertionUtility>(m, "CrackInsertionUtility")
+        .def(py::init<ModelPart&, const Matrix&, const CrackInsertionUtility::ConnectivitiesType&, const CrackInsertionUtility::ConnectivitiesType&, Parameters>(),
+            py::arg("model_part"), py::arg("points"), py::arg("cells"), py::arg("fronts"), py::arg("settings"))
+        .def_static("GetDefaultParameters", &CrackInsertionUtility::GetDefaultParameters)
+        .def("Locate", [](const CrackInsertionUtility& rSelf, const array_1d<double, 3>& rPoint) {
+            const auto location = rSelf.Locate(rPoint);
+            return std::make_tuple(location.Phi, location.Psi, location.Front);
+        })
+        .def("Insert", &CrackInsertionUtility::Insert)
+        .def("GetMinimumQuality", &CrackInsertionUtility::GetMinimumQuality);
 
     // Local approach to fracture
     py::class_<LocalApproachFractureUtility, LocalApproachFractureUtility::Pointer>(m, "LocalApproachFractureUtility")
