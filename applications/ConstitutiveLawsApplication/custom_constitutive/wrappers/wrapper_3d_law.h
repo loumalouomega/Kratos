@@ -33,14 +33,14 @@ namespace Kratos
  *     "constitutive_law" : {"name" : "...", "base_law" : "LinearElastic3DLaw"}
  *
  * The properties of the material are the ones of the law.
- * @tparam TVoigtSize The size of the strain vector of the element: 6 (3D), 4 (axisymmetric) or 3 (plane strain)
+ * @tparam TVoigtSize The size of the strain vector of the element: 6 (3D), 4 (axisymmetric), 3 (plane strain and plane stress) or 1 (uniaxial)
  */
 template<std::size_t TVoigtSize>
 class KRATOS_API(CONSTITUTIVE_LAWS_APPLICATION) Wrapper3DLaw
     : public ConstitutiveLaw
 {
 public:
-    static_assert(TVoigtSize == 3 || TVoigtSize == 4 || TVoigtSize == 6, "Only plane strain, axisymmetric and 3D laws");
+    static_assert(TVoigtSize == 1 || TVoigtSize == 3 || TVoigtSize == 4 || TVoigtSize == 6, "Only uniaxial, plane, axisymmetric and 3D laws");
 
     using BaseType = ConstitutiveLaw;
 
@@ -58,7 +58,7 @@ public:
     /// The law used inside
     ConstitutiveLaw::Pointer pGetBaseLaw() const { return mpBaseLaw; }
 
-    SizeType WorkingSpaceDimension() override { return TVoigtSize == 6 ? 3 : 2; }
+    SizeType WorkingSpaceDimension() override { return TVoigtSize == 6 || TVoigtSize == 1 ? 3 : 2; }
 
     SizeType GetStrainSize() const override { return TVoigtSize; }
 

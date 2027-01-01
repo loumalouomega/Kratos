@@ -505,6 +505,232 @@ class TestDimensionReductionLaw(KratosUnittest.TestCase):
                 self.assertTrue(collapsed is None or collapsed > 100.0 * elastic)
 
 
+class TestStressStateReductionLaw(KratosUnittest.TestCase):
+
+    controls = """{
+        "XX" : {"type" : "strain", "table" : [[0.0, 0.0], [0.5, 0.004], [1.0, 0.002]]},
+        "YY" : {"type" : "strain", "table" : [[0.0, 0.0], [0.5, -0.001], [1.0, 0.003]]},
+        "XY" : {"type" : "strain", "table" : [[0.0, 0.0], [0.5, 0.003], [1.0, 0.006]]}
+    }"""
+    perfect_plasticity_parameters = """{"YOUNG_MODULUS" : 200.0e9, "POISSON_RATIO" : 0.3, "YIELD_STRESS" : 200.0e6}"""
+
+    def test_elastic_matrix(self):
+        parameters = """{"YOUNG_MODULUS" : 200.0e9, "POISSON_RATIO" : 0.3}"""
+        controls = """{"XX" : {"type" : "strain", "value" : 0.001}}"""
+        analysis = MaterialPointAnalysis(_settings("PlaneStressReduction2DLaw", "LinearElastic3DLaw", controls, parameters))
+        tangent = np.array(analysis.driver.CalculateTangent(KM.Vector([0.001, 0.0005, 0.0003])))
+        factor = 200.0e9 / (1.0 - 0.3**2)
+        reference = factor * np.array([[1.0, 0.3, 0.0], [0.3, 1.0, 0.0], [0.0, 0.0, 0.35]])
+        np.testing.assert_allclose(tangent / factor, reference / factor, atol=1.0e-13)
+        analysis = MaterialPointAnalysis(_settings("UniaxialReduction1DLaw", "LinearElastic3DLaw", controls, parameters))
+        self.assertAlmostEqual(analysis.driver.CalculateTangent(KM.Vector([0.001]))[0, 0] / 200.0e9, 1.0, 13)
+
+    def test_same_as_3d_law_with_zero_stress(self):
+        """The driver gives the same path with the 3D law and zero stress in the other components."""
+        laws = (("SmallStrainJ2Plasticity3DLaw", plastic_parameters), ("SmallStrainImplicitVonMises3DLaw", plastic_parameters),
+            ("SmallStrainIsotropicDamage3DVonMises", TestDimensionReductionLaw.damage_parameters),
+            ("ViscousGeneralizedMaxwell3D", TestDimensionReductionLaw.viscous_parameters))
+        for base_law, parameters in laws:
+            for reduction, components in (("PlaneStressReduction2DLaw", [0, 1, 3]), ("UniaxialReduction1DLaw", [0])):
+                with self.subTest(base_law=base_law, reduction=reduction):
+                    controls = KM.Parameters(self.controls)
+                    if len(components) == 1:
+                        controls.RemoveValue("YY")
+                        controls.RemoveValue("XY")
+                    analysis = MaterialPointAnalysis(_settings(reduction, base_law, controls.WriteJsonString(), parameters))
+                    settings_3d = _settings(base_law, "", controls.WriteJsonString(), parameters)
+                    dimension = analysis.driver.GetConstitutiveLaw().WorkingSpaceDimension()
+                    settings_3d.AddEmptyValue("driver_settings").AddDouble("element_size",
+                        TestDimensionReductionLaw._characteristic_length(dimension) / TestDimensionReductionLaw._characteristic_length(3))
+                    analysis_3d = MaterialPointAnalysis(settings_3d)
+                    stresses = np.array(analysis.Run()["CAUCHY_STRESS_VECTOR"])
+                    results_3d = analysis_3d.Run()
+                    stresses_3d = np.array(results_3d["CAUCHY_STRESS_VECTOR"])
+                    np.testing.assert_allclose(stresses, stresses_3d[:, components], atol=1.0e-6 * np.abs(stresses_3d).max())
+                    thickness_strain = analysis.driver.GetConstitutiveLaw().GetValue(CLA.OUT_OF_PLANE_STRAIN)
+                    self.assertAlmostEqual(thickness_strain / results_3d["STRAIN"][-1][2], 1.0, 6)
+
+    def test_yield_stresses(self):
+        """Von Mises in plane stress: sigma_y in equibiaxial tension, sigma_y / sqrt(3) in shear and 2 / sqrt(3) sigma_y with a ratio of 1/2."""
+        cases = {
+            "equibiaxial" : ("""{"XX" : {"type" : "strain", "table" : [[0.0, 0.0], [1.0, 0.01]]}, "YY" : {"type" : "strain", "table" : [[0.0, 0.0], [1.0, 0.01]]}}""", 0, 1.0),
+            "shear"       : ("""{"XY" : {"type" : "strain", "table" : [[0.0, 0.0], [1.0, 0.02]]}}""", 2, 1.0 / math.sqrt(3.0)),
+            # The plastic flow with this ratio does not have strain in the second direction
+            "half"        : ("""{"XX" : {"type" : "strain", "table" : [[0.0, 0.0], [1.0, 0.1]]}, "YY" : {"type" : "strain", "value" : 0.0}}""", 0, 2.0 / math.sqrt(3.0))
+        }
+        for name, (controls, component, factor) in cases.items():
+            with self.subTest(case=name):
+                stress = MaterialPointAnalysis(_settings("PlaneStressReduction2DLaw", "SmallStrainImplicitVonMises3DLaw", controls,
+                    self.perfect_plasticity_parameters, 50)).Run()["CAUCHY_STRESS_VECTOR"][-1]
+                self.assertAlmostEqual(stress[component] / 200.0e6, factor, 6)
+                if name == "half": self.assertAlmostEqual(stress[1] / stress[0], 0.5, 3)
+
+    def test_plane_stress_plasticity(self):
+        """The same as the plane stress law along a path that is not proportional. They use different integrators, so the steps are small."""
+        parameters = TestDimensionReductionLaw.perfect_plasticity_parameters
+        reference = np.array(MaterialPointAnalysis(_settings("SmallStrainIsotropicPlasticityPlaneStressVonMisesVonMises", "", self.controls, parameters, 1000)).Run()["CAUCHY_STRESS_VECTOR"])
+        stresses = np.array(MaterialPointAnalysis(_settings("PlaneStressReduction2DLaw", "SmallStrainImplicitVonMises3DLaw", self.controls, self.perfect_plasticity_parameters, 1000)).Run()["CAUCHY_STRESS_VECTOR"])
+        self.assertLess(np.abs(stresses - reference).max(), 2.0e-3 * 200.0e6)
+
+    def test_robustness(self):
+        for reduction in ("PlaneStressReduction2DLaw", "UniaxialReduction1DLaw"):
+            controls = KM.Parameters(self.controls)
+            if reduction.startswith("Uniaxial"):
+                controls.RemoveValue("YY")
+                controls.RemoveValue("XY")
+            for base_law in ("SmallStrainImplicitVonMises3DLaw", "SmallStrainJ2Plasticity3DLaw"):
+                settings = KM.Parameters("""{"analysis" : {}, "optional_parameters" : ["ISOTROPIC_HARDENING_MODULUS"]}""")
+                settings["analysis"] = _settings(reduction, base_law, controls.WriteJsonString(), plastic_parameters, 190) # No step ends exactly in the yield stress
+                for result in RunLawRobustnessSuite(settings).values():
+                    with self.subTest(law=reduction, base_law=base_law, check=result.name):
+                        self.assertTrue(result.passed, msg=str(result))
+
+    def test_failure_is_reported(self):
+        """With an incompressible material there is not a tangent, and the law does not have a solution. There is an error, or a flag if the strategy can use smaller steps."""
+        driver = MaterialPointAnalysis(_settings("PlaneStressReduction2DLaw", "LinearElastic3DLaw", self.controls, """{"YOUNG_MODULUS" : 200.0e9, "POISSON_RATIO" : 0.5}""")).driver
+        strain = KM.Vector([0.001, 0.001, 0.0])
+        with self.assertRaisesRegex(Exception, "zero stress in the other directions"):
+            driver.CalculateStress(strain)
+        driver.GetProcessInfo()[CLA.LOCAL_INTEGRATION_FAILURE_ALLOWED] = True
+        driver.CalculateStress(strain)
+        self.assertTrue(driver.GetConstitutiveLaw().GetValue(CLA.LOCAL_INTEGRATION_FAILED))
+
+    def test_truss(self):
+        """Truss with an imposed displacement. The force is the one of the uniaxial path of the 3D law."""
+        model_part = KM.Model().CreateModelPart("Truss")
+        model_part.ProcessInfo[KM.DOMAIN_SIZE] = 3
+        model_part.AddNodalSolutionStepVariable(KM.DISPLACEMENT)
+        model_part.AddNodalSolutionStepVariable(KM.REACTION)
+        model_part.SetBufferSize(2)
+        law = KM.Parameters("""{"constitutive_law" : {"name" : "UniaxialReduction1DLaw", "base_law" : "SmallStrainImplicitVonMises3DLaw"}}""")["constitutive_law"]
+        constitutive_law, properties = CreateMaterial(law, KM.Parameters(plastic_parameters))
+        properties[KM.CONSTITUTIVE_LAW] = constitutive_law
+        properties[SMA.CROSS_AREA] = 0.01
+        model_part.AddProperties(properties)
+        # Two bars with a free node between them
+        for i in range(3): model_part.CreateNewNode(i + 1, float(i), 0.0, 0.0)
+        for i in range(2): model_part.CreateNewElement("TrussElement3D2N", i + 1, [i + 1, i + 2], properties)
+        for variable, reaction in ((KM.DISPLACEMENT_X, KM.REACTION_X), (KM.DISPLACEMENT_Y, KM.REACTION_Y), (KM.DISPLACEMENT_Z, KM.REACTION_Z)):
+            KM.VariableUtils().AddDof(variable, reaction, model_part)
+            for node in model_part.Nodes:
+                if node.Id != 2 or variable != KM.DISPLACEMENT_X: node.Fix(variable)
+        strategy = _create_strategy(model_part)
+        for step in range(1, 11):
+            model_part.CloneTimeStep(float(step))
+            model_part.GetNode(3).SetSolutionStepValue(KM.DISPLACEMENT_X, 0.001 * step)
+            strategy.InitializeSolutionStep()
+            residuals = _newton_residuals(strategy, model_part)
+            self.assertLess(residuals[-1], 1.0e-3)
+            strategy.FinalizeSolutionStep()
+        stretch = 1.005
+        self.assertAlmostEqual(model_part.GetNode(2).GetSolutionStepValue(KM.DISPLACEMENT_X), 0.005, 9)
+        settings = _settings("SmallStrainImplicitVonMises3DLaw", "", """{"XX" : {"type" : "strain", "table" : [[0.0, 0.0], [1.0, %.16f]]}}""" % (0.5 * (stretch**2 - 1.0)), plastic_parameters, 10)
+        stress = MaterialPointAnalysis(settings).Run()["CAUCHY_STRESS_VECTOR"][-1][0]
+        self.assertGreater(stress, 200.0e6)
+        self.assertAlmostEqual(model_part.GetNode(3).GetSolutionStepValue(KM.REACTION_X) / (stress * 0.01 * stretch), 1.0, 4)
+
+    def _solve_cantilever_plate(self, is_shell):
+        """Plastic bending of a plate with a displacement in the end. Returns the force of each step."""
+        length, width, thickness = 10.0, 2.0, 0.5
+        model_part = KM.Model().CreateModelPart("Plate")
+        model_part.ProcessInfo[KM.DOMAIN_SIZE] = 3
+        for variable in (KM.DISPLACEMENT, KM.REACTION) + ((KM.ROTATION, KM.REACTION_MOMENT) if is_shell else ()):
+            model_part.AddNodalSolutionStepVariable(variable)
+        model_part.SetBufferSize(2)
+        law = KM.Parameters("""{
+            "shell" : {"name" : "ThicknessIntegratedIsotropicConstitutiveLaw", "thickness_integration_points" : 7},
+            "layer" : {"name" : "PlaneStressReduction2DLaw", "base_law" : "SmallStrainImplicitVonMises3DLaw"},
+            "solid" : {"name" : "SmallStrainImplicitVonMises3DLaw"}
+        }""")
+        constitutive_law, properties = CreateMaterial(law["shell" if is_shell else "solid"], KM.Parameters(plastic_parameters))
+        properties[KM.CONSTITUTIVE_LAW] = constitutive_law
+        if is_shell:
+            properties[KM.THICKNESS] = thickness
+            layer_law, layer_properties = CreateMaterial(law["layer"], KM.Parameters(plastic_parameters))
+            layer_properties[KM.CONSTITUTIVE_LAW] = layer_law
+            for p in (properties, layer_properties): p[KM.DENSITY] = 0.0
+            properties.AddSubProperties(layer_properties)
+        model_part.AddProperties(properties)
+
+        nodes = {}
+        def node_id(x, y, z):
+            key = (round(x, 9), round(y, 9), round(z, 9))
+            if key not in nodes:
+                nodes[key] = len(nodes) + 1
+                model_part.CreateNewNode(nodes[key], *key)
+            return nodes[key]
+        if is_shell:
+            n_x, n_y = 20, 4
+            points = ((0, 0), (1, 0), (1, 1), (0, 1))
+            for i in range(n_x):
+                for j in range(n_y):
+                    ids = [node_id((i + a) * length / n_x, (j + b) * width / n_y, 0.0) for a, b in points]
+                    model_part.CreateNewElement("ShellThickElement3D4N", len(model_part.Elements) + 1, ids, properties)
+        else:
+            n_x, n_y, n_z = 10, 2, 2
+            points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+            edges = ((0, 1), (1, 2), (2, 3), (3, 0), (0, 4), (1, 5), (2, 6), (3, 7), (4, 5), (5, 6), (6, 7), (7, 4))
+            points += [tuple(0.5 * (p + q) for p, q in zip(points[a], points[b])) for a, b in edges]
+            for i in range(n_x):
+                for j in range(n_y):
+                    for k in range(n_z):
+                        ids = [node_id((i + a) * length / n_x, (j + b) * width / n_y, (k + c) * thickness / n_z) for a, b, c in points]
+                        model_part.CreateNewElement("SmallDisplacementElement3D20N", len(model_part.Elements) + 1, ids, properties)
+
+        dofs = [(KM.DISPLACEMENT_X, KM.REACTION_X), (KM.DISPLACEMENT_Y, KM.REACTION_Y), (KM.DISPLACEMENT_Z, KM.REACTION_Z)]
+        if is_shell:
+            dofs += [(KM.ROTATION_X, KM.REACTION_MOMENT_X), (KM.ROTATION_Y, KM.REACTION_MOMENT_Y), (KM.ROTATION_Z, KM.REACTION_MOMENT_Z)]
+        for variable, reaction in dofs:
+            KM.VariableUtils().AddDof(variable, reaction, model_part)
+        end = [node for node in model_part.Nodes if abs(node.X0 - length) < 1.0e-6]
+        for node in model_part.Nodes:
+            if is_shell: node.Fix(KM.ROTATION_Z)
+            # Section without rotation, which can contract in the width. With all the displacements fixed the solids have a
+            # triaxial stress in the support, which the shells cannot represent
+            if node.X0 < 1.0e-6:
+                node.Fix(KM.DISPLACEMENT_X)
+                if is_shell: node.Fix(KM.ROTATION_Y)
+                if is_shell or abs(node.Z0 - 0.5 * thickness) < 1.0e-6:
+                    node.Fix(KM.DISPLACEMENT_Z)
+                    if abs(node.Y0 - 0.5 * width) < 1.0e-6: node.Fix(KM.DISPLACEMENT_Y)
+        for node in end: node.Fix(KM.DISPLACEMENT_Z)
+
+        strategy = _create_strategy(model_part)
+        forces, previous, increments = [], {}, {}
+        for step in range(1, 9):
+            model_part.CloneTimeStep(float(step))
+            # Initial guess: the elastic beam, and after the last increment. Otherwise the solids in the end have a large plastic strain
+            for node in model_part.Nodes:
+                x, u = node.X0 / length, np.array(node.GetSolutionStepValue(KM.DISPLACEMENT))
+                if step == 1:
+                    slope = 0.05 * (3.0 * x - 1.5 * x**2) / length
+                    increment = np.array([-slope * (node.Z0 - (0.0 if is_shell else 0.5 * thickness)), 0.0, 0.05 * (1.5 * x**2 - 0.5 * x**3)])
+                else:
+                    increment = increments[node.Id]
+                previous[node.Id] = u
+                node.SetSolutionStepValue(KM.DISPLACEMENT, (u + increment).tolist())
+            for node in end: node.SetSolutionStepValue(KM.DISPLACEMENT_Z, 0.05 * step)
+            strategy.InitializeSolutionStep()
+            for _ in range(25):
+                strategy.SolveSolutionStep()
+                residual = strategy.GetSystemVector()
+                norm = math.sqrt(sum(residual[node.GetDof(variable).EquationId]**2 for node in model_part.Nodes for variable, _ in dofs if not node.IsFixed(variable)))
+                if norm < 1.0e-3: break # The forces are larger than 1.0e5
+            self.assertLess(norm, 1.0e-3)
+            strategy.FinalizeSolutionStep()
+            forces.append(sum(node.GetSolutionStepValue(KM.REACTION_Z) for node in end))
+            for node in model_part.Nodes: increments[node.Id] = np.array(node.GetSolutionStepValue(KM.DISPLACEMENT)) - previous[node.Id]
+        return np.array(forces)
+
+    def test_layered_shell(self):
+        """Plastic bending of a cantilever plate, compared with quadratic hexahedra with the 3D law."""
+        shell_forces, solid_forces = self._solve_cantilever_plate(True), self._solve_cantilever_plate(False)
+        self.assertGreater(solid_forces[0], 1.0e5)
+        elastic_force = solid_forces[0] * 8.0
+        self.assertLess(solid_forces[-1], 0.6 * elastic_force)
+        np.testing.assert_allclose(shell_forces, solid_forces, rtol=0.02)
+
+
 if __name__ == "__main__":
     KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)
     KratosUnittest.main()

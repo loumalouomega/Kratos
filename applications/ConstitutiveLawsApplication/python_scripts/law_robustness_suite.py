@@ -180,7 +180,8 @@ class LawRobustnessSuite:
             K = np.array([[0.0, -axis[2], axis[1]], [axis[2], 0.0, -axis[0]], [-axis[1], axis[0], 0.0]])
             return np.eye(3) + math.sin(angle) * K + (1.0 - math.cos(angle)) * K @ K
         Q = rotation([1.0, 2.0, -0.7], 0.9) if strain_size == 6 else rotation([0.0, 0.0, 1.0], 0.6)
-        pairs = {3 : [(0, 0), (1, 1), (0, 1)], 4 : [(0, 0), (1, 1), (2, 2), (0, 1)],
+        if strain_size == 1: Q = np.eye(3) # There are no other directions
+        pairs = {1 : [(0, 0)], 3 : [(0, 0), (1, 1), (0, 1)], 4 : [(0, 0), (1, 1), (2, 2), (0, 1)],
             6 : [(0, 0), (1, 1), (2, 2), (0, 1), (1, 2), (0, 2)]}[strain_size]
         stress_rotation, strain_rotation = np.zeros((strain_size, strain_size)), np.zeros((strain_size, strain_size))
         for col, (k, l) in enumerate(pairs):

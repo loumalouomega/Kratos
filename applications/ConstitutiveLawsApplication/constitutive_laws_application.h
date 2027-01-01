@@ -44,6 +44,7 @@
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
 #include "custom_constitutive/wrappers/dimension_reduction_law.h"
 #include "custom_constitutive/wrappers/logarithmic_strain_law.h"
+#include "custom_constitutive/wrappers/stress_state_reduction_law.h"
 #include "custom_constitutive/small_strains/implicit/models/von_mises_isotropic_hardening_model.h"
 #include "custom_constitutive/small_strains/damage/small_strain_isotropic_damage_3d.h"
 #include "custom_constitutive/small_strains/damage/small_strain_isotropic_damage_implex_3d.h"
@@ -315,6 +316,8 @@ private:
     const LogarithmicStrainLaw<3> mLogarithmicStrainPlaneStrain2D;
     const DimensionReductionLaw<4> mAxisymmetricReduction2D;
     const DimensionReductionLaw<3> mPlaneStrainReduction2D;
+    const StressStateReductionLaw<3> mPlaneStressReduction2D;
+    const StressStateReductionLaw<1> mUniaxialReduction1D;
 
     // Laws with the implicit integrator
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 6> mSmallStrainImplicitVonMises3D;

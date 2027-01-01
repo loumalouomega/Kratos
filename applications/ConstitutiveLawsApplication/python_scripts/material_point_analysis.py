@@ -60,6 +60,7 @@ class MaterialPointAnalysis:
     """
 
     components = {
+        1 : ["XX"],
         3 : ["XX", "YY", "XY"],
         4 : ["XX", "YY", "ZZ", "XY"],
         6 : ["XX", "YY", "ZZ", "XY", "YZ", "XZ"]}

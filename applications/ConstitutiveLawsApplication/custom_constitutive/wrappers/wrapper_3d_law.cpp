@@ -148,6 +148,7 @@ void Wrapper3DLaw<TVoigtSize>::load(Serializer& rSerializer)
 /***********************************************************************************/
 /***********************************************************************************/
 
+template class Wrapper3DLaw<1>;
 template class Wrapper3DLaw<3>;
 template class Wrapper3DLaw<4>;
 template class Wrapper3DLaw<6>;

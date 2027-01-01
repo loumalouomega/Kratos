@@ -188,7 +188,7 @@ Smaller observations:
 | [FND-06](#fnd-06) | Damped direct harmonic analysis | SMA | High | S | 0 | none | DONE |
 | [FND-07](#fnd-07) | Material-point driver and constitutive-law robustness suite | CLA | High | M | 0 | none | DONE |
 | [FND-08](#fnd-08) | Shared local implicit integrator with consistent tangent | CLA | High | M | 0 | [FND-07](#fnd-07) | DONE |
-| [FND-09](#fnd-09) | Generic plane-stress and 1D wrapper for 3D laws | CLA | High | M | 0 | [FND-07](#fnd-07) | TODO |
+| [FND-09](#fnd-09) | Generic plane-stress and 1D wrapper for 3D laws | CLA | High | M | 0 | [FND-07](#fnd-07) | DONE |
 | [FND-10](#fnd-10) | Logarithmic-strain wrapper for small-strain laws | CLA | High | M | 0 | [FND-07](#fnd-07) | DONE |
 | [FND-11](#fnd-11) | MGIS bridge (MFront behaviours) and general UMAT | CLA | High | L | 1 | [FND-07](#fnd-07) | TODO |
 | [FND-12](#fnd-12) | Reference-based convergence, event-driven steps, inexact Newton | Core, SMA | High | M | 1 | none | TODO |
@@ -1075,7 +1075,7 @@ the stress and the check of the parameters**, plus its registration. The Jacobia
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | M | 0 | [FND-07](#fnd-07) | [FND-08](#fnd-08) | [CL-06](#cl-06) |
+| DONE | CLA | High | M | 0 | [FND-07](#fnd-07) | [FND-08](#fnd-08) | [CL-06](#cl-06) |
 
 **Why.** Most published laws are written in 3D. Shells need `sigma_zz = 0`, beams and fibres need a uniaxial state. A
 wrapper gives every 3D law these states without rewriting it.
@@ -1119,6 +1119,25 @@ driver curve.
 
 **Risks.** The 3D tangent must be consistent or the nested iteration slows down, which is why this uses the tests of
 [FND-07](#fnd-07).
+
+**Implementation.** `StressStateReductionLaw<3|1>` in
+`applications/ConstitutiveLawsApplication/custom_constitutive/wrappers/`, registered as `PlaneStressReduction2DLaw` and
+`UniaxialReduction1DLaw`, with the 3D law in `"base_law"`. The names follow the other reductions instead of
+`PlaneStressWrapperLaw`.
+
+- Plane stress always solves for zz, yz and xz. Newton with a line search; the stress and the tangent are condensed, and the
+  thickness strain is in `OUT_OF_PLANE_STRAIN`. It works with `TrussElement3D2N` and with the thickness-integrated shell laws.
+- Checks (`tests/test_wrapper_laws.py`): elastic matrix to 1e-13; equal to the 3D driver with zero stress for plastic, damage and
+  viscous laws; yield at `sigma_y`, `sigma_y / sqrt(3)` and `2 / sqrt(3) sigma_y`; within 0.2 % of the yield stress of the
+  plane stress J2 law on a non-proportional path with 1000 steps; robustness suite; truss.
+- Plastic bending of a cantilever plate: the layered shell is within 2 % of quadratic solids (1.2 % with finer meshes). Both
+  have supports that allow the contraction of the section. With all the displacements of the solids fixed, their force is 5 %
+  larger because of the triaxial stress in the support.
+- No solution: error, or `LOCAL_INTEGRATION_FAILED` with `LOCAL_INTEGRATION_FAILURE_ALLOWED`. Tested with an incompressible
+  material, which has a singular tangent, and not with a softening law.
+
+Limits: the 3D law receives only the strain, without the deformation gradient, so it is for small strains. The robustness
+suite and the material point driver now accept laws with one component.
 
 <a id="fnd-10"></a>
 ### FND-10 · Logarithmic-strain wrapper for small-strain laws
