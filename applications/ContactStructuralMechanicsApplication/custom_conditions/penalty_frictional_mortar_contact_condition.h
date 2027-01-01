@@ -19,6 +19,7 @@
 // Project includes
 #include "custom_utilities/contact_utilities.h"
 #include "custom_conditions/mortar_contact_condition.h"
+#include "custom_utilities/frictional_tangent_utilities.h"
 
 namespace Kratos
 {
@@ -413,8 +414,6 @@ protected:
 
     MortarBaseConditionMatrices mPreviousMortarOperators; /// These are the mortar operators from the previous converged step, necessary for a consistent definition of the r_gt
 
-    // TODO: Define the "CL" or friction law to compute this. Or do it nodally
-
     ///@}
     ///@name Protected Operators
     ///@{
@@ -442,6 +441,30 @@ protected:
         const IndexType rActiveInactive,
         const ProcessInfo& rCurrentProcessInfo
         ) override;
+
+    /**
+     * @brief Adds the derivatives of the friction law to the local LHS
+     * @param rLocalLHS The local LHS, already computed
+     * @param rMortarConditionMatrices The mortar operators to be considered
+     * @param rDerivativeData The class containing all the derivatives uses to compute the jacobian
+     * @param rActiveInactive The integer that is used to identify which case is the currectly computed
+     * @param rCurrentProcessInfo The current instance of the process info
+     */
+    void CompleteLocalLHS(
+        Matrix& rLocalLHS,
+        const MortarConditionMatrices& rMortarConditionMatrices,
+        const DerivativeDataType& rDerivativeData,
+        const IndexType rActiveInactive,
+        const ProcessInfo& rCurrentProcessInfo
+        ) override
+    {
+        FrictionalTangentUtilities<TDim, TNumNodes, TNumNodesMaster>::AddFrictionCoefficientDerivatives(rLocalLHS, this->GetParentGeometry(), rMortarConditionMatrices, rDerivativeData, false, rCurrentProcessInfo,
+            [&](const array_1d<double, TNumNodes>& rFrictionCoefficients, Vector& rRHS) {
+                // The friction coefficient only appears in the terms of the slip nodes, so the static method can be called with any value
+                noalias(rRHS) = ZeroVector(rRHS.size());
+                StaticCalculateLocalRHS(this, mPreviousMortarOperators, rFrictionCoefficients, rRHS, rMortarConditionMatrices, rDerivativeData, rActiveInactive, rCurrentProcessInfo);
+            });
+    }
 
     /**
      * @brief Calculates the local contibution of the RHS
@@ -485,6 +508,7 @@ protected:
 
     /**
      * @brief This method returns a vector containing the friction coefficients
+     * @details In the nodes with a FRICTIONAL_LAW it is the effective coefficient, updated with the active set. See FrictionalLawUtilities
      * @return The friction coefficient corresponding to each node
      */
     array_1d<double, TNumNodes> GetFrictionCoefficient()
@@ -496,8 +520,6 @@ protected:
         for (std::size_t i_node = 0; i_node < TNumNodes; ++i_node) {
             friction_coeffient_vector[i_node] = r_geometry[i_node].GetValue(FRICTION_COEFFICIENT);
         }
-
-        // TODO: Define the "CL" or friction law to compute this
 
         return friction_coeffient_vector;
     }
@@ -538,14 +560,41 @@ private:
     void ComputePreviousMortarOperators(const ProcessInfo& rCurrentProcessInfo);
 
     /**
-     * @brief It calculates the matrix containing the tangent vector of the r_gt (for frictional contact)
+     * @brief It calculates the matrix containing the direction of the tangential traction
+     * @details It is the direction of the trial traction, computed with the active set. TANGENT_XI is used if there is no traction
      * @param rGeometry The geometry to calculate
-     * @return tangent_matrix The matrix containing the tangent vectors of the r_gt
+     * @return tangent_matrix The matrix containing the unit tangent vector of each node
      */
     static inline BoundedMatrix<double, TNumNodes, TDim> ComputeTangentMatrixSlip(const GeometryType& rGeometry)
     {
-        return MortarUtilities::ComputeTangentMatrix<TNumNodes, TDim>(rGeometry);
-//         return ContactUtilities::ComputeTangentMatrixSlip<TDim, TNumNodes>(rGeometry, StepSlip);
+        BoundedMatrix<double, TNumNodes, TDim> tangent_matrix = MortarUtilities::ComputeTangentMatrix<TNumNodes, TDim>(rGeometry);
+        for (IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
+            const auto& r_traction = rGeometry[i_node].GetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE);
+            const double norm_traction = norm_2(r_traction);
+            if (norm_traction > std::numeric_limits<double>::epsilon()) {
+                for (IndexType i_dim = 0; i_dim < TDim; ++i_dim) {
+                    tangent_matrix(i_node, i_dim) = r_traction[i_dim] / norm_traction;
+                }
+            }
+        }
+        return tangent_matrix;
+    }
+
+    /**
+     * @brief It gets the tangential traction at the end of the previous step
+     * @param rGeometry The slave geometry
+     * @return The traction of each node
+     */
+    static inline BoundedMatrix<double, TNumNodes, TDim> GetPreviousTangentTraction(const GeometryType& rGeometry)
+    {
+        BoundedMatrix<double, TNumNodes, TDim> traction;
+        for (IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
+            const auto& r_traction = rGeometry[i_node].GetValue(PREVIOUS_TANGENT_TRACTION);
+            for (IndexType i_dim = 0; i_dim < TDim; ++i_dim) {
+                traction(i_node, i_dim) = r_traction[i_dim];
+            }
+        }
+        return traction;
     }
 
     ///@}

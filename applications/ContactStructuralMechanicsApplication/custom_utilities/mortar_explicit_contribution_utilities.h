@@ -205,7 +205,7 @@ public:
      * @param rConditionsPointsSlave Container of the jacobians, shape functions, etc...
      * @param rAe The dual LM operator
      * @param rIntegrationMethod The integration method considered
-     * @param AxiSymCoeff The coefficient of axisymmetry
+     * @param AxisymmetricCase If the integrals are multiplied by the radius. The rest of the axisymmetric coefficient does not change the operator
      */
     static bool ExplicitCalculateAe(
         const GeometryType& rSlaveGeometry,
@@ -213,7 +213,7 @@ public:
         const ConditionArrayListType& rConditionsPointsSlave,
         BoundedMatrix<double, TNumNodes, TNumNodes>& rAe,
         const IntegrationMethod& rIntegrationMethod,
-        const double AxiSymCoeff = 1.0
+        const bool AxisymmetricCase = false
         );
 
     /**

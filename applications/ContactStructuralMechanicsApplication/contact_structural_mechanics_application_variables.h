@@ -113,6 +113,15 @@ KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, do
 /* Frictional laws */
 KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, FrictionalLaw::Pointer, FRICTIONAL_LAW )                 // The frictional law considered
 KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, double, TRESCA_FRICTION_THRESHOLD )                      // The threshold value for Tresca frictional contact
+KRATOS_DEFINE_3D_APPLICATION_VARIABLE_WITH_COMPONENTS( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, FRICTIONAL_CONTRIBUTIONS ) // Area, integral of the gap weighted with the area and number of conditions of a node with a frictional law
+KRATOS_DEFINE_3D_APPLICATION_VARIABLE_WITH_COMPONENTS( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, FRICTIONAL_STATE ) // Pressure, slip velocity and threshold of the last evaluation of the frictional law
+KRATOS_DEFINE_3D_APPLICATION_VARIABLE_WITH_COMPONENTS( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, AREA_WEIGHTED_SLIP ) // Slip of each condition multiplied by its area. Only in the penalty formulation
+KRATOS_DEFINE_3D_APPLICATION_VARIABLE_WITH_COMPONENTS( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, PREVIOUS_TANGENT_TRACTION ) // Tangential traction at the end of the previous step. Only in the penalty formulation
+KRATOS_DEFINE_3D_APPLICATION_VARIABLE_WITH_COMPONENTS( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, FRICTION_COEFFICIENT_DERIVATIVES ) // Derivatives of the effective friction coefficient with respect to the pressure and the slip velocity
+KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, double, PRESSURE_SLIP_INTEGRAL ) // Accumulated integral of the contact pressure along the sliding distance
+KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, bool, CYCLING_CONTROL ) // If the points that alternate between contact states are treated
+KRATOS_DEFINE_3D_APPLICATION_VARIABLE_WITH_COMPONENTS( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, ACTIVE_SET_CYCLING ) // Number of stick/slip and open/closed changes of the step and factor of the penalty
+KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, double, SLIP_INVERSIONS ) // Times that the traction of a slipping node has been inverted in the step
 
 // Geometric tolerances
 KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, double, INTEGRATION_OVER_TOTAL_AREA_TOLERANCE )           // The factor multiplying the problem length in mortar contact conditions to consider the integration over total area

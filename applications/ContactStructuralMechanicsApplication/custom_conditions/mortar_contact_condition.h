@@ -537,6 +537,25 @@ protected:
         );
 
     /**
+     * @brief Completes the local LHS with the terms that are not in the generated code
+     * @details The base class has nothing to add. The frictional conditions add the derivatives of the friction law
+     * @param rLocalLHS The local LHS, already computed
+     * @param rMortarConditionMatrices The mortar operators to be considered
+     * @param rDerivativeData The class containing all the derivatives uses to compute the jacobian
+     * @param rActiveInactive The integer that is used to identify which case is the currectly computed
+     * @param rCurrentProcessInfo The current instance of the process info
+     */
+    virtual void CompleteLocalLHS(
+        Matrix& rLocalLHS,
+        const MortarConditionMatrices& rMortarConditionMatrices,
+        const DerivativeDataType& rDerivativeData,
+        const IndexType rActiveInactive,
+        const ProcessInfo& rCurrentProcessInfo
+        )
+    {
+    }
+
+    /**
      * @brief Calculates the local contibution of the RHS
      * @param rLocalRHS The local RHS to compute
      * @param rMortarConditionMatrices The mortar operators to be considered
@@ -657,6 +676,8 @@ private:
     ///@name Member Variables
     ///@{
 
+    Matrix mPreviousLHS; /// The LHS of the last iteration. Only stored with CYCLING_CONTROL
+
     ///@}
     ///@name Private Operators
     ///@{
@@ -664,6 +685,12 @@ private:
     ///@}
     ///@name Private Operations
     ///@{
+
+    /**
+     * @brief Averages the LHS with the one of the previous iteration if a node alternates between open and closed
+     * @param rLeftHandSideMatrix The LHS of the current iteration
+     */
+    void MixWithPreviousLHS(MatrixType& rLeftHandSideMatrix);
 
     ///@}
     ///@name Private  Access

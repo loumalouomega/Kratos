@@ -928,7 +928,8 @@ bool DerivativesUtilities<TDim, TNumNodes, TFrictional, TNormalVariation, TNumNo
     const NormalDerivativesComputation ConsiderNormalVariation,
     ConditionArrayListType& rConditionsPointsSlave,
     GeometryData::IntegrationMethod ThisIntegrationMethod,
-    const double AxiSymCoeff
+    const double AxiSymCoeff,
+    const bool AxisymmetricCase
     )
 {
     KRATOS_TRY
@@ -1010,7 +1011,7 @@ bool DerivativesUtilities<TDim, TNumNodes, TFrictional, TNormalVariation, TNumNo
                 CalculateDeltaN1(rVariables, rDerivativeData, rSlaveGeometry, rMasterGeometry, rSlaveNormal, decomp_geom, local_point_decomp, local_point_parent, ConsiderNormalVariation);
 
                 // Integrate
-                const double integration_weight = AxiSymCoeff * integration_points_slave[point_number].Weight();
+                const double integration_weight = AxiSymCoeff * (AxisymmetricCase ? gp_global.X() : 1.0) * integration_points_slave[point_number].Weight();
 
                 ae_data.CalculateDeltaAeComponents(rVariables, rDerivativeData, integration_weight);
             }

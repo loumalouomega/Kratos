@@ -3,7 +3,7 @@ title: Frictional Laws and MPC Constraint
 keywords: contact, friction, Coulomb, Tresca, frictional law, FRICTION_COEFFICIENT, multipoint constraint, MPC, ContactMasterSlaveConstraint, CONSTRAINT_POINTER, master-slave elimination, Kratos
 tags: [contact, implementation, friction, mpc, constraints, ContactStructuralMechanicsApplication]
 sidebar: contact_structural_mechanics_application
-summary: The FrictionalLaw hierarchy (Coulomb and Tresca thresholds and their linearization), the current status of its integration in the conditions, and the constraint-based (MPC) contact route built on ContactMasterSlaveConstraint, MPCMortarContactCondition, the MPC strategy and the MPC criterion.
+summary: The FrictionalLaw hierarchy (Coulomb and Tresca thresholds and their linearization, and the general law), how the law of each pair reaches the conditions, and the constraint-based (MPC) contact route built on ContactMasterSlaveConstraint, MPCMortarContactCondition, the MPC strategy and the MPC criterion.
 ---
 
 > **Sources.** Thesis §4.2.5 (frictional models, p. 96, Fig. 4.10), §4.3.4.1.1 (Coulomb's law, p. 113, eqs. 4.45), App. D.5 (multipoint constraints, master–slave elimination, pp. 320–321); code: `custom_frictional_laws/frictional_law.{h,cpp}`, `frictional_law_with_derivative.{h,cpp}`, `coulomb_frictional_law.{h,cpp}`, `tresca_frictional_law.{h,cpp}`, `custom_python/add_custom_frictional_laws_to_python.cpp`, `custom_master_slave_constraints/contact_master_slave_constraint.{h,cpp}`, `custom_conditions/mpc_mortar_contact_condition.{h,cpp}`, `custom_processes/mpc_contact_search_process.cpp`, `custom_strategies/custom_strategies/residualbased_newton_raphson_mpc_contact_strategy.h`, `custom_strategies/custom_convergencecriterias/mpc_contact_criteria.h`, `python_scripts/mpc_contact_process.py`, `python_scripts/mpc_contact_structural_mechanics_static_solver.py`, `custom_processes/alm_fast_init_process.cpp`.
@@ -72,19 +72,39 @@ Each templated law is explicitly instantiated at the bottom of its `.cpp` for th
 
 `NV` stands for *normal variation* (`TNormalVariation = true`), exactly as in the condition names `ALMNVFrictionalMortarContactCondition…` (see [Conditions](Conditions.html)). Example: `KratosMultiphysics.ContactStructuralMechanicsApplication.CoulombFrictionalLaw3D3NNV()`.
 
-### Status of the integration
+### Laws of the contact pairs
 
-The frictional-law layer is complete as a set of classes but is **not yet the source of the friction coefficient used by the conditions**. The top-level `README.md` lists "Frictional laws (WIP) in order to consider different types of frictional behaviour". Concretely:
+The maximum tangential traction of `GeneralFrictionalLaw` is
 
-- The application variable `FRICTIONAL_LAW` (type `FrictionalLaw::Pointer`) is declared, created and registered (`contact_structural_mechanics_application_variables.{h,cpp}`, `contact_structural_mechanics_application.cpp:178`), but it is not exposed to Python and **no C++ or Python code reads or writes it**.
-- The frictional conditions obtain the friction coefficient nodally: `GetFrictionCoefficient()` in `ALM_frictional_mortar_contact_condition.h:456-467` and `penalty_frictional_mortar_contact_condition.h` fills a vector with `r_geometry[i_node].GetValue(FRICTION_COEFFICIENT)` and carries the comment `// TODO: Define the "CL" or friction law to compute this`. The nodal values are set by `ALMFastInit` (`alm_fast_init_process.cpp:76-112`): for a frictional problem it zeroes `FRICTION_COEFFICIENT` and `NODAL_AREA` on the interface nodes, adds the `FRICTION_COEFFICIENT` of the properties of every condition to its nodes (warning "Friction coefficient not defined, zero will be considered" when a property lacks it) together with a counter in `NODAL_AREA`, and divides, so a node shared by pairs with different coefficients gets their arithmetic mean. The properties themselves receive the coefficient from the `friction_coefficients` dictionary of the contact process (`alm_contact_process.py:463-476`, `mpc_contact_process.py:399-402`), with a warning if the property already had one.
-- The active-set utilities (`ActiveSetUtilities::ComputeALMFrictionalActiveSet`, `ComputePenaltyFrictionalActiveSet`) and `MPCContactCriteria` also read the nodal `FRICTION_COEFFICIENT` and evaluate the Coulomb threshold $$-\mu\bar{\lambda}_n$$ inline, without going through a `FrictionalLaw` object.
-- The contact processes accept the key `"frictional_law" : "Coulomb"` (`alm_contact_process.py:70`, `penalty_contact_process.py:52`, `explicit_penalty_contact_process.py:52`, `mpc_contact_process.py:69`) and store it in `self.frictional_law`, but the value is never used afterwards; only the Coulomb behavior hard-coded in the generated conditions and in the utilities is available. Note: setting `"frictional_law" : "Tresca"` has no effect.
-- `TRESCA_FRICTION_THRESHOLD` is registered and exposed to Python, so it can be assigned to properties or nodes, but it is only read by `TrescaFrictionalLaw::GetThresholdValue`.
+$$g = \min\left(c + \mu(v)\,f_T(T)\,f_w(w)\,p,\; g_{max}\right), \qquad \mu(v) = \mu_k + (\mu_s - \mu_k)\,e^{-v/v_c}$$
 
-The generated frictional conditions therefore implement Coulomb friction with a nodal, possibly heterogeneous, coefficient; the `FrictionalLaw` classes are the intended extension point for the day the conditions delegate the threshold and its derivative (which is what the `GetDerivativeThresholdValue` signature, with the `DerivativeData` and `MortarOperatorWithDerivatives` arguments, is prepared for). The friction cone and the regularized Coulomb law are discussed in [Frictional contact](../Theory/Frictional_Contact.html) (thesis §4.2.5 and Fig. 4.10).
+with the contact pressure $$p$$, the slip velocity $$v$$, the temperature $$T$$ and the integral $$w$$ of the pressure over the sliding distance. The name selects the parameters that are accepted:
+
+| `name` | Parameters |
+|---|---|
+| `Coulomb` | `friction_coefficient` |
+| `Tresca` | `friction_threshold`: the traction, whatever the pressure |
+| `CappedCoulomb` | `friction_coefficient`, `friction_threshold` (the limit) |
+| `RateDependentCoulomb` | `static_friction_coefficient`, `kinetic_friction_coefficient`, `critical_velocity` |
+| `General` | all the previous ones and `cohesion` |
+
+`temperature_factors` and `wear_factors` are lists of pairs `[value, factor]`, linear between them and constant outside, for all the laws except `Tresca`.
+
+```json
+"friction_coefficients" : {"0" : 0.2},
+"frictional_laws"       : [
+    {"pair" : "1", "name" : "Tresca", "friction_threshold" : 5.0e7},
+    {"pair" : "2", "name" : "CappedCoulomb", "friction_coefficient" : 0.3, "friction_threshold" : 8.0e7}
+]
+```
+
+The law is stored in the properties of the conditions of the pair (`FRICTIONAL_LAW`). In each iteration `FrictionalLawUtilities` evaluates it in the slave nodes and stores the effective coefficient $$\mu = g/p$$ in the nodal `FRICTION_COEFFICIENT`, which is what the conditions, the active set and the convergence criteria use, so all the formulations see the same law. The dependence of $$\mu$$ on the pressure and on the slip is added to the tangent in `CompleteLocalLHS`. Pairs without a law use the constant coefficient, as before. A node that belongs to several pairs uses the law of the last one.
+
+The checks of the implementation are in `tests/test_frictional_laws.py`: the force of a sliding block with each law, two pairs with different laws, the stick-slip movement of a block dragged by a spring, and the partial slip of a cylinder (Cattaneo–Mindlin).
 
 ## The MPC contact route
+
+> **Limitation.** The slipping nodes of this route have no friction force (`MPCMortarContactCondition` only releases their tangential constraint), and its slip criterion compares the tangential pressure with $$\mu$$ times the nodal *force*. It is valid for tying and frictionless contact; for friction use the ALM or the penalty formulations.
 
 <p align="center"><img src="images/csma_mpc_contact_flow.svg" alt="The MPC contact route: mpc_contact_process.py, MPCContactSearchProcess, MPCMortarContactCondition with ContactMasterSlaveConstraint, MPC strategy and MPCContactCriteria" width="1000"/></p>
 <p align="center"><em>Figure: the MPC contact route from the Python settings to the eliminated system (thesis App. D.5).</em></p>

@@ -27,7 +27,8 @@ namespace Kratos
  * - kinetic: with the mass matrices and the velocities.
  * - damping: work of the damping matrices.
  * - external: work of the body forces, of the conditions and of the reactions where the displacement is given.
- * - contact: the opposite of the work of the conditions in "contact_model_part_name". With friction it is the dissipated energy.
+ * - contact: the opposite of the work of the conditions in "contact_model_part_name". With friction it is the dissipated energy. The forces are added in the nodes, so these conditions can change
+ *   in each step, as the contact search does.
  * - strain: STRAIN_ENERGY of the constitutive laws. Dissipated is the internal work minus it, only in the elements that have it.
  * - residual: kinetic + internal + damping + contact - external. In an exact and converged integration in time it is zero. A positive or negative value is energy that the numerical method makes or
  *   destroys, like the one of the schemes with numerical dissipation, or the error of too large steps.
@@ -84,12 +85,19 @@ private:
     bool mIsDynamic = false;
     Energies mEnergies;
     std::vector<EntityData> mElements, mConditions;
+    std::vector<Condition::Pointer> mpConditions; /// Without the ones of the contact
     std::vector<std::vector<std::array<double, 2>>> mReactions; /// Displacement and reaction of the degrees of freedom of each node
-    std::vector<int> mIsContact;
+    std::vector<std::vector<std::array<double, 2>>> mContactForces; /// The same with the contact force
     double mInitialKineticEnergy = 0.0;
 
     /// Adds the work from the last step, or only saves the values with IsFirst
     void Advance(const bool IsFirst);
+
+    /// Work of the contact forces from the last step
+    double AdvanceContact(const bool IsFirst);
+
+    /// The conditions that are not contact
+    std::vector<Condition::Pointer> GetConditions() const;
 };
 
 } // namespace Kratos

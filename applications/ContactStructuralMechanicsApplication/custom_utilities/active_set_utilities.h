@@ -105,6 +105,15 @@ namespace ActiveSetUtilities
         const SizeType EchoLevel = 0
         );
 
+    /**
+     * @brief Sets the tangent of the slipping nodes to the direction of the augmented tangential traction, which is the one
+     * that decides between slip and stick
+     * @details With only the multiplier, a slipping node can never invert its direction. It does nothing if
+     * SLIP_AUGMENTATION_COEFFICIENT is zero, as then the slip check does not consider the slip either
+     * @param rThisModelPart The modelpart to compute
+     */
+    void KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) ComputeALMSlipDirection(ModelPart& rModelPart);
+
 };// namespace ActiveSetUtilities
 
 } // namespace Kratos

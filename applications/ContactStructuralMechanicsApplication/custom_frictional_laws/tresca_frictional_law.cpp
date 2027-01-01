@@ -60,6 +60,25 @@ double TrescaFrictionalLaw<TDim,TNumNodes,TNormalVariation, TNumNodesMaster>::Ge
 /***********************************************************************************/
 /***********************************************************************************/
 
+template< std::size_t TDim, std::size_t TNumNodes, bool TNormalVariation, std::size_t TNumNodesMaster>
+FrictionalThreshold TrescaFrictionalLaw<TDim,TNumNodes,TNormalVariation, TNumNodesMaster>::CalculateThreshold(
+    const FrictionalState& rState,
+    const Node& rNode,
+    const ProcessInfo& rCurrentProcessInfo
+    ) const
+{
+    FrictionalThreshold threshold;
+    if (rNode.Has(TRESCA_FRICTION_THRESHOLD)) {
+        threshold.Value = rNode.GetValue(TRESCA_FRICTION_THRESHOLD);
+    } else if (rCurrentProcessInfo.Has(TRESCA_FRICTION_THRESHOLD)) {
+        threshold.Value = rCurrentProcessInfo.GetValue(TRESCA_FRICTION_THRESHOLD);
+    }
+    return threshold;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 template class TrescaFrictionalLaw<2, 2, false, 2>;
 template class TrescaFrictionalLaw<3, 3, false, 3>;
 template class TrescaFrictionalLaw<3, 4, false, 4>;

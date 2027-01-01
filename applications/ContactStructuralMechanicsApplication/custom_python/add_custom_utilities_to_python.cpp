@@ -25,6 +25,7 @@
 #include "custom_python/process_factory_utility.h"
 #include "custom_utilities/contact_utilities.h"
 #include "custom_utilities/active_set_utilities.h"
+#include "custom_utilities/frictional_law_utilities.h"
 #include "custom_utilities/interface_preprocess.h"
 #include "custom_utilities/self_contact_utilities.h"
 
@@ -67,10 +68,24 @@ void  AddCustomUtilitiesToPython(pybind11::module& m)
     .def("ActivateConditionWithActiveNodes",&ContactUtilities::ActivateConditionWithActiveNodes)
     ;
 
+    // Frictional law utilities
+    auto frictional_law_utilities = m.def_submodule("FrictionalLawUtilities");
+    frictional_law_utilities.def("FinalizeSolutionStep", &FrictionalLawUtilities::FinalizeSolutionStep);
+
     // Active set utilities
     auto active_set_utilities = m.def_submodule("ActiveSetUtilities");
     active_set_utilities.def("ComputePenaltyFrictionlessActiveSet",&ActiveSetUtilities::ComputePenaltyFrictionlessActiveSet);
-    active_set_utilities.def("ComputePenaltyFrictionalActiveSet",&ActiveSetUtilities::ComputePenaltyFrictionalActiveSet);
+    active_set_utilities.def("ComputePenaltyFrictionalActiveSet",[](ModelPart& rModelPart, const bool PureSlip, const std::size_t EchoLevel) {
+        // The number of changes of the active and of the slip sets
+        const auto changes = ActiveSetUtilities::ComputePenaltyFrictionalActiveSet(rModelPart, PureSlip, EchoLevel);
+        return std::make_pair(changes[0], changes[1]);
+    }, py::arg("model_part"), py::arg("pure_slip") = false, py::arg("echo_level") = 0);
+    active_set_utilities.def("ComputeALMFrictionlessActiveSet",&ActiveSetUtilities::ComputeALMFrictionlessActiveSet);
+    active_set_utilities.def("ComputeALMFrictionalActiveSet",[](ModelPart& rModelPart, const bool PureSlip, const std::size_t EchoLevel) {
+        // The number of changes of the active and of the slip sets
+        const auto changes = ActiveSetUtilities::ComputeALMFrictionalActiveSet(rModelPart, PureSlip, EchoLevel);
+        return std::make_pair(changes[0], changes[1]);
+    }, py::arg("model_part"), py::arg("pure_slip") = false, py::arg("echo_level") = 0);
 
     // Self-contact utilities
     auto self_contact_utilities = m.def_submodule("SelfContactUtilities");

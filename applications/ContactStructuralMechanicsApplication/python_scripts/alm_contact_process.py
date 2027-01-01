@@ -17,6 +17,7 @@ import KratosMultiphysics.ContactStructuralMechanicsApplication.search_base_proc
 
 # Import auxiliary methods
 from KratosMultiphysics.ContactStructuralMechanicsApplication import auxiliary_methods_solvers
+from KratosMultiphysics.ContactStructuralMechanicsApplication import frictional_law_factory
 
 class ALMContactProcess(search_base_process.SearchBaseProcess):
     """This class is used in order to compute the contact using a mortar ALM formulation
@@ -68,16 +69,17 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
             "interval"                      : [0.0,"End"],
             "normal_variation"              : "no_derivatives_computation",
             "frictional_law"                : "Coulomb",
+            "frictional_laws"               : [],
             "tangent_factor"                : 2.5e-2,
-            "operator_threshold"            : 1.0e-3,
-            "slip_augmentation_coefficient" : 0.0,
+            "operator_threshold"            : 1.0e30,
+            "slip_augmentation_coefficient" : 1.0,
             "slip_threshold"                : 2.0e-2,
             "zero_tolerance_factor"         : 1.0,
             "integration_order"             : 2,
             "consider_tessellation"         : false,
             "normal_check_proportion"       : 0.1,
             "clear_inactive_for_post"       : true,
-            "slip_step_reset_frequency"     : 1,
+            "slip_step_reset_frequency"     : 0,
             "search_parameters"             : {
                 "type_search"                         : "in_radius_with_obb",
                 "simple_search"                       : false,
@@ -118,6 +120,7 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
                 "penalty"                               : 1.0e-12,
                 "scale_factor"                          : 1.0e0,
                 "adapt_penalty"                         : false,
+                "cycling_control"                       : true,
                 "max_gap_factor"                        : 1.0e-3,
                 "integration_over_total_area_tolerance" : 1.0e-12
             },
@@ -148,8 +151,8 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
         # Getting the normal variation flag
         self.normal_variation = super()._get_enum_flag(self.contact_settings, "normal_variation", self.__normal_computation)
 
-        # Name of the frictional law
-        self.frictional_law = self.contact_settings["frictional_law"].GetString()
+        # The frictional laws of the pairs that do not use the Coulomb law
+        self.frictional_laws = frictional_law_factory.CreateFrictionalLaws(self.contact_settings)
 
         # If we compute a frictional contact simulation
         contact_type = self.contact_settings["contact_type"].GetString()
@@ -190,7 +193,7 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
                 for key in self.settings["search_model_part"].keys():
                     if self.settings["search_model_part"][key].size() > 0:
                         auxiliary_total_friction_coefficient += self.contact_settings["friction_coefficients"][key].GetDouble()
-                if auxiliary_total_friction_coefficient < sys.float_info.epsilon:
+                if auxiliary_total_friction_coefficient < sys.float_info.epsilon and not self.frictional_laws:
                     self.pure_slip = auxiliary_methods_solvers.AuxiliaryPureSlipCheck(self.main_model_part)
                 else:
                     self.pure_slip = False
@@ -447,6 +450,11 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
             process_info[KM.INITIAL_PENALTY] = self.contact_settings["advanced_ALM_parameters"]["penalty"].GetDouble()
             process_info[KM.SCALE_FACTOR] = self.contact_settings["advanced_ALM_parameters"]["scale_factor"].GetDouble()
 
+        # If the points that alternate between two states change their penalty
+        # This is not compatible with "adapt_penalty", as both change the penalty of the nodes
+        advanced_settings = self.contact_settings["advanced_ALM_parameters"]
+        process_info[CSMA.CYCLING_CONTROL] = advanced_settings["cycling_control"].GetBool() and not advanced_settings["adapt_penalty"].GetBool()
+
         # We set a minimum value
         if process_info[KM.INITIAL_PENALTY] < sys.float_info.epsilon:
             process_info[KM.INITIAL_PENALTY] = 1.0e0
@@ -467,20 +475,9 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
         # We call to the base process
         super()._initialize_search_conditions()
 
-        # Assign the friction friction_coefficients
+        # Assign the friction coefficients and the laws
         if self.is_frictional:
-            for key in self.settings["search_model_part"].keys():
-                if self.settings["search_model_part"][key].size() > 0:
-                    sub_search_model_part_name = "ContactSub"+key
-                    if self._get_process_model_part().HasSubModelPart(sub_search_model_part_name):
-                        sub_search_model_part = self._get_process_model_part().GetSubModelPart(sub_search_model_part_name)
-                    else:
-                        sub_search_model_part = self._get_process_model_part().CreateSubModelPart(sub_search_model_part_name)
-                    for prop in sub_search_model_part.GetProperties():
-                        if not prop.Has(KM.FRICTION_COEFFICIENT):
-                            prop[KM.FRICTION_COEFFICIENT] = self.contact_settings["friction_coefficients"][key].GetDouble()
-                        else:
-                            KM.Logger.PrintWarning("FRICTION_COEFFICIENT: ", "{:.2e}".format(prop[KM.FRICTION_COEFFICIENT]), " already defined in Properties, please define it as a condition pair property")
+            frictional_law_factory.AssignFrictionProperties(self, self.settings, self.contact_settings, self.frictional_laws)
 
         # Initialize the ALM parameters
         alm_init_var = CSMA.ALMFastInit(self._get_process_model_part())

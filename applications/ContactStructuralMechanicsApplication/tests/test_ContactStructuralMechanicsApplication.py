@@ -22,6 +22,7 @@ from test_check_normals_process import TestCheckNormals                      as 
 from test_symbolic_generation import TestSymbolicGeneration                   as TTestSymbolicGeneration
 from test_double_curvature_integration import TestDoubleCurvatureIntegration as TTestDoubleCurvatureIntegration
 from test_dynamic_search import TestDynamicSearch                            as TTestDynamicSearch
+import test_frictional_laws
 from test_mortar_mapper import TestMortarMapperCore                          as TTestMortarMapperCore
 
 # Mesh tying tests
@@ -94,7 +95,7 @@ from NightlyTests import ALMTaylorPatchTestContact                              
 from NightlyTests import ALMHertzSimpleTestContact                                   as TALMHertzSimpleTestContact
 from NightlyTests import ALMHertzSimpleSphereTestContact                             as TALMHertzSimpleSphereTestContact
 from NightlyTests import ALMBeamsTestContact                                         as TALMBeamsTestContact
-#from NightlyTests import ALMHertzSphereTestContact                                    as TALMHertzSphereTestContact
+from NightlyTests import ALMHertzSphereTestContact                                    as TALMHertzSphereTestContact
 from NightlyTests import ALMHertzCompleteTestContact                                 as TALMHertzCompleteTestContact
 
 # Components ALM frictionless tests
@@ -211,6 +212,13 @@ def AssembleTestSuites():
         # Test symbolic generation of the conditions (requires sympy)
         smallSuite.addTest(TTestSymbolicGeneration('test_alm_frictionless_2d2n'))
 
+        # Frictional laws
+        for test_case in (
+            test_frictional_laws.TestGeneralFrictionalLaw,
+            test_frictional_laws.TestFrictionalBlocks,
+            test_frictional_laws.TestCyclingControl):
+            smallSuite.addTests(list(KratosUnittest.TestLoader().loadTestsFromTestCase(test_case)))
+
         # Mesh tying tests
         smallSuite.addTest(TSimplePatchTestTwoDMeshTying('test_execution'))
         smallSuite.addTest(TSimpleSlopePatchTestTwoDMeshTying('test_execution'))
@@ -274,6 +282,13 @@ def AssembleTestSuites():
 
         # Test normal check
         nightlySuite.addTest(TTestCheckNormals('test_check_normals_s_shape'))
+
+        # Frictional laws
+        for test_case in (
+            test_frictional_laws.TestFrictionalBenchmarks,
+            test_frictional_laws.TestAxisymmetricContact,
+            test_frictional_laws.TestExplicitFriction):
+            nightlySuite.addTests(list(KratosUnittest.TestLoader().loadTestsFromTestCase(test_case)))
 
         # Exact integration tests
         nightlySuite.addTest(TTestDoubleCurvatureIntegration('test_moving_mesh_integration_quad'))
@@ -345,12 +360,12 @@ def AssembleTestSuites():
         validationSuite.addTests(nightlySuite)
 
         # ALM frictionless tests
-        #nightlySuite.addTest(TALMHertzSphereTestContact('test_execution'))
+        validationSuite.addTest(TALMHertzSphereTestContact('test_execution'))
         validationSuite.addTest(TALMHertzSimpleTestContact('test_execution'))
         validationSuite.addTest(TALMHertzCompleteTestContact('test_execution'))
 
         # Components ALM frictionless tests
-        #nightlySuite.addTest(TComponentsALMHertzSphereTestContact('test_execution'))
+        #validationSuite.addTest(TComponentsALMHertzSphereTestContact('test_execution'))
         validationSuite.addTest(TComponentsALMHertzSimpleTestContact('test_execution'))
         validationSuite.addTest(TComponentsALMHertzCompleteTestContact('test_execution'))
 
@@ -425,6 +440,12 @@ def AssembleTestSuites():
               ### STANDALONE
               TTestProcessFactory,
               TTestSymbolicGeneration,
+              test_frictional_laws.TestGeneralFrictionalLaw,
+              test_frictional_laws.TestFrictionalBlocks,
+              test_frictional_laws.TestFrictionalBenchmarks,
+              test_frictional_laws.TestAxisymmetricContact,
+              test_frictional_laws.TestExplicitFriction,
+              test_frictional_laws.TestCyclingControl,
               TTestDoubleCurvatureIntegration,
               TTestDynamicSearch,
               TTestMortarMapperCore,
@@ -495,7 +516,7 @@ def AssembleTestSuites():
               TThreeDPatchNotMatchingTestContact,
               #### NIGHTLY
               TALMTaylorPatchTestContact,
-              #####TALMHertzSphereTestContact,  # FIXME: This test requires the axisymmetric to work (memory error, correct it)
+              TALMHertzSphereTestContact,
               TALMHertzSimpleSphereTestContact,
               TComponentsALMTaylorPatchTestContact,
               TALMPureFrictionalTestContact,
@@ -510,7 +531,7 @@ def AssembleTestSuites():
               TBeamContactWithFrictionTest,
               TPlateTest,  # TODO: Fix this
               ### VALIDATION
-              #####TComponentsALMHertzSphereTestContact,  # FIXME: This test requires the axisymmetric to work (memory error, correct it)
+              #####TComponentsALMHertzSphereTestContact,  # NOTE: The components formulation does not have axisymmetric conditions
               TALMHertzSimpleTestContact,
               TALMHertzCompleteTestContact,
               TALMBeamsTestContact,

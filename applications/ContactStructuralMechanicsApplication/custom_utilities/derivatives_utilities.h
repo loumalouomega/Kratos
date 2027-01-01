@@ -351,7 +351,8 @@ public:
      * @param ConsiderNormalVariation If consider the normal derivative
      * @param rConditionsPointsSlave The points that configure the exact decomposition of the geometry
      * @param ThisIntegrationMethod The integration method considered
-     * @param AxiSymCoeff The axisymmetric coefficient
+     * @param AxiSymCoeff A constant coefficient of the integrals
+     * @param AxisymmetricCase If the integrals are also multiplied by the radius
      */
     static bool CalculateAeAndDeltaAe(
         const GeometryType& rSlaveGeometry,
@@ -363,7 +364,8 @@ public:
         const NormalDerivativesComputation ConsiderNormalVariation,
         ConditionArrayListType& rConditionsPointsSlave,
         GeometryData::IntegrationMethod ThisIntegrationMethod,
-        const double AxiSymCoeff
+        const double AxiSymCoeff,
+        const bool AxisymmetricCase = false
         );
 
 private:

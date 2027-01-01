@@ -49,7 +49,7 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 
 - **Inverted normals.** `NormalCheckProcess` detects and corrects conditions whose normal points inwards (`normal_check_proportion`); if a body still does not see the other one, check the orientation of the skin conditions in the mesh (the tests `test_check_normals_process.py` show the expected behaviour).
 - **Master or slave?** The slave side is integrated (mortar operators, multipliers). Prefer as slave the surface that is finer, more curved or expected to receive the higher pressure; a coarse rigid tool is a natural master. Only nodes can carry multipliers, so a slave surface with very few nodes gives a poor pressure resolution.
-- **Pairs not found.** Increase `search_factor` (search radius as a multiple of the condition size) or switch to `in_box_with_obb` / `octree_with_obb`; `adapt_search` rescales the factors with the relative mesh size of both sides; for fast-moving bodies use `dynamic_search`.
+- **Pairs not found.** Increase `search_factor` (search radius as a multiple of the condition size) or switch to `in_box_with_obb` / `octree_with_obb`; the radius is proportional to the *slave* size and is compared with the centres of the master faces, so a master mesh much coarser than the slave one loses pairs without any warning, and `octree_with_obb` is the right option; `adapt_search` rescales the factors with the relative mesh size of both sides; for fast-moving bodies use `dynamic_search`.
 - **Too many pairs / far pairs activated.** Enable `consider_gap_threshold`, reduce `bounding_box_factor`, or lower `active_check_factor`; `normal_orientation_threshold` removes pairs whose normals are almost parallel (same-facing facets).
 - **Wrong gap on curved surfaces.** Keep `check_gap: check_mapping` (the mortar-mapped consistent gap, thesis Algorithm 8) rather than `direct_check`.
 - **Pairs frozen.** `database_step_update` controls how often the search runs; for large sliding keep it at 1.
@@ -77,7 +77,8 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 ## Known limitations
 
 - No MPI / distributed memory support; no higher-order (quadratic) contact geometries; 2D axisymmetry only for the scalar and frictional ALM and the penalty families.
-- Frictional laws: only Coulomb is wired into the conditions; the `frictional_law` key and the `TrescaFrictionalLaw` class exist but are not used by the conditions (`FRICTIONAL_LAW` variable registered, never read).
+- Frictional laws work in the ALM and penalty formulations. The MPC one has no friction force in its slipping nodes.
+- The pairs are searched with the positions of the start of the step. When a node crosses to another master face, the strip that is new in that step has no contact until the next one, so the friction force is slightly lower (proportional to the step). Use smaller steps, or a larger `bounding_box_factor`.
 - Contact with beams/shells relies on their skin conditions and displacement DoFs only; rotations are not coupled.
 - The mesh-tying `3D3N4N` / `3D4N3N` prototypes are registered with matching geometries (the created pairs are correct).
 - `enforce_ntn` of the MPC strategy is accepted but its implementation is commented out.
@@ -93,7 +94,7 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 | `custom_python/contact_structural_mechanics_python_application.cpp` | `ACTIVE_CHECK_FACTOR` registered twice; `TANGENT_FACTOR` (a core variable) re-registered; `CONSTRAINT_POINTER`, `PARENT_ELEMENT`, `FRICTIONAL_LAW` not exposed. | Cosmetic; the pointer variables are not usable from Python. |
 | `automatic_differentiation/penalty_frictionless_mortar_condition/README.md` | Names the frictionless-ALM script and output instead of the penalty ones. | Documentation only; the correct files are listed in [Automatic differentiation](../Theory/Automatic_Differentiation.html). |
 | `automatic_differentiation/ALM_frictional_mortar_condition/alm_frictional_mortar_contact_condition.tex` | Unfilled template stub; the components `.tex` is byte-identical to the frictionless one. | Documentation only. |
-| `tests/test_ContactStructuralMechanicsApplication.py` | `TALMHertzSphereTestContact` / `TComponentsALMHertzSphereTestContact` (axisymmetric, memory), `TALMIroningTestContact`, `TALMIroningDieTestContact`, `TMultiLayerContactTest` are commented out; one Components elimination test is skipped on Windows. | Reduced coverage of the validation suite. |
+| `tests/test_ContactStructuralMechanicsApplication.py` | `TALMIroningTestContact`, `TALMIroningDieTestContact`, `TMultiLayerContactTest` are commented out; one Components elimination test is skipped on Windows. | Reduced coverage of the validation suite. |
 | `automatic_differentiation/*` | The generators need sympy 1.2 (symbol-to-function conversion removed in 1.3). | Regeneration requires a dedicated environment. |
 | `README.md` of the application | Advertised test counts are outdated (the runner registers 122 active tests, 91 gtests). | Documentation only. |
 

@@ -289,7 +289,7 @@ Smaller observations:
 
 | ID | Title | Target | Value | Size | Phase | Depends on | Status |
 |---|---|---|---|---|---|---|---|
-| [CT-01](#ct-01) | Friction-law interface in the mortar conditions | CSMA | High | M | 1 | none | TODO |
+| [CT-01](#ct-01) | Friction-law interface in the mortar conditions | CSMA | High | M | 1 | none | DONE |
 | [CT-02](#ct-02) | Local average contact (LAC) | CSMA | Medium | L | 3 | none | TODO |
 | [CT-03](#ct-03) | Thickness offset, thermal contact, wear | CSMA | Medium | M | 3 | [CT-01](#ct-01) | TODO |
 | [CT-04](#ct-04) | Nitsche contact | CSMA | Medium | M | 3 | none | TODO |
@@ -809,12 +809,9 @@ fixed: `AxisymSmallDisplacement` used the deformed radius, which changed the hoo
 
 Not done: the `SmallStrainDplusDminusDamage...2D` and `SmallStrainOrthotropicDamage...2D` laws have the same problem (plane
 strain elasticity with invariants for plane stress). Their names do not say plane strain, so they were not changed;
-use `PlaneStrainReduction2DLaw` with the 3D law. The contact test `hertz_sphere_plate_test`, which uses
-`AxisymSmallDisplacement`, is disabled in ContactStructuralMechanicsApplication because of a "memory error". The cause is its
-material file, which has a plane strain law (3 components) for an axisymmetric element (4). With `LinearElasticAxisym2DLaw`
-and the right path of its load process it runs, but the active set converges with only one node in contact and the sphere
-penetrates the plate, so the test is still disabled. To be seen with [CT-01](#ct-01). The stored reference is close to
-Hertz (81 against 78.6).
+use `PlaneStrainReduction2DLaw` with the 3D law. The contact test
+`hertz_sphere_plate_test`, which was disabled because of a "memory error", had a plane strain law in an axisymmetric element.
+Corrected with [CT-01](#ct-01).
 
 <a id="fnd-05"></a>
 ### FND-05 · Objective finite-strain generic plasticity
@@ -4655,7 +4652,7 @@ function. It gives the torsion constant, shear centre and shear coefficients.
 - Torsion constant: square 0.14058 `a^4`; 2:1 rectangle 0.22868 `a b^3` with `b` the short side.
 - Code_Aster tests: `ssll107a` (series), `ssnl502c`, `ssnl136`, `ssll104a`.
 
-**Implementation.** **Implementation.** `FiberSectionConstitutiveLaw` and `FiberSectionConstitutiveLaw2D` (SMA) for the Timoshenko beams, with the
+**Implementation.** `FiberSectionConstitutiveLaw` and `FiberSectionConstitutiveLaw2D` (SMA) for the Timoshenko beams, with the
 uniaxial laws of the fibres in the sub properties; the elements `ForceBasedBeamElement2D2N` and `ForceBasedBeamElement3D2N`;
 `SectionPropertiesUtility` with `section_properties_solver.py`; and `fiber_section_temperature_process.py`. `"shear"` is next to
 `"section"` in the settings, not inside it. Tests: `test_fiber_sections.py` (SMA) and `test_nonlinear_fiber_sections.py` (CLA),
@@ -5160,7 +5157,7 @@ self-contact, and adaptive penalty. These items fill the gaps.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CSMA | High | M | 1 | none | none | [CT-03](#ct-03) |
+| DONE | CSMA | High | M | 1 | none | none | [CT-03](#ct-03) |
 
 **Why.** CSMA has classes for friction laws, but its own README describes only Coulomb as connected. A clean interface
 opens the way to pressure-dependent, velocity-dependent and thermal laws.
@@ -5193,6 +5190,23 @@ iterations. The result does not change, because the factor does not affect the s
 
 **Validation.** Cylinder between plates with partial slip (Cattaneo-Mindlin): stick radius `c = a sqrt(1 - Q/(mu P))`
 in 2D. Code_Aster test: `ssnv128a`.
+
+**Implementation.** Done in CSMA, with changes in `kratos/includes/mortar_classes.h` and in the energy balance of SMA.
+
+- Each pair has its law in `"frictional_laws"` of the contact processes: `Coulomb`, `Tresca`, `CappedCoulomb`, `RateDependentCoulomb` and `General`, with factors of temperature and wear. `GeneralFrictionalLaw` gives the limit `g(p, |v|, T, w)` and its derivatives, and the generated conditions receive it as the coefficient `mu = g/p` of each node. The augmented Lagrangian and the penalty forms use the same law. Without this setting, the coefficients are the ones of before.
+- Cycling: `"cycling_control"` (active by default) treats the nodes that change of state more than once in a step with the factor of the penalty and the mix of tangents of the text. In a cylinder on a block with Coulomb friction, 18 of 18 combinations of mesh and step converge, and 7 of 18 without it.
+- Defects found and corrected:
+  - the slip was measured with the displacement of two steps before (`u1old`, `u2old`), so the friction had an error in every step that is not like the previous one;
+  - the penalty stick traction started from zero in each step, and the friction force of the slip branch had the variation of the objective slip without the one of the mortar operators, which is zero when the operators do not change;
+  - the explicit penalty friction stopped with an error, and its forces on the two sides were applied to the same side;
+  - the axisymmetric contact gave NaN, and without the radius in one of the operators;
+  - the active set of the augmented form could not invert the direction of the slip;
+  - the contact work of the energy balance ignored the contact conditions created after the first step.
+- Defaults changed: augmented Lagrangian `slip_augmentation_coefficient` 1, `slip_step_reset_frequency` 0 and `operator_threshold` 1e30 (the slip is always the relative displacement of the step); the same in penalty, with `tangent_factor` 0.1.
+- References regenerated because of these corrections: `hyper_simple_patch_test`, `perfect_stick_hyper_simple_patch_test`, `hyper_simple_stick_patch_test` (augmented and penalty, without the first one in penalty), and `static_evolution_load_test_LM`.
+- Checks: sliding force of every law in both forms, two pairs with different laws, rate-dependent stick-slip of a spring and a block, stick radius of Cattaneo-Mindlin, dissipated energy `mu P s` in the balance of energy (the check of PP-03 that was missing), consistent tangent, Hertz with a sphere in axisymmetric (pressure at the centre within 2 % of the theory) and the sliding of explicit penalty. Files `tests/test_frictional_laws.py` and `tests/frictional_blocks_utilities.py`. `hertz_sphere_plate_test` runs again for the augmented form. The components form does not have axisymmetric conditions, and its test is still disabled.
+- The validation level of the contact tests could not run, because it includes the small level twice. Corrected, and compared with the previous commit: 13 tests already failed there and still fail (self contact in 3D, hexahedra with large displacement, dynamic search and mapper with quadrilaterals, `MeshTyingValidationTest`, `ALMEvolutionLoadFrictionTestContact`, `ALMBlockTestFrictionalContact`, two of pure slip with mesh motion, double curvature and `ComponentsALMHertzSimpleTestContact`). `ALMHertzTestFrictionalContact` failed and now passes. They are not studied yet.
+- Limits: the MPC form has no friction force in the nodes that slip; the objective slip of the augmented form often does not converge; the pairs are searched at the start of the step, so the nodes that reach other element in a step lose part of the force in that step; the axisymmetric tangent ignores the derivative of the radius; a node of several pairs uses the law of the last one.
 
 <a id="ct-02"></a>
 ### CT-02 · Local average contact (LAC)
@@ -5918,7 +5932,7 @@ with `LOCALIZATION_INDICATOR` in a CLA utility, searched on a coarse grid of nor
 - `material_stability_process` (`MaterialStabilityUtility`): `LOCALIZATION_INDICATOR`, `LOCALIZATION_DIRECTION` and `STRESS_PATH_INDICATOR`. The determinant is divided by the one of the initial matrix, so 1 is elastic. The search is a grid and then smaller and smaller steps instead of Newton, because at the exact limit the minimum is a double zero. The bands are the expected ones: 54.7° in plane stress and 45° in plane strain. In large steps the consistent matrix is stiffer or softer than the continuum one, so the indicator has an error of the size of the step.
 - Corrected: `BaseLoadCondition::GetDofList` did not give the rotations of the lines in 3D, which `EquationIdVector` does give.
 - Tests: `test_rotating_body_and_energy.py` and `test_material_stability.py`.
-- Not checked: the contact column has a test with a load as if it was contact, not with real contact conditions. To do with CT-01.
+- The contact column is checked with real contact in [CT-01](#ct-01).
 
 <a id="pp-04"></a>
 ### PP-04 · Progressive excavation release

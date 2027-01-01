@@ -44,6 +44,27 @@ namespace Kratos
 ///@{
 
 /**
+ * @brief Nodal quantities a friction law can depend on. All of them are non negative, except the temperature
+ */
+struct FrictionalState
+{
+    double Pressure = 0.0;              /// Contact pressure, positive in compression
+    double SlipVelocity = 0.0;          /// Norm of the relative tangential velocity
+    double Temperature = 0.0;           /// Temperature of the contact surface
+    double PressureSlipIntegral = 0.0;  /// Accumulated integral of pressure times sliding distance (measure of the wear)
+};
+
+/**
+ * @brief Maximum tangential traction and its derivatives
+ */
+struct FrictionalThreshold
+{
+    double Value = 0.0;               /// Maximum tangential traction
+    double PressureDerivative = 0.0;  /// Derivative with respect to the contact pressure
+    double VelocityDerivative = 0.0;  /// Derivative with respect to the slip velocity
+};
+
+/**
  * @class FrictionalLaw
  * @ingroup ContactStructuralMechanicsApplication
  * @brief This class defines the base class for frictional laws
@@ -121,6 +142,29 @@ public:
         const PairedCondition& rCondition,
         const ProcessInfo& rCurrentProcessInfo
         );
+
+    /**
+     * @brief Maximum tangential traction of a node. This is the method the contact formulations call
+     * @details It must not modify the law, which is shared by all the nodes of a contact pair
+     * @param rState The pressure, slip velocity, temperature and wear of the node
+     * @param rNode The node
+     * @param rCurrentProcessInfo The current instance of the process info
+     * @return The threshold and its derivatives
+     */
+    virtual FrictionalThreshold CalculateThreshold(
+        const FrictionalState& rState,
+        const Node& rNode,
+        const ProcessInfo& rCurrentProcessInfo
+        ) const;
+
+    /**
+     * @brief Friction coefficient given to the nodes before the first evaluation of the law
+     * @details Only its sign matters, as a zero coefficient means frictionless contact
+     */
+    virtual double InitialFrictionCoefficient() const
+    {
+        return 1.0;
+    }
 
     ///@}
     ///@name Access

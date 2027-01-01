@@ -50,16 +50,17 @@ class PenaltyContactProcess(alm_contact_process.ALMContactProcess):
             "interval"                      : [0.0,"End"],
             "normal_variation"              : "no_derivatives_computation",
             "frictional_law"                : "Coulomb",
-            "tangent_factor"                : 1.0e-3,
-            "operator_threshold"            : 1.0e-3,
-            "slip_augmentation_coefficient" : 0.0,
+            "frictional_laws"               : [],
+            "tangent_factor"                : 1.0e-1,
+            "operator_threshold"            : 1.0e30,
+            "slip_augmentation_coefficient" : 1.0,
             "slip_threshold"                : 2.0e-2,
             "zero_tolerance_factor"         : 1.0,
             "integration_order"             : 2,
             "consider_tessellation"         : false,
             "normal_check_proportion"       : 0.1,
             "clear_inactive_for_post"       : true,
-            "slip_step_reset_frequency"     : 1,
+            "slip_step_reset_frequency"     : 0,
             "search_parameters"             : {
                 "type_search"                         : "in_radius_with_obb",
                 "simple_search"                       : false,
@@ -100,6 +101,7 @@ class PenaltyContactProcess(alm_contact_process.ALMContactProcess):
                 "penalty"                     : 1.0e16,
                 "scale_factor"                : 1.0e0,
                 "adapt_penalty"               : false,
+                "cycling_control"             : true,
                 "max_gap_factor"              : 5.0e-4
             },
             "alternative_formulations" : {
@@ -245,6 +247,11 @@ class PenaltyContactProcess(alm_contact_process.ALMContactProcess):
         else:
             # We set the values in the process info
             process_info[KM.INITIAL_PENALTY] = self.contact_settings["advanced_ALM_parameters"]["penalty"].GetDouble()
+
+        # If the points must be open in two consecutive iterations to be deactivated, and the ones that alternate reduce their penalty
+        # This is not compatible with "adapt_penalty", as both change the penalty of the nodes
+        advanced_settings = self.contact_settings["advanced_ALM_parameters"]
+        process_info[CSMA.CYCLING_CONTROL] = advanced_settings["cycling_control"].GetBool() and not advanced_settings["adapt_penalty"].GetBool()
 
         # We set a minimum value
         if process_info[KM.INITIAL_PENALTY] < sys.float_info.epsilon:

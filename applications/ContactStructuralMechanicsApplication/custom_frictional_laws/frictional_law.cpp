@@ -52,5 +52,19 @@ double FrictionalLaw::GetThresholdValue(
     return 0.0;
 }
 
+/***********************************************************************************/
+/***********************************************************************************/
+
+FrictionalThreshold FrictionalLaw::CalculateThreshold(
+    const FrictionalState& rState,
+    const Node& rNode,
+    const ProcessInfo& rCurrentProcessInfo
+    ) const
+{
+    KRATOS_ERROR << "You are calling to the base class method CalculateThreshold, check your frictional law declaration" << std::endl;
+
+    return FrictionalThreshold();
+}
+
 }  // namespace Kratos.
 

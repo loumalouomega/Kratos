@@ -3,7 +3,7 @@
         "problem_name"    : "hertz_sphere_plate_test",
         "parallel_type"   : "OpenMP",
         "start_time"      : 0.0,
-        "end_time"        : 1.0,
+        "end_time"        : 0.99,
         "echo_level"      : 0
     },
     "solver_settings"          : {
@@ -25,7 +25,7 @@
             "mortar_type"                    : "ALMContactFrictionless"
         },
         "time_stepping"                      : {
-            "time_step" : 1.1
+            "time_step" : 0.2
         },
         "clear_storage"                      : true,
         "reform_dofs_at_each_step"           : true,
@@ -65,13 +65,13 @@
         }],
         "loads_process_list"       : [{
             "python_module"   : "assign_vector_by_direction_to_condition_process",
-            "kratos_module" : "KratosMultiphysics.ContactStructuralMechanicsApplication",
+            "kratos_module" : "KratosMultiphysics",
             "help"                  : "This process fixes the selected components of a given vector variable",
             "process_name"          : "AssignVectorByDirectionToConditionProcess",
             "Parameters"            : {
                 "model_part_name" : "Structure.LineLoad2D_bc_pressure",
                 "variable_name"   : "LINE_LOAD",
-                "modulus"         : 0.2,
+                "modulus"         : "0.2*t",
                 "direction"       : [0.0,-1.0,0.0]
             }
         }],
@@ -85,7 +85,9 @@
                 "model_part_name"             : "Structure",
                 "assume_master_slave"         : { "0" : ["Parts_parts_hemisphere"]},
                 "contact_model_part"          : { "0" : ["Contact_Part"]},
-                "contact_type"                : "Frictionless"
+                "contact_type"                : "Frictionless",
+                "alternative_formulations"    : {"axisymmetric" : true},
+                "search_parameters"           : {"type_search" : "OctreeWithOBB"}
             }
         }],
         "json_check_process" : [
@@ -98,7 +100,7 @@
                 "check_variables"      : ["DISPLACEMENT_Y", "LAGRANGE_MULTIPLIER_CONTACT_PRESSURE"],
                 "input_file_name"      : "ALM_frictionless_contact_test_2D/hertz_sphere_plate_test_results.json",
                 "model_part_name"      : "Structure.Contact_Part",
-                "time_frequency"       : 1.0
+                "time_frequency"       : 0.9
             }
         }]
     },

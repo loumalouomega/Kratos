@@ -18,7 +18,9 @@
 
 // Project includes
 #include "contact_structural_mechanics_application_variables.h"
+#include "custom_utilities/active_set_utilities.h"
 #include "custom_utilities/contact_utilities.h"
+#include "custom_utilities/frictional_law_utilities.h"
 #include "utilities/mortar_utilities.h"
 #include "utilities/variable_utils.h"
 #include "utilities/normal_calculation_utils.h"
@@ -191,6 +193,7 @@ public:
             const bool has_lm = rModelPart.HasNodalSolutionStepVariable(VECTOR_LAGRANGE_MULTIPLIER);
             if (has_lm && mOptions.IsNot(BaseMortarConvergenceCriteria::PURE_SLIP)) {
                 MortarUtilities::ComputeNodesTangentModelPart(r_contact_model_part);
+                ActiveSetUtilities::ComputeALMSlipDirection(rModelPart); // The direction used in the slip check
             } else {
                 MortarUtilities::ComputeNodesTangentModelPart(r_contact_model_part, &WEIGHTED_SLIP, 1.0, true);
             }
@@ -330,6 +333,7 @@ public:
             const bool has_lm = rModelPart.HasNodalSolutionStepVariable(VECTOR_LAGRANGE_MULTIPLIER);
             if (has_lm && mOptions.IsNot(BaseMortarConvergenceCriteria::PURE_SLIP)) {
                 MortarUtilities::ComputeNodesTangentModelPart(r_contact_model_part);
+                ActiveSetUtilities::ComputeALMSlipDirection(rModelPart); // The direction used in the slip check
             } else {
                 MortarUtilities::ComputeNodesTangentModelPart(r_contact_model_part, &WEIGHTED_SLIP, 1.0, true);
             }
@@ -360,6 +364,11 @@ public:
         const TSystemVectorType& rb
         ) override
     {
+        // The history of the frictional laws
+        if (rModelPart.IsDefined(SLIP) && rModelPart.Is(SLIP)) {
+            FrictionalLawUtilities::FinalizeSolutionStep(rModelPart);
+        }
+
         // IO for debugging
         if (mOptions.Is(BaseMortarConvergenceCriteria::IO_DEBUG)) {
             mpIO->FinalizeResults();

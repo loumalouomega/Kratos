@@ -20,6 +20,7 @@
 /* Variables */
 #include "contact_structural_mechanics_application.h"
 #include "contact_structural_mechanics_application_variables.h"
+#include "custom_frictional_laws/general_frictional_law.h"
 
 namespace Kratos {
 KratosContactStructuralMechanicsApplication::KratosContactStructuralMechanicsApplication():
@@ -177,6 +178,18 @@ void KratosContactStructuralMechanicsApplication::Register()
     /* Frictional laws */
     KRATOS_REGISTER_VARIABLE( FRICTIONAL_LAW )                                        // The frictional law considered
     KRATOS_REGISTER_VARIABLE( TRESCA_FRICTION_THRESHOLD )                             // The threshold value for Tresca frictional contact
+    KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS( FRICTIONAL_CONTRIBUTIONS ) // Area, integral of the gap weighted with the area and number of conditions of a node with a frictional law
+    KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS( FRICTIONAL_STATE ) // Pressure, slip velocity and threshold of the last evaluation of the frictional law
+    KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS( AREA_WEIGHTED_SLIP ) // Slip of each condition multiplied by its area. Only in the penalty formulation
+    KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS( PREVIOUS_TANGENT_TRACTION ) // Tangential traction at the end of the previous step. Only in the penalty formulation
+    KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS( FRICTION_COEFFICIENT_DERIVATIVES ) // Derivatives of the effective friction coefficient with respect to the pressure and the slip velocity
+    KRATOS_REGISTER_VARIABLE( PRESSURE_SLIP_INTEGRAL ) // Accumulated integral of the contact pressure along the sliding distance
+    KRATOS_REGISTER_VARIABLE( CYCLING_CONTROL ) // If the points that alternate between contact states are treated
+    KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS( ACTIVE_SET_CYCLING ) // Number of stick/slip and open/closed changes of the step and factor of the penalty
+    KRATOS_REGISTER_VARIABLE( SLIP_INVERSIONS ) // Times that the traction of a slipping node has been inverted in the step
+
+    // The frictional laws are stored in the nodes and the properties, so they are needed in the restart
+    Serializer::Register("GeneralFrictionalLaw", GeneralFrictionalLaw());
 
     /* Geometric tolerances */
     KRATOS_REGISTER_VARIABLE( INTEGRATION_OVER_TOTAL_AREA_TOLERANCE )                 // The factor multiplying the problem length in mortar contact conditions to consider the integration over total area

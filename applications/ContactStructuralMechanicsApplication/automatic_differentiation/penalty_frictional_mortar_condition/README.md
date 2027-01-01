@@ -2,7 +2,7 @@
 
 ## Description
 
-Symbolic generation of `PenaltyMethodFrictionalMortarContactCondition<TDim, TNumNodes, TNormalVariation, TNumNodesMaster>`, the penalty frictional (Coulomb) mortar contact condition, without multiplier DoFs (thesis §4.3.4, eq. 4.71). The generated file is `../../custom_conditions/penalty_frictional_mortar_contact_condition.cpp`; the header `penalty_frictional_mortar_contact_condition.h` is hand-written and already stored there. Branches per slave node: inactive / slip / stick (objective slip only).
+Symbolic generation of `PenaltyMethodFrictionalMortarContactCondition<TDim, TNumNodes, TNormalVariation, TNumNodesMaster>`, the penalty frictional (Coulomb) mortar contact condition, without multiplier DoFs (thesis §4.3.4, eq. 4.71). The generated file is `../../custom_conditions/penalty_frictional_mortar_contact_condition.cpp`; the header `penalty_frictional_mortar_contact_condition.h` is hand-written and already stored there. Branches per slave node: inactive / slip / stick (slip measured with the relative displacement of the step, and stick from the traction of the previous step).
 
 ## Files
 

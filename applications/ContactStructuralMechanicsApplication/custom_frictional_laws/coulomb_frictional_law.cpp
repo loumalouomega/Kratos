@@ -65,8 +65,9 @@ double CoulombFrictionalLaw<TDim,TNumNodes,TNormalVariation, TNumNodesMaster>::G
 
     double derivative_threshold_value = 0.0;
 
-    const IndexType aux_index = IndexDerivative - TDim * (TNumNodes + TNumNodesMaster);
-    if (aux_index > 0) {
+    const IndexType number_of_displacement_dofs = TDim * (TNumNodes + TNumNodesMaster);
+    if (IndexDerivative >= number_of_displacement_dofs) {
+        const IndexType aux_index = IndexDerivative - number_of_displacement_dofs;
         if (aux_index/TDim == IndexNode) {
             const double scale_factor = rCurrentProcessInfo[SCALE_FACTOR];
             const array_1d<double,3>& r_nodal_normal = rNode.FastGetSolutionStepValue(NORMAL);
@@ -135,6 +136,25 @@ double CoulombFrictionalLaw<TDim,TNumNodes,TNormalVariation, TNumNodesMaster>::G
     }
 
     return derivative_threshold_value;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template< std::size_t TDim, std::size_t TNumNodes, bool TNormalVariation, std::size_t TNumNodesMaster>
+FrictionalThreshold CoulombFrictionalLaw<TDim,TNumNodes,TNormalVariation, TNumNodesMaster>::CalculateThreshold(
+    const FrictionalState& rState,
+    const Node& rNode,
+    const ProcessInfo& rCurrentProcessInfo
+    ) const
+{
+    double mu = 0.0;
+    if (rNode.Has(FRICTION_COEFFICIENT)) {
+        mu = rNode.GetValue(FRICTION_COEFFICIENT);
+    } else if (rCurrentProcessInfo.Has(FRICTION_COEFFICIENT)) {
+        mu = rCurrentProcessInfo.GetValue(FRICTION_COEFFICIENT);
+    }
+    return {mu * rState.Pressure, mu, 0.0};
 }
 
 /***********************************************************************************/

@@ -20,6 +20,7 @@
 #include "utilities/openmp_utils.h"
 #include "utilities/math_utils.h"
 #include "custom_utilities/contact_utilities.h"
+#include "custom_utilities/frictional_law_utilities.h"
 
 namespace Kratos
 {
@@ -184,6 +185,7 @@ void ContactUtilities::ComputeExplicitContributionConditions(ModelPart& rModelPa
     ConditionsArrayType& r_conditions_array = rModelPart.Conditions();
     KRATOS_TRACE_IF("Empty model part", r_conditions_array.size() == 0) << "YOUR COMPUTING CONTACT MODEL PART IS EMPTY" << std::endl;
     const ProcessInfo& r_process_info = rModelPart.GetProcessInfo();
+    FrictionalLawUtilities::ResetContributions(rModelPart);
     block_for_each(r_conditions_array, [&r_process_info](Condition& rCond) {
         rCond.AddExplicitContribution(r_process_info);
     });

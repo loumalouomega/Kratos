@@ -19,6 +19,7 @@
 // Project includes
 #include "custom_utilities/contact_utilities.h"
 #include "custom_conditions/mortar_contact_condition.h"
+#include "custom_utilities/frictional_tangent_utilities.h"
 
 namespace Kratos
 {
@@ -381,8 +382,6 @@ protected:
 
     MortarBaseConditionMatrices mPreviousMortarOperators; /// These are the mortar operators from the previous converged step, necessary for a consistent definition of the slip
 
-    // TODO: Define the "CL" or friction law to compute this. Or do it nodally
-
     ///@}
     ///@name Protected Operators
     ///@{
@@ -409,6 +408,30 @@ protected:
         const IndexType rActiveInactive,
         const ProcessInfo& rCurrentProcessInfo
         ) override;
+
+    /**
+     * @brief Adds the derivatives of the friction law to the local LHS
+     * @param rLocalLHS The local LHS, already computed
+     * @param rMortarConditionMatrices The mortar operators to be considered
+     * @param rDerivativeData The class containing all the derivatives uses to compute the jacobian
+     * @param rActiveInactive The integer that is used to identify which case is the currectly computed
+     * @param rCurrentProcessInfo The current instance of the process info
+     */
+    void CompleteLocalLHS(
+        Matrix& rLocalLHS,
+        const MortarConditionMatrices& rMortarConditionMatrices,
+        const DerivativeDataType& rDerivativeData,
+        const IndexType rActiveInactive,
+        const ProcessInfo& rCurrentProcessInfo
+        ) override
+    {
+        FrictionalTangentUtilities<TDim, TNumNodes, TNumNodesMaster>::AddFrictionCoefficientDerivatives(rLocalLHS, this->GetParentGeometry(), rMortarConditionMatrices, rDerivativeData, true, rCurrentProcessInfo,
+            [&](const array_1d<double, TNumNodes>& rFrictionCoefficients, Vector& rRHS) {
+                // The friction coefficient only appears in the terms of the slip nodes, so the static method can be called with any value
+                noalias(rRHS) = ZeroVector(rRHS.size());
+                StaticCalculateLocalRHS(this, mPreviousMortarOperators, rFrictionCoefficients, rRHS, rMortarConditionMatrices, rDerivativeData, rActiveInactive, rCurrentProcessInfo);
+            });
+    }
 
     /**
      * @brief Calculates the local contibution of the RHS
@@ -451,6 +474,7 @@ protected:
 
     /**
      * @brief This method returns a vector containing the friction coefficients
+     * @details In the nodes with a FRICTIONAL_LAW it is the effective coefficient, updated with the active set. See FrictionalLawUtilities
      * @return The friction coefficient corresponding to each node
      */
     array_1d<double, TNumNodes> GetFrictionCoefficient()
@@ -462,8 +486,6 @@ protected:
         for (std::size_t i_node = 0; i_node < TNumNodes; ++i_node) {
             friction_coeffient_vector[i_node] = r_geometry[i_node].GetValue(FRICTION_COEFFICIENT);
         }
-
-        // TODO: Define the "CL" or friction law to compute this
 
         return friction_coeffient_vector;
     }

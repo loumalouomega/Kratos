@@ -23,6 +23,8 @@
 #include "custom_frictional_laws/frictional_law_with_derivative.h"
 #include "custom_frictional_laws/tresca_frictional_law.h"
 #include "custom_frictional_laws/coulomb_frictional_law.h"
+#include "custom_frictional_laws/general_frictional_law.h"
+#include "contact_structural_mechanics_application_variables.h"
 
 namespace Kratos::Python
 {
@@ -60,11 +62,36 @@ void RegisterFrictionalLaws(py::module& m, const std::string& rEndName)
 
 void  AddCustomFrictionalLawsToPython(pybind11::module& m)
 {
+    // State and threshold
+    py::class_<FrictionalState>(m, "FrictionalState")
+    .def(py::init<>())
+    .def_readwrite("Pressure", &FrictionalState::Pressure)
+    .def_readwrite("SlipVelocity", &FrictionalState::SlipVelocity)
+    .def_readwrite("Temperature", &FrictionalState::Temperature)
+    .def_readwrite("PressureSlipIntegral", &FrictionalState::PressureSlipIntegral)
+    ;
+    py::class_<FrictionalThreshold>(m, "FrictionalThreshold")
+    .def_readonly("Value", &FrictionalThreshold::Value)
+    .def_readonly("PressureDerivative", &FrictionalThreshold::PressureDerivative)
+    .def_readonly("VelocityDerivative", &FrictionalThreshold::VelocityDerivative)
+    ;
+
     // Base class
     py::class_<FrictionalLaw, typename FrictionalLaw::Pointer>(m, "FrictionalLaw")
     .def(py::init<>())
     .def("GetFrictionCoefficient",&FrictionalLaw::GetFrictionCoefficient)
     .def("GetThresholdValue",&FrictionalLaw::GetThresholdValue)
+    .def("CalculateThreshold",&FrictionalLaw::CalculateThreshold)
+    .def("InitialFrictionCoefficient",&FrictionalLaw::InitialFrictionCoefficient)
+    // The law is a pointer variable, which has not a generic interface in Python
+    .def("AssignToProperties",[](FrictionalLaw::Pointer pLaw, Properties& rProperties) { rProperties.SetValue(FRICTIONAL_LAW, pLaw); })
+    .def("AssignToNodes",[](FrictionalLaw::Pointer pLaw, ModelPart::NodesContainerType& rNodes) { for (auto& r_node : rNodes) r_node.SetValue(FRICTIONAL_LAW, pLaw); })
+    .def_static("IsInProperties",[](const Properties& rProperties) { return rProperties.Has(FRICTIONAL_LAW); })
+    ;
+
+    // Law with settings
+    py::class_<GeneralFrictionalLaw, typename GeneralFrictionalLaw::Pointer, FrictionalLaw>(m, "GeneralFrictionalLaw")
+    .def(py::init<Parameters>())
     ;
 
     // Register derived classes

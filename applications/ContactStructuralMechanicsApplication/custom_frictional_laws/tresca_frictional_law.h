@@ -123,6 +123,19 @@ public:
         ) override;
 
     /**
+     * @brief Maximum tangential traction of a node
+     * @param rState The pressure, slip velocity, temperature and wear of the node
+     * @param rNode The node
+     * @param rCurrentProcessInfo The current instance of the process info
+     * @return The threshold and its derivatives
+     */
+    FrictionalThreshold CalculateThreshold(
+        const FrictionalState& rState,
+        const Node& rNode,
+        const ProcessInfo& rCurrentProcessInfo
+        ) const override;
+
+    /**
      * @brief This method computes the threshold derivative value considered for computing friction
      * @param rNode The node where the threshold derivative value is obtained
      * @param rCondition The condition where the friction is computed

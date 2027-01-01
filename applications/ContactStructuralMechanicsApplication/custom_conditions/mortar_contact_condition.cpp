@@ -267,7 +267,7 @@ void MortarContactCondition<TDim,TNumNodes,TFrictional, TNormalVariation,TNumNod
     )
 {
     const IndexType integration_order = this->GetProperties().Has(INTEGRATION_ORDER_CONTACT) ? this->GetProperties().GetValue(INTEGRATION_ORDER_CONTACT) : 2;
-    MortarExplicitContributionUtilities<TDim, TNumNodes, TFrictional, TNormalVariation, TNumNodesMaster>::ComputeNodalArea(this, rCurrentProcessInfo, rDestinationVariable, integration_order, false);
+    MortarExplicitContributionUtilities<TDim, TNumNodes, TFrictional, TNormalVariation, TNumNodesMaster>::ComputeNodalArea(this, rCurrentProcessInfo, rDestinationVariable, integration_order, IsAxisymmetric());
 }
 
 /***********************************************************************************/
@@ -353,7 +353,7 @@ void MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNum
 
         if constexpr (TNormalVariation) DerivativesUtilitiesType::CalculateDeltaNormalMaster(derivative_data.DeltaNormalMaster, r_master_geometry);
 
-        const bool dual_LM =  DerivativesUtilitiesType::CalculateAeAndDeltaAe(r_slave_geometry, r_normal_slave, r_master_geometry, r_normal_master, derivative_data, general_variables, consider_normal_variation, conditions_points_slave, this_integration_method, GetAxisymmetricCoefficient(general_variables));
+        const bool dual_LM =  DerivativesUtilitiesType::CalculateAeAndDeltaAe(r_slave_geometry, r_normal_slave, r_master_geometry, r_normal_master, derivative_data, general_variables, consider_normal_variation, conditions_points_slave, this_integration_method, 1.0, IsAxisymmetric());
 
         PointerVector< PointType > points_array(TDim); // The points are stored as local coordinates, we calculate the global coordinates of this points
         array_1d<BelongType, TDim> belong_array;
@@ -413,8 +413,14 @@ void MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNum
         const IndexType active_inactive = GetActiveInactiveValue(r_slave_geometry);
 
         // Assemble of the matrix is required
-        if ( ComputeLHS )
+        if ( ComputeLHS ) {
             this->CalculateLocalLHS( rLeftHandSideMatrix, mortar_operators, derivative_data, active_inactive, rCurrentProcessInfo);
+            this->CompleteLocalLHS( rLeftHandSideMatrix, mortar_operators, derivative_data, active_inactive, rCurrentProcessInfo);
+            if constexpr (TFrictional != FrictionalCase::FRICTIONLESS_PENALTY && TFrictional != FrictionalCase::FRICTIONAL_PENALTY) {
+                if (rCurrentProcessInfo.Has(CYCLING_CONTROL) && rCurrentProcessInfo[CYCLING_CONTROL])
+                    MixWithPreviousLHS(rLeftHandSideMatrix);
+            }
+        }
 
         // Assemble of the vector is required
         if ( ComputeRHS)
@@ -433,6 +439,29 @@ void MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNum
     }
 
     KRATOS_CATCH( "" );
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template< SizeType TDim, SizeType TNumNodes, FrictionalCase TFrictional, bool TNormalVariation, SizeType TNumNodesMaster>
+void MortarContactCondition<TDim,TNumNodes,TFrictional, TNormalVariation,TNumNodesMaster>::MixWithPreviousLHS(MatrixType& rLeftHandSideMatrix)
+{
+    // Changes between open and closed of the nodes. The matrix is only stored if the next change is the one to mix
+    double changes = 0.0;
+    for (const auto& r_node : this->GetParentGeometry()) {
+        if (r_node.Has(ACTIVE_SET_CYCLING)) changes = std::max(changes, r_node.GetValue(ACTIVE_SET_CYCLING)[1]);
+    }
+    if (changes < 1.5) {
+        mPreviousLHS.resize(0, 0, false);
+        return;
+    }
+
+    const Matrix current_lhs = rLeftHandSideMatrix;
+    if (changes > 2.5 && mPreviousLHS.size1() == current_lhs.size1() && mPreviousLHS.size2() == current_lhs.size2()) {
+        noalias(rLeftHandSideMatrix) = 0.5 * (current_lhs + mPreviousLHS);
+    }
+    mPreviousLHS = current_lhs;
 }
 
 /***********************************************************************************/

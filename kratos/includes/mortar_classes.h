@@ -933,7 +933,7 @@ public:
     /// The ALM parameters
     double TangentFactor = 0.0;
 
-    /// Displacements and velocities
+    /// Offset from X1 and X2 to the positions at the end of the previous step
     GeometryDoFMatrixSlaveType u1old;
     GeometryDoFMatrixMasterType u2old;
 
@@ -959,7 +959,12 @@ public:
 
         TangentFactor = rCurrentProcessInfo[TANGENT_FACTOR];
 
-        noalias(u1old) = MortarUtilities::GetVariableMatrix<TDim,TNumNodes>(SlaveGeometry, DISPLACEMENT, 1) - MortarUtilities::GetVariableMatrix<TDim,TNumNodes>(SlaveGeometry, DISPLACEMENT, 2);
+        // X1 is the position of the previous step, except in the first step, when it is the initial one
+        if (rCurrentProcessInfo[STEP] == 1) {
+            noalias(u1old) = MortarUtilities::GetVariableMatrix<TDim,TNumNodes>(SlaveGeometry, DISPLACEMENT, 1);
+        } else {
+            noalias(u1old) = ZeroMatrix(TNumNodes, TDim);
+        }
     }
 
     /**
@@ -974,7 +979,12 @@ public:
     {
         BaseClassType::UpdateMasterPair(MasterGeometry, rCurrentProcessInfo);
 
-        noalias(u2old) = MortarUtilities::GetVariableMatrix<TDim,TNumNodesMaster>(MasterGeometry, DISPLACEMENT, 1) - MortarUtilities::GetVariableMatrix<TDim,TNumNodesMaster>(MasterGeometry, DISPLACEMENT, 2);
+        // X2 is the position of the previous step, except in the first step, when it is the initial one
+        if (rCurrentProcessInfo[STEP] == 1) {
+            noalias(u2old) = MortarUtilities::GetVariableMatrix<TDim,TNumNodesMaster>(MasterGeometry, DISPLACEMENT, 1);
+        } else {
+            noalias(u2old) = ZeroMatrix(TNumNodesMaster, TDim);
+        }
     }
 
     ///@}

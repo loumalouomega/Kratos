@@ -69,6 +69,15 @@ KRATOS_CREATE_VARIABLE( double, MAX_GAP_THRESHOLD )                             
 /* Frictional laws */
 KRATOS_CREATE_VARIABLE( FrictionalLaw::Pointer, FRICTIONAL_LAW )                  // The frictional law considered
 KRATOS_CREATE_VARIABLE( double, TRESCA_FRICTION_THRESHOLD )                       // The threshold value for Tresca frictional contact
+KRATOS_CREATE_3D_VARIABLE_WITH_COMPONENTS( FRICTIONAL_CONTRIBUTIONS ) // Area, integral of the gap weighted with the area and number of conditions of a node with a frictional law
+KRATOS_CREATE_3D_VARIABLE_WITH_COMPONENTS( FRICTIONAL_STATE ) // Pressure, slip velocity and threshold of the last evaluation of the frictional law
+KRATOS_CREATE_3D_VARIABLE_WITH_COMPONENTS( AREA_WEIGHTED_SLIP ) // Slip of each condition multiplied by its area. Only in the penalty formulation
+KRATOS_CREATE_3D_VARIABLE_WITH_COMPONENTS( PREVIOUS_TANGENT_TRACTION ) // Tangential traction at the end of the previous step. Only in the penalty formulation
+KRATOS_CREATE_3D_VARIABLE_WITH_COMPONENTS( FRICTION_COEFFICIENT_DERIVATIVES ) // Derivatives of the effective friction coefficient with respect to the pressure and the slip velocity
+KRATOS_CREATE_VARIABLE( double, PRESSURE_SLIP_INTEGRAL ) // Accumulated integral of the contact pressure along the sliding distance
+KRATOS_CREATE_VARIABLE( bool, CYCLING_CONTROL ) // If the points that alternate between contact states are treated
+KRATOS_CREATE_3D_VARIABLE_WITH_COMPONENTS( ACTIVE_SET_CYCLING ) // Number of stick/slip and open/closed changes of the step and factor of the penalty
+KRATOS_CREATE_VARIABLE( double, SLIP_INVERSIONS ) // Times that the traction of a slipping node has been inverted in the step
 
 // Geometric tolerances
 KRATOS_CREATE_VARIABLE( double, INTEGRATION_OVER_TOTAL_AREA_TOLERANCE )           // The factor multiplying the problem length in mortar contact conditions to consider the integration over total area

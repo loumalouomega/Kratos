@@ -11,6 +11,7 @@
 // System includes
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 #include <unordered_set>
 
 // Project includes
@@ -124,9 +125,8 @@ void EnergyBalanceUtility::Advance(const bool IsFirst)
     });
 
     // Conditions
-    const auto it_condition = mrModelPart.ConditionsBegin();
-    const auto [condition_kinetic, load_work, contact_work, condition_damping] = IndexPartition<std::size_t>(mConditions.size()).for_each<CombinedReduction<SumReduction<double>, SumReduction<double>, SumReduction<double>, SumReduction<double>>>([&](const std::size_t Index) {
-        auto& r_condition = *(it_condition + Index);
+    const auto [condition_kinetic, load_work, condition_damping] = IndexPartition<std::size_t>(mConditions.size()).for_each<CombinedReduction<SumReduction<double>, SumReduction<double>, SumReduction<double>>>([&](const std::size_t Index) {
+        auto& r_condition = *mpConditions[Index];
         auto& r_data = mConditions[Index];
         double kinetic_energy = 0.0, work = 0.0, damping_work = 0.0;
         if (r_condition.IsActive()) {
@@ -142,8 +142,9 @@ void EnergyBalanceUtility::Advance(const bool IsFirst)
             r_data.Displacement.resize(0, false);
             r_data.Force.resize(0, false);
         }
-        return std::make_tuple(kinetic_energy, mIsContact[Index] ? 0.0 : work, mIsContact[Index] ? work : 0.0, damping_work);
+        return std::make_tuple(kinetic_energy, work, damping_work);
     });
+    const double contact_work = AdvanceContact(IsFirst);
 
     // Reactions
     auto& r_nodes = mrModelPart.GetCommunicator().LocalMesh().Nodes();
@@ -187,21 +188,83 @@ void EnergyBalanceUtility::Advance(const bool IsFirst)
 /***********************************************************************************/
 /***********************************************************************************/
 
+double EnergyBalanceUtility::AdvanceContact(const bool IsFirst)
+{
+    KRATOS_TRY
+
+    if (mContactModelPartName.empty()) return 0.0;
+
+    // The forces of the conditions
+    auto& r_contact_conditions = mrModelPart.GetModel().GetModelPart(mContactModelPartName).Conditions();
+    const auto& r_process_info = mrModelPart.GetProcessInfo();
+    std::vector<EntityForcesUtilities::EntityForces> condition_forces(r_contact_conditions.size());
+    IndexPartition<std::size_t>(condition_forces.size()).for_each([&](const std::size_t Index) {
+        auto& r_condition = *(r_contact_conditions.begin() + Index);
+        if (r_condition.IsActive()) EntityForcesUtilities::CalculateForces(r_condition, false, condition_forces[Index], r_process_info);
+    });
+    std::unordered_map<std::size_t, array_1d<double, 6>> nodal_forces;
+    for (const auto& r_forces : condition_forces) {
+        for (std::size_t i = 0; i < r_forces.NodeIds.size(); ++i) {
+            if (r_forces.Components[i] < 0) continue;
+            nodal_forces.try_emplace(r_forces.NodeIds[i], ZeroVector(6)).first->second[r_forces.Components[i]] += r_forces.Force[i];
+        }
+    }
+
+    // The work in the nodes, also in the ones that had force before and do not have it now
+    auto& r_nodes = mrModelPart.Nodes();
+    if (IsFirst) mContactForces.assign(r_nodes.size(), {});
+    KRATOS_ERROR_IF(mContactForces.size() != r_nodes.size()) << "The energy balance needs the same nodes in all the steps." << std::endl;
+    return IndexPartition<std::size_t>(r_nodes.size()).for_each<SumReduction<double>>([&](const std::size_t Index) {
+        const auto it_node = r_nodes.begin() + Index;
+        const auto& r_dofs = it_node->GetDofs();
+        const auto it_force = nodal_forces.find(it_node->Id());
+        auto& r_old = mContactForces[Index];
+        const bool is_new = r_old.size() != r_dofs.size();
+        if (is_new) r_old.assign(r_dofs.size(), {0.0, 0.0});
+        double work = 0.0;
+        for (std::size_t i = 0; i < r_dofs.size(); ++i) {
+            const auto& r_dof = *r_dofs[i];
+            const int component = EntityForcesUtilities::GetMechanicalComponent(r_dof);
+            if (component < 0) continue;
+            const double displacement = r_dof.GetSolutionStepValue();
+            const double force = it_force != nodal_forces.end() ? it_force->second[component] : 0.0;
+            if (!is_new) work += 0.5 * (r_old[i][1] + force) * (displacement - r_old[i][0]);
+            r_old[i] = {displacement, force};
+        }
+        return work;
+    });
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+std::vector<Condition::Pointer> EnergyBalanceUtility::GetConditions() const
+{
+    std::unordered_set<std::size_t> contact_ids;
+    if (!mContactModelPartName.empty()) {
+        for (const auto& r_condition : mrModelPart.GetModel().GetModelPart(mContactModelPartName).Conditions()) contact_ids.insert(r_condition.Id());
+    }
+    std::vector<Condition::Pointer> conditions;
+    conditions.reserve(mrModelPart.NumberOfConditions());
+    for (auto it = mrModelPart.ConditionsBegin(); it != mrModelPart.ConditionsEnd(); ++it) {
+        if (contact_ids.count(it->Id()) == 0) conditions.push_back(*it.base());
+    }
+    return conditions;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 void EnergyBalanceUtility::Initialize()
 {
     KRATOS_TRY
 
     mIsDynamic = mrModelPart.HasNodalSolutionStepVariable(VELOCITY) && mrModelPart.HasNodalSolutionStepVariable(ACCELERATION);
     mElements.assign(mrModelPart.NumberOfElements(), EntityData());
-    mConditions.assign(mrModelPart.NumberOfConditions(), EntityData());
-    mIsContact.assign(mrModelPart.NumberOfConditions(), 0);
-    if (!mContactModelPartName.empty()) {
-        auto& r_model = mrModelPart.GetModel();
-        std::unordered_set<std::size_t> ids;
-        for (const auto& r_condition : r_model.GetModelPart(mContactModelPartName).Conditions()) ids.insert(r_condition.Id());
-        const auto it_condition = mrModelPart.ConditionsBegin();
-        IndexPartition<std::size_t>(mIsContact.size()).for_each([&](const std::size_t Index) { mIsContact[Index] = ids.count((it_condition + Index)->Id()); });
-    }
+    mpConditions = GetConditions();
+    mConditions.assign(mpConditions.size(), EntityData());
     Advance(true);
 
     KRATOS_CATCH("")
@@ -212,8 +275,8 @@ void EnergyBalanceUtility::Initialize()
 
 const EnergyBalanceUtility::Energies& EnergyBalanceUtility::Update()
 {
-    KRATOS_ERROR_IF(mElements.size() != mrModelPart.NumberOfElements() || mConditions.size() != mrModelPart.NumberOfConditions())
-        << "The energy balance needs Initialize, and the same nodes, elements and conditions in all the steps." << std::endl;
+    KRATOS_ERROR_IF(mElements.size() != mrModelPart.NumberOfElements() || mpConditions != GetConditions())
+        << "The energy balance needs Initialize, and the same nodes, elements and conditions (except the ones of the contact) in all the steps." << std::endl;
     Advance(false);
     return mEnergies;
 }

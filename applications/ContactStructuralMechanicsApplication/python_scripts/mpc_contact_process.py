@@ -16,6 +16,7 @@ import KratosMultiphysics.ContactStructuralMechanicsApplication.search_base_proc
 
 # Import auxiliary methods
 from KratosMultiphysics.ContactStructuralMechanicsApplication import auxiliary_methods_solvers
+from KratosMultiphysics.ContactStructuralMechanicsApplication import frictional_law_factory
 
 class MPCContactProcess(search_base_process.SearchBaseProcess):
     """This class is used in order to compute the contact using a mortar MPC formulation
@@ -67,6 +68,7 @@ class MPCContactProcess(search_base_process.SearchBaseProcess):
             "interval"                        : [0.0,"End"],
             "normal_variation"                : "no_derivatives_computation",
             "frictional_law"                  : "Coulomb",
+            "frictional_laws"                 : [],
             "tangent_factor"                  : 1.0e-1,
             "zero_tolerance_factor"           : 1.0e2,
             "reaction_check_stiffness_factor" : 1.0e-10,
@@ -120,8 +122,8 @@ class MPCContactProcess(search_base_process.SearchBaseProcess):
         # Getting the normal variation flag
         self.normal_variation = super()._get_enum_flag(self.contact_settings, "normal_variation", self.__normal_computation)
 
-        # Name of the frictional law
-        self.frictional_law = self.contact_settings["frictional_law"].GetString()
+        # The frictional laws of the pairs that do not use the Coulomb law
+        self.frictional_laws = frictional_law_factory.CreateFrictionalLaws(self.contact_settings)
 
         # If we compute a frictional contact simulation
         contact_type = self.contact_settings["contact_type"].GetString()
@@ -178,7 +180,7 @@ class MPCContactProcess(search_base_process.SearchBaseProcess):
                 for key in self.settings["search_model_part"].keys():
                     if self.settings["search_model_part"][key].size() > 0:
                         auxiliary_total_friction_coefficient += self.contact_settings["friction_coefficients"][key].GetDouble()
-                if auxiliary_total_friction_coefficient < sys.float_info.epsilon:
+                if auxiliary_total_friction_coefficient < sys.float_info.epsilon and not self.frictional_laws:
                     self.pure_slip = auxiliary_methods_solvers.AuxiliaryPureSlipCheck(self.main_model_part)
                 else:
                     self.pure_slip = False
@@ -386,20 +388,9 @@ class MPCContactProcess(search_base_process.SearchBaseProcess):
         # We call to the base process
         super()._initialize_search_conditions()
 
-        # Assign the friction friction_coefficients
+        # Assign the friction coefficients and the laws
         if self.is_frictional:
-            for key in self.settings["search_model_part"].keys():
-                if self.settings["search_model_part"][key].size() > 0:
-                    sub_search_model_part_name = "ContactSub"+key
-                    if self._get_process_model_part().HasSubModelPart(sub_search_model_part_name):
-                        sub_search_model_part = self._get_process_model_part().GetSubModelPart(sub_search_model_part_name)
-                    else:
-                        sub_search_model_part = self._get_process_model_part().CreateSubModelPart(sub_search_model_part_name)
-                    for prop in sub_search_model_part.GetProperties():
-                        if not prop.Has(KM.FRICTION_COEFFICIENT):
-                            prop[KM.FRICTION_COEFFICIENT] = self.contact_settings["friction_coefficients"][key].GetDouble()
-                        else:
-                            KM.Logger.PrintWarning("FRICTION_COEFFICIENT: ", "{:.2e}".format(prop[KM.FRICTION_COEFFICIENT]), " already defined in Properties, please define it as a condition pair property")
+            frictional_law_factory.AssignFrictionProperties(self, self.settings, self.contact_settings, self.frictional_laws)
 
         alm_init_var = CSMA.ALMFastInit(self._get_process_model_part())
         alm_init_var.Execute()

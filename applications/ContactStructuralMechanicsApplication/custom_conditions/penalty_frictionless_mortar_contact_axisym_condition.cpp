@@ -83,7 +83,7 @@ template< std::size_t TNumNodes, bool TNormalVariation >
 double PenaltyMethodFrictionlessMortarContactAxisymCondition<TNumNodes,TNormalVariation>::GetAxisymmetricCoefficient(const GeneralVariables& rVariables) const
 {
     const double radius = CalculateRadius(rVariables);
-    const double thickness = this->GetProperties()[THICKNESS];
+    const double thickness = this->GetProperties().Has(THICKNESS) ? this->GetProperties()[THICKNESS] : 1.0;
     return (2.0 * Globals::Pi * radius/thickness);
 }
 

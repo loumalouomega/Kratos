@@ -303,6 +303,9 @@ def  AuxiliaryCreateLinearSolver(main_model_part, settings, contact_settings, li
         return linear_solver
 
 def  AuxiliaryPureSlipCheck(model_part):
+    # The frictional laws are never frictionless
+    if any(CSMA.FrictionalLaw.IsInProperties(prop) for prop in model_part.GetProperties()):
+        return False
     # Check if the properties have friction coefficient
     aux_sum_friction_coeff = sum(prop.GetValue(KM.FRICTION_COEFFICIENT) for prop in model_part.GetProperties() if prop.Has(KM.FRICTION_COEFFICIENT))
     # Check value

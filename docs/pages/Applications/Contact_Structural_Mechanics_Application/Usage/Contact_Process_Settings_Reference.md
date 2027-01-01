@@ -70,16 +70,17 @@ Multi-interface example (two independent contacts, the second frictional-ready):
     "interval"                      : [0.0,"End"],
     "normal_variation"              : "no_derivatives_computation",
     "frictional_law"                : "Coulomb",
+    "frictional_laws"               : [],
     "tangent_factor"                : 2.5e-2,
-    "operator_threshold"            : 1.0e-3,
-    "slip_augmentation_coefficient" : 0.0,
+    "operator_threshold"            : 1.0e30,
+    "slip_augmentation_coefficient" : 1.0,
     "slip_threshold"                : 2.0e-2,
     "zero_tolerance_factor"         : 1.0,
     "integration_order"             : 2,
     "consider_tessellation"         : false,
     "normal_check_proportion"       : 0.1,
     "clear_inactive_for_post"       : true,
-    "slip_step_reset_frequency"     : 1,
+    "slip_step_reset_frequency"     : 0,
     "search_parameters"             : {
         "type_search"                         : "in_radius_with_obb",
         "simple_search"                       : false,
@@ -135,7 +136,8 @@ Multi-interface example (two independent contacts, the second frictional-ready):
 | `contact_type` | `Frictionless` (default), `FrictionlessComponents`, `Frictional`, `FrictionalPureSlip` (+ optional suffix `WithNormalUpdate`) | Scalar-multiplier ALM (thesis §4.3.3.2.1), vector-multiplier ALM (§4.3.3.2.2, condensable, needed by the `MixedULMLinearSolver`), Coulomb frictional ALM (§4.3.4). `PureSlip` forces every active node into the slip state (`pure_slip` of the criteria). |
 | `not_normal_update_frictional` | bool, `false` | Frictional problems update the normals every iteration by default (`WithNormalUpdate` is appended to the contact type); set to `true` to keep the normals of the beginning of the step. |
 | `normal_variation` | `no_derivatives_computation` (default), `elemental_derivatives`, `nodal_elemental_derivatives`, `no_derivatives_computation_with_normal_update` (upper-case spellings accepted) | How the slave normals enter the linearisation (`CONSIDER_NORMAL_VARIATION`, enum `NormalDerivativesComputation`). `nodal_elemental_derivatives` selects the `NV` conditions, whose generated tangent includes $$\Delta\mathbf{n}$$ (thesis §4.6.1.4, §4.6.2.4); the others only decide whether the paired normal is refreshed each iteration. |
-| `frictional_law` | `Coulomb` (default) | Name of the frictional law. Accepted for future use: the conditions currently implement Coulomb friction directly and Tresca is not wired (see [Frictional laws and MPC constraint](../Implementation/Frictional_Laws_And_MPC_Constraint.html)). |
+| `frictional_law` | `Coulomb` | Law of the pairs that are not in `frictional_laws`, with the coefficients of `friction_coefficients`. Any other name is an error. |
+| `frictional_laws` | `[]` | List with the law of each pair that is not plain Coulomb: `{"pair" : "0", "name" : "Tresca", "friction_threshold" : 5.0e7}`. The names and parameters are in [Frictional laws and MPC constraint](../Implementation/Frictional_Laws_And_MPC_Constraint.html). |
 | `alternative_formulations.axisymmetric` | bool, `false` | Uses the `…Axisym…` conditions (2D only; integrates with $$2\pi r / t$$, `THICKNESS` from the properties). Not available for `FrictionlessComponents`. |
 | `interval` | `[0.0, "End"]` | Time interval in which the process is active; outside it the conditions are deactivated. |
 
@@ -153,6 +155,7 @@ The ALM functional (thesis eq. 4.9) contains the scale factor $$k$$ and the pena
 | `use_scale_factor` | `true` | `false` sets $$k = 1$$ after the automatic computation. |
 | `penalty`, `scale_factor` | `1.0e-12`, `1.0` | Manual values (only with `manual_ALM`). A vanishing penalty is replaced by 1. |
 | `adapt_penalty` | `false` | Adapted augmented Lagrangian (`AALMAdaptPenaltyValueProcess`, thesis Algorithm 7): the nodal penalty is rescaled from the gap evolution every iteration. |
+| `cycling_control` | `true` | Treats the nodes that alternate between two states: in ALM the augmentation factor of the node is doubled, and then halved, from the third change, and the tangents of the last two iterations are averaged; in the penalty processes a node is opened only after two iterations open. Ignored with `adapt_penalty`. |
 | `max_gap_factor` | `1.0e-3` | Reference gap of the adaptation as a fraction of `NODAL_H` (`MAX_GAP_FACTOR`). |
 
 The values used are printed at start-up (`SCALE_FACTOR: …`, `INITIAL_PENALTY: …`).
@@ -161,11 +164,11 @@ The values used are printed at start-up (`SCALE_FACTOR: …`, `INITIAL_PENALTY: 
 
 | Key | Default | Meaning |
 |---|---|---|
-| `tangent_factor` | `2.5e-2` | Ratio between the tangential and the normal penalty: $$\varepsilon_\tau = $$ `tangent_factor` $$\cdot\,\varepsilon$$ (`TANGENT_FACTOR`, thesis §4.3.4.2.3). Penalty processes default to `1.0e-3`, explicit to `1.0e-4`. |
+| `tangent_factor` | `2.5e-2` | Ratio between the tangential and the normal penalty: $$\varepsilon_\tau = $$ `tangent_factor` $$\cdot\,\varepsilon$$ (`TANGENT_FACTOR`, thesis §4.3.4.2.3). In the penalty processes, also the explicit one, the default is `1.0e-1`, and a smaller value gives an elastic slip before the friction limit. |
 | `slip_threshold` | `2.0e-2` | Hysteresis of the stick/slip decision: a slip node returns to stick only when $$\Vert\bar\lambda_\tau\Vert / (\mu \vert\bar\lambda_n\vert)$$ falls below $$1 - $$ `slip_threshold` (`SLIP_THRESHOLD`, `ActiveSetUtilities::ComputeALMFrictionalActiveSet`). |
-| `operator_threshold` | `1.0e-3` | Threshold on $$\Vert\mathbf{D}-\mathbf{D}_{old}\Vert$$ and $$\Vert\mathbf{M}-\mathbf{M}_{old}\Vert$$ that switches the slip increment between the objective and the non-objective measures (`OPERATOR_THRESHOLD`, thesis eqs. 4.65–4.69). |
-| `slip_augmentation_coefficient` | `0.0` | Scales the penalty part of the tangential augmented pressure on slip nodes (`SLIP_AUGMENTATION_COEFFICIENT`). |
-| `slip_step_reset_frequency` | `1` | Every how many steps the `SLIP` flags are reset (all nodes start the step as stick). `0` never resets; a negative value recomputes the tangents from the `WEIGHTED_SLIP` direction. |
+| `operator_threshold` | `1.0e30` | Threshold on $$\Vert\mathbf{D}-\mathbf{D}_{old}\Vert$$ and $$\Vert\mathbf{M}-\mathbf{M}_{old}\Vert$$ that switches the slip increment from the non-objective measure to the objective one (`OPERATOR_THRESHOLD`, thesis eqs. 4.65–4.69). With the default value the non-objective one is always used; its error is proportional to the gap times the rotation of the step. The objective measure is still available for the ALM conditions, but Newton often does not converge with it. |
+| `slip_augmentation_coefficient` | `1.0` | Scales the penalty part of the tangential augmented pressure on slip nodes (`SLIP_AUGMENTATION_COEFFICIENT`). With zero the direction of the friction is only the one of the multiplier, and it can not be inverted. |
+| `slip_step_reset_frequency` | `0` | Every how many steps the `SLIP` flags are reset (all nodes start the step as stick). `0` never resets, each step starts from the state of the previous one; a negative value recomputes the tangents from the `WEIGHTED_SLIP` direction. |
 | `friction_coefficients` | `0.0` per interface | $$\mu$$ of each interface. When all coefficients are zero, `AuxiliaryPureSlipCheck` decides whether the problem is run as pure slip. |
 
 ### Integration and geometry
@@ -226,7 +229,7 @@ Same keys as the ALM process (the class derives from `ALMContactProcess`) with t
 
 | Key | ALM | Penalty | Explicit penalty |
 |---|---|---|---|
-| `tangent_factor` | `2.5e-2` | `1.0e-3` | `1.0e-4` |
+| `tangent_factor` | `2.5e-2` | `1.0e-1` | `1.0e-1` |
 | `advance_ALM_parameters.penalty` (manual) | `1.0e-12` | `1.0e16` | `1.0e16` |
 | `advance_ALM_parameters.max_gap_factor` | `1.0e-3` | `5.0e-4` | `1.0e-3` |
 | `search_parameters.type_search` | `in_radius_with_obb` | `in_radius_with_obb` | `octree_with_obb` |

@@ -99,7 +99,7 @@ void ALMFastInit::Execute()
                         double& r_friction_coefficient = r_node.GetValue(FRICTION_COEFFICIENT);
                         AtomicAdd(r_friction_coefficient, friction_coefficient);
                     }
-                } else {
+                } else if (!p_prop->Has(FRICTIONAL_LAW)) {
                     KRATOS_WARNING("ALMFastInit") << "WARNING:: Friction coefficient not defined, zero will be considered" << std::endl;
                 }
             });
@@ -109,6 +109,25 @@ void ALMFastInit::Execute()
             double& friction_coefficient = rNode.GetValue(FRICTION_COEFFICIENT);
             friction_coefficient /= rNode.GetValue(NODAL_AREA);
         });
+
+        // The frictional laws of the properties. In the nodes shared by several pairs the last law is the one considered
+        const array_1d<double, 3> zero = ZeroVector(3);
+        for (auto& r_sub_model_part : mrThisModelPart.SubModelParts()) {
+            for (auto& r_cond : r_sub_model_part.Conditions()) {
+                const auto& r_properties = r_cond.GetProperties();
+                if (r_properties.Has(FRICTIONAL_LAW)) {
+                    const auto p_law = r_properties.GetValue(FRICTIONAL_LAW);
+                    for (auto& r_node : r_cond.GetGeometry()) {
+                        r_node.SetValue(FRICTIONAL_LAW, p_law);
+                        r_node.SetValue(FRICTION_COEFFICIENT, p_law->InitialFrictionCoefficient());
+                        r_node.SetValue(FRICTIONAL_CONTRIBUTIONS, zero);
+                        r_node.SetValue(FRICTIONAL_STATE, zero);
+                        r_node.SetValue(FRICTION_COEFFICIENT_DERIVATIVES, zero);
+                        if (!r_node.Has(PRESSURE_SLIP_INTEGRAL)) r_node.SetValue(PRESSURE_SLIP_INTEGRAL, 0.0);
+                    }
+                }
+            }
+        }
     }
 
     KRATOS_CATCH("");

@@ -274,6 +274,7 @@ class SymbolSet:
         self.NormalSlave = csu.DefineMatrix("NormalSlave", nnodes, dim)
         if frictional:
             self.TangentSlave = csu.DefineMatrix("TangentSlave", nnodes, dim)
+            self.PreviousTangentTraction = csu.DefineMatrix("PreviousTangentTraction", nnodes, dim)  # only used by the penalty family
 
         # Mortar operators
         self.DOperator = csu.DefineMatrix("DOperator", nnodes, nnodes)
@@ -629,15 +630,18 @@ ALM_FRICTIONAL = FamilySpec(
 _PENALTY_FRICTIONAL_VALUES = (
     "    // Initialize values\n"
     "    const BoundedMatrix<double, TNumNodes, TDim>& u1 = rDerivativeData.u1;\n"
-    "//    const BoundedMatrix<double, TNumNodes, TDim>& u1old = rDerivativeData.u1old;\n"
+    "    const BoundedMatrix<double, TNumNodes, TDim>& u1old = rDerivativeData.u1old;\n"
     "    const BoundedMatrix<double, TNumNodesMaster, TDim>& u2 = rDerivativeData.u2;\n"
-    "//    const BoundedMatrix<double, TNumNodesMaster, TDim>& u2old = rDerivativeData.u2old;\n"
+    "    const BoundedMatrix<double, TNumNodesMaster, TDim>& u2old = rDerivativeData.u2old;\n"
     "    const BoundedMatrix<double, TNumNodes, TDim>& X1 = rDerivativeData.X1;\n"
     "    const BoundedMatrix<double, TNumNodesMaster, TDim>& X2 = rDerivativeData.X2;\n"
     "\n"
     "    // The normal and tangent vectors\n"
     "    const BoundedMatrix<double, TNumNodes, TDim>& NormalSlave = rDerivativeData.NormalSlave;\n"
     "    const BoundedMatrix<double, TNumNodes, TDim> TangentSlave = ComputeTangentMatrixSlip(r_geometry);\n"
+    "\n"
+    "    // The tangential traction at the end of the previous step\n"
+    "    const BoundedMatrix<double, TNumNodes, TDim> PreviousTangentTraction = GetPreviousTangentTraction(r_geometry);\n"
     "\n"
     "    // The penalty parameters\n"
     "    const array_1d<double, TNumNodes> DynamicFactor = MortarUtilities::GetVariableVector<TNumNodes>(r_geometry, DYNAMIC_FACTOR);\n"
@@ -647,8 +651,6 @@ _PENALTY_FRICTIONAL_VALUES = (
     "    // Mortar operators\n"
     "    const BoundedMatrix<double, TNumNodes, TNumNodesMaster>& MOperator = rMortarConditionMatrices.MOperator;\n"
     "    const BoundedMatrix<double, TNumNodes, TNumNodes>& DOperator = rMortarConditionMatrices.DOperator;\n"
-    "    const BoundedMatrix<double, TNumNodes, TNumNodesMaster>& MOperatorold = {previous_operators}.MOperator;\n"
-    "    const BoundedMatrix<double, TNumNodes, TNumNodes>& DOperatorold = {previous_operators}.DOperator;\n"
     "\n"
 )
 

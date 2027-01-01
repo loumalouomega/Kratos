@@ -359,7 +359,7 @@ The conditions are configured indirectly: the Python processes push values into 
 | Nodal non-historical (slave) | `DYNAMIC_FACTOR` | generated code (`GetVariableVector(slave, DYNAMIC_FACTOR)`) | Factor multiplying the displacement equations in dynamics (`ComputeDynamicFactorProcess`) |
 | Nodal non-historical (slave) | `FRICTION_COEFFICIENT` (core) | `GetFrictionCoefficient()`, MPC RHS | Coulomb coefficient $$\mu_i$$ |
 | Nodal non-historical (slave) | `NODAL_PAUX`, `NODAL_AREA` | MPC `UpdateConstraint*` | Weights of the constraint rows and normalization of `WEIGHTED_GAP` |
-| Nodal historical (slave) | `NORMAL`, `DISPLACEMENT` (buffer 0, 1, 2), `LAGRANGE_MULTIPLIER_CONTACT_PRESSURE` or `VECTOR_LAGRANGE_MULTIPLIER`, `WEIGHTED_GAP`, `WEIGHTED_SLIP` | `DerivativeData`, generated code, explicit contributions | The unknowns and the integrated gap/slip; the frictional families need a buffer size of 3 because `u1old = u(1) - u(2)` |
+| Nodal historical (slave) | `NORMAL`, `DISPLACEMENT` (buffer 0, 1, 2), `LAGRANGE_MULTIPLIER_CONTACT_PRESSURE` or `VECTOR_LAGRANGE_MULTIPLIER`, `WEIGHTED_GAP`, `WEIGHTED_SLIP` | `DerivativeData`, generated code, explicit contributions | The unknowns and the integrated gap/slip; the frictional families need a buffer size of 3 because the criteria use the previous steps |
 | Condition value | `NORMAL` | `CalculateConditionSystem` (l. 302) | Slave face normal for the projection |
 | Condition value | `CONSTRAINT_POINTER` | `MPCMortarContactCondition` | The constraint to update |
 | Condition flags | `ACTIVE`, `ISOLATED`, `MODIFIED`, `SLIP`, `RIGID`, `INTERACTION`, `BLOCKED` | see above | Inactive pairs are skipped by the builder; the others drive the branches described in this page |

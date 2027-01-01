@@ -50,16 +50,17 @@ class ExplicitPenaltyContactProcess(penalty_contact_process.PenaltyContactProces
             "interval"                      : [0.0,"End"],
             "normal_variation"              : "no_derivatives_computation",
             "frictional_law"                : "Coulomb",
-            "tangent_factor"                : 1.0e-4,
-            "operator_threshold"            : 1.0e-3,
-            "slip_augmentation_coefficient" : 0.0,
+            "frictional_laws"               : [],
+            "tangent_factor"                : 1.0e-1,
+            "operator_threshold"            : 1.0e30,
+            "slip_augmentation_coefficient" : 1.0,
             "slip_threshold"                : 2.0e-2,
             "zero_tolerance_factor"         : 1.0,
             "integration_order"             : 2,
             "consider_tessellation"         : false,
             "normal_check_proportion"       : 0.1,
             "clear_inactive_for_post"       : true,
-            "slip_step_reset_frequency"     : 1,
+            "slip_step_reset_frequency"     : 0,
             "search_parameters"             : {
                 "type_search"                         : "octree_with_obb",
                 "simple_search"                       : false,
@@ -100,6 +101,7 @@ class ExplicitPenaltyContactProcess(penalty_contact_process.PenaltyContactProces
                 "penalty"                     : 1.0e16,
                 "scale_factor"                : 1.0e0,
                 "adapt_penalty"               : false,
+                "cycling_control"             : false,
                 "max_gap_factor"              : 1.0e-3
             },
             "alternative_formulations" : {
@@ -169,9 +171,7 @@ class ExplicitPenaltyContactProcess(penalty_contact_process.PenaltyContactProces
         # Specific operations for explicit contact
         if self._get_if_is_interval() and active_contact:
             # Updating value of weighted gap
-            KM.VariableUtils().SetNonHistoricalVariable(KM.NODAL_AREA, 0.0, self.main_model_part.Nodes)
-            KM.VariableUtils().SetVariable(CSMA.WEIGHTED_GAP, 0.0, self.main_model_part.Nodes)
-            CSMA.ContactUtilities.ComputeExplicitContributionConditions(self.main_model_part)
+            self._compute_explicit_contributions()
 
             # Calling for the active set utilities (to activate deactivate nodes)
             if self.contact_settings["contact_type"].GetString() == "Frictionless":
@@ -191,6 +191,12 @@ class ExplicitPenaltyContactProcess(penalty_contact_process.PenaltyContactProces
         Keyword arguments:
         self -- It signifies an instance of a class.
         """
+        # The slip of the step is known now. It gives the tangential traction that is applied in the next step
+        if self.is_frictional and self._get_if_is_interval() and self.main_model_part.Is(KM.CONTACT):
+            self._compute_explicit_contributions()
+            CSMA.ActiveSetUtilities.ComputePenaltyFrictionalActiveSet(self.main_model_part)
+            CSMA.FrictionalLawUtilities.FinalizeSolutionStep(self.main_model_part)
+
         # We call to the base process
         super().ExecuteFinalizeSolutionStep()
 
@@ -240,6 +246,19 @@ class ExplicitPenaltyContactProcess(penalty_contact_process.PenaltyContactProces
             else:
                 return False
 
+    def _compute_explicit_contributions(self):
+        """ This method computes the gap and the slip of the nodes
+
+        Keyword arguments:
+        self -- It signifies an instance of a class.
+        """
+
+        KM.VariableUtils().SetNonHistoricalVariable(KM.NODAL_AREA, 0.0, self.main_model_part.Nodes)
+        KM.VariableUtils().SetVariable(CSMA.WEIGHTED_GAP, 0.0, self.main_model_part.Nodes)
+        if self.is_frictional:
+            KM.VariableUtils().SetVariable(CSMA.WEIGHTED_SLIP, KM.Vector(3, 0.0), self.main_model_part.Nodes)
+        CSMA.ContactUtilities.ComputeExplicitContributionConditions(self.main_model_part)
+
     def _initialize_problem_parameters(self):
         """ This method initializes the ALM parameters from the process info
 
@@ -269,6 +288,9 @@ class ExplicitPenaltyContactProcess(penalty_contact_process.PenaltyContactProces
         else:
             # We set the values in the process info
             process_info[KM.INITIAL_PENALTY] = self.contact_settings["advanced_ALM_parameters"]["penalty"].GetDouble()
+
+        # If the points must be open in two consecutive iterations to be deactivated
+        process_info[CSMA.CYCLING_CONTROL] = self.contact_settings["advanced_ALM_parameters"]["cycling_control"].GetBool()
 
         # We set a minimum value
         if process_info[KM.INITIAL_PENALTY] < sys.float_info.epsilon:

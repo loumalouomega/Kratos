@@ -21,6 +21,7 @@
 #include "utilities/color_utilities.h"
 #include "utilities/variable_utils.h"
 #include "custom_utilities/contact_utilities.h"
+#include "custom_utilities/frictional_law_utilities.h"
 #include "processes/simple_mortar_mapper_wrapper_process.h"
 
 namespace Kratos
@@ -298,6 +299,7 @@ public:
                             // The friction coefficient
                             const double tangential_contact_pressure = norm_2(r_total_force - contact_force * r_normal)/rNode.GetValue(NODAL_MAUX);
                             const bool is_slip = rNode.Is(SLIP);
+                            FrictionalLawUtilities::UpdateFrictionCoefficient(rNode, std::abs(normal_contact_pressure), false, r_process_info);
                             const double mu = rNode.GetValue(FRICTION_COEFFICIENT);
 
                             if (tangential_contact_pressure <= - mu * contact_force) { // STICK CASE // TODO: Check the <=
