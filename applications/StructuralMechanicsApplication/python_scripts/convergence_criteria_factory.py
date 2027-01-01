@@ -36,8 +36,13 @@ class convergence_criterion:
             if convergence_criterion_parameters["strain_dofs"].GetBool():
                 strain_dofs = True
 
+        # The residual compared with the forces of some reference stresses. It has any degree of freedom
+        if convergence_crit == "reference_residual_criterion":
+            self.mechanical_convergence_criterion = KratosMultiphysics.ReferenceResidualCriteria(convergence_criterion_parameters["reference_residual_settings"])
+            self.mechanical_convergence_criterion.SetEchoLevel(echo_level)
+
         # Convergence criteria if there are rotation DOFs in the problem
-        if(rotation_dofs):
+        elif(rotation_dofs):
             if(convergence_crit == "displacement_criterion"):
                 self.mechanical_convergence_criterion = KratosMultiphysics.MixedGenericCriteria(
                     [(KratosMultiphysics.DISPLACEMENT, D_RT, D_AT),

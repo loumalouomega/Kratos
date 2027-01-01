@@ -310,6 +310,20 @@ public:
         mpSecondCriterion->FinalizeNonLinearIteration(rModelPart,rDofSet,A,Dx,b);
     }
 
+    /// See ConvergenceCriteria
+    TDataType GetNormalizedError() const override
+    {
+        const TDataType first = mpFirstCriterion->GetNormalizedError();
+        const TDataType second = mpSecondCriterion->GetNormalizedError();
+        return (first < 0.0 || second < 0.0) ? -1.0 : std::min(first, second);
+    }
+
+    /// See ConvergenceCriteria
+    bool IterationsMustStop() const override
+    {
+        return mpFirstCriterion->IterationsMustStop() || mpSecondCriterion->IterationsMustStop();
+    }
+
     /**
      * @brief This function is designed to be called once to perform all the checks needed on the input provided.
      * @details Checks can be "expensive" as the function is designed

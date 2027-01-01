@@ -811,6 +811,8 @@ bool AMGCLSolver<TSparse,TDense>::PerformSolutionStep(SparseMatrixType& rLhs,
         mpImpl->mpSolver
     );
 
+    mIterationsNumber = iteration_count;
+
     if (mFallbackToGMRES && mTolerance < residual_norm) {
         const std::string iterative_solver_name = mAMGCLParameters.get<std::string>("solver.type");
         if (iterative_solver_name == "gmres") {

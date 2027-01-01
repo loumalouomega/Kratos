@@ -23,6 +23,7 @@
 #include "custom_utilities/reinforcement_design_utility.h"
 #include "custom_utilities/energy_balance_utility.h"
 #include "custom_utilities/section_forces_utility.h"
+#include "custom_utilities/step_control_utility.h"
 #include "custom_utilities/rotating_body_load_utility.h"
 #include "custom_utilities/local_approach_fracture_utility.h"
 #include "custom_utilities/modal_basis_utility.h"
@@ -83,6 +84,13 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def("SetVolumeAcceleration", &RotatingBodyLoadUtility::SetVolumeAcceleration, py::arg("model_part"), py::arg("angular_velocity"), py::arg("angular_acceleration"), py::arg("center"), py::arg("constant_acceleration"))
         .def("CreateConditions", &RotatingBodyLoadUtility::CreateConditions, py::return_value_policy::reference_internal, py::arg("model_part"), py::arg("sub_model_part_name"))
         .def("SetRotation", &RotatingBodyLoadUtility::SetRotation, py::arg("conditions_model_part"), py::arg("angular_velocity"), py::arg("angular_acceleration"), py::arg("center"))
+        ;
+
+    // Size of the steps
+    m.def_submodule("StepControlUtility")
+        .def("CalculateMaximumNodalIncrement", &StepControlUtility::CalculateMaximumNodalIncrement<double>)
+        .def("CalculateMaximumNodalIncrement", &StepControlUtility::CalculateMaximumNodalIncrement<array_1d<double, 3>>)
+        .def("CalculateMaximumOnIntegrationPoints", &StepControlUtility::CalculateMaximumOnIntegrationPoints)
         ;
 
     // Forces in a section

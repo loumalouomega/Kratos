@@ -697,7 +697,7 @@ void BaseSolidElement::CalculateOnIntegrationPoints(
         ConstitutiveLaw::Parameters Values(GetGeometry(),GetProperties(),rCurrentProcessInfo);
 
         for ( IndexType ii = 0; ii < mConstitutiveLawVector.size(); ++ii ) {
-            bool solution;
+            bool solution = false; // The laws without the variable return the same value
             solution = mConstitutiveLawVector[ii]->CalculateValue( Values, rVariable, solution);
             rOutput[ii] = solution;
         }

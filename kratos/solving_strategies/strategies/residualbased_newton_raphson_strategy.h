@@ -22,6 +22,7 @@
 #include "solving_strategies/strategies/implicit_solving_strategy.h"
 #include "solving_strategies/convergencecriterias/convergence_criteria.h"
 #include "utilities/builtin_timer.h"
+#include "solving_strategies/strategies/adaptive_linear_tolerance.h"
 
 //default builder and solver
 #include "solving_strategies/builder_and_solvers/residualbased_block_builder_and_solver.h"
@@ -904,6 +905,21 @@ class ResidualBasedNewtonRaphsonStrategy
     }
 
     /**
+     * @brief Activates the tolerances of the linear solver that follow the convergence of the iterations
+     * @param Settings See AdaptiveLinearTolerance
+     */
+    void SetAdaptiveLinearTolerance(Parameters Settings)
+    {
+        mAdaptiveLinearTolerance.Activate(Settings);
+    }
+
+    /// Iterations of the linear solver in the last step. Only with the adaptive tolerance
+    std::size_t GetNumberOfLinearIterations() const
+    {
+        return mAdaptiveLinearTolerance.GetNumberOfIterations();
+    }
+
+    /**
     * @brief Sets the state for storing non-converged solutions.
     * @param state The state to set for storing non-converged solutions (true to enable, false to disable).
     * @details This method enables or disables the storage of non-converged solutions at each iteration
@@ -943,6 +959,9 @@ class ResidualBasedNewtonRaphsonStrategy
         mpConvergenceCriteria->InitializeNonLinearIteration(r_model_part, r_dof_set, rA, rDx, rb);
         bool is_converged = mpConvergenceCriteria->PreCriteria(r_model_part, r_dof_set, rA, rDx, rb);
 
+        // The linear systems of the first iterations do not need the accuracy of the last ones
+        mAdaptiveLinearTolerance.Initialize(*p_builder_and_solver);
+
         // Function to perform the building and the solving phase.
         if (BaseType::mRebuildLevel > 0 || BaseType::mStiffnessMatrixIsBuilt == false) {
             TSparseSpace::SetToZero(rA);
@@ -960,6 +979,9 @@ class ResidualBasedNewtonRaphsonStrategy
 
             p_builder_and_solver->BuildRHSAndSolve(p_scheme, r_model_part, rA, rDx, rb);
         }
+
+        mAdaptiveLinearTolerance.AddResidual(rb, false);
+        mAdaptiveLinearTolerance.AddLinearIterations(*p_builder_and_solver);
 
         // Debugging info
         EchoInfo(iteration_number);
@@ -984,10 +1006,12 @@ class ResidualBasedNewtonRaphsonStrategy
             }
 
             is_converged = mpConvergenceCriteria->PostCriteria(r_model_part, r_dof_set, rA, rDx, rb);
+            if (mpConvergenceCriteria->GetActualizeRHSflag()) mAdaptiveLinearTolerance.AddResidual(rb, true);
         }
 
         //Iteration Cycle... performed only for NonLinearProblems
         while (is_converged == false &&
+               !mpConvergenceCriteria->IterationsMustStop() &&
                iteration_number++ < mMaxIterationNumber)
         {
             //setting the number of iteration
@@ -997,6 +1021,7 @@ class ResidualBasedNewtonRaphsonStrategy
             mpConvergenceCriteria->InitializeNonLinearIteration(r_model_part, r_dof_set, rA, rDx, rb);
 
             is_converged = mpConvergenceCriteria->PreCriteria(r_model_part, r_dof_set, rA, rDx, rb);
+            mAdaptiveLinearTolerance.Update(*p_builder_and_solver, mpConvergenceCriteria->GetNormalizedError());
 
             //call the linear system solver to find the correction mDx for the
             //it is not called if there is no system to solve
@@ -1033,6 +1058,8 @@ class ResidualBasedNewtonRaphsonStrategy
             {
                 KRATOS_WARNING("NO DOFS") << "ATTENTION: no free DOFs!! " << std::endl;
             }
+            mAdaptiveLinearTolerance.AddResidual(rb, false);
+        mAdaptiveLinearTolerance.AddLinearIterations(*p_builder_and_solver);
 
             // Debugging info
             EchoInfo(iteration_number);
@@ -1062,11 +1089,16 @@ class ResidualBasedNewtonRaphsonStrategy
                 }
 
                 is_converged = mpConvergenceCriteria->PostCriteria(r_model_part, r_dof_set, rA, rDx, rb);
+                if (mpConvergenceCriteria->GetActualizeRHSflag()) mAdaptiveLinearTolerance.AddResidual(rb, true);
             }
         }
+        mAdaptiveLinearTolerance.Finalize(*p_builder_and_solver);
 
         //plots a warning if the maximum number of iterations is exceeded
-        if (iteration_number >= mMaxIterationNumber) {
+        if (!is_converged && mpConvergenceCriteria->IterationsMustStop()) {
+            KRATOS_INFO_IF("ResidualBasedNewtonRaphsonStrategy", this->GetEchoLevel() > 0)
+                << "The convergence criterion stops the iterations after " << iteration_number << " / " << mMaxIterationNumber << std::endl;
+        } else if (iteration_number >= mMaxIterationNumber) {
             MaxIterationsExceeded();
         } else {
             KRATOS_INFO_IF("ResidualBasedNewtonRaphsonStrategy", this->GetEchoLevel() > 0)
@@ -1338,6 +1370,8 @@ class ResidualBasedNewtonRaphsonStrategy
      * @details Only when set to true (by calling the SetUpNonconvergedSolutionsGathering method) will the non-converged solutions at each iteration be stored.
      */
     bool mStoreNonconvergedSolutionsFlag = false;
+
+    AdaptiveLinearTolerance<TSparseSpace, TBuilderAndSolverType> mAdaptiveLinearTolerance; /// Not active by default
 
 
 

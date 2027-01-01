@@ -69,6 +69,12 @@ The application includes tests to check the proper functioning of the applicatio
 - **Convergence criteria**:
     * *For displacement and other *DoF**
     * *For displacement and rotation*
+    * *With physical references*: `"convergence_criterion" : "reference_residual_criterion"` compares the residual of each degree of freedom with the force of a stress (or moment) given in `"reference_residual_settings"`, for example `{"tolerance" : 1e-3, "variables" : {"DISPLACEMENT" : {"reference_stress" : 1e6}, "ROTATION" : {"reference_stress" : 1e6}}}`. The accepted error does not depend on the first residual of the step
+    * *Events*: `"iteration_monitor_settings"` stops the iterations early if the trend of the residual needs more than the maximum, if it grows or stagnates, or if a law does not converge
+
+- **Control of the solution**:
+    * *Automatic steps*: `structural_mechanics_load_stepping_analysis` with `"step_controller_settings" : {"type" : "event_step_controller"}` repeats the failed steps with a smaller size, and keeps the increment of any variable near a target with `"limits"`, for example `{"variable" : "INELASTIC_STRAIN_RATIO", "location" : "integration_points", "target" : 0.02, "maximum" : 0.04}` for creep
+    * *Inexact Newton*: `"adaptive_linear_tolerance_settings" : {"gamma" : 0.9}` adapts the tolerance of an AMGCL solver in each iteration
 
 - **Utilities and processes**:
     * *A process to post-process eigenvalues*

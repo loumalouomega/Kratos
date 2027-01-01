@@ -132,6 +132,8 @@ void  AddLinearSolversToPython(pybind11::module& m)
     .def("Clear",&LinearSolverType::Clear)
     .def("__str__", PrintObject<LinearSolverType>)
     .def( "GetIterationsNumber",&LinearSolverType::GetIterationsNumber)
+    .def("SetTolerance", &LinearSolverType::SetTolerance)
+    .def("GetTolerance", &LinearSolverType::GetTolerance)
     ;
 
     py::class_<ComplexLinearSolverType, ComplexLinearSolverType::Pointer>(m,"ComplexLinearSolver")

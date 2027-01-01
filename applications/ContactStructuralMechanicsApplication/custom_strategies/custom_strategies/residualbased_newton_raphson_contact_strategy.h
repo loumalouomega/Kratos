@@ -639,7 +639,7 @@ protected:
         }
 
         // Iteration Cycle... performed only for NonLinearProblems
-        while (is_converged == false && iteration_number++<BaseType::mMaxIterationNumber) {
+        while (is_converged == false && !BaseType::mpConvergenceCriteria->IterationsMustStop() && iteration_number++<BaseType::mMaxIterationNumber) {
             //setting the number of iteration
             r_process_info[NL_ITERATION_NUMBER] = iteration_number;
 

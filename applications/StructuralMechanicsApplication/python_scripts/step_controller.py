@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 import KratosMultiphysics as Kratos
+import KratosMultiphysics.StructuralMechanicsApplication as SMA
 
 class StepController(ABC):
     """\
@@ -10,6 +11,18 @@ class StepController(ABC):
     behaviour during a simulation. Implementations must provide logic for
     determining the next step size, and checking completion.
     """
+
+    def GetFirstStep(self, _: float, time_end: float) -> float:
+        """\
+        @brief Time of the first attempt in an interval. By default, its end.
+        """
+        return time_end
+
+    def IsAccepted(self, model_part: Kratos.ModelPart, is_converged: bool) -> bool:
+        """\
+        @brief Called when the step is solved and it is not finalized yet. A converged step can be rejected here.
+        """
+        return is_converged
 
     @abstractmethod
     def GetNextStep(self, current_time: float, is_converged: bool) -> float:
@@ -193,6 +206,165 @@ class CompoundStepController(StepController):
     def IsCompleted(self, current_time: float, is_converged: bool) -> bool:
         return self.step_controller.IsCompleted(current_time, is_converged)
 
+class EventStepController(StepController):
+    """\
+    @brief Step sizes that follow the events of each step, and not only its convergence.
+
+    @details
+    After each step:
+        - If it has not converged, or its solution is not valid (see IterationMonitorCriteria), it is repeated with a smaller step. The factor is the number of iterations allowed divided by the one that
+          the trend of the residual predicts, between "minimum_cut" and "maximum_cut", or "cut_factor" without that prediction.
+        - Each item of "limits" has a variable, its "location" ("nodes", for the change in the step of a historical variable, or "integration_points", for a value of the law), a "target" and a
+          "maximum" (0 for none). Over the maximum, the step is repeated. Otherwise the next step is multiplied by target / value.
+        - With "target_iterations" N, the next step is multiplied by sqrt(N / (iterations + 1)).
+        - The smallest factor is used, and "maximum_growth" at most. The step is larger only after "number_of_easy_steps" steps that allow it.
+
+    The size of the step is kept from one interval of the analysis to the next ones, and the end of the interval is always reached. If less than two steps are left, both are equal.
+    """
+    @classmethod
+    def GetDefaultParameters(cls) -> Kratos.Parameters:
+        return Kratos.Parameters("""{
+            "type"                                     : "event_step_controller",
+            "delta_t_init"                             : 0.0,
+            "delta_t_min"                              : 0.0,
+            "delta_t_max"                              : 0.0,
+            "cut_factor"                               : 0.5,
+            "minimum_cut"                              : 0.1,
+            "maximum_cut"                              : 0.8,
+            "maximum_growth"                           : 1.5,
+            "number_of_easy_steps"                     : 3,
+            "target_iterations"                        : 0,
+            "limits"                                   : [],
+            "max_number_of_sub_steps"                  : 100000,
+            "number_of_failed_attempts_for_termination": 10,
+            "verbosity"                                : 0
+        }""")
+
+    @classmethod
+    def GetDefaultLimitParameters(cls) -> Kratos.Parameters:
+        return Kratos.Parameters("""{
+            "model_part_name" : "",
+            "variable"        : "PLEASE_SPECIFY",
+            "location"        : "nodes",
+            "target"          : 1.0,
+            "maximum"         : 0.0
+        }""")
+
+    def __init__(self, time_begin: float, time_end: float, settings: Kratos.Parameters) -> None:
+        settings.ValidateAndAssignDefaults(self.GetDefaultParameters())
+        self.settings = {key: settings[key].GetDouble() for key in ("delta_t_init", "delta_t_min", "delta_t_max", "cut_factor", "minimum_cut", "maximum_cut", "maximum_growth")}
+        self.number_of_easy_steps = settings["number_of_easy_steps"].GetInt()
+        self.target_iterations = settings["target_iterations"].GetInt()
+        self.maximum_number_of_steps = settings["max_number_of_sub_steps"].GetInt()
+        self.maximum_number_of_failures = settings["number_of_failed_attempts_for_termination"].GetInt()
+        self.verbosity = settings["verbosity"].GetInt()
+        self.limits = []
+        for limit in settings["limits"].values():
+            limit.ValidateAndAssignDefaults(self.GetDefaultLimitParameters())
+            if limit["location"].GetString() not in ("nodes", "integration_points"):
+                raise Exception("The location of a limit must be \"nodes\" or \"integration_points\", and not \"{}\".".format(limit["location"].GetString()))
+            if limit["target"].GetDouble() <= 0.0:
+                raise Exception("The target of a limit must be positive.")
+            self.limits.append((Kratos.KratosGlobals.GetVariable(limit["variable"].GetString()), limit["location"].GetString(), limit["target"].GetDouble(), limit["maximum"].GetDouble(), limit["model_part_name"].GetString()))
+        self.delta_time = self.settings["delta_t_init"]
+        self.monitor = None
+        self.maximum_iterations = 0
+        self.factor = 1.0
+        self.easy_steps = 0
+        self.failures = 0
+        self.number_of_attempts = 0
+        self.number_of_rejected_steps = 0
+        self.SetInterval(time_begin, time_end)
+
+    def SetInterval(self, time_begin: float, time_end: float) -> None:
+        self.time_begin = time_begin
+        self.time_end = time_end
+        self.number_of_steps = 0
+        if self.delta_time <= 0.0:
+            self.delta_time = time_end - time_begin
+
+    def SetMonitor(self, monitor, maximum_iterations: int) -> None:
+        """The criterion with the events and the residuals of the iterations."""
+        self.monitor = monitor
+        self.maximum_iterations = maximum_iterations
+
+    def GetFirstStep(self, time_begin: float, _: float) -> float:
+        return self.__GetTime(time_begin)
+
+    def __GetTime(self, time: float) -> float:
+        left = self.time_end - time
+        maximum = self.settings["delta_t_max"]
+        step = min(self.delta_time, maximum) if maximum > 0.0 else self.delta_time
+        if step >= left * (1.0 - 1.0e-9):
+            return self.time_end
+        return time + (0.5 * left if 2.0 * step > left else step)
+
+    def IsAccepted(self, model_part: Kratos.ModelPart, is_converged: bool) -> bool:
+        self.number_of_attempts += 1
+        self.solved_delta_time = model_part.ProcessInfo[Kratos.DELTA_TIME]
+        event = self.monitor.GetEvent() if self.monitor is not None else ""
+        if not is_converged:
+            self.factor = self.settings["cut_factor"]
+            if self.monitor is not None and event in ("", "forecast"):
+                predicted = self.monitor.PredictIterations()
+                if predicted < 1.0e6 and self.maximum_iterations > 0:
+                    self.factor = min(max(self.maximum_iterations / predicted, self.settings["minimum_cut"]), self.settings["maximum_cut"])
+            self.__Print("no convergence" + (", " + event if event else ""))
+            return False
+
+        factor = self.settings["maximum_growth"]
+        if self.target_iterations > 0:
+            factor = min(factor, (self.target_iterations / (model_part.ProcessInfo[Kratos.NL_ITERATION_NUMBER] + 1.0))**0.5)
+        for variable, location, target, maximum, name in self.limits:
+            part = model_part.GetModel()[name] if name else model_part
+            value = SMA.StepControlUtility.CalculateMaximumNodalIncrement(part, variable) if location == "nodes" else SMA.StepControlUtility.CalculateMaximumOnIntegrationPoints(part, variable)
+            if maximum > 0.0 and value > maximum:
+                self.factor = min(max(target / value, self.settings["minimum_cut"]), self.settings["maximum_cut"])
+                self.__Print("{} = {:.4g}, over its maximum {:.4g}".format(variable.Name(), value, maximum))
+                return False
+            if value > 0.0:
+                factor = min(factor, target / value)
+        self.factor = factor
+        return True
+
+    def __Print(self, reason: str) -> None:
+        if self.verbosity > 0:
+            Kratos.Logger.PrintInfo(self.__class__.__name__, "The step of {:.6g} is rejected ({}). Factor: {:.3g}".format(self.solved_delta_time, reason, self.factor))
+
+    def GetNextStep(self, current_time: float, is_converged: bool) -> float:
+        self.number_of_steps += 1
+        if self.number_of_steps >= self.maximum_number_of_steps:
+            raise RuntimeError("EventStepController: {} steps in the interval [{}, {}].".format(self.number_of_steps, self.time_begin, self.time_end))
+        if is_converged:
+            self.EndStep()
+        else:
+            self.failures += 1
+            self.number_of_rejected_steps += 1
+            self.easy_steps = 0
+            if self.failures > self.maximum_number_of_failures:
+                raise RuntimeError("EventStepController: the step at time {} has failed {} times.".format(current_time, self.failures))
+            self.delta_time = self.factor * self.solved_delta_time
+            if self.delta_time < self.settings["delta_t_min"]:
+                raise RuntimeError("EventStepController: the step at time {} needs {}, less than the minimum {}.".format(current_time, self.delta_time, self.settings["delta_t_min"]))
+        return self.__GetTime(current_time)
+
+    def EndStep(self) -> None:
+        """The size after an accepted step."""
+        self.failures = 0
+        # A short step at the end of an interval gives a factor for its own size
+        proposed = self.factor * self.solved_delta_time
+        if self.factor < 1.0:
+            self.easy_steps = 0
+            self.delta_time = min(self.delta_time, max(proposed, self.settings["delta_t_min"]))
+        else:
+            self.easy_steps += 1
+            if self.easy_steps >= self.number_of_easy_steps and proposed > self.delta_time:
+                self.delta_time = proposed
+                self.easy_steps = 0
+
+    def IsCompleted(self, current_time: float, is_converged: bool) -> bool:
+        return is_converged and abs(current_time - self.time_end) <= (self.time_end - self.time_begin) * 1e-9
+
 def Factory(time_begin: float, time_end: float, parameters: Kratos.Parameters) -> StepController:
     if not parameters.Has("type"):
         parameters.AddString("type", "default_step_controller")
@@ -200,7 +372,8 @@ def Factory(time_begin: float, time_end: float, parameters: Kratos.Parameters) -
     step_controller_map = {
         "default_step_controller": DefaultStepController,
         "geometric_step_controller": GeometricStepController,
-        "compound_step_controller": CompoundStepController
+        "compound_step_controller": CompoundStepController,
+        "event_step_controller": EventStepController
     }
 
     controller_type = parameters["type"].GetString()

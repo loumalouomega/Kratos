@@ -324,6 +324,24 @@ public:
     }
 
     /**
+     * @brief Error of the last evaluation divided by its tolerance. It is one or less when the criterion is satisfied
+     * @return A negative value if the criterion does not give it
+     */
+    virtual TDataType GetNormalizedError() const
+    {
+        return -1.0;
+    }
+
+    /**
+     * @brief If the iterations must stop although there is no convergence, because there is no hope or the solution is not valid
+     * @details The strategy finishes the step as if the maximum number of iterations was done
+     */
+    virtual bool IterationsMustStop() const
+    {
+        return false;
+    }
+
+    /**
      * @brief This function is designed to be called once to perform all the checks needed on the input provided. Checks can be "expensive" as the function is designed to catch user's errors.
      * @warning Must be defined on the derived classes
      * @param rModelPart Reference to the ModelPart containing the problem.

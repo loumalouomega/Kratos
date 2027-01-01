@@ -55,10 +55,13 @@ class StructuralMechanicsAnalysis(AnalysisStage):
         elements give the forces and the tangent matrices of the step.
         """
         is_converged = super().SolveSolutionStep()
+        self._ExecuteBeforeFinalizeSolutionStep()
+        return is_converged
+
+    def _ExecuteBeforeFinalizeSolutionStep(self):
         for process in self._GetListOfProcesses():
             if hasattr(process, "ExecuteBeforeFinalizeSolutionStep"):
                 process.ExecuteBeforeFinalizeSolutionStep()
-        return is_converged
 
     def OutputSolutionStep(self):
         """This function printed / writes output files after the solution of a step

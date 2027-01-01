@@ -119,6 +119,9 @@ class MechanicalSolver(PythonSolver):
             "displacement_absolute_tolerance": 1.0e-9,
             "residual_relative_tolerance": 1.0e-4,
             "residual_absolute_tolerance": 1.0e-9,
+            "reference_residual_settings": { },
+            "iteration_monitor_settings": { },
+            "adaptive_linear_tolerance_settings": { },
             "max_iteration": 10,
             "linear_solver_settings": { },
             "auxiliary_variables_list" : [],
@@ -450,12 +453,21 @@ class MechanicalSolver(PythonSolver):
         conv_params.AddValue("displacement_absolute_tolerance",self.settings["displacement_absolute_tolerance"])
         conv_params.AddValue("residual_relative_tolerance",self.settings["residual_relative_tolerance"])
         conv_params.AddValue("residual_absolute_tolerance",self.settings["residual_absolute_tolerance"])
+        conv_params.AddValue("reference_residual_settings",self.settings["reference_residual_settings"])
 
         return conv_params
 
     def _CreateConvergenceCriterion(self):
         convergence_criterion = convergence_criteria_factory.convergence_criterion(self._get_convergence_criterion_settings())
-        return convergence_criterion.mechanical_convergence_criterion
+        criterion = convergence_criterion.mechanical_convergence_criterion
+        if self.settings["iteration_monitor_settings"].keys():
+            # The events that stop the iterations before their maximum number
+            monitor_settings = self.settings["iteration_monitor_settings"]
+            if not monitor_settings.Has("maximum_iterations"):
+                monitor_settings.AddInt("maximum_iterations", self.settings["max_iteration"].GetInt())
+            criterion = StructuralMechanicsApplication.IterationMonitorCriteria(criterion, monitor_settings)
+            criterion.SetEchoLevel(self.settings["echo_level"].GetInt())
+        return criterion
 
     def _CreateLinearSolver(self):
         linear_solver_configuration = self.settings["linear_solver_settings"]
@@ -543,7 +555,12 @@ class MechanicalSolver(PythonSolver):
                                                                      self.settings["reform_dofs_at_each_step"].GetBool(),
                                                                      self.settings["move_mesh_flag"].GetBool())
         strategy.SetUseOldStiffnessInFirstIterationFlag(self.settings["use_old_stiffness_in_first_iteration"].GetBool())
+        self._set_adaptive_linear_tolerance(strategy)
         return strategy
+
+    def _set_adaptive_linear_tolerance(self, strategy):
+        if self.settings["adaptive_linear_tolerance_settings"].keys():
+            strategy.SetAdaptiveLinearTolerance(self.settings["adaptive_linear_tolerance_settings"])
 
     def _create_line_search_strategy(self):
         computing_model_part = self.GetComputingModelPart()
@@ -561,6 +578,7 @@ class MechanicalSolver(PythonSolver):
                                                      self.settings["reform_dofs_at_each_step"].GetBool(),
                                                      self.settings["move_mesh_flag"].GetBool())
         strategy.SetUseOldStiffnessInFirstIterationFlag(self.settings["use_old_stiffness_in_first_iteration"].GetBool())
+        self._set_adaptive_linear_tolerance(strategy)
         return strategy
 
     def _create_arc_length_strategy(self):

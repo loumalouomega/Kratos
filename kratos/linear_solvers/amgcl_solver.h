@@ -180,6 +180,25 @@ public:
     /// @copydoc LinearSolver::Clear
     void Clear() override;
 
+    /// @copydoc LinearSolver::SetTolerance
+    void SetTolerance(double NewTolerance) override
+    {
+        mTolerance = NewTolerance;
+        mAMGCLParameters.put("solver.tol", NewTolerance);
+    }
+
+    /// @copydoc LinearSolver::GetTolerance
+    double GetTolerance() override
+    {
+        return mTolerance;
+    }
+
+    /// @copydoc LinearSolver::GetIterationsNumber
+    IndexType GetIterationsNumber() override
+    {
+        return mIterationsNumber;
+    }
+
     static Parameters GetDefaultParameters()
     {
         return Parameters(R"(
@@ -257,6 +276,7 @@ protected:
 
     double mTolerance;                              //< The tolerance considered
     IndexType mMaxIterationsNumber;                 //< The maximum number of iterations considered
+    IndexType mIterationsNumber = 0;                //< The iterations of the last solution
     int mVerbosity;                                 //< The versoisty level
     std::optional<int> mBlockSize;                  //< The size of the dof block
     bool mBlockSizeIsAutoDetected = false;          //< If the block size was detected (and not user-defined), so it is re-detected for every system

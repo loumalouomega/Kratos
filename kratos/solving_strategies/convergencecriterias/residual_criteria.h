@@ -215,6 +215,10 @@ public:
             rModelPart.GetProcessInfo()[CONVERGENCE_RATIO] = ratio;
             rModelPart.GetProcessInfo()[RESIDUAL_NORM] = absolute_norm;
 
+            mNormalizedError = std::min(
+                mRatioTolerance > 0.0 ? ratio / mRatioTolerance : std::numeric_limits<TDataType>::max(),
+                mAlwaysConvergedNorm > 0.0 ? absolute_norm / mAlwaysConvergedNorm : std::numeric_limits<TDataType>::max());
+
             const bool has_achieved_convergence = ratio <= mRatioTolerance || absolute_norm < mAlwaysConvergedNorm;
             KRATOS_INFO_IF("RESIDUAL CRITERION", has_achieved_convergence && this->GetEchoLevel() > 0 && rank == 0) << "Convergence is achieved" << std::endl;
             return has_achieved_convergence;
@@ -267,6 +271,12 @@ public:
         ) override
     {
         BaseType::FinalizeSolutionStep(rModelPart, rDofSet, rA, rDx, rb);
+    }
+
+    /// See ConvergenceCriteria
+    TDataType GetNormalizedError() const override
+    {
+        return mNormalizedError;
     }
 
     /**
@@ -347,6 +357,8 @@ protected:
     TDataType mCurrentResidualNorm{};                                /// The current norm of the residual
 
     TDataType mAlwaysConvergedNorm{};                                /// The absolute value threshold for the norm of the residual
+
+    TDataType mNormalizedError = -1.0;                               /// The error divided by the tolerance, in the last evaluation
 
     TDataType mReferenceDispNorm{};                                  /// The norm at the beginning of the iterations
 

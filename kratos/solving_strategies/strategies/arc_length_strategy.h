@@ -353,7 +353,7 @@ class ArcLengthStrategy
             is_converged = this->mpConvergenceCriteria->PostCriteria(r_model_part, r_dof_set, r_A, r_Dxf, r_b);
         }
 
-        while (!is_converged && iteration_number++ < BaseType::mMaxIterationNumber) {
+        while (!is_converged && !this->mpConvergenceCriteria->IterationsMustStop() && iteration_number++ < BaseType::mMaxIterationNumber) {
             mInsideIterationLoop = true;
             //setting the number of iteration
             r_model_part.GetProcessInfo()[NL_ITERATION_NUMBER] = iteration_number;

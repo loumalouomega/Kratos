@@ -216,6 +216,28 @@ double& SmallStrainImplicitLaw<TModel, TVoigtSize>::CalculateValue(
         const auto stress = IntegratorType::CalculateStress(model, state);
         rValue = 0.0;
         for (std::size_t i = 0; i < 6; ++i) rValue += 0.5 * stress[i] * state[i];
+    } else if (rThisVariable == INELASTIC_STRAIN_INCREMENT || rThisVariable == INELASTIC_STRAIN_RATIO) {
+        const TModel model(rValues);
+        const StrainType strain = CalculateStrain(rValues, model);
+        StateType state;
+        Integrate(rValues, model, strain, state, nullptr);
+        array_1d<double, 6> inelastic, elastic;
+        for (std::size_t i = 0; i < 6; ++i) {
+            elastic[i] = state[i];
+            inelastic[i] = strain[i] - mStrain[i] - state[i] + mState[i];
+        }
+        // Equivalent value of the deviatoric part. The shear components are two times the ones of the tensor
+        auto calculate_equivalent = [](const array_1d<double, 6>& rStrain) {
+            const double mean = (rStrain[0] + rStrain[1] + rStrain[2]) / 3.0;
+            double square = 0.0;
+            for (std::size_t i = 0; i < 3; ++i) square += std::pow(rStrain[i] - mean, 2) + 0.5 * std::pow(rStrain[3 + i], 2);
+            return std::sqrt(2.0 / 3.0 * square);
+        };
+        rValue = calculate_equivalent(inelastic);
+        if (rThisVariable == INELASTIC_STRAIN_RATIO) {
+            const double equivalent = calculate_equivalent(elastic);
+            rValue = equivalent > 0.0 ? rValue / equivalent : 0.0;
+        }
     }
     return rValue;
 }

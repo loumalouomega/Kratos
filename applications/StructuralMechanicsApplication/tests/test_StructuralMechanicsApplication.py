@@ -257,6 +257,9 @@ from restart_tests import TestSmallDisplacement2D4N  as TTestSmallDisplacement2D
 from restart_tests import TestTotalLagrangian2D3N    as TTestTotalLagrangian2D3N
 from restart_tests import TestUpdatedLagrangian3D8N  as TTestUpdatedLagrangian3D8N
 from test_section_forces import TestSectionForces as TTestSectionForces
+from test_solution_control import TestReferenceResidualCriteria as TTestReferenceResidualCriteria
+from test_solution_control import TestAdaptiveLinearTolerance as TTestAdaptiveLinearTolerance
+from test_solution_control import TestEventStepController as TTestEventStepController
 from test_rotating_body_and_energy import TestRotatingBodyLoad as TTestRotatingBodyLoad
 from test_rotating_body_and_energy import TestEnergyBalance as TTestEnergyBalance
 from test_reinforcement_design import TestConcreteSectionDesign as TTestConcreteSectionDesign
@@ -499,7 +502,7 @@ def AssembleTestSuites():
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TDirectHarmonicAnalysisTests]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestStepControllers]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestArcLengthSnapThrough]))
-    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestRotatingBodyLoad, TTestEnergyBalance, TTestSectionForces]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestRotatingBodyLoad, TTestEnergyBalance, TTestSectionForces, TTestReferenceResidualCriteria, TTestAdaptiveLinearTolerance, TTestEventStepController]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestConcreteSectionDesign, TTestReinforcementDesign, TTestReinforcementDesignInShells]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestRainflow, TTestFatigueDamageModel, TTestFatigueAnalysis]))
     smallSuite.addTest(TTestManufacturedSolid("test_field_in_the_space"))

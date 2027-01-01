@@ -172,6 +172,11 @@ public:
             rModelPart.GetProcessInfo()[CONVERGENCE_RATIO] = ratio_displacement;
             rModelPart.GetProcessInfo()[RESIDUAL_NORM] = absolute_norm_disp;
 
+            auto normalize = [this](const TDataType Ratio, const TDataType AbsoluteNorm) {
+                return std::min(mRatioTolerance > 0.0 ? Ratio / mRatioTolerance : std::numeric_limits<TDataType>::max(), mAbsoluteTolerance > 0.0 ? AbsoluteNorm / mAbsoluteTolerance : std::numeric_limits<TDataType>::max());
+            };
+            mNormalizedError = std::max(normalize(ratio_displacement, absolute_norm_disp), normalize(ratio_other_dof, absolute_norm_other_dof));
+
             if ((ratio_displacement <= mRatioTolerance || absolute_norm_disp < mAbsoluteTolerance) && (ratio_other_dof <= mRatioTolerance || absolute_norm_other_dof < mAbsoluteTolerance)) {
                 KRATOS_INFO_IF("ResidualDisplacementAndOtherDoFCriteria", this->GetEchoLevel() > 0) << "Convergence is achieved" << std::endl;
                 return true;
@@ -181,6 +186,12 @@ public:
         } else {
             return true;
         }
+    }
+
+    /// See ConvergenceCriteria
+    TDataType GetNormalizedError() const override
+    {
+        return mNormalizedError;
     }
 
     /**
@@ -310,6 +321,8 @@ private:
 
     TDataType mRatioTolerance;                // The tolerance admited in the ratio
     TDataType mAbsoluteTolerance;             // The tolerance admited in the absolutte value
+
+    TDataType mNormalizedError = -1.0;    /// The error divided by the tolerance, in the last evaluation
 
     std::vector<bool> mActiveDofs;  /// This vector contains the dofs that are active
 

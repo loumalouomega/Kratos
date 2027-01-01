@@ -38,6 +38,7 @@
 // Convergence criterias
 #include "solving_strategies/convergencecriterias/convergence_criteria.h"
 #include "custom_strategies/custom_convergencecriterias/residual_displacement_and_other_dof_criteria.h"
+#include "custom_strategies/custom_convergencecriterias/iteration_monitor_criteria.h"
 #include "custom_strategies/custom_convergencecriterias/error_mesh_criteria.h"
 
 // Builders and solvers
@@ -205,6 +206,14 @@ void  AddCustomStrategiesToPython(pybind11::module& m)
         ;
 
     // Error mesh Convergence Criterion
+    using IterationMonitorCriteriaType = IterationMonitorCriteria<SparseSpaceType, LocalSpaceType>;
+    py::class_<IterationMonitorCriteriaType, IterationMonitorCriteriaType::Pointer, ConvergenceCriteriaType>(m, "IterationMonitorCriteria")
+        .def(py::init<ConvergenceCriteriaPointer, Parameters>(), py::arg("criterion"), py::arg("settings"))
+        .def("GetEvent", &IterationMonitorCriteriaType::GetEvent)
+        .def("GetHistory", &IterationMonitorCriteriaType::GetHistory)
+        .def("PredictIterations", &IterationMonitorCriteriaType::PredictIterations)
+        ;
+
     py::class_< ErrorMeshCriteriaType, typename ErrorMeshCriteriaType::Pointer, ConvergenceCriteriaType >(m, "ErrorMeshCriteria")
         .def(py::init<Parameters>())
         ;

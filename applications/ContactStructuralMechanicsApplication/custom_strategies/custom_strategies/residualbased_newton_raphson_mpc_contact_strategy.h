@@ -536,7 +536,7 @@ public:
         }
 
         // Iteration Cycle... performed only for NonLinearProblems
-        while (!is_converged && iteration_number++ < BaseType::mMaxIterationNumber) {
+        while (!is_converged && !BaseType::mpConvergenceCriteria->IterationsMustStop() && iteration_number++ < BaseType::mMaxIterationNumber) {
             // Setting the number of iteration
             r_model_part.GetProcessInfo()[NL_ITERATION_NUMBER] = iteration_number;
 

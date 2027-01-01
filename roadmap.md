@@ -191,7 +191,7 @@ Smaller observations:
 | [FND-09](#fnd-09) | Generic plane-stress and 1D wrapper for 3D laws | CLA | High | M | 0 | [FND-07](#fnd-07) | DONE |
 | [FND-10](#fnd-10) | Logarithmic-strain wrapper for small-strain laws | CLA | High | M | 0 | [FND-07](#fnd-07) | DONE |
 | [FND-11](#fnd-11) | MGIS bridge (MFront behaviours) and general UMAT | CLA | High | L | 1 | [FND-07](#fnd-07) | TODO |
-| [FND-12](#fnd-12) | Reference-based convergence, event-driven steps, inexact Newton | Core, SMA | High | M | 1 | none | TODO |
+| [FND-12](#fnd-12) | Reference-based convergence, event-driven steps, inexact Newton | Core, SMA | High | M | 1 | none | DONE |
 | [FND-13](#fnd-13) | `ModalBasis`: participation, effective mass, static modes | SMA | High | M | 0 | none | DONE |
 | [FND-14](#fnd-14) | Absorbing boundary with the undrained wave speed | Geo | High | S | 0 | none | DONE |
 
@@ -200,7 +200,7 @@ Smaller observations:
 | ID | Title | Target | Value | Size | Phase | Depends on | Status |
 |---|---|---|---|---|---|---|---|
 | [CL-01](#cl-01) | Chaboche family (multi back-stress, viscosity, memory) | CLA | High | M | 1 | [FND-03](#fnd-03), [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
-| [CL-02](#cl-02) | Norton and Lemaitre creep | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-08](#fnd-08) | IN PROGRESS |
+| [CL-02](#cl-02) | Norton and Lemaitre creep | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-08](#fnd-08) | DONE |
 | [CL-03](#cl-03) | Creep damage (Kachanov-Rabotnov, Hayhurst) | CLA | Medium | M | 2 | [CL-02](#cl-02) | TODO |
 | [CL-04](#cl-04) | Cyclic uniaxial steel and concrete laws | CLA | High | S | 1 | [FND-07](#fnd-07) | DONE |
 | [CL-05](#cl-05) | Mazars and mu damage for concrete | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-04](#fnd-04) | DONE |
@@ -1302,7 +1302,7 @@ ship them.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | Core, SMA | High | M | 1 | none | [FND-08](#fnd-08) | [NU-02](#nu-02) |
+| DONE | Core, SMA | High | M | 1 | none | [FND-08](#fnd-08) | [NU-02](#nu-02) |
 
 **Why.** Three weaknesses recur in nonlinear structural runs: residual tolerances whose meaning changes from step to
 step because they are relative to the first residual, time steps that only react to divergence, and linear solves that
@@ -1375,6 +1375,42 @@ it in `kratos/future/solving_strategies/strategies/` if that branch is in use by
 **Validation.** One problem solved in N-m and in N-mm must take the same steps and the same iterations. A plastic
 plate with a hole solved with the old and new settings must give the same curve within the tolerance; report the cost
 of each.
+
+**Implementation.** In the core, `ReferenceResidualCriteria`
+(`kratos/solving_strategies/convergencecriterias/reference_residual_criteria.h`) and `AdaptiveLinearTolerance`
+(`kratos/solving_strategies/strategies/adaptive_linear_tolerance.h`), used by `ResidualBasedNewtonRaphsonStrategy`. In
+SMA, `IterationMonitorCriteria` for the events of the iterations, `StepControlUtility`, and `EventStepController` in
+`python_scripts/step_controller.py`, used by `structural_mechanics_load_stepping_analysis.py`. The settings of the solver
+are `"reference_residual_settings"`, `"iteration_monitor_settings"` and `"adaptive_linear_tolerance_settings"`.
+
+- The references are the minimum over the connected elements. They can be a stress, a moment, a flux, a source or a
+  force. The thickness, the area of beams and the circumference of axisymmetric elements are included. The gradient of
+  the shape function is used with its norm, so there are no directions with a zero reference.
+- The residual of the slaves of a constraint is moved to the masters. `ResidualCriteria` ignores both of them, so the
+  equilibrium of the masters is not checked there. That criterion was not changed.
+- A criterion can now give its normalised error and ask the strategy to stop (`GetNormalizedError`, `IterationsMustStop`).
+- Before a repeated step, the state is restored from memory (nodal values and positions) with the event controller. The
+  copy of the whole model in a file, of the other controllers, is kept as `"state_storage" : "serializer"`. After loading
+  that file, the builder kept the old degrees of freedom and the repeated steps were accepted without moving anything in
+  one test, so now the list of degrees of freedom is made again.
+- Free thermal expansion of 1 %, both tolerances 0.02: the relative criterion accepts a wrong stress of 76 MPa, and the
+  reference one (50 MPa) 0.017 MPa. With a small increment of the load both errors are 0.03 MPa.
+- N-m and N-mm: same iterations in a cantilever with large displacements. Shells and beams were checked with their
+  references by hand.
+- Softening bar with ten elements that can all be damaged: 1605 iterations with geometric cutting (factors 0.5 and 1.5),
+  and less than 0.6 of that with the forecast and growth only after three easy steps, both on the exact curve. The old
+  `geometric_step_controller` needs only about 200, but its first attempt is always the whole interval and it jumps to
+  another equilibrium, with errors of up to 4 N in a force with a maximum of 27 N.
+- Law that fails on purpose: two cuts and the run ends. Without the controller, there is an error.
+- Plastic cantilever in 3D: 232 Krylov iterations instead of 608, but 15 Newton iterations instead of 7. It is only
+  useful if the linear solver costs more than the assembly.
+- Plastic plate with a hole, reference of 100 steps with 354 iterations: 20 equal steps need 89 iterations with an error
+  of 0.008 %, and the new settings 70 iterations and 12 steps with an error of 0.016 %.
+- Tests: `tests/test_solution_control.py` (SMA) and `tests/test_automatic_steps.py` (CLA).
+
+Not done: the strategies of `kratos/future`, the criterion for MPI, the criterion based on the largest internal force of
+each variable, excessive penetration as an event, the adaptive tolerance in the arc-length strategy, and the damped slow
+dynamics as last resort (`energy_balance_process` already gives the energies for its report).
 
 <a id="fnd-13"></a>
 ### FND-13 · `ModalBasis`: participation, effective mass, static modes
@@ -1607,7 +1643,7 @@ and give the uniaxial formula above.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| IN PROGRESS | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-08](#fnd-08) | none | [CL-03](#cl-03), [CL-18](#cl-18), [NU-05](#nu-05) |
+| DONE | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-08](#fnd-08) | none | [CL-03](#cl-03), [CL-18](#cl-18), [NU-05](#nu-05) |
 
 **Why.** Creep and relaxation of metals at high temperature, bolts and pressure equipment. It is also the base of
 [CL-03](#cl-03), [CL-18](#cl-18) and [NU-05](#nu-05).
@@ -1664,7 +1700,10 @@ stress when `dp` is close to zero, because the exponents make the slope infinite
 - The thick sphere was not computed. The cylinder needs the `SmallDisplacementBbar` element, because the steady flow is
   incompressible.
 
-Left: step 3, the rule for the step size, is done with [FND-12](#fnd-12).
+- Step 3 uses the controller of [FND-12](#fnd-12) with the variable `INELASTIC_STRAIN_RATIO`, the increment of the
+  inelastic strain divided by the elastic deviatoric strain. With a target of 0.018 the relaxation stays within 1 % of the
+  exact solution at any time in less than 250 steps (`tests/test_automatic_steps.py`); steps of one size would need more
+  than 100000 for the same first step. The error is proportional to the target.
 
 <a id="cl-03"></a>
 ### CL-03 · Creep damage (Kachanov-Rabotnov, Hayhurst)

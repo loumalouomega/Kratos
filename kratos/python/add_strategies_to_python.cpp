@@ -54,6 +54,7 @@
 #include "solving_strategies/convergencecriterias/convergence_criteria.h"
 #include "solving_strategies/convergencecriterias/displacement_criteria.h"
 #include "solving_strategies/convergencecriterias/residual_criteria.h"
+#include "solving_strategies/convergencecriterias/reference_residual_criteria.h"
 #include "solving_strategies/convergencecriterias/and_criteria.h"
 #include "solving_strategies/convergencecriterias/or_criteria.h"
 #include "solving_strategies/convergencecriterias/mixed_generic_criteria.h"
@@ -373,6 +374,8 @@ namespace Kratos:: Python
                 .def("GetDefaultParameters",&ConvergenceCriteriaType::GetDefaultParameters)
                 .def("SetEchoLevel", &ConvergenceCriteriaType::SetEchoLevel)
                 .def("Info", &ConvergenceCriteriaType::Info)
+                .def("GetNormalizedError", &ConvergenceCriteriaType::GetNormalizedError)
+                .def("IterationsMustStop", &ConvergenceCriteriaType::IterationsMustStop)
                 ;
 
         py::class_< DisplacementCriteria<SparseSpaceType, LocalSpaceType >,
@@ -389,6 +392,12 @@ namespace Kratos:: Python
             (m,"ResidualCriteria")
             .def(py::init<Parameters >() )
             .def(py::init< double, double>())
+            ;
+
+        using ReferenceResidualCriteriaType = ReferenceResidualCriteria<SparseSpaceType, LocalSpaceType>;
+        py::class_<ReferenceResidualCriteriaType, typename ReferenceResidualCriteriaType::Pointer, ConvergenceCriteriaType>(m, "ReferenceResidualCriteria")
+            .def(py::init<Parameters>())
+            .def("GetReferences", &ReferenceResidualCriteriaType::GetReferences)
             ;
 
         py::class_<And_Criteria<SparseSpaceType, LocalSpaceType >,
@@ -686,6 +695,8 @@ namespace Kratos:: Python
             .def("SetReformDofSetAtEachStepFlag", &ResidualBasedNewtonRaphsonStrategyType::SetReformDofSetAtEachStepFlag)
             .def("GetReformDofSetAtEachStepFlag", &ResidualBasedNewtonRaphsonStrategyType::GetReformDofSetAtEachStepFlag)
             .def("GetNonconvergedSolutions", &ResidualBasedNewtonRaphsonStrategyType::GetNonconvergedSolutions)
+            .def("SetAdaptiveLinearTolerance", &ResidualBasedNewtonRaphsonStrategyType::SetAdaptiveLinearTolerance)
+            .def("GetNumberOfLinearIterations", &ResidualBasedNewtonRaphsonStrategyType::GetNumberOfLinearIterations)
             .def("SetUpNonconvergedSolutionsFlag", &ResidualBasedNewtonRaphsonStrategyType::SetUpNonconvergedSolutionsFlag)
             ;
 

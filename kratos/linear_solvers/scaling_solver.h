@@ -273,6 +273,16 @@ public:
     ///@name Access
     ///@{
 
+    void SetTolerance(double NewTolerance) override
+    {
+        mpLinearSolver->SetTolerance(NewTolerance);
+    }
+
+    double GetTolerance() override
+    {
+        return mpLinearSolver->GetTolerance();
+    }
+
     IndexType GetIterationsNumber() override
     {
         return mpLinearSolver->GetIterationsNumber();
