@@ -120,6 +120,7 @@ It is available in `alm_contact_process`, `penalty_contact_process`, `explicit_p
 - **History.** It is stored in the slave nodes, also if they slide to other material. The wear of the master surface is not stored.
 - **Ids of the properties.** The contact process creates the properties of the contact pairs with the next Id after the number of properties, so the Ids of the materials must be consecutive.
 - **Restart.** It has not been checked.
+- **Explicit contact.** `explicit_penalty_contact_process` assigns the friction and computes the normal forces, but the friction force is not transmitted to the bodies correctly yet, also if it is defined by contact pair. Do not use it if the friction is relevant.
 
 ## Verification
 
@@ -134,6 +135,7 @@ In `tests/test_tribology.py` (ALM and penalty, 2D and 3D):
 | `test_table_*` | The table of pressure and velocity. In 3D with penalty the difference is up to 10%, see [the limitations of the laws](Frictional_Laws.html#limitations) |
 | `test_remeshing_*` | The contact created again during the simulation |
 | `test_mpc_*`, `test_explicit_penalty_3D` | The MPC and explicit contact give the same result as the friction defined by contact pair |
+| `test_explicit_penalty_without_friction_3D` | The explicit contact with an almost null friction gives the result of the frictionless one |
 | `test_friction_defined_twice`, `test_missing_pair` | The errors |
 
 `tests/test_contact_thermo_mechanical.py` compares a table of the temperature with `ThermalCoulomb`, and the C++ tests check the selection, the overlap, the values with several threads and the derivatives of the table.

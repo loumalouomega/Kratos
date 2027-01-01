@@ -94,7 +94,7 @@ Each case has `<name>.mdpa`, `<name>_parameters.json`, `<name>_materials.json` a
 | Mortar mapping | – | `TestMortarMapperCore.test_less_basic_/test_simple_curvature_mortar_mapping_triangle` | `test_mortar_mapping_triangle/_quad` | core `SimpleMortarMapperProcess` (thesis App. E; imported from `kratos/tests/test_mortar_mapper.py`) |
 | Self-contact | – | – | `ALMSelfContactContactTest` (+ twin) | thesis §4.4.5 |
 | Frictional laws | `TestFrictionalLaws` (31) | – | – | every [frictional law](../Theory/Frictional_Laws.html) selected by name, with ALM and penalty, in 2D and 3D: transferred force, multipliers and reduction to a simpler law |
-| Friction between materials | `TestTribology` (25) | – | – | [friction defined for each pair of materials](../Theory/Friction_Between_Materials.html), with ALM and penalty: equal to the contact pair, sliding over two materials, dependence on time, position, temperature, slip, pressure and velocity, MPC, explicit and remeshing |
+| Friction between materials | `TestTribology` (26) | – | – | [friction defined for each pair of materials](../Theory/Friction_Between_Materials.html), with ALM and penalty: equal to the contact pair, sliding over two materials, dependence on time, position, temperature, slip, pressure and velocity, MPC, explicit and remeshing |
 | Thermo-mechanical contact | `TestContactThermoMechanical` (8) | – | – | the heat is equal to the work of the friction, and the same solution starting with any of both solvers |
 | Symbolic generation | `TestSymbolicGeneration` (2) | – | – | the frictionless ALM condition and the thresholds of the frictional laws against their symbolic definition |
 

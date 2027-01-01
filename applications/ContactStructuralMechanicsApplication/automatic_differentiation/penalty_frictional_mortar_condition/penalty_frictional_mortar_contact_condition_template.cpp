@@ -168,7 +168,7 @@ void PenaltyMethodFrictionalMortarContactCondition<TDim,TNumNodes,TNormalVariati
         if (this->Is(ACTIVE)) {
             // Getting geometries
             GeometryType& r_slave_geometry = this->GetParentGeometry();
-            GeometryType& r_master_geometry = this->GetParentGeometry();
+            GeometryType& r_master_geometry = this->GetPairedGeometry();
 
             for ( IndexType i_master = 0; i_master < TNumNodesMaster; ++i_master ) {
                 Node& r_master_node = r_master_geometry[i_master];

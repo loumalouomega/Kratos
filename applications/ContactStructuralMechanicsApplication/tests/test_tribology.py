@@ -11,6 +11,7 @@ import KratosMultiphysics.ContactStructuralMechanicsApplication as CSMA
 from contact_structural_mechanics_test_factory import controlledExecutionScope
 import test_frictional_laws
 
+_EXPLICIT_FILE = "penalty_frictionless_contact_test_3D/explicit_3D_contact_simplest_patch_matching_test"
 _MPC_FILE = "mpc_contact_tests/{}D_contact_simplest_with_friction_patch_matching_test"
 
 def _Tribology(pairs, **other_settings):
@@ -18,6 +19,18 @@ def _Tribology(pairs, **other_settings):
 
 def _Pair(materials, parameters, law="Coulomb", **other_settings):
     return {"materials" : materials, "frictional_law" : law, "parameters" : parameters, **other_settings}
+
+def _ExplicitSettings(friction_coefficient, drag=0.0):
+    """Changes the explicit patch test, which is frictionless, to add friction and drag the block. It is shorter (20 steps)"""
+    def modify(parameters):
+        parameters["problem_data"]["end_time"] = 4.0e-6
+        parameters["processes"]["constraints_process_list"][1]["Parameters"]["value"] = [drag, 0.0, "-1.0e0*t"]
+        settings = parameters["processes"]["contact_process_list"][0]["Parameters"]
+        settings["search_parameters"]["database_step_update"] = 1
+        if friction_coefficient is not None:
+            parameters["solver_settings"]["contact_settings"]["mortar_type"] = "PenaltyContactFrictional"
+            settings.update({"contact_type" : "Frictional", "friction_coefficients" : {"0" : friction_coefficient}})
+    return modify
 
 def _AddTribology(analysis, tribology, names):
     """Adds the tribology and the names of the materials to the file of the materials of an analysis"""
@@ -372,15 +385,15 @@ class TestTribology(KratosUnittest.TestCase):
             self._Run(_FileAnalysis, _MPC_FILE.format(2), {"default_pair" : {"frictional_law" : "Tresca", "parameters" : {"TRESCA_FRICTION_THRESHOLD" : 1.0e6}}})
 
     def test_explicit_penalty_3D(self):
-        def modify(parameters):
-            """The test is frictionless. Here the block is also dragged, and it is shorter (20 steps)"""
-            parameters["problem_data"]["end_time"] = 4.0e-6
-            parameters["solver_settings"]["contact_settings"]["mortar_type"] = "PenaltyContactFrictional"
-            parameters["processes"]["constraints_process_list"][1]["Parameters"]["value"] = ["20.0*t", 0.0, "-1.0e0*t"]
-            settings = parameters["processes"]["contact_process_list"][0]["Parameters"]
-            settings.update({"contact_type" : "Frictional", "friction_coefficients" : {"0" : 0.2}})
-            settings["search_parameters"]["database_step_update"] = 1
-        self._CheckFile("penalty_frictionless_contact_test_3D/explicit_3D_contact_simplest_patch_matching_test", 0.2, modify)
+        self._CheckFile(_EXPLICIT_FILE, 0.2, _ExplicitSettings(0.2, "20.0*t"))
+
+    def test_explicit_penalty_without_friction_3D(self):
+        """With an almost null friction the forces of both bodies are the ones of the frictionless contact"""
+        displacements = []
+        for friction_coefficient in (None, 1.0e-8):
+            structure = self._Run(_FileAnalysis, _EXPLICIT_FILE, None, _ExplicitSettings(friction_coefficient)).model["Structure"]
+            displacements.append([value for node in structure.GetSubModelPart("Contact").Nodes for value in node.GetSolutionStepValue(KM.DISPLACEMENT)])
+        self.assertVectorAlmostEqual(displacements[0], displacements[1], delta=1.0e-3 * max(map(abs, displacements[0])))
 
     def test_friction_defined_twice(self):
         tribology = _Tribology([_Pair(["Steel", "Rubber"], {"FRICTION_COEFFICIENT" : 0.1})])
