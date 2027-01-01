@@ -53,6 +53,7 @@ Default search parameters (JSON of `BaseContactSearchProcess`, exposed to the us
 | `normal_check_process.h` | `NormalCheckProcess` | same | Detects and repairs inverted / inconsistent condition normals (`length_proportion`, `check_threshold`). |
 | `master_slave_process.h` | `MasterSlaveProcess` | same | Assigns the `MASTER` / `SLAVE` flags to conditions and nodes. |
 | `alm_fast_init_process.h` | `ALMFastInit` | same | Fast initialisation of the ALM data: `SLIP` flag, nodal `INITIAL_PENALTY`, `WEIGHTED_GAP`, `WEIGHTED_SLIP`, `DYNAMIC_FACTOR`, augmented pressures, condition `NORMAL`. |
+| `assign_tribological_properties_process.h` | `AssignTribologicalPropertiesProcess` | same | Assigns to the slave nodes the law and parameters of the friction between the materials in contact (`tribology`). |
 | `alm_variables_calculation_process.h` | `ALMVariablesCalculationProcess` | same | Automatic penalty $\varepsilon$ and scale factor $k$ from `YOUNG_MODULUS` and `NODAL_H` (thesis eq. 4.11, $\varepsilon = k \approx$ `stiffness_factor` $E_{mean}/h_{mean}$). |
 | `aalm_adapt_penalty_value_process.h` | `AALMAdaptPenaltyValueProcess` | – (used by the criteria) | Adapted augmented Lagrangian: updates the nodal penalty from the gap evolution (Bussetta–Marceau–Ponthot, thesis Algorithm 7), enabled with `adapt_penalty`. |
 | `compute_dynamic_factor_process.h` | `ComputeDynamicFactorProcess` | same | `DYNAMIC_FACTOR` from the ratio of current and previous weighted gap (dynamic contact). |

@@ -73,6 +73,7 @@ Multi-interface example (two independent contacts, the second frictional-ready):
     "interval"                      : [0.0,"End"],
     "normal_variation"              : "no_derivatives_computation",
     "frictional_law"                : "Coulomb",
+    "tribology"                     : {"filename" : "", "materials_filename" : "StructuralMaterials.json"},
     "tangent_factor"                : 1.0,
     "operator_threshold"            : 1.0e-3,
     "slip_augmentation_coefficient" : 1.0,
@@ -140,6 +141,7 @@ Multi-interface example (two independent contacts, the second frictional-ready):
 | `normal_variation` | `no_derivatives_computation` (default), `elemental_derivatives`, `nodal_elemental_derivatives`, `no_derivatives_computation_with_normal_update` (upper-case spellings accepted) | How the slave normals enter the linearisation (`CONSIDER_NORMAL_VARIATION`, enum `NormalDerivativesComputation`). `nodal_elemental_derivatives` selects the `NV` conditions, whose generated tangent includes $$\Delta\mathbf{n}$$ (thesis §4.6.1.4, §4.6.2.4); the others only decide whether the paired normal is refreshed each iteration. |
 | `frictional_law` | `Coulomb` (default), `Tresca`, `CappedCoulomb` (Coulomb with cohesion and maximum threshold), or the name of other law of the [catalogue](../Theory/Frictional_Laws.html) | Law of all the pairs of the process, unless the properties of the pair already have a `FRICTIONAL_LAW`. See [Frictional laws and MPC constraint](../Implementation/Frictional_Laws_And_MPC_Constraint.html). |
 | `frictional_law_parameters` | `{}` | Parameters of the law of each pair, by the name of their variables, e.g. `{"0" : {"FRICTION_COEFFICIENT" : 0.3}}`. See the [catalogue](../Theory/Frictional_Laws.html). |
+| `tribology` | `{"filename" : "", "materials_filename" : "StructuralMaterials.json"}` | File with the friction of each pair of materials, instead of the one of each contact pair (it is an error to define both). Empty means that it is not used. See [Friction between materials](../Theory/Friction_Between_Materials.html). |
 | `tresca_thresholds` | `{"0": 0.0, …, "9": 0.0}` | Maximum tangential traction of each pair (`TRESCA_FRICTION_THRESHOLD`), in units of stress. Only with the laws `Tresca` and `CappedCoulomb`. The latter requires a positive value. |
 | `friction_cohesions` | `{"0": 0.0, …, "9": 0.0}` | Threshold without normal pressure of each pair (`FRICTION_COHESION`), in units of stress. Only with the law `CappedCoulomb`. |
 | `alternative_formulations.axisymmetric` | bool, `false` | Uses the `…Axisym…` conditions (2D only; integrates with $$2\pi r / t$$, `THICKNESS` from the properties). Not available for `FrictionlessComponents`. |
@@ -243,7 +245,7 @@ The penalty formulation never satisfies the constraint exactly (thesis §4.3.3.2
 
 ## `mpc_contact_process`
 
-Keys shared with the ALM process: `model_part_name`, `contact_model_part`, `assume_master_slave`, `contact_property_ids`, `friction_coefficients`, `contact_type` (`Frictionless` / `Frictional`), `not_normal_update_frictional`, `interval`, `normal_variation`, `frictional_law`, `integration_order`, `consider_tessellation`, `normal_check_proportion`, `clear_inactive_for_post`, `search_parameters`. Specific keys:
+Keys shared with the ALM process: `model_part_name`, `contact_model_part`, `assume_master_slave`, `contact_property_ids`, `friction_coefficients`, `contact_type` (`Frictionless` / `Frictional`), `not_normal_update_frictional`, `interval`, `normal_variation`, `frictional_law`, `tribology` (only with the law `Coulomb`), `integration_order`, `consider_tessellation`, `normal_check_proportion`, `clear_inactive_for_post`, `search_parameters`. Specific keys:
 
 | Key | Default | Meaning |
 |---|---|---|

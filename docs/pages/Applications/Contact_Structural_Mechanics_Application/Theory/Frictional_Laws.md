@@ -20,6 +20,8 @@ The law is selected by name, and its parameters are given with the names of thei
 "frictional_law_parameters" : {"0" : {"STATIC_FRICTION_COEFFICIENT" : 0.6, "DYNAMIC_FRICTION_COEFFICIENT" : 0.4, "FRICTION_CRITICAL_SLIP" : 1.0e-3}}
 ```
 
+The friction can also be defined once for each pair of materials, with values that change in time and space: see [Friction between materials](Friction_Between_Materials.html).
+
 The key `"0"` is the contact pair. `friction_coefficients`, `tresca_thresholds` and `friction_cohesions` are equivalent to `FRICTION_COEFFICIENT`, `TRESCA_FRICTION_THRESHOLD` and `FRICTION_COHESION`.
 
 ## Laws which depend on the pressure
@@ -51,6 +53,7 @@ The key `"0"` is the contact pair. `friction_coefficients`, `tresca_thresholds` 
 | `RateAndState` | see below | `{"FRICTION_COEFFICIENT" : 0.6, "RATE_STATE_DIRECT_EFFECT" : 0.01, "RATE_STATE_EVOLUTION_EFFECT" : 0.015, "REFERENCE_SLIP_VELOCITY" : 1.0e-6, "FRICTION_CRITICAL_SLIP" : 1.0e-5, "MINIMUM_SLIP_VELOCITY" : 1.0e-12}` |
 | `WearCoulomb` | $$\mu = \mu_w + (\mu_0 - \mu_w)\,e^{-W/W_c}$$, with $$W$$ the frictional work by unit of area of the previous steps | `{"FRICTION_COEFFICIENT" : 0.1, "WORN_FRICTION_COEFFICIENT" : 0.3, "FRICTION_CRITICAL_WORK" : 1.0e4, "ARCHARD_WEAR_COEFFICIENT" : 1.0e-14}` |
 | `ThermalCoulomb` | $$\mu = \mu_0\left(1 - \left(\dfrac{T - T_0}{T_l - T_0}\right)^n\right)$$ between $$T_0$$ and $$T_l$$ | `{"FRICTION_COEFFICIENT" : 0.3, "FRICTION_REFERENCE_TEMPERATURE" : 293.0, "FRICTION_LIMIT_TEMPERATURE" : 1500.0, "FRICTION_TEMPERATURE_EXPONENT" : 1.0}` |
+| `TabulatedCoulomb` | $$\mu = f\,\mu(p, v)$$, bilinear in a table, with $$f$$ = `FRICTION_COEFFICIENT` (1 by default) | Only for the [friction between materials](Friction_Between_Materials.html#dependence-on-the-pressure-and-the-velocity), as the table is not a number |
 
 `RateAndState` is the regularised Dieterich–Ruina law with the ageing law, integrated with backward Euler:
 
@@ -128,4 +131,4 @@ It does not include the heat conduction between the surfaces, nor the axisymmetr
 
 > **Note.** The original papers of `WanheimBay`, `Dahl` and `LuGre` were not available when the laws were implemented, so their equations have not been compared with them line by line. They have been checked against known results: the limit of proportionality of about 1.5 times the yield stress with $$m = 1$$ and the limit $$m\,k$$ (`WanheimBay`), the exponential solution and the hysteresis loop (`Dahl`), and the steady state $$g(v) + \sigma_2 v$$ (`LuGre`). Compare them with the original papers before using them in a validation.
 
-Each law is verified with the derivatives by finite differences, the tangent of the conditions, a patch in 2D and 3D with ALM and penalty where the transferred force is the one of the law, and its reduction to a simpler law (`tests/cpp_tests/frictional_laws/`, `tests/test_frictional_laws.py`). The thresholds are also compared with their symbolic definition (`automatic_differentiation/frictional_laws/`), except the ones of `OrthotropicCoulomb`, `Dahl` and `LuGre`, which are not scalar functions.
+Each law is verified with the derivatives by finite differences, the tangent of the conditions, a patch in 2D and 3D with ALM and penalty where the transferred force is the one of the law, and its reduction to a simpler law (`tests/cpp_tests/frictional_laws/`, `tests/test_frictional_laws.py`). The thresholds are also compared with their symbolic definition (`automatic_differentiation/frictional_laws/`), except the ones of `OrthotropicCoulomb`, `Dahl` and `LuGre`, which are not scalar functions, and the one of `TabulatedCoulomb`, which is compared with `Coulomb` and `Stribeck` with equivalent tables.

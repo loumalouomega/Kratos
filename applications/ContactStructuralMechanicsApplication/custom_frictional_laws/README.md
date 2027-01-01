@@ -20,6 +20,7 @@ A frictional law gives the maximum tangential traction (threshold) of a slave no
 | `OrthotropicCoulombFrictionalLaw` | `OrthotropicCoulombFrictionalLaw` | ellipse, with the direction of the slip given by other ellipse | `FRICTION_COEFFICIENT`, `FRICTION_COEFFICIENT_2`, `FRICTION_DIRECTION`, `SLIP_POTENTIAL_COEFFICIENT_1`, `SLIP_POTENTIAL_COEFFICIENT_2` |
 | `DahlFrictionalLaw` | `DahlFrictionalLaw` | elastic bristles, without stick state | `FRICTION_COEFFICIENT`, `BRISTLE_STIFFNESS` |
 | `LuGreFrictionalLaw` | `LuGreFrictionalLaw` | Dahl with Stribeck effect, damping and viscosity | `STATIC_FRICTION_COEFFICIENT`, `DYNAMIC_FRICTION_COEFFICIENT`, `STRIBECK_VELOCITY`, `VISCOUS_FRICTION_COEFFICIENT`, `BRISTLE_STIFFNESS`, `BRISTLE_DAMPING` |
+| `TabulatedCoulombFrictionalLaw` | `TabulatedCoulombFrictionalLaw` | friction coefficient given by a table of the pressure and the slip velocity | `FRICTION_COEFFICIENT`, which multiplies the table. The table is part of the law, so it can only be defined with `tribology` |
 
 $p_n$ is negative in compression, like in the rest of the application.
 
@@ -73,7 +74,9 @@ The parameters of any law can also be given by the name of their variables, whic
 
 In `CappedCoulomb` the cohesion $c$ is optional (zero by default) and the maximum threshold $\tau_{max}$ is mandatory. The cohesion only acts while there is contact, it does not resist the opening.
 
-Or in the properties of the pair, which have priority: `properties[CSMA.FRICTIONAL_LAW] = CSMA.CreateFrictionalLaw("TrescaFrictionalLaw")`. Two laws cannot meet in one node. The MPC contact only supports Coulomb.
+Or in the properties of the pair, which have priority: `properties[CSMA.FRICTIONAL_LAW] = CSMA.CreateFrictionalLaw("TrescaFrictionalLaw")`. The friction can also be defined for each pair of materials, with values which change in time and space (`tribology`, see [Friction between materials](../../../docs/pages/Applications/Contact_Structural_Mechanics_Application/Theory/Friction_Between_Materials.md)).
+
+Two laws cannot meet in one node. The MPC contact only supports Coulomb.
 
 ## Accuracy of the laws which are not proportional to the pressure
 

@@ -30,6 +30,7 @@ All classes live in `custom_processes/` and derive from `Kratos::Process`. The "
 | `NormalGapProcess<TDim,TNumNodes,TNumNodesMaster>` | `normal_gap_process.{h,cpp}` | `NormalGapProcess2D2N`, … `3D4N3N` | `(ModelPart& master, ModelPart& slave)`, `(…, const bool SearchOrientation)` | Inside the search (`check_gap: MappingCheck`) |
 | `NormalCheckProcess` | `normal_check_process.{h,cpp}` | `NormalCheckProcess` | `(ModelPart&)`, `(ModelPart&, Parameters)` | Once, in `SearchBaseProcess.ExecuteInitialize` (not on restart) |
 | `ALMFastInit` | `alm_fast_init_process.{h,cpp}` | `ALMFastInit` | `(ModelPart&)` | Once, in `_initialize_search_conditions` of the ALM, penalty and MPC processes |
+| `AssignTribologicalPropertiesProcess` | `assign_tribological_properties_process.{h,cpp}` | `AssignTribologicalPropertiesProcess` | `(ModelPart&, Parameters)` | With `tribology`: after `ALMFastInit`, after each search, and in each iteration of the thermo-mechanical solver |
 | `ALMVariablesCalculationProcess` | `alm_variables_calculation_process.{h,cpp}` | `ALMVariablesCalculationProcess` | `(ModelPart&)`, `(ModelPart&, Variable<double>&)`, `(ModelPart&, Variable<double>&, Parameters)` | Once, in `_initialize_problem_parameters` (unless `manual_ALM`) and in `MeshTyingProcess.ExecuteInitialize` |
 | `AALMAdaptPenaltyValueProcess` | `aalm_adapt_penalty_value_process.{h,cpp}` | (not exposed) | `(ModelPart&)` | Every non-linear iteration from `BaseMortarConvergenceCriteria::PreCriteria` when `ADAPT_PENALTY` |
 | `ComputeDynamicFactorProcess` | `compute_dynamic_factor_process.{h,cpp}` | `ComputeDynamicFactorProcess` | `(ModelPart&)` | Every iteration from `PreCriteria` in dynamic problems with `compute_dynamic_factor`; every step from `ExplicitPenaltyContactProcess` |
@@ -188,6 +189,28 @@ The algorithm (stage 2 of the [search pipeline](../Contact_Search/Search_Pipelin
 3. on every node that is `SLAVE` (or whose `SLAVE` flag is undefined) sets `WEIGHTED_GAP = 0`, `WEIGHTED_SLIP = 0` (frictional), nodal `INITIAL_PENALTY` $$= \varepsilon$$, `DYNAMIC_FACTOR = 1`, `AUGMENTED_NORMAL_CONTACT_PRESSURE = 0` and `AUGMENTED_TANGENT_CONTACT_PRESSURE = 0` (frictional);
 4. sets the condition `NORMAL` to zero (it is recomputed by the search);
 5. in frictional problems computes the nodal `FRICTION_COEFFICIENT` as the average over the conditions attached to the node of the `FRICTION_COEFFICIENT` of their properties (a warning is printed for properties without it). `NODAL_AREA` is used as a temporary counter here and is overwritten by the first explicit contribution.
+
+### `AssignTribologicalPropertiesProcess`
+
+[`assign_tribological_properties_process.h`](https://github.com/KratosMultiphysics/Kratos/blob/master/applications/ContactStructuralMechanicsApplication/custom_processes/assign_tribological_properties_process.h) assigns to the slave nodes the law and the parameters of the [friction between materials](../Theory/Friction_Between_Materials.html). `AuxiliaryCreateTribologicalProcess` (`auxiliary_methods_solvers.py`) creates it from the files of `tribology`, and `AuxiliaryGetTribologicalProcess` returns the one of a model part. Defaults:
+
+```json
+{
+    "surface_states"     : {},
+    "tribological_pairs" : [],
+    "default_pair"       : {},
+    "materials"          : []
+}
+```
+
+| Method | Work |
+|---|---|
+| Constructor | Reads the pairs and checks the constant parameters. Each parameter is a `TribologicalValue` (`custom_utilities/tribological_value.{h,cpp}`) |
+| `ExecuteInitialize` | Stores the name of each material in `IDENTIFIER` of its properties, and the index of the material and state of each face in `TRIBOLOGICAL_SURFACE` of its geometry, which is shared with the paired conditions. Assigns provisional values, as the first search needs to know which nodes have friction |
+| `Execute`, `ExecuteInitializeSolutionStep` | For the current pairs: looks for the definition of each one, evaluates the parameters, averages them with the overlap (`ExactMortarIntegrationUtility`) if a node is in contact with several materials, and stores them in the node |
+| `IsFrictionless` | If there is no friction in any pair (pure slip) |
+
+The functions of `BasicGenericFunctionUtility` have a mutable state, so each thread works with its own copy of the pairs.
 
 ### `ALMVariablesCalculationProcess`
 
@@ -380,7 +403,7 @@ Constraint-based contact (see [Frictional laws and MPC constraint](Frictional_La
 | `ExecuteInitialize` | Same `pure_slip` detection as the ALM process, then the base |
 | `_initialize_process_info` | `ACTIVE_SET_CONVERGED = True`, `REACTION_CHECK_STIFFNESS_FACTOR` |
 | `_initialize_search_values` | `CONTACT` and `SLIP` flags; frictional: `TANGENT_FACTOR` |
-| `_initialize_search_conditions` | Friction coefficients on the pair properties, `ALMFastInit` |
+| `_initialize_search_conditions` | Friction coefficients on the pair properties, `ALMFastInit`, and `AssignTribologicalPropertiesProcess` with `tribology` |
 | `_create_main_search` | `CSMA.MPCContactSearchProcess(main_model_part, search_parameters)` (no pair properties argument) |
 | `ExecuteInitializeSolutionStep` | Base search; frictional: sets `SLIP` on all conditions |
 | `ExecuteFinalizeSolutionStep` | Base; unless `update_condition_relation_step`, sets `BLOCKED` on all conditions so that the constraint relation is frozen for the step |
@@ -498,6 +521,8 @@ MortarAndConvergenceCriteria
 | `AALMProcess1` | `tests/cpp_tests/processes/test_aalm_processes.cpp` | `AALMAdaptPenaltyValueProcess` |
 | `ALMVariablesProcess` | `tests/cpp_tests/processes/test_alm_variables_calculation_process.cpp` | `ALMVariablesCalculationProcess` |
 | `AssignParentElementConditionsProcess1` | `tests/cpp_tests/processes/test_assign_parent_element_conditions_process.cpp` | `AssignParentElementConditionsProcess` |
+| `AssignTribologicalPropertiesProcess*` (6 cases) | `tests/cpp_tests/processes/test_assign_tribological_properties_process.cpp` | `AssignTribologicalPropertiesProcess` and `TribologicalValue` |
+| `TestTribology` | `tests/test_tribology.py` | `AssignTribologicalPropertiesProcess` with all the contact processes |
 | `test_dynamic_search_triangle`, `test_dynamic_search_quad` | `tests/test_dynamic_search.py` | `InterfacePreprocessCondition`, `ALMFastInit`, `ContactSearchProcess` with `dynamic_search` |
 | `test_check_normals`, `test_check_normals_quads`, `test_check_normals_s_shape` | `tests/test_check_normals_process.py` | `NormalCheckProcess` |
 | `test_process_factory`, `test_processes_list_factory` | `tests/test_process_factory.py` | `ProcessFactoryUtility` |

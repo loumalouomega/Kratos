@@ -62,7 +62,7 @@ where $$\mathbf{t}^{trial}$$ is the traction that the node would have in stick, 
 
 ### Selection
 
-The key `frictional_law` of the contact processes accepts the registered name or the name without the suffix (`"Coulomb"`, `"Tresca"`, `"SlipWeakening"`, …). The process assigns the law and its parameters (`frictional_law_parameters`, `friction_coefficients`, `tresca_thresholds`, `friction_cohesions`) to the properties of each pair, unless they are already defined there. `ALMFastInit` transfers them to the nodes: the parameters are averaged between the conditions of the node, and the law must be unique.
+The key `frictional_law` of the contact processes accepts the registered name or the name without the suffix (`"Coulomb"`, `"Tresca"`, `"SlipWeakening"`, …). The process assigns the law and its parameters (`frictional_law_parameters`, `friction_coefficients`, `tresca_thresholds`, `friction_cohesions`) to the properties of each pair, unless they are already defined there. `ALMFastInit` transfers them to the nodes: the parameters are averaged between the conditions of the node, and the law must be unique. The law can also be defined for each pair of materials, see [Friction between materials](../Theory/Friction_Between_Materials.html): it is stored directly in the nodes, which have priority over the properties.
 
 ### Python
 

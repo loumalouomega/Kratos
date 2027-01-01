@@ -94,6 +94,7 @@ Each case has `<name>.mdpa`, `<name>_parameters.json`, `<name>_materials.json` a
 | Mortar mapping | – | `TestMortarMapperCore.test_less_basic_/test_simple_curvature_mortar_mapping_triangle` | `test_mortar_mapping_triangle/_quad` | core `SimpleMortarMapperProcess` (thesis App. E; imported from `kratos/tests/test_mortar_mapper.py`) |
 | Self-contact | – | – | `ALMSelfContactContactTest` (+ twin) | thesis §4.4.5 |
 | Frictional laws | `TestFrictionalLaws` (31) | – | – | every [frictional law](../Theory/Frictional_Laws.html) selected by name, with ALM and penalty, in 2D and 3D: transferred force, multipliers and reduction to a simpler law |
+| Friction between materials | `TestTribology` (25) | – | – | [friction defined for each pair of materials](../Theory/Friction_Between_Materials.html), with ALM and penalty: equal to the contact pair, sliding over two materials, dependence on time, position, temperature, slip, pressure and velocity, MPC, explicit and remeshing |
 | Thermo-mechanical contact | `TestContactThermoMechanical` (8) | – | – | the heat is equal to the work of the friction, and the same solution starting with any of both solvers |
 | Symbolic generation | `TestSymbolicGeneration` (2) | – | – | the frictionless ALM condition and the thresholds of the frictional laws against their symbolic definition |
 
@@ -114,7 +115,8 @@ The mapping between the thesis benchmarks and these classes is given in [Benchma
 |---|---|---|
 | `utilities/test_derivatives_utilities.cpp` | 49 | `JacobianDerivatives{Line1-3,Triangle1-6,Quadrilateral1-3}`, `ShapeFunctionDerivatives{Line1-4,Triangle1-6,Quadrilateral1-3}`, `DualShapeFunctionDerivatives{Line1-3,Triangle1-6,Quadrilateral1-3}`, `NormalDerivatives{Line1-3,Triangle1-6,Quadrilateral1-3}` — the numerical counterpart of the convergence studies of thesis §4.6 |
 | `processes/test_weighted_gap.cpp` | 11 | `WeightedGap1` … `WeightedGap9` (+ `3b`, `4b`): weighted gap of pairs of lines, triangles and quadrilaterals |
-| `frictional_laws/test_frictional_laws.cpp` | 17 | values, derivatives by finite differences, states, `Check`, registration and serialization of the frictional laws |
+| `processes/test_assign_tribological_properties_process.cpp` | 6 | selection of the tribological pair, overlap, different laws, values, threads and errors |
+| `frictional_laws/test_frictional_laws.cpp` | 18 | values, derivatives by finite differences, states, `Check`, registration and serialization of the frictional laws |
 | `linear_solvers/test_mixedulm_linear_solver.cpp` | 12 | `MixedULMLinearSolver{SimplestSystem, SimplestWithInactiveSystem, SimplestUnorderedSystem, TwoDoFSystem, TwoDoFUnorderedSystem, ThreeDoFSystem, ThreeDoFUnorderedSystem, RealSystem, ValidDualLM, DetectsBrokenDualLM, BrokenDualLMCheckDisabled, Fallback}` |
 | `utilities/test_active_set_utilities.cpp` | 5 | `ComputePenaltyFrictionlessActiveSet`, `ComputePenaltyFrictionalActiveSet`, `ComputeALMFrictionlessActiveSet`, `ComputeALMFrictionlessComponentsActiveSet`, `ComputeALMFrictionalActiveSet` |
 | `conditions/test_frictional_mortar_condition_tangent.cpp` | 5 | `{ALM,Penalty}FrictionalConditionTangent` (+ `NormalVariation`), `FrictionalConditionTangentZeroSlip`: tangent by finite differences, for the five geometry pairs |
