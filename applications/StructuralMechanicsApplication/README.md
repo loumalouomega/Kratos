@@ -131,6 +131,16 @@ The application includes tests to check the proper functioning of the applicatio
         }
         ```
 
+    * *Position and opening of the cracks of a damage or phase field*: `crack_path_extraction_process` writes the lines with the largest values and `CRACK_OPENING` in a model part and in a JSON file, in 2D and in planes of a 3D model
+
+        ```json
+        {"python_module" : "crack_path_extraction_process", "kratos_module" : "KratosMultiphysics.StructuralMechanicsApplication", "Parameters" : {
+            "model_part_name"     : "Structure",
+            "variable_name"       : "CRACK_PHASE_FIELD",
+            "variable_location"   : "node_historical",
+            "extraction_settings" : {"smoothing_length" : 0.02}, "output_file_name" : "cracks"}}
+        ```
+
     * *Growth of cracks with fatigue*: `FatigueCrackGrowth`, in `fatigue_crack_growth.py`, extends cracks with any path in 2D and 3D, with the laws of Paris, Walker or Forman. The crack has its own mesh, and in each step it is inserted in the mesh without crack of a usual static analysis, which is refined near the front. It can be stopped and continued. `CrackInsertionUtility` inserts the crack, and can also be used alone:
 
         ```python

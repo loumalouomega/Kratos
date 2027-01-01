@@ -239,7 +239,7 @@ Smaller observations:
 | [FR-11](#fr-11) | XFEM for solids | SMA | Medium | XL | 4 | [FR-01](#fr-01), [FR-03](#fr-03) | TODO |
 | [FR-12](#fr-12) | Dam joints with hydro-mechanical coupling | Dam, Poro | Medium | M | 3 | [FR-03](#fr-03) | TODO |
 | [FR-13](#fr-13) | J-integral with residual stress or prior plasticity | SMA | Medium | M | 3 | [FR-01](#fr-01) | TODO |
-| [FR-14](#fr-14) | Crack path and opening from a damage field | SMA | Medium | S | 2 | none | TODO |
+| [FR-14](#fr-14) | Crack path and opening from a damage field | SMA | Medium | S | 2 | none | DONE |
 | [FR-15](#fr-15) | Micro-dilation regularisation for soils | Geo | Medium | M | 3 | none | TODO |
 
 **Dynamics and seismic**
@@ -3814,7 +3814,7 @@ which quotes 0.118. Then a weld-like field in a plate, by superposition: `K` of 
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | Medium | S | 2 | none | [FR-05](#fr-05), [FR-06](#fr-06), [CL-06](#cl-06) | none |
+| DONE | SMA | Medium | S | 2 | none | [FR-05](#fr-05), [FR-06](#fr-06), [CL-06](#cl-06) | none |
 
 **Why.** Damage and phase-field models give a smeared band. Engineers need crack position and width, for leakage,
 durability and design rules.
@@ -3852,6 +3852,14 @@ point locator to sample, writes `CRACK_OPENING` on the points of the path, and e
 **Validation.** A bar split by a band of width `l` with uniform strain `e` in the band and zero outside has opening `e
 l`. Notched bar: opening against the imposed elongation minus the elastic part. Code_Aster test: `zzzz264` (`a` with a
 prescribed field, `b` with a notched bar).
+
+**Implementation.** In `StructuralMechanicsApplication`: `CrackPathExtraction` (`crack_path_extraction.py`) and `crack_path_extraction_process`. Tests in `test_crack_path_extraction.py`. It has this name, and not `DamageCrackExtractionProcess`, because the field can also be the phase field.
+
+- **Steps 1 and 2.** In a mesh that is not regular, the error of a curved crack is less than a third of the element size. Parallel cracks, closed ones and branches; a branch ends in the main crack. Near the boundary the perpendicular line leaves the mesh and its maximum is not the one of the crack, so there the line goes straight.
+- **Step 3.** The opening of a band with a uniform strain is exact when its sides are in the mesh. The bound (0.8 by default) is relative to the value in the line. The result is the jump between the two points, with the elastic strain between them. If the field does not fall to the bound in `"opening_width"` there is no result (`null` in the file).
+- **Step 4.** In a notched plate after the rupture with [FR-05](#fr-05), the opening is the displacement of the side within 1 %. Behind the tip of the notch the line continues a little in one of its lips, because the phase field is there too.
+- **3D.** Parallel planes with any normal, each one with its lines. There is no surface between them.
+- **Not done.** MPI, and a test with [FR-06](#fr-06), which does not exist yet. With the damage of the integration points (as the laws of [CL-06](#cl-06)), the value of a node is the mean of its elements, so a band of one element has the half of its damage, and the thresholds must be smaller. This was tested with an artificial field.
 
 <a id="fr-15"></a>
 ### FR-15 · Micro-dilation regularisation for soils
