@@ -24,6 +24,7 @@
 // Convergence criterias
 #include "custom_strategies/custom_convergencecriterias/displacement_lagrangemultiplier_contact_criteria.h"
 #include "custom_strategies/custom_convergencecriterias/displacement_lagrangemultiplier_mixed_contact_criteria.h"
+#include "custom_strategies/custom_convergencecriterias/displacement_lagrangemultiplier_residual_contact_criteria.h"
 #include "custom_strategies/custom_convergencecriterias/displacement_lagrangemultiplier_frictional_contact_criteria.h"
 #include "custom_strategies/custom_convergencecriterias/displacement_lagrangemultiplier_mixed_frictional_contact_criteria.h"
 #include "custom_strategies/custom_convergencecriterias/displacement_lagrangemultiplier_residual_frictional_contact_criteria.h"
@@ -114,12 +115,13 @@ KRATOS_TEST_CASE_IN_SUITE(DisplacementLagrangeMultiplierMixedFrictionalContactCr
 }
 
 /**
-* Checks that each block (displacement, normal, stick and slip multipliers) of a frictional criterion is compared with its own tolerances, with the two constructors
-* @param rKeys The settings with the relative and absolute tolerances of the displacement, rotation, normal, stick and slip blocks
+* Checks that each block (displacement and multipliers) of a criterion is compared with its own tolerances, with the two constructors
+* @param rKeys The settings with the relative and absolute tolerances of the displacement, rotation and multiplier blocks. The multiplier has one block, or three (normal, stick and slip) in the frictional criteria
 */
 template<class TCriteria>
-void TestFrictionalTolerances(const std::vector<std::string>& rKeys)
+void TestTolerances(const std::vector<std::string>& rKeys)
 {
+    constexpr bool is_frictional = std::is_constructible_v<TCriteria, double, double, double, double, double, double, double, double, double, double, double>;
     for (const bool slip : {false, true}) {
         Model this_model;
         ModelPart& r_model_part = this_model.CreateModelPart("Main", 2);
@@ -134,7 +136,7 @@ void TestFrictionalTolerances(const std::vector<std::string>& rKeys)
 
         // One DoF for each block
         const std::vector<const Variable<double>*> variables = {&DISPLACEMENT_X, &VECTOR_LAGRANGE_MULTIPLIER_X, &VECTOR_LAGRANGE_MULTIPLIER_Y};
-        const std::vector<std::size_t> blocks = {0, 2, slip ? std::size_t(4) : std::size_t(3)};
+        const std::vector<std::size_t> blocks = {0, 2, !is_frictional ? std::size_t(2) : slip ? std::size_t(4) : std::size_t(3)};
         ModelPart::DofsArrayType dof_set;
         for (std::size_t i = 0; i < variables.size(); ++i) {
             auto p_dof = p_node->pAddDof(*variables[i]);
@@ -168,8 +170,13 @@ void TestFrictionalTolerances(const std::vector<std::string>& rKeys)
                 }
                 const bool converged = i_tolerance/2 == blocks[i_dof];
                 const auto& t = tolerances;
-                TCriteria criteria(t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8], t[9], 1.0e-4);
-                KRATOS_EXPECT_EQ(check_convergence(criteria, i_dof), converged) << "Constructor with values. Error in " << variables[i_dof]->Name() << ", tolerance " << rKeys[i_tolerance] << std::endl;
+                typename TCriteria::Pointer p_criteria;
+                if constexpr (is_frictional) {
+                    p_criteria = Kratos::make_shared<TCriteria>(t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8], t[9], 1.0e-4);
+                } else {
+                    p_criteria = Kratos::make_shared<TCriteria>(t[0], t[1], t[2], t[3], t[4], t[5]);
+                }
+                KRATOS_EXPECT_EQ(check_convergence(*p_criteria, i_dof), converged) << "Constructor with values. Error in " << variables[i_dof]->Name() << ", tolerance " << rKeys[i_tolerance] << std::endl;
                 TCriteria criteria_settings(settings);
                 KRATOS_EXPECT_EQ(check_convergence(criteria_settings, i_dof), converged) << "Constructor with settings. Error in " << variables[i_dof]->Name() << ", tolerance " << rKeys[i_tolerance] << std::endl;
             }
@@ -177,9 +184,36 @@ void TestFrictionalTolerances(const std::vector<std::string>& rKeys)
     }
 }
 
+KRATOS_TEST_CASE_IN_SUITE(DisplacementLagrangeMultiplierContactCriteriaTolerances, KratosContactStructuralMechanicsFastSuite)
+{
+    TestTolerances<DisplacementLagrangeMultiplierContactCriteria<SparseSpaceType, LocalSpaceType>>({
+        "displacement_relative_tolerance", "displacement_absolute_tolerance",
+        "rotation_relative_tolerance", "rotation_absolute_tolerance",
+        "contact_displacement_relative_tolerance", "contact_displacement_absolute_tolerance"
+    });
+}
+
+KRATOS_TEST_CASE_IN_SUITE(DisplacementLagrangeMultiplierMixedContactCriteriaTolerances, KratosContactStructuralMechanicsFastSuite)
+{
+    TestTolerances<DisplacementLagrangeMultiplierMixedContactCriteria<SparseSpaceType, LocalSpaceType>>({
+        "residual_relative_tolerance", "residual_absolute_tolerance",
+        "rotation_residual_relative_tolerance", "rotation_residual_absolute_tolerance",
+        "contact_displacement_relative_tolerance", "contact_displacement_absolute_tolerance"
+    });
+}
+
+KRATOS_TEST_CASE_IN_SUITE(DisplacementLagrangeMultiplierResidualContactCriteriaTolerances, KratosContactStructuralMechanicsFastSuite)
+{
+    TestTolerances<DisplacementLagrangeMultiplierResidualContactCriteria<SparseSpaceType, LocalSpaceType>>({
+        "residual_relative_tolerance", "residual_absolute_tolerance",
+        "rotation_residual_relative_tolerance", "rotation_residual_absolute_tolerance",
+        "contact_residual_relative_tolerance", "contact_residual_absolute_tolerance"
+    });
+}
+
 KRATOS_TEST_CASE_IN_SUITE(DisplacementLagrangeMultiplierFrictionalContactCriteriaTolerances, KratosContactStructuralMechanicsFastSuite)
 {
-    TestFrictionalTolerances<DisplacementLagrangeMultiplierFrictionalContactCriteria<SparseSpaceType, LocalSpaceType>>({
+    TestTolerances<DisplacementLagrangeMultiplierFrictionalContactCriteria<SparseSpaceType, LocalSpaceType>>({
         "displacement_relative_tolerance", "displacement_absolute_tolerance",
         "rotation_relative_tolerance", "rotation_absolute_tolerance",
         "contact_displacement_relative_tolerance", "contact_displacement_absolute_tolerance",
@@ -190,7 +224,7 @@ KRATOS_TEST_CASE_IN_SUITE(DisplacementLagrangeMultiplierFrictionalContactCriteri
 
 KRATOS_TEST_CASE_IN_SUITE(DisplacementLagrangeMultiplierMixedFrictionalContactCriteriaTolerances, KratosContactStructuralMechanicsFastSuite)
 {
-    TestFrictionalTolerances<DisplacementLagrangeMultiplierMixedFrictionalContactCriteria<SparseSpaceType, LocalSpaceType>>({
+    TestTolerances<DisplacementLagrangeMultiplierMixedFrictionalContactCriteria<SparseSpaceType, LocalSpaceType>>({
         "residual_relative_tolerance", "residual_absolute_tolerance",
         "rotation_residual_relative_tolerance", "rotation_residual_absolute_tolerance",
         "contact_displacement_relative_tolerance", "contact_displacement_absolute_tolerance",
@@ -201,7 +235,7 @@ KRATOS_TEST_CASE_IN_SUITE(DisplacementLagrangeMultiplierMixedFrictionalContactCr
 
 KRATOS_TEST_CASE_IN_SUITE(DisplacementLagrangeMultiplierResidualFrictionalContactCriteriaTolerances, KratosContactStructuralMechanicsFastSuite)
 {
-    TestFrictionalTolerances<DisplacementLagrangeMultiplierResidualFrictionalContactCriteria<SparseSpaceType, LocalSpaceType>>({
+    TestTolerances<DisplacementLagrangeMultiplierResidualFrictionalContactCriteria<SparseSpaceType, LocalSpaceType>>({
         "residual_relative_tolerance", "residual_absolute_tolerance",
         "rotation_residual_relative_tolerance", "rotation_residual_absolute_tolerance",
         "contact_residual_relative_tolerance", "contact_residual_absolute_tolerance",

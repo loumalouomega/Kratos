@@ -543,7 +543,7 @@ protected:
         mRotAbsTolerance = ThisParameters["rotation_residual_absolute_tolerance"].GetDouble();
 
         // The contact residual
-        mLMRatioTolerance =  ThisParameters["contact_displacement_absolute_tolerance"].GetDouble();
+        mLMRatioTolerance =  ThisParameters["contact_residual_relative_tolerance"].GetDouble();
         mLMAbsTolerance =  ThisParameters["contact_residual_absolute_tolerance"].GetDouble();
 
         // Set local flags

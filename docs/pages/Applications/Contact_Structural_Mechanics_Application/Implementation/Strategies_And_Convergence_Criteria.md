@@ -408,7 +408,7 @@ The residual versions store the norm of the first iteration (`INITIAL_RESIDUAL_I
 }
 ```
 
-Note: the mixed frictional criterion measures the increment of the multipliers, so its tolerances for the multipliers are the `*_contact_displacement_*` ones. In the frictional criteria the convergence of the multiplier block is
+Note: the mixed criteria (frictionless and frictional) measure the increment of the multipliers, so their tolerances for the multipliers are the `*_contact_displacement_*` ones. In the frictional criteria the convergence of the multiplier block is
 
 <p align="center">$$\text{conv}_\lambda = \text{conv}(\lambda_n) \;\wedge\; \big[\text{conv}(\lambda_{\tau,stick}) \vee r_{stick}/r_n \le \theta_{nt}\big] \;\wedge\; \big[\text{conv}(\lambda_{\tau,slip}) \vee r_{slip}/r_n \le \theta_{nt}\big]$$</p>
 
