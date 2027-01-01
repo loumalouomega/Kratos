@@ -19,7 +19,9 @@
 
 //Utilities
 #include "custom_utilities/element_results_utilities.h"
+#include "custom_utilities/local_approach_fracture_utility.h"
 #include "custom_utilities/modal_basis_utility.h"
+#include "custom_utilities/notch_energy_utility.h"
 #include "custom_utilities/rayleigh_damping_coefficients_utilities.h"
 #include "custom_utilities/explicit_integration_utilities.h"
 #include "custom_utilities/project_vector_on_surface_utility.h"
@@ -53,6 +55,23 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
     auto element_results_utilities = m.def_submodule("ElementResultsUtilities", "Integrals of the results of the elements");
     element_results_utilities.def("CalculateIntegral", &ElementResultsUtilities::CalculateIntegral);
     element_results_utilities.def("CalculateWeights", &ElementResultsUtilities::CalculateWeights);
+
+    // Local approach to fracture
+    py::class_<LocalApproachFractureUtility, LocalApproachFractureUtility::Pointer>(m, "LocalApproachFractureUtility")
+        .def(py::init<ModelPart&, Parameters>())
+        .def_static("GetDefaultParameters", &LocalApproachFractureUtility::GetDefaultParameters)
+        .def("Update", &LocalApproachFractureUtility::Update)
+        .def("CalculateWeibullStress", py::overload_cast<>(&LocalApproachFractureUtility::CalculateWeibullStress, py::const_))
+        .def("CalculateWeibullStress", py::overload_cast<const double>(&LocalApproachFractureUtility::CalculateWeibullStress, py::const_))
+        .def("CalculateWeibullProbability", &LocalApproachFractureUtility::CalculateWeibullProbability)
+        .def("CalculateBordetStress", &LocalApproachFractureUtility::CalculateBordetStress)
+        .def("CalculateBordetProbability", &LocalApproachFractureUtility::CalculateBordetProbability)
+        .def("CalculateMeanVoidGrowthRatio", &LocalApproachFractureUtility::CalculateMeanVoidGrowthRatio)
+        .def("CalculateMaximumVoidGrowthRatio", &LocalApproachFractureUtility::CalculateMaximumVoidGrowthRatio)
+        .def("CalculateVolume", &LocalApproachFractureUtility::CalculateVolume)
+        ;
+
+    m.def("CalculateNotchEnergy", &NotchEnergyUtility::CalculateNotchEnergy);
 
     py::class_<ProjectVectorOnSurfaceUtility>(m,"ProjectVectorOnSurfaceUtility")
         .def_static("Execute",&ProjectVectorOnSurfaceUtility::Execute);

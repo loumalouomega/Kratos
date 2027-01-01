@@ -39,6 +39,7 @@ void SmallStrainImplicitLaw<TModel, TVoigtSize>::ResetMaterial(
     mState.fill(0.0);
     mStrain.fill(0.0);
     mIntegrationFailed = false;
+    mOutOfPlaneStress = 0.0;
 }
 
 /***********************************************************************************/
@@ -141,6 +142,7 @@ void SmallStrainImplicitLaw<TModel, TVoigtSize>::FinalizeMaterialResponseCauchy(
     KRATOS_ERROR_IF_NOT(result.Converged()) << "The step has been accepted, but the constitutive law has not converged." << std::endl;
     mState = state;
     mStrain = strain;
+    if constexpr (TVoigtSize == 3) mOutOfPlaneStress = IntegratorType::CalculateStress(model, state)[2];
 
     KRATOS_CATCH("")
 }
@@ -157,6 +159,7 @@ bool SmallStrainImplicitLaw<TModel, TVoigtSize>::Has(const Variable<bool>& rThis
 template<class TModel, std::size_t TVoigtSize>
 bool SmallStrainImplicitLaw<TModel, TVoigtSize>::Has(const Variable<double>& rThisVariable)
 {
+    if (TVoigtSize == 3 && rThisVariable == OUT_OF_PLANE_STRESS) return true;
     double value;
     return TModel::GetInternalVariable(mState, rThisVariable, value);
 }
@@ -177,7 +180,8 @@ bool& SmallStrainImplicitLaw<TModel, TVoigtSize>::GetValue(const Variable<bool>&
 template<class TModel, std::size_t TVoigtSize>
 double& SmallStrainImplicitLaw<TModel, TVoigtSize>::GetValue(const Variable<double>& rThisVariable, double& rValue)
 {
-    if (!TModel::GetInternalVariable(mState, rThisVariable, rValue)) rValue = 0.0;
+    if (TVoigtSize == 3 && rThisVariable == OUT_OF_PLANE_STRESS) rValue = mOutOfPlaneStress;
+    else if (!TModel::GetInternalVariable(mState, rThisVariable, rValue)) rValue = 0.0;
     return rValue;
 }
 
@@ -237,6 +241,7 @@ void SmallStrainImplicitLaw<TModel, TVoigtSize>::save(Serializer& rSerializer) c
     std::copy(mStrain.begin(), mStrain.end(), strain.begin());
     rSerializer.save("State", state);
     rSerializer.save("Strain", strain);
+    rSerializer.save("OutOfPlaneStress", mOutOfPlaneStress);
 }
 
 template<class TModel, std::size_t TVoigtSize>
@@ -246,6 +251,7 @@ void SmallStrainImplicitLaw<TModel, TVoigtSize>::load(Serializer& rSerializer)
     Vector state, strain;
     rSerializer.load("State", state);
     rSerializer.load("Strain", strain);
+    rSerializer.load("OutOfPlaneStress", mOutOfPlaneStress);
     std::copy(state.begin(), state.end(), mState.begin());
     std::copy(strain.begin(), strain.end(), mStrain.begin());
 }

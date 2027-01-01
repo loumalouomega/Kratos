@@ -10,6 +10,8 @@
 #pragma once
 
 // System includes
+#include <array>
+#include <string>
 #include <vector>
 
 // Project includes
@@ -38,6 +40,19 @@ namespace ElementResultsUtilities
     double KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) CalculateIntegral(
         ModelPart& rModelPart,
         const Variable<double>& rVariable);
+
+    /// Components xx, yy, zz, xy, yz, xz of a tensor
+    using SymmetricTensorType = std::array<double, 6>;
+
+    /**
+     * @brief Cauchy stress of each integration point, always with the component of the thickness
+     * @details The elements of plane strain do not give that component. It is OUT_OF_PLANE_STRESS if the constitutive law gives it. Without plastic strain
+     * it is the one of an isotropic elastic material, and with plastic strain there is an error
+     */
+    void KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) CalculateStresses(
+        Element& rElement,
+        std::vector<SymmetricTensorType>& rStresses,
+        const ProcessInfo& rProcessInfo);
 
 } // namespace ElementResultsUtilities
 

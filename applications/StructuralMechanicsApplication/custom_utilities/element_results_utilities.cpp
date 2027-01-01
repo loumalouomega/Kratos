@@ -11,6 +11,8 @@
 #include <cmath>
 
 // Project includes
+#include "includes/constitutive_law.h"
+#include "includes/kratos_components.h"
 #include "includes/variables.h"
 #include "utilities/geometry_utilities.h"
 #include "utilities/math_utils.h"
@@ -75,6 +77,56 @@ double CalculateIntegral(
         return element_integral;
     });
     return rModelPart.GetCommunicator().GetDataCommunicator().SumAll(integral);
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void CalculateStresses(
+    Element& rElement,
+    std::vector<SymmetricTensorType>& rStresses,
+    const ProcessInfo& rProcessInfo)
+{
+    KRATOS_TRY
+
+    std::vector<Vector> stresses;
+    rElement.CalculateOnIntegrationPoints(CAUCHY_STRESS_VECTOR, stresses, rProcessInfo);
+    rStresses.assign(stresses.size(), SymmetricTensorType{});
+    std::vector<ConstitutiveLaw::Pointer> laws;
+    for (std::size_t i = 0; i < stresses.size(); ++i) {
+        const Vector& r_stress = stresses[i];
+        SymmetricTensorType& r_result = rStresses[i];
+        if (r_stress.size() == 6 || r_stress.size() == 4) {
+            std::copy(r_stress.begin(), r_stress.end(), r_result.begin());
+        } else if (r_stress.size() == 3) {
+            r_result[0] = r_stress[0];
+            r_result[1] = r_stress[1];
+            r_result[3] = r_stress[2];
+            if (laws.empty()) rElement.CalculateOnIntegrationPoints(CONSTITUTIVE_LAW, laws, rProcessInfo);
+            KRATOS_ERROR_IF(laws.size() != stresses.size() || !laws[i]) << "The element " << rElement.Id() << " does not give its constitutive laws." << std::endl;
+            ConstitutiveLaw::Features features;
+            laws[i]->GetLawFeatures(features);
+            if (features.mOptions.Is(ConstitutiveLaw::PLANE_STRESS_LAW)) continue;
+            // The variables of other applications
+            if (KratosComponents<Variable<double>>::Has("OUT_OF_PLANE_STRESS")) {
+                const auto& r_variable = KratosComponents<Variable<double>>::Get("OUT_OF_PLANE_STRESS");
+                if (laws[i]->Has(r_variable)) {
+                    r_result[2] = laws[i]->GetValue(r_variable, r_result[2]);
+                    continue;
+                }
+            }
+            if (KratosComponents<Variable<Vector>>::Has("PLASTIC_STRAIN_VECTOR")) {
+                KRATOS_ERROR_IF(laws[i]->Has(KratosComponents<Variable<Vector>>::Get("PLASTIC_STRAIN_VECTOR"))) << "The law of the element " << rElement.Id()
+                    << " does not give the stress of the thickness, OUT_OF_PLANE_STRESS. Use a three-dimensional law in PlaneStrainReduction2DLaw." << std::endl;
+            }
+            KRATOS_ERROR_IF_NOT(rElement.GetProperties().Has(POISSON_RATIO)) << "POISSON_RATIO is needed for the stress of the thickness of the element " << rElement.Id() << "." << std::endl;
+            r_result[2] = rElement.GetProperties()[POISSON_RATIO] * (r_stress[0] + r_stress[1]);
+        } else {
+            KRATOS_ERROR << "The stress of the element " << rElement.Id() << " has " << r_stress.size() << " components. Only solid elements." << std::endl;
+        }
+    }
 
     KRATOS_CATCH("")
 }

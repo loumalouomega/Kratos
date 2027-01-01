@@ -233,7 +233,7 @@ Smaller observations:
 | [FR-05](#fr-05) | Phase-field fracture (AT1, AT2, PF-CZM) | SMA, CLA | High | L | 2 | [FND-07](#fnd-07) | TODO |
 | [FR-06](#fr-06) | Gradient damage | SMA, CLA | Medium | L | 3 | [FND-08](#fnd-08), [FR-05](#fr-05) | TODO |
 | [FR-07](#fr-07) | Path-following framework and IMPL-EX | Core | High | M | 2 | [FND-02](#fnd-02) | TODO |
-| [FR-08](#fr-08) | Local approach to fracture: Beremin, Rice-Tracey, Bordet | SMA | High | S | 1 | none | TODO |
+| [FR-08](#fr-08) | Local approach to fracture: Beremin, Rice-Tracey, Bordet | SMA | High | S | 1 | none | DONE |
 | [FR-09](#fr-09) | Uniaxial fatigue post-processing | SMA, CLA | High | S | 1 | none | TODO |
 | [FR-10](#fr-10) | Multiaxial and critical-plane fatigue | SMA, CLA | Medium | M | 2 | [FR-09](#fr-09) | TODO |
 | [FR-11](#fr-11) | XFEM for solids | SMA | Medium | XL | 4 | [FR-01](#fr-01), [FR-03](#fr-03) | TODO |
@@ -3201,7 +3201,7 @@ f_t^2`, which is 666.7 mm for `E` = 30000, `G_f` = 0.1, `f_t` = 3 (N, mm). The c
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | High | S | 1 | none | [CL-01](#cl-01), [EL-03](#el-03) | none |
+| DONE | SMA | High | S | 1 | none | [CL-01](#cl-01), [EL-03](#el-03) | none |
 
 **Why.** Failure probability by cleavage and void growth from ordinary elastoplastic results. Short to write, useful
 for pressure vessel steels, and needed to interpret [CL-09](#cl-09).
@@ -3244,6 +3244,22 @@ output. A second tool fits `m` and `s_u` to a set of tests by maximum likelihood
 **Validation.** Uniform stress: `sw = s1 (V/V_0)^(1/m)`, so a factor 1.3689 for `V/V_0` = 1000, `m` = 22. Growth rate
 `d ln R / dp` = 0.4666, 1.2683 and 25.475 for triaxiality 1/3, 1 and 3. Code_Aster tests: `ssnv148a`, `zzzz268a`;
 `ssnp131` and `ssnv218` for `G_p`.
+
+**Implementation.** `LocalApproachFractureUtility` and `NotchEnergyUtility` (C++), `local_approach_fracture_process` and
+`weibull_parameters_fit` (Python) in `applications/StructuralMechanicsApplication`. The tests are in
+`applications/ConstitutiveLawsApplication/tests/test_local_approach_fracture.py`, because they need plastic laws.
+
+- Steps 1 to 6 done. The checks use the validation values: factor 1.3689, growth rates for the triaxialities 1/3, 1, 3 and -1/3,
+  closed form of Bordet with constant stress, synthetic samples with censored tests and 95 % coverage of the interval.
+- The history keeps `max( s / s_u )`, not its power, so the Weibull stress of any exponent comes from one analysis.
+- Plane strain needs the stress of the thickness: `SmallStrainImplicit...PlaneStrain2DLaw` now gives `OUT_OF_PLANE_STRESS`. Plastic laws that
+  do not give it stop with an error, instead of a wrong triaxiality.
+- Step 6: with all the elastic energy, `G_p` tends to the J integral of the notch when the strip gets thin (2 %, limited by the
+  integration points that the edge of the strip cuts). With the energy in tension only it is about `nu^2/(1-nu)` smaller, because of the
+  lateral contraction, so the check of this item holds only for the total energy.
+- Bordet reduces to a Weibull law on `s1` with constant stress. Its parameters are not the Beremin ones.
+
+Not done: blocks across MPI partitions; the history is not in the restart files. The Code_Aster tests were not reproduced.
 
 <a id="fr-09"></a>
 ### FR-09 · Uniaxial fatigue post-processing

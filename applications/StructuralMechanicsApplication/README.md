@@ -74,6 +74,7 @@ The application includes tests to check the proper functioning of the applicatio
     * *A process to post-process eigenvalues*
     * *A *GiDIO* utility for eigen values*
     * *Process to compute the global mass of the system*
+    * *Local approach to fracture*: `local_approach_fracture_process` gives the probability of cleavage (Beremin and Bordet), the growth of voids (Rice and Tracey) and the energy criterion for notches from the results of an elastoplastic analysis. `weibull_parameters_fit` fits the Weibull parameters to tests
     * *Process to identify the neighbours in a prismatic mesh*
     * *Process to transform a pure shell mesh (local dimension equal to 2), to solid-shell mesh (pure 3D mesh)*
 

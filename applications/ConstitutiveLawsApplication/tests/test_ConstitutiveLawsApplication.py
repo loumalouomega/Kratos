@@ -12,6 +12,7 @@ from test_creep_laws import TestLemaitreCreep
 from test_uniaxial_laws import TestMenegottoPinto, TestKentParkConcrete
 from test_concrete_damage_laws import TestConcreteDamage
 from test_viscous_stabilisation import TestViscousStabilisation
+from test_local_approach_fracture import TestLocalApproachFracture
 from test_wrapper_laws import TestLogarithmicStrainLaw, TestDimensionReductionLaw, TestStressStateReductionLaw, TestFiniteStrainPlasticity
 
 from test_factory import SimpleSmallDeformationPlasticityMCTest
@@ -92,6 +93,7 @@ def AssembleTestSuites():
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLemaitreCreep]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestConcreteDamage]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestViscousStabilisation]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLocalApproachFracture]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestMenegottoPinto, TestKentParkConcrete]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestAxisymmetricFiniteStrainElements]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLogarithmicStrainLaw, TestDimensionReductionLaw, TestStressStateReductionLaw, TestFiniteStrainPlasticity]))

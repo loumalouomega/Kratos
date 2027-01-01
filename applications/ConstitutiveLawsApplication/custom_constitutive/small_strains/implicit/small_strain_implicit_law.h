@@ -90,6 +90,7 @@ private:
     StateType mState{};                 /// State at the end of the last step
     StrainType mStrain{};               /// Strain at the end of the last step, with the contribution of the initial state
     bool mIntegrationFailed = false;
+    double mOutOfPlaneStress = 0.0;     /// Only in plane strain, at the end of the last step
 
     /// Strain of the element, with the contribution of the initial strain and the initial stress
     StrainType CalculateStrain(
