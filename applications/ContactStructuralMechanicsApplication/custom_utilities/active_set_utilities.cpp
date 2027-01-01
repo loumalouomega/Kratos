@@ -90,13 +90,15 @@ NodalContributions GetNodalContributions(
  * @param rNode The node
  * @param rCurrentProcessInfo The current process info
  * @param NormalPressure The normal pressure, as a traction
+ * @param rTrialTraction The trial tangential traction
  * @param rContributions The conditions contributing to the weighted slip of the node
- * @return The data of the node, with the threshold computed
+ * @return The data of the node, with the threshold and the traction computed
  */
 FrictionalLaw::Values EvaluateFrictionalLaw(
     const Node& rNode,
     const ProcessInfo& rCurrentProcessInfo,
     const double NormalPressure,
+    const array_1d<double, 3>& rTrialTraction,
     const NodalContributions& rContributions
     )
 {
@@ -105,7 +107,9 @@ FrictionalLaw::Values EvaluateFrictionalLaw(
     noalias(values.WeightedSlip) = rNode.FastGetSolutionStepValue(WEIGHTED_SLIP)/rContributions.Number;
     values.SlipNorm = norm_2(values.WeightedSlip);
     values.Weight = rContributions.Weight/rContributions.Number;
-    FrictionalLaw::GetLaw(rNode).CalculateThreshold(values);
+    noalias(values.TrialTraction) = rTrialTraction;
+    noalias(values.Normal) = rNode.FastGetSolutionStepValue(NORMAL);
+    FrictionalLaw::GetLaw(rNode).CalculateTraction(values);
     return values;
 }
 
@@ -117,21 +121,23 @@ FrictionalLaw::Values EvaluateFrictionalLaw(
  * @param rNode The node
  * @param rCurrentProcessInfo The current process info
  * @param NormalPressure The normal pressure, as a traction
+ * @param rTrialTraction The trial tangential traction
  * @param rContributions The conditions contributing to the weighted slip of the node
  */
 void FinalizeFrictionalLaw(
     Node& rNode,
     const ProcessInfo& rCurrentProcessInfo,
     const double NormalPressure,
+    const array_1d<double, 3>& rTrialTraction,
     const NodalContributions& rContributions
     )
 {
-    auto values = EvaluateFrictionalLaw(rNode, rCurrentProcessInfo, NormalPressure, rContributions);
+    auto values = EvaluateFrictionalLaw(rNode, rCurrentProcessInfo, NormalPressure, rTrialTraction, rContributions);
     const auto& r_law = FrictionalLaw::GetLaw(rNode);
     if (rNode.IsNot(SLIP)) { // The penalty conditions have a small slip in stick, which is not a real one
         values.WeightedSlip = ZeroVector(3);
         values.SlipNorm = 0.0;
-        r_law.CalculateThreshold(values);
+        r_law.CalculateTraction(values);
     }
     r_law.FinalizeNodeState(rNode, values);
 }
@@ -228,18 +234,18 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
                     // The weighted slip
                     const array_1d<double, 3>& r_gt = rNode.FastGetSolutionStepValue(WEIGHTED_SLIP);
 
-                    // The threshold of the frictional law. The node accumulates the pressure and slip of its conditions, so it is the sum of the thresholds of the conditions
-                    const auto contributions = GetNodalContributions(nodal_contributions, rNode);
-                    const auto law_values = EvaluateFrictionalLaw(rNode, r_process_info, augmented_normal_pressure/contributions.Number, contributions);
-                    const double threshold = contributions.Number * law_values.Threshold;
-                    const double stick_threshold = contributions.Number * FrictionalLaw::GetLaw(rNode).CalculateStickThreshold(law_values);
-
 //                     // BEGIN Adding debugging value of TANGENT_SLIP
 //                     rNode.SetValue(TANGENT_SLIP, r_gt/rNode.GetValue(NODAL_AREA));
 //                     // END Adding debugging value of TANGENT_SLIP
 
                     // Computing the augmented tangent pressure
                     const array_1d<double,3> augmented_tangent_pressure_components = tangent_factor * epsilon * r_gt;
+
+                    // The threshold of the frictional law. The node accumulates the pressure and slip of its conditions, so it is the sum of the thresholds of the conditions
+                    const auto contributions = GetNodalContributions(nodal_contributions, rNode);
+                    const auto law_values = EvaluateFrictionalLaw(rNode, r_process_info, augmented_normal_pressure/contributions.Number, augmented_tangent_pressure_components/contributions.Number, contributions);
+                    const double threshold = contributions.Number * law_values.Threshold;
+                    const double stick_threshold = contributions.Number * FrictionalLaw::GetLaw(rNode).CalculateStickThreshold(law_values);
 
                     // Finally we assign and compute the norm
                     rNode.SetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, augmented_tangent_pressure_components);
@@ -256,7 +262,7 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
 //                     // END Adding debugging value of TANGENTIAL_CONTACT_STRESS
 
                     // Check for the slip/stick state
-                    if (augmented_tangent_pressure <= stick_threshold) { // STICK CASE // TODO: Check the <=
+                    if (augmented_tangent_pressure <= stick_threshold && FrictionalLaw::GetLaw(rNode).HasStickState()) { // STICK CASE // TODO: Check the <=
 //                         KRATOS_WARNING_IF("ComputePenaltyFrictionalActiveSet", norm_2(r_gt) > Tolerance) << "In case of stick should be zero, if not this means that is not properly working. Node ID: " << rNode.Id() << std::endl;
 //                         noalias(rNode.FastGetSolutionStepValue(WEIGHTED_SLIP)) = zero_array; // NOTE: In case of stick should be zero, if not this means that is not properly working
                         KRATOS_WARNING_IF("ComputePenaltyFrictionalActiveSet", PureSlip && EchoLevel > 0) << "This node is supposed to be on STICK state. Currently working on pure slip. Node ID: " << rNode.Id() << "\tTangent pressure: " << augmented_tangent_pressure << "\tThreshold: " << threshold << std::endl;
@@ -265,9 +271,8 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
                             AtomicAdd(is_converged_1, aux_1_index);
                         }
                     } else { // SLIP CASE
-                        const double norm_slip = norm_2(r_gt);
-                        const array_1d<double,3> tangent_direction = r_gt/norm_slip;
-                        rNode.SetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, - threshold * tangent_direction);
+                        const array_1d<double,3> augmented_contact_tangent_pressure = - contributions.Number * law_values.Traction;
+                        rNode.SetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, augmented_contact_tangent_pressure);
                         if (!is_slip && !PureSlip) {
                             rNode.Set(SLIP, true);
                             AtomicAdd(is_converged_1, aux_1_index);
@@ -438,15 +443,14 @@ array_1d<std::size_t, 2> ComputeALMFrictionalActiveSet(
                     // The weighted slip
                     const array_1d<double, 3>& r_gt = rNode.FastGetSolutionStepValue(WEIGHTED_SLIP);
 
-                    // The threshold of the frictional law
-                    const auto contributions = GetNodalContributions(nodal_contributions, rNode);
-                    const auto law_values = EvaluateFrictionalLaw(rNode, r_process_info, augmented_normal_pressure, contributions);
-                    const double threshold = law_values.Threshold;
-                    const double stick_threshold = FrictionalLaw::GetLaw(rNode).CalculateStickThreshold(law_values);
-
                     // Computing the augmented tangent pressure
                     const array_1d<double, 3> tangent_lagrange_multiplier = r_lagrange_multiplier - normal_lagrange_multiplier * r_nodal_normal;
                     const array_1d<double, 3> augmented_tangent_pressure_components = is_slip ? scale_factor * tangent_lagrange_multiplier + slip_augmentation_coefficient * tangent_factor * epsilon * r_gt : scale_factor * tangent_lagrange_multiplier + tangent_factor * epsilon * r_gt;
+
+                    // The threshold of the frictional law
+                    const auto law_values = EvaluateFrictionalLaw(rNode, r_process_info, augmented_normal_pressure, augmented_tangent_pressure_components, GetNodalContributions(nodal_contributions, rNode));
+                    const double threshold = law_values.Threshold;
+                    const double stick_threshold = FrictionalLaw::GetLaw(rNode).CalculateStickThreshold(law_values);
 
                     // Finally we assign and compute the norm
                     rNode.SetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, augmented_tangent_pressure_components);
@@ -461,7 +465,7 @@ array_1d<std::size_t, 2> ComputeALMFrictionalActiveSet(
 
                     // Check for the slip/stick state
                     const double threshold_value = is_slip ? 1.0 - slip_threshold : 1.0;
-                    const bool slip_check = augmented_tangent_pressure/stick_threshold > threshold_value ? true : false;
+                    const bool slip_check = augmented_tangent_pressure/stick_threshold > threshold_value || !FrictionalLaw::GetLaw(rNode).HasStickState();
                     if (!slip_check) { // STICK CASE
 //                     if (augmented_tangent_pressure <= threshold) { // STICK CASE // TODO: Check the <=
 //                             KRATOS_WARNING_IF("ComputeALMFrictionalActiveSet", norm_2(r_gt) > Tolerance) << "In case of stick should be zero, if not this means that is not properly working. Node ID: " << rNode.Id() << std::endl;
@@ -473,7 +477,7 @@ array_1d<std::size_t, 2> ComputeALMFrictionalActiveSet(
                         }
                     } else { // SLIP CASE
                         const array_1d<double, 3> tangent_direction = tangent_lagrange_multiplier/norm_2(tangent_lagrange_multiplier);
-                        const array_1d<double, 3> augmented_contact_tangent_pressure = threshold * tangent_direction;
+                        const array_1d<double, 3> augmented_contact_tangent_pressure = norm_2(law_values.Traction) * tangent_direction;
                         rNode.SetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, augmented_contact_tangent_pressure);
 //                         noalias(rNode.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER)) = normal_lagrange_multiplier * r_nodal_normal + augmented_contact_tangent_pressure/scale_factor;
 
@@ -506,6 +510,7 @@ void FinalizePenaltyFrictionalLaws(ModelPart& rModelPart)
 {
     const ProcessInfo& r_process_info = rModelPart.GetProcessInfo();
     const double common_epsilon = r_process_info[INITIAL_PENALTY];
+    const double tangent_factor = r_process_info[TANGENT_FACTOR];
     const auto nodal_contributions = CountContributions(rModelPart);
 
     block_for_each(rModelPart.GetSubModelPart("Contact").Nodes(), [&](Node& rNode) {
@@ -513,7 +518,8 @@ void FinalizePenaltyFrictionalLaws(ModelPart& rModelPart)
             const double epsilon = rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_epsilon;
             const auto contributions = GetNodalContributions(nodal_contributions, rNode);
             const double normal_pressure = epsilon * rNode.FastGetSolutionStepValue(WEIGHTED_GAP)/contributions.Number;
-            FinalizeFrictionalLaw(rNode, r_process_info, normal_pressure, contributions);
+            const array_1d<double, 3> trial_traction = tangent_factor * epsilon * rNode.FastGetSolutionStepValue(WEIGHTED_SLIP)/contributions.Number;
+            FinalizeFrictionalLaw(rNode, r_process_info, normal_pressure, trial_traction, contributions);
         }
     });
 }
@@ -525,15 +531,19 @@ void FinalizeALMFrictionalLaws(ModelPart& rModelPart)
 {
     const ProcessInfo& r_process_info = rModelPart.GetProcessInfo();
     const double common_epsilon = r_process_info[INITIAL_PENALTY];
+    const double tangent_factor = r_process_info[TANGENT_FACTOR];
     const double scale_factor = r_process_info[SCALE_FACTOR];
     const auto nodal_contributions = CountContributions(rModelPart);
 
     block_for_each(rModelPart.GetSubModelPart("Contact").Nodes(), [&](Node& rNode) {
         if (rNode.Is(SLAVE) && rNode.Is(ACTIVE)) {
             const double epsilon = rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_epsilon;
-            const double normal_lagrange_multiplier = inner_prod(rNode.FastGetSolutionStepValue(NORMAL), rNode.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER));
+            const array_1d<double, 3>& r_lagrange_multiplier = rNode.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER);
+            const array_1d<double, 3>& r_nodal_normal = rNode.FastGetSolutionStepValue(NORMAL);
+            const double normal_lagrange_multiplier = inner_prod(r_nodal_normal, r_lagrange_multiplier);
             const double normal_pressure = scale_factor * normal_lagrange_multiplier + epsilon * rNode.FastGetSolutionStepValue(WEIGHTED_GAP);
-            FinalizeFrictionalLaw(rNode, r_process_info, normal_pressure, GetNodalContributions(nodal_contributions, rNode));
+            const array_1d<double, 3> trial_traction = scale_factor * (r_lagrange_multiplier - normal_lagrange_multiplier * r_nodal_normal) + tangent_factor * epsilon * rNode.FastGetSolutionStepValue(WEIGHTED_SLIP);
+            FinalizeFrictionalLaw(rNode, r_process_info, normal_pressure, trial_traction, GetNodalContributions(nodal_contributions, rNode));
         }
     });
 }

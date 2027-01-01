@@ -56,6 +56,9 @@
 #include "custom_frictional_laws/rate_and_state_frictional_law.h"
 #include "custom_frictional_laws/wear_coulomb_frictional_law.h"
 #include "custom_frictional_laws/thermal_coulomb_frictional_law.h"
+#include "custom_frictional_laws/orthotropic_coulomb_frictional_law.h"
+#include "custom_frictional_laws/dahl_frictional_law.h"
+#include "custom_frictional_laws/lugre_frictional_law.h"
 
 namespace Kratos
 {
@@ -319,6 +322,9 @@ private:
     const RateAndStateFrictionalLaw mRateAndStateFrictionalLaw;
     const WearCoulombFrictionalLaw mWearCoulombFrictionalLaw;
     const ThermalCoulombFrictionalLaw mThermalCoulombFrictionalLaw;
+    const OrthotropicCoulombFrictionalLaw mOrthotropicCoulombFrictionalLaw;
+    const DahlFrictionalLaw mDahlFrictionalLaw;
+    const LuGreFrictionalLaw mLuGreFrictionalLaw;
 
     ///@}
     ///@name Private Operators

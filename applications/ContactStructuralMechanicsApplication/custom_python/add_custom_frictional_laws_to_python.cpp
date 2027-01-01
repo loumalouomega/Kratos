@@ -32,6 +32,9 @@
 #include "custom_frictional_laws/rate_and_state_frictional_law.h"
 #include "custom_frictional_laws/wear_coulomb_frictional_law.h"
 #include "custom_frictional_laws/thermal_coulomb_frictional_law.h"
+#include "custom_frictional_laws/orthotropic_coulomb_frictional_law.h"
+#include "custom_frictional_laws/dahl_frictional_law.h"
+#include "custom_frictional_laws/lugre_frictional_law.h"
 
 namespace Kratos::Python
 {
@@ -92,6 +95,15 @@ void  AddCustomFrictionalLawsToPython(pybind11::module& m)
     .def(py::init<>())
     ;
     py::class_<ThermalCoulombFrictionalLaw, typename ThermalCoulombFrictionalLaw::Pointer, FrictionalLaw>(m, "ThermalCoulombFrictionalLaw")
+    .def(py::init<>())
+    ;
+    py::class_<OrthotropicCoulombFrictionalLaw, typename OrthotropicCoulombFrictionalLaw::Pointer, FrictionalLaw>(m, "OrthotropicCoulombFrictionalLaw")
+    .def(py::init<>())
+    ;
+    py::class_<DahlFrictionalLaw, typename DahlFrictionalLaw::Pointer, FrictionalLaw>(m, "DahlFrictionalLaw")
+    .def(py::init<>())
+    ;
+    py::class_<LuGreFrictionalLaw, typename LuGreFrictionalLaw::Pointer, DahlFrictionalLaw>(m, "LuGreFrictionalLaw")
     .def(py::init<>())
     ;
 

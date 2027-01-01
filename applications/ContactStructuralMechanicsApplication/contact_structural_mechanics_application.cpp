@@ -203,6 +203,13 @@ void KratosContactStructuralMechanicsApplication::Register()
     KRATOS_REGISTER_VARIABLE( RATE_STATE_VARIABLE )                                   // The state (time) of the rate and state law
     KRATOS_REGISTER_VARIABLE( FRICTIONAL_WORK )                                       // The frictional work by unit of area
     KRATOS_REGISTER_VARIABLE( WEAR_DEPTH )                                            // The wear depth, which does not modify the geometry
+    KRATOS_REGISTER_VARIABLE( FRICTION_COEFFICIENT_2 )                                // The friction coefficient perpendicular to FRICTION_DIRECTION
+    KRATOS_REGISTER_VARIABLE( SLIP_POTENTIAL_COEFFICIENT_1 )                          // The coefficient of the slip potential in FRICTION_DIRECTION
+    KRATOS_REGISTER_VARIABLE( SLIP_POTENTIAL_COEFFICIENT_2 )                          // The coefficient of the slip potential perpendicular to FRICTION_DIRECTION
+    KRATOS_REGISTER_VARIABLE( BRISTLE_STIFFNESS )                                     // The stiffness of the bristles, by unit of pressure
+    KRATOS_REGISTER_VARIABLE( BRISTLE_DAMPING )                                       // The damping of the bristles, by unit of pressure
+    KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS( FRICTION_DIRECTION )                 // The material direction of the orthotropic friction
+    KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS( BRISTLE_DEFLECTION )                 // The deflection of the bristles
     KRATOS_REGISTER_VARIABLE( SLIP_WEIGHTS )                                          // The weights of the slip in the slave nodes of a condition
 
     /* Geometric tolerances */
@@ -304,6 +311,9 @@ void KratosContactStructuralMechanicsApplication::Register()
     KRATOS_REGISTER_FRICTIONAL_LAW("RateAndStateFrictionalLaw", mRateAndStateFrictionalLaw);
     KRATOS_REGISTER_FRICTIONAL_LAW("WearCoulombFrictionalLaw", mWearCoulombFrictionalLaw);
     KRATOS_REGISTER_FRICTIONAL_LAW("ThermalCoulombFrictionalLaw", mThermalCoulombFrictionalLaw);
+    KRATOS_REGISTER_FRICTIONAL_LAW("OrthotropicCoulombFrictionalLaw", mOrthotropicCoulombFrictionalLaw);
+    KRATOS_REGISTER_FRICTIONAL_LAW("DahlFrictionalLaw", mDahlFrictionalLaw);
+    KRATOS_REGISTER_FRICTIONAL_LAW("LuGreFrictionalLaw", mLuGreFrictionalLaw);
 }
 
 /***********************************************************************************/

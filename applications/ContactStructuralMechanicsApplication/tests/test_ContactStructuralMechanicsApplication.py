@@ -235,14 +235,22 @@ def AssembleTestSuites():
         smallSuite.addTest(TTestFrictionalLaws('test_capped_coulomb_without_maximum_threshold'))
         smallSuite.addTest(TTestFrictionalLaws('test_pressure_laws_alm_2D'))
         smallSuite.addTest(TTestFrictionalLaws('test_slip_laws_alm_2D'))
+        smallSuite.addTest(TTestFrictionalLaws('test_orthotropic_alm_2D'))
+        smallSuite.addTest(TTestFrictionalLaws('test_bristles_alm_2D'))
         smallSuite.addTest(TTestFrictionalLaws('test_pressure_laws_penalty_2D'))
         smallSuite.addTest(TTestFrictionalLaws('test_slip_laws_penalty_2D'))
+        smallSuite.addTest(TTestFrictionalLaws('test_orthotropic_penalty_2D'))
+        smallSuite.addTest(TTestFrictionalLaws('test_bristles_penalty_2D'))
         smallSuite.addTest(TTestFrictionalLaws('test_wrong_parameters'))
         if has_CL_application:
             smallSuite.addTest(TTestFrictionalLaws('test_pressure_laws_alm_3D'))
             smallSuite.addTest(TTestFrictionalLaws('test_slip_laws_alm_3D'))
+            smallSuite.addTest(TTestFrictionalLaws('test_orthotropic_alm_3D'))
+            smallSuite.addTest(TTestFrictionalLaws('test_bristles_alm_3D'))
             smallSuite.addTest(TTestFrictionalLaws('test_pressure_laws_penalty_3D'))
             smallSuite.addTest(TTestFrictionalLaws('test_slip_laws_penalty_3D'))
+            smallSuite.addTest(TTestFrictionalLaws('test_orthotropic_penalty_3D'))
+            smallSuite.addTest(TTestFrictionalLaws('test_bristles_penalty_3D'))
 
         # Mesh tying tests
         smallSuite.addTest(TSimplePatchTestTwoDMeshTying('test_execution'))

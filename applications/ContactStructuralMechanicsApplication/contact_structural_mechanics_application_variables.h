@@ -139,6 +139,13 @@ KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, do
 KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, double, RATE_STATE_VARIABLE )                            // The state (time) of the rate and state law
 KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, double, FRICTIONAL_WORK )                                // The frictional work by unit of area
 KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, double, WEAR_DEPTH )                                     // The wear depth, which does not modify the geometry
+KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, double, FRICTION_COEFFICIENT_2 )                         // The friction coefficient perpendicular to FRICTION_DIRECTION
+KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, double, SLIP_POTENTIAL_COEFFICIENT_1 )                   // The coefficient of the slip potential in FRICTION_DIRECTION
+KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, double, SLIP_POTENTIAL_COEFFICIENT_2 )                   // The coefficient of the slip potential perpendicular to FRICTION_DIRECTION
+KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, double, BRISTLE_STIFFNESS )                              // The stiffness of the bristles, by unit of pressure
+KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, double, BRISTLE_DAMPING )                                // The damping of the bristles, by unit of pressure
+KRATOS_DEFINE_3D_APPLICATION_VARIABLE_WITH_COMPONENTS( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, FRICTION_DIRECTION )                  // The material direction of the orthotropic friction
+KRATOS_DEFINE_3D_APPLICATION_VARIABLE_WITH_COMPONENTS( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, BRISTLE_DEFLECTION )                  // The deflection of the bristles
 KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, Vector, SLIP_WEIGHTS )                                   // The weights of the slip in the slave nodes of a condition
 
 // Geometric tolerances

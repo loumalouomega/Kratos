@@ -95,6 +95,13 @@ KRATOS_CREATE_VARIABLE( double, ACCUMULATED_SLIP )                              
 KRATOS_CREATE_VARIABLE( double, RATE_STATE_VARIABLE )                             // The state (time) of the rate and state law
 KRATOS_CREATE_VARIABLE( double, FRICTIONAL_WORK )                                 // The frictional work by unit of area
 KRATOS_CREATE_VARIABLE( double, WEAR_DEPTH )                                      // The wear depth, which does not modify the geometry
+KRATOS_CREATE_VARIABLE( double, FRICTION_COEFFICIENT_2 )                          // The friction coefficient perpendicular to FRICTION_DIRECTION
+KRATOS_CREATE_VARIABLE( double, SLIP_POTENTIAL_COEFFICIENT_1 )                    // The coefficient of the slip potential in FRICTION_DIRECTION
+KRATOS_CREATE_VARIABLE( double, SLIP_POTENTIAL_COEFFICIENT_2 )                    // The coefficient of the slip potential perpendicular to FRICTION_DIRECTION
+KRATOS_CREATE_VARIABLE( double, BRISTLE_STIFFNESS )                               // The stiffness of the bristles, by unit of pressure
+KRATOS_CREATE_VARIABLE( double, BRISTLE_DAMPING )                                 // The damping of the bristles, by unit of pressure
+KRATOS_CREATE_3D_VARIABLE_WITH_COMPONENTS( FRICTION_DIRECTION )                   // The material direction of the orthotropic friction
+KRATOS_CREATE_3D_VARIABLE_WITH_COMPONENTS( BRISTLE_DEFLECTION )                   // The deflection of the bristles
 KRATOS_CREATE_VARIABLE( Vector, SLIP_WEIGHTS )                                    // The weights of the slip in the slave nodes of a condition
 
 // Geometric tolerances

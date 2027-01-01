@@ -119,6 +119,13 @@ PYBIND11_MODULE(KratosContactStructuralMechanicsApplication, m)
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, RATE_STATE_VARIABLE )                                   // The state (time) of the rate and state law
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, FRICTIONAL_WORK )                                       // The frictional work by unit of area
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, WEAR_DEPTH )                                            // The wear depth, which does not modify the geometry
+    KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, FRICTION_COEFFICIENT_2 )                                // The friction coefficient perpendicular to FRICTION_DIRECTION
+    KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, SLIP_POTENTIAL_COEFFICIENT_1 )                          // The coefficient of the slip potential in FRICTION_DIRECTION
+    KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, SLIP_POTENTIAL_COEFFICIENT_2 )                          // The coefficient of the slip potential perpendicular to FRICTION_DIRECTION
+    KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, BRISTLE_STIFFNESS )                                     // The stiffness of the bristles, by unit of pressure
+    KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, BRISTLE_DAMPING )                                       // The damping of the bristles, by unit of pressure
+    KRATOS_REGISTER_IN_PYTHON_3D_VARIABLE_WITH_COMPONENTS(m, FRICTION_DIRECTION )                 // The material direction of the orthotropic friction
+    KRATOS_REGISTER_IN_PYTHON_3D_VARIABLE_WITH_COMPONENTS(m, BRISTLE_DEFLECTION )                 // The deflection of the bristles
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, SLIP_WEIGHTS )                                          // The weights of the slip in the slave nodes of a condition
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, INTEGRATION_OVER_TOTAL_AREA_TOLERANCE )                 // The factor multiplying the problem length in mortar contact conditions to consider the integration over total area
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, PROBLEM_REFERENCE_LENGTH )                              // The reference size of the computational geometry

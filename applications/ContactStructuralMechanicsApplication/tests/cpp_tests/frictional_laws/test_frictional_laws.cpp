@@ -33,6 +33,9 @@
 #include "custom_frictional_laws/rate_and_state_frictional_law.h"
 #include "custom_frictional_laws/wear_coulomb_frictional_law.h"
 #include "custom_frictional_laws/thermal_coulomb_frictional_law.h"
+#include "custom_frictional_laws/orthotropic_coulomb_frictional_law.h"
+#include "custom_frictional_laws/dahl_frictional_law.h"
+#include "custom_frictional_laws/lugre_frictional_law.h"
 #include "tests/cpp_tests/contact_structural_mechanics_fast_suite.h"
 #include "tests/cpp_tests/frictional_laws/slip_weakening_test_frictional_law.h"
 
@@ -76,6 +79,56 @@ void CheckFrictionalLawDerivatives(
     }
 }
 } // namespace
+
+/// Checks the derivatives of the traction with central differences
+void CheckFrictionalLawTractionDerivatives(
+    const FrictionalLaw& rLaw,
+    const Node& rNode,
+    const ProcessInfo& rProcessInfo,
+    const bool HasLagrangeMultiplier,
+    const double TrialFactor
+    )
+{
+    // The inputs: pressure, weighted slip, trial traction and normal
+    const array_1d<double, 3> normal = array_1d<double, 3>{0.2, -0.3, 1.0}/std::sqrt(1.13);
+    array_1d<double, 3> slip{0.7, 0.4, -0.1}, trial{-0.4, 0.9, 0.2};
+    slip -= inner_prod(slip, normal) * normal;
+    trial -= inner_prod(trial, normal) * normal;
+    std::vector<double> base({-2.5});
+    base.insert(base.end(), slip.begin(), slip.end());
+    for (std::size_t i = 0; i < 3; ++i) base.push_back(TrialFactor * trial[i]);
+    base.insert(base.end(), normal.begin(), normal.end());
+
+    const auto evaluate = [&](const std::vector<double>& rInputs) {
+        FrictionalLaw::Values values(rNode, nullptr, rProcessInfo);
+        values.NormalPressure = rInputs[0];
+        for (std::size_t i = 0; i < 3; ++i) {
+            values.WeightedSlip[i] = rInputs[1 + i];
+            values.TrialTraction[i] = rInputs[4 + i];
+            values.Normal[i] = rInputs[7 + i];
+        }
+        values.SlipNorm = norm_2(values.WeightedSlip);
+        values.Weight = 0.7;
+        values.HasLagrangeMultiplier = HasLagrangeMultiplier;
+        values.DefaultDirection = trial/norm_2(trial);
+        rLaw.CalculateTraction(values);
+        return values;
+    };
+
+    const auto values = evaluate(base);
+    EXPECT_NEAR(inner_prod(values.Traction, normal), 0.0, 1.0e-12) << rLaw.Info();
+    const double delta = 1.0e-6;
+    for (std::size_t j = 0; j < base.size(); ++j) {
+        auto plus = base, minus = base;
+        plus[j] += delta;
+        minus[j] -= delta;
+        const array_1d<double, 3> difference = (evaluate(plus).Traction - evaluate(minus).Traction)/(2.0 * delta);
+        for (std::size_t i = 0; i < 3; ++i) {
+            const double derivative = j == 0 ? values.DTractionDNormalPressure[i] : j < 4 ? values.DTractionDSlip(i, j - 1) : j < 7 ? values.DTractionDTrial(i, j - 4) : values.DTractionDNormal(i, j - 7);
+            EXPECT_NEAR(derivative, difference[i], 1.0e-7) << rLaw.Info() << " component " << i << " input " << j << " trial factor " << TrialFactor;
+        }
+    }
+}
 
 /**
 * Checks the threshold of the Coulomb law and where the friction coefficient is looked for
@@ -470,6 +523,135 @@ KRATOS_TEST_CASE_IN_SUITE(ThermalCoulombFrictionalLawThreshold, KratosContactStr
 }
 
 /**
+* Checks the orthotropic law: threshold, direction of the slip and equivalence with Coulomb
+*/
+KRATOS_TEST_CASE_IN_SUITE(OrthotropicCoulombFrictionalLawTraction, KratosContactStructuralMechanicsFastSuite)
+{
+    const Node node(1, 0.0, 0.0, 0.0);
+    Properties properties(1);
+    const ProcessInfo process_info;
+    const OrthotropicCoulombFrictionalLaw law;
+    KRATOS_EXPECT_TRUE(law.IsFrictionless(node, &properties, process_info));
+    properties.SetValue(FRICTION_COEFFICIENT, 0.2);
+    properties.SetValue(FRICTION_COEFFICIENT_2, 0.5);
+    KRATOS_EXPECT_FALSE(law.IsFrictionless(node, &properties, process_info));
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(law.Check(properties, process_info), "FRICTION_DIRECTION is not defined");
+    properties.SetValue(FRICTION_DIRECTION, array_1d<double, 3>{0.0, 2.0, 1.0}); // The normal component is not considered
+    KRATOS_EXPECT_EQ(law.Check(properties, process_info), 0);
+
+    FrictionalLaw::Values values(node, &properties, process_info);
+    values.NormalPressure = -10.0;
+    values.Normal[2] = 1.0;
+    values.HasLagrangeMultiplier = true;
+
+    // In the material directions
+    values.TrialTraction = array_1d<double, 3>{0.0, 50.0, 0.0};
+    law.CalculateTraction(values);
+    KRATOS_EXPECT_NEAR(values.Threshold, 2.0, 1.0e-12);
+    KRATOS_EXPECT_VECTOR_NEAR(values.Traction, (array_1d<double, 3>{0.0, 2.0, 0.0}), 1.0e-12);
+    values.TrialTraction = array_1d<double, 3>{-50.0, 0.0, 0.0};
+    law.CalculateTraction(values);
+    KRATOS_EXPECT_NEAR(values.Threshold, 5.0, 1.0e-12);
+    KRATOS_EXPECT_VECTOR_NEAR(values.Traction, (array_1d<double, 3>{-5.0, 0.0, 0.0}), 1.0e-12);
+
+    // In any direction. The difference between the trial traction and the traction has the direction of the slip
+    const auto check = [&](const double Nu1, const double Nu2) {
+        for (const double factor : {1.0, 1.0e2, 1.0e8}) {
+            values.TrialTraction = factor * array_1d<double, 3>{7.0, 4.0, 0.0};
+            law.CalculateTraction(values);
+            KRATOS_EXPECT_NEAR(std::hypot(values.Traction[1]/0.2, values.Traction[0]/0.5), 10.0, 1.0e-10);
+            const array_1d<double, 3> slip = values.TrialTraction - values.Traction;
+            KRATOS_EXPECT_NEAR((slip[0] * values.Traction[1]/(Nu1 * Nu1))/(slip[1] * values.Traction[0]/(Nu2 * Nu2)), 1.0, 1.0e-6);
+            KRATOS_EXPECT_GT(inner_prod(slip, values.Traction), 0.0);
+        }
+    };
+    check(0.2, 0.5); // Associated
+    properties.SetValue(SLIP_POTENTIAL_COEFFICIENT_1, 1.0);
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(law.Check(properties, process_info), "or none of them");
+    properties.SetValue(SLIP_POTENTIAL_COEFFICIENT_2, 1.0);
+    KRATOS_EXPECT_EQ(law.Check(properties, process_info), 0);
+    check(1.0, 1.0); // The slip has the direction of the traction
+
+    // It is Coulomb with the same coefficients
+    properties.SetValue(FRICTION_COEFFICIENT_2, 0.2);
+    law.CalculateTraction(values);
+    FrictionalLaw::Values coulomb_values(node, &properties, process_info);
+    coulomb_values.NormalPressure = -10.0;
+    coulomb_values.TrialTraction = values.TrialTraction;
+    coulomb_values.HasLagrangeMultiplier = true;
+    CoulombFrictionalLaw().CalculateTraction(coulomb_values);
+    KRATOS_EXPECT_NEAR(values.Threshold, coulomb_values.Threshold, 1.0e-12);
+    KRATOS_EXPECT_VECTOR_NEAR(values.Traction, coulomb_values.Traction, 1.0e-12);
+    KRATOS_EXPECT_VECTOR_NEAR(values.DTractionDNormalPressure, coulomb_values.DTractionDNormalPressure, 1.0e-12);
+
+    // The direction must not be normal to the surface
+    properties.SetValue(FRICTION_DIRECTION, array_1d<double, 3>{0.0, 0.0, 1.0});
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(law.CalculateTraction(values), "FRICTION_DIRECTION is normal to the contact surface");
+}
+
+/**
+* Checks the hysteresis loop of the Dahl law and the steady state of the LuGre law
+*/
+KRATOS_TEST_CASE_IN_SUITE(BristleFrictionalLawsTraction, KratosContactStructuralMechanicsFastSuite)
+{
+    Properties properties(1);
+    ProcessInfo process_info;
+    const double mu = 0.3, stiffness = 50.0, pressure = 10.0, weight = 0.5;
+    properties.SetValue(FRICTION_COEFFICIENT, mu);
+    properties.SetValue(BRISTLE_STIFFNESS, stiffness);
+
+    // Slides a distance in the direction X, and returns the traction
+    const auto slide = [&](const FrictionalLaw& rLaw, Node& rNode, const double Distance, const std::size_t NumberOfSteps) {
+        FrictionalLaw::Values values(rNode, &properties, process_info);
+        values.NormalPressure = - pressure;
+        values.Normal[2] = 1.0;
+        values.Weight = weight;
+        values.WeightedSlip[0] = weight * Distance/NumberOfSteps;
+        values.SlipNorm = std::abs(values.WeightedSlip[0]);
+        for (std::size_t i = 0; i < NumberOfSteps; ++i) {
+            rLaw.CalculateTraction(values);
+            rLaw.FinalizeNodeState(rNode, values);
+        }
+        KRATOS_EXPECT_NEAR(values.Threshold, std::abs(values.Traction[0]), 1.0e-12);
+        return values.Traction[0];
+    };
+
+    // Dahl: t = p * mu * (1 - exp(-stiffness * s/mu)), and in the inversions t = p * mu * (-1 + (1 + t0/(p * mu)) * exp(-stiffness * s/mu))
+    const DahlFrictionalLaw dahl_law;
+    KRATOS_EXPECT_FALSE(dahl_law.HasStickState());
+    KRATOS_EXPECT_EQ(dahl_law.Check(properties, process_info), 0);
+    Node dahl_node(1, 0.0, 0.0, 0.0);
+    const double distance = 0.01, limit = pressure * mu, decay = std::exp(- stiffness * distance/mu);
+    KRATOS_EXPECT_NEAR(slide(dahl_law, dahl_node, distance, 20000), limit * (1.0 - decay), 1.0e-4);
+    double traction = slide(dahl_law, dahl_node, -distance, 20000);
+    KRATOS_EXPECT_NEAR(traction, limit * (-1.0 + (2.0 - decay) * decay), 1.0e-4);
+    KRATOS_EXPECT_NEAR(slide(dahl_law, dahl_node, distance, 20000), limit * (1.0 - (1.0 - traction/limit) * decay), 1.0e-4);
+    KRATOS_EXPECT_NEAR(slide(dahl_law, dahl_node, 1.0, 1000), limit, 1.0e-8); // Coulomb
+
+    // LuGre in steady state: t = p * (g(v) + viscosity * v)
+    const LuGreFrictionalLaw lugre_law;
+    KRATOS_EXPECT_FALSE(lugre_law.HasStickState());
+    properties.SetValue(STATIC_FRICTION_COEFFICIENT, 0.5);
+    properties.SetValue(DYNAMIC_FRICTION_COEFFICIENT, mu);
+    properties.SetValue(STRIBECK_VELOCITY, 2.0);
+    properties.SetValue(VISCOUS_FRICTION_COEFFICIENT, 0.01);
+    properties.SetValue(BRISTLE_DAMPING, 0.7);
+    KRATOS_EXPECT_EQ(lugre_law.Check(properties, process_info), 0);
+    process_info.SetValue(DELTA_TIME, 0.01);
+    Node lugre_node(1, 0.0, 0.0, 0.0);
+    for (const double velocity : {0.5, 2.0, 20.0}) {
+        KRATOS_EXPECT_NEAR(slide(lugre_law, lugre_node, 0.01 * 1000 * velocity, 1000), pressure * (mu + 0.2 * std::exp(-0.25 * velocity * velocity) + 0.01 * velocity), 1.0e-8);
+    }
+
+    // LuGre is Dahl without velocity effects nor damping
+    properties.SetValue(STATIC_FRICTION_COEFFICIENT, mu);
+    properties.SetValue(VISCOUS_FRICTION_COEFFICIENT, 0.0);
+    properties.SetValue(BRISTLE_DAMPING, 0.0);
+    Node node_1(1, 0.0, 0.0, 0.0), node_2(1, 0.0, 0.0, 0.0);
+    KRATOS_EXPECT_NEAR(slide(lugre_law, node_1, distance, 7), slide(dahl_law, node_2, distance, 7), 1.0e-12);
+}
+
+/**
 * Checks the threshold obtained from a condition
 */
 KRATOS_TEST_CASE_IN_SUITE(FrictionalLawGetThresholdValue, KratosContactStructuralMechanicsFastSuite)
@@ -522,6 +704,13 @@ KRATOS_TEST_CASE_IN_SUITE(FrictionalLawDerivatives, KratosContactStructuralMecha
     p_node->SetValue(FRICTION_REFERENCE_TEMPERATURE, 20.0);
     p_node->SetValue(FRICTION_LIMIT_TEMPERATURE, 220.0);
     p_node->SetValue(FRICTION_TEMPERATURE_EXPONENT, 2.0);
+    p_node->SetValue(FRICTION_COEFFICIENT_2, 0.5);
+    p_node->SetValue(SLIP_POTENTIAL_COEFFICIENT_1, 0.6);
+    p_node->SetValue(SLIP_POTENTIAL_COEFFICIENT_2, 0.4);
+    p_node->SetValue(FRICTION_DIRECTION, array_1d<double, 3>{1.0, 0.5, 0.2});
+    p_node->SetValue(BRISTLE_STIFFNESS, 0.9);
+    p_node->SetValue(BRISTLE_DAMPING, 0.3);
+    p_node->SetValue(BRISTLE_DEFLECTION, array_1d<double, 3>{0.1, -0.2, 0.05});
     p_node->SetValue(ACCUMULATED_SLIP, 0.2);
     p_node->SetValue(RATE_STATE_VARIABLE, 3.0);
     p_node->SetValue(FRICTIONAL_WORK, 1.0);
@@ -542,6 +731,16 @@ KRATOS_TEST_CASE_IN_SUITE(FrictionalLawDerivatives, KratosContactStructuralMecha
     p_node->SetValue(TRESCA_FRICTION_THRESHOLD, 1.0e4); // The derivative has to be measurable with all the pressures
     CheckFrictionalLawDerivatives(SmoothCappedCoulombFrictionalLaw(), *p_node, r_model_part.GetProcessInfo());
     CheckFrictionalLawDerivatives(SlipWeakeningTestFrictionalLaw(), *p_node, r_model_part.GetProcessInfo());
+
+    // The traction, for all the registered laws. With the lowest factor the trial traction is lower than the threshold
+    p_node->SetValue(TRESCA_FRICTION_THRESHOLD, 1.3);
+    for (const auto& r_component : KratosComponents<FrictionalLaw>::GetComponents()) {
+        for (const bool has_lagrange_multiplier : {true, false}) {
+            for (const double trial_factor : {0.1, 10.0, 1.0e4}) {
+                CheckFrictionalLawTractionDerivatives(*r_component.second, *p_node, r_model_part.GetProcessInfo(), has_lagrange_multiplier, trial_factor);
+            }
+        }
+    }
 }
 
 /**
@@ -584,7 +783,7 @@ KRATOS_TEST_CASE_IN_SUITE(FrictionalLawCheck, KratosContactStructuralMechanicsFa
 KRATOS_TEST_CASE_IN_SUITE(FrictionalLawRegistration, KratosContactStructuralMechanicsFastSuite)
 {
     const ProcessInfo process_info;
-    for (const std::string name : {"CoulombFrictionalLaw", "TrescaFrictionalLaw", "CappedCoulombFrictionalLaw", "SmoothCappedCoulombFrictionalLaw", "PowerLawFrictionalLaw", "WanheimBayFrictionalLaw", "StaticDynamicCoulombFrictionalLaw", "SlipWeakeningFrictionalLaw", "StribeckFrictionalLaw", "RateAndStateFrictionalLaw", "WearCoulombFrictionalLaw", "ThermalCoulombFrictionalLaw"}) {
+    for (const std::string name : {"CoulombFrictionalLaw", "TrescaFrictionalLaw", "CappedCoulombFrictionalLaw", "SmoothCappedCoulombFrictionalLaw", "PowerLawFrictionalLaw", "WanheimBayFrictionalLaw", "StaticDynamicCoulombFrictionalLaw", "SlipWeakeningFrictionalLaw", "StribeckFrictionalLaw", "RateAndStateFrictionalLaw", "WearCoulombFrictionalLaw", "ThermalCoulombFrictionalLaw", "OrthotropicCoulombFrictionalLaw", "DahlFrictionalLaw", "LuGreFrictionalLaw"}) {
         KRATOS_EXPECT_TRUE(KratosComponents<FrictionalLaw>::Has(name));
         const auto& r_prototype = KratosComponents<FrictionalLaw>::Get(name);
         const auto p_law = r_prototype.Clone();

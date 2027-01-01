@@ -36,6 +36,9 @@
 #include "custom_frictional_laws/rate_and_state_frictional_law.h"
 #include "custom_frictional_laws/wear_coulomb_frictional_law.h"
 #include "custom_frictional_laws/thermal_coulomb_frictional_law.h"
+#include "custom_frictional_laws/orthotropic_coulomb_frictional_law.h"
+#include "custom_frictional_laws/dahl_frictional_law.h"
+#include "custom_frictional_laws/lugre_frictional_law.h"
 #include "custom_conditions/ALM_frictional_mortar_contact_condition.h"
 #include "custom_conditions/penalty_frictional_mortar_contact_condition.h"
 
@@ -147,6 +150,12 @@ double ComputeTangentError(
     p_properties->SetValue(FRICTION_REFERENCE_TEMPERATURE, 20.0);
     p_properties->SetValue(FRICTION_LIMIT_TEMPERATURE, 220.0);
     p_properties->SetValue(FRICTION_TEMPERATURE_EXPONENT, 2.0);
+    p_properties->SetValue(FRICTION_COEFFICIENT_2, 0.5);
+    p_properties->SetValue(SLIP_POTENTIAL_COEFFICIENT_1, 0.6);
+    p_properties->SetValue(SLIP_POTENTIAL_COEFFICIENT_2, 0.4);
+    p_properties->SetValue(FRICTION_DIRECTION, array_1d<double, 3>{1.0, 0.5, 0.2});
+    p_properties->SetValue(BRISTLE_STIFFNESS, 0.9);
+    p_properties->SetValue(BRISTLE_DAMPING, 0.3);
 
     auto& r_process_info = r_model_part.GetProcessInfo();
     r_process_info[DELTA_TIME] = 0.8;
@@ -180,6 +189,7 @@ double ComputeTangentError(
         r_slave[i].FastGetSolutionStepValue(NORMAL) = normal;
         r_slave[i].SetValue(TANGENT_XI, tangent);
         r_slave[i].SetValue(DYNAMIC_FACTOR, 1.0);
+        r_slave[i].SetValue(BRISTLE_DEFLECTION, 0.2 * tangent + 0.1 * normal);
         r_slave[i].SetValue(ACCUMULATED_SLIP, 0.2);
         r_slave[i].SetValue(RATE_STATE_VARIABLE, 3.0);
         r_slave[i].SetValue(FRICTIONAL_WORK, 1.0);
@@ -335,6 +345,9 @@ void CheckTangent(const bool HasNonObjectiveSlip)
         Kratos::make_shared<RateAndStateFrictionalLaw>(),
         Kratos::make_shared<WearCoulombFrictionalLaw>(),
         Kratos::make_shared<ThermalCoulombFrictionalLaw>(),
+        Kratos::make_shared<OrthotropicCoulombFrictionalLaw>(),
+        Kratos::make_shared<DahlFrictionalLaw>(),
+        Kratos::make_shared<LuGreFrictionalLaw>(),
         Kratos::make_shared<SlipWeakeningTestFrictionalLaw>()
     };
 

@@ -119,6 +119,7 @@ class _Analysis(structural_mechanics_analysis.StructuralMechanicsAnalysis):
         self.converged = []
         self.step = 1
         self.states = []
+        self.slips = []
 
     def Initialize(self):
         try:
@@ -131,6 +132,7 @@ class _Analysis(structural_mechanics_analysis.StructuralMechanicsAnalysis):
             self.converged.append(self.model["Structure"].ProcessInfo[KM.NL_ITERATION_NUMBER] < 30)
         self.step += 1
         super().FinalizeSolutionStep()
+        self.slips.append(self.MeanSlip())
         self.states.append({node.Id : {variable.Name() : node.GetValue(variable) for variable in (CSMA.ACCUMULATED_SLIP, CSMA.FRICTIONAL_WORK, CSMA.WEAR_DEPTH, CSMA.RATE_STATE_VARIABLE)} for node in self.SlaveNodes()})
 
     def MeanSlip(self):
@@ -401,6 +403,73 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
         analysis = run("ThermalCoulomb", {"FRICTION_COEFFICIENT" : _MU/0.75, "FRICTION_REFERENCE_TEMPERATURE" : 20.0, "FRICTION_LIMIT_TEMPERATURE" : 220.0, "FRICTION_TEMPERATURE_EXPONENT" : 2.0}, temperature=120.0)
         self.assertVectorAlmostEqual(analysis.Displacements(), coulomb.Displacements(), 10)
 
+    def _CheckOrthotropic(self, dim, method):
+        def run(parameters):
+            analysis = self._Run(dim, method, law_settings={"frictional_law" : "OrthotropicCoulomb", "frictional_law_parameters" : {"0" : parameters}})
+            self._CheckSlip(analysis)
+            return analysis
+
+        # With the same coefficients it is Coulomb, whatever the direction
+        coulomb = self._Run(dim, method, law_settings={"frictional_law" : "Coulomb", "friction_coefficients" : {"0" : _MU}})
+        analysis = run({"FRICTION_COEFFICIENT" : _MU, "FRICTION_COEFFICIENT_2" : _MU, "FRICTION_DIRECTION_X" : 0.6, "FRICTION_DIRECTION_Y" : 0.8})
+        self.assertVectorAlmostEqual(analysis.Displacements(), coulomb.Displacements(), 10)
+
+        # In 2D there is only one direction, the other coefficient is not considered
+        if dim == 2:
+            analysis = run({"FRICTION_COEFFICIENT" : _MU, "FRICTION_COEFFICIENT_2" : 0.5 * _MU, "FRICTION_DIRECTION_X" : 1.0})
+            self.assertVectorAlmostEqual(analysis.Displacements(), coulomb.Displacements(), 10)
+            analysis = run({"FRICTION_COEFFICIENT" : 0.5 * _MU, "FRICTION_COEFFICIENT_2" : _MU, "FRICTION_DIRECTION_Z" : 1.0})
+            self.assertVectorAlmostEqual(analysis.Displacements(), coulomb.Displacements(), 10)
+            return
+
+        # The traction is in the ellipse, and the slip has the direction given by the potential
+        for potential in ((_MU, 0.5 * _MU), (1.0, 1.0)):
+            analysis = run({"FRICTION_COEFFICIENT" : _MU, "FRICTION_COEFFICIENT_2" : 0.5 * _MU, "SLIP_POTENTIAL_COEFFICIENT_1" : potential[0], "SLIP_POTENTIAL_COEFFICIENT_2" : potential[1], "FRICTION_DIRECTION_X" : 1.0})
+            if method == "ALM":
+                for node in analysis.SlaveNodes():
+                    # The nodes shared by several conditions have the mean of tractions with slightly different directions
+                    is_shared = sum(node.Id in [condition_node.Id for condition_node in condition.GetNodes()] for condition in analysis.structure.GetSubModelPart("Contact_Part").Conditions) > 1
+                    normal_multiplier, traction = analysis.Multipliers(node)
+                    normal = node.GetSolutionStepValue(KM.NORMAL)
+                    first = [(1.0 if i == 0 else 0.0) - normal[0] * normal[i] for i in range(3)]
+                    norm_first = math.sqrt(sum(value**2 for value in first))
+                    first = [value/norm_first for value in first]
+                    second = [normal[1] * first[2] - normal[2] * first[1], normal[2] * first[0] - normal[0] * first[2], normal[0] * first[1] - normal[1] * first[0]]
+                    t1, t2 = (sum(a * b for a, b in zip(traction, direction)) for direction in (first, second))
+                    self.assertAlmostEqual(math.hypot(t1/_MU, t2/(0.5 * _MU))/abs(normal_multiplier), 1.0, 4 if is_shared else 6)
+                    slip = node.GetSolutionStepValue(CSMA.WEIGHTED_SLIP)
+                    s1, s2 = (sum(a * b for a, b in zip(slip, direction)) for direction in (first, second))
+                    self.assertAlmostEqual((s1 * t2 * potential[0]**2)/(s2 * t1 * potential[1]**2), 1.0, 1 if is_shared else 5)
+            else:
+                reaction = [abs(sum(node.GetSolutionStepValue(KM.REACTION)[i] for node in analysis.structure.GetSubModelPart(_MESHES[dim]["bottom"]).Nodes)) for i in range(3)]
+                self.assertAlmostEqual(math.hypot(reaction[0]/_MU, reaction[1]/(0.5 * _MU))/reaction[2], 1.0, 2)
+
+    def _CheckBristles(self, dim, method):
+        """The laws of Dahl and LuGre do not have stick, so the traction depends on all the slip"""
+        coulomb = self._Run(dim, method, law_settings={"frictional_law" : "Coulomb", "friction_coefficients" : {"0" : _MU}})
+        slip = coulomb.MeanSlip()
+        parameters = {"Dahl" : {"FRICTION_COEFFICIENT" : _MU}, "LuGre" : {"STATIC_FRICTION_COEFFICIENT" : 1.2 * _MU, "DYNAMIC_FRICTION_COEFFICIENT" : 0.8 * _MU, "STRIBECK_VELOCITY" : slip, "VISCOUS_FRICTION_COEFFICIENT" : 0.1 * _MU/slip}}
+        for name, law_parameters in parameters.items():
+            for relative_stiffness in (1.0, 1.0e2): # NOTE: With a much higher one (1.0e3) the penalty formulation in 2D does not converge in the first step with slip
+                stiffness = relative_stiffness * _MU/slip
+                settings = {"frictional_law" : name, "frictional_law_parameters" : {"0" : {**law_parameters, "BRISTLE_STIFFNESS" : stiffness}}}
+                if dim == 3 and method == "ALM": # See _CheckSlipLaws
+                    settings["advanced_ALM_parameters"] = {"manual_ALM" : True, "penalty" : 1.0e8, "scale_factor" : 1.0e9}
+                analysis = self._Run(dim, method, law_settings=settings, time_step=0.25)
+                self._CheckSlip(analysis)
+
+                # The friction coefficient of the last step, with the slip of each one
+                deflection = 0.0
+                for i, increment in enumerate(analysis.slips[-4:]):
+                    velocity = increment/0.25
+                    limit = _MU if name == "Dahl" else 0.8 * _MU + 0.4 * _MU * math.exp(-(velocity/slip)**2)
+                    deflection = (deflection + increment)/(1.0 + stiffness * increment/limit)
+                friction_coefficient = stiffness * deflection + (0.0 if name == "Dahl" else 0.1 * _MU * velocity/slip)
+                tangent_force, normal_force = analysis.Forces()
+                self.assertAlmostEqual(tangent_force/(friction_coefficient * normal_force), 1.0, 1)
+                if name == "Dahl" and relative_stiffness > 1.0: # Coulomb
+                    self.assertAlmostEqual(tangent_force/(_MU * normal_force), 1.0, 2)
+
     def _CheckFrictionless(self, dim, method):
         reference = self._Run(dim, method, contact_type="Frictionless")
         self.assertGreater(reference.Forces()[1], 1.0e3)
@@ -460,6 +529,30 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
 
     def test_slip_laws_penalty_3D(self):
         self._CheckSlipLaws(3, "Penalty")
+
+    def test_orthotropic_alm_2D(self):
+        self._CheckOrthotropic(2, "ALM")
+
+    def test_orthotropic_alm_3D(self):
+        self._CheckOrthotropic(3, "ALM")
+
+    def test_orthotropic_penalty_2D(self):
+        self._CheckOrthotropic(2, "Penalty")
+
+    def test_orthotropic_penalty_3D(self):
+        self._CheckOrthotropic(3, "Penalty")
+
+    def test_bristles_alm_2D(self):
+        self._CheckBristles(2, "ALM")
+
+    def test_bristles_alm_3D(self):
+        self._CheckBristles(3, "ALM")
+
+    def test_bristles_penalty_2D(self):
+        self._CheckBristles(2, "Penalty")
+
+    def test_bristles_penalty_3D(self):
+        self._CheckBristles(3, "Penalty")
 
     def test_wrong_parameters(self):
         with self.assertRaisesRegex(NameError, "FRICTION_FACTOR.*is not a parameter of CoulombFrictionalLaw"):
