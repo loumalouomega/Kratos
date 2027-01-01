@@ -71,7 +71,7 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
             "normal_variation"              : "no_derivatives_computation",
             "frictional_law"                : "Coulomb",
             "frictional_law_parameters"     : {},
-            "tangent_factor"                : 2.5e-2,
+            "tangent_factor"                : 1.0,
             "operator_threshold"            : 1.0e-3,
             "slip_augmentation_coefficient" : 1.0,
             "slip_threshold"                : 2.0e-2,

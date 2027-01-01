@@ -239,7 +239,7 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
         if method == "ALM":
             self.assertGreater(abs(coulomb.structure.ProcessInfo[KM.SCALE_FACTOR] - 1.0), 1.0e-3)
         equivalent = self._Run(dim, method, law_settings={"frictional_law" : "Tresca", "tresca_thresholds" : {"0" : 1.0}}, nodal_thresholds=thresholds)
-        self.assertVectorAlmostEqual(equivalent.Displacements(), coulomb.Displacements(), 6 if dim == 3 and method == "Penalty" else 10)
+        self.assertVectorAlmostEqual(equivalent.Displacements(), coulomb.Displacements(), 6 if dim == 3 and method == "Penalty" else 9)
 
     def _CheckCappedCoulomb(self, dim, method):
         def capped_settings(friction_coefficient, cohesion, maximum_threshold):

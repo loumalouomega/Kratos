@@ -399,7 +399,7 @@ The threshold $$\mathscr{F}$$ is given by the `FrictionalLaw` of the node (`cust
 
 The tangential traction works on the relative virtual displacement, as in the ALM condition. The variation of the objective slip is not valid for this purpose, as it only contains the increments of the mortar operators. The slip is linearised as $$-\left( \mathbf{D}_{old} \, \Delta \mathbf{u}^{1} - \mathbf{M}_{old} \, \Delta \mathbf{u}^{2} \right)_\tau$$, because the 2D derivatives of the operators do not consider the motion of the limits of the integration segments.
 
-It keeps its own `mPreviousMortarOperators`, uses the direction of the tangential penalty traction (the one of the slip) as $$\boldsymbol{\tau}_j$$ and the same `OPERATOR_THRESHOLD` / `MODIFIED` logic for the explicit `WEIGHTED_SLIP`. The default `tangent_factor` of `penalty_contact_process` is `1.0e-3` (versus `2.5e-2` for the ALM process).
+It keeps its own `mPreviousMortarOperators`, uses the direction of the tangential penalty traction (the one of the slip) as $$\boldsymbol{\tau}_j$$ and the same `OPERATOR_THRESHOLD` / `MODIFIED` logic for the explicit `WEIGHTED_SLIP`. The default `tangent_factor` of `penalty_contact_process` is `1.0e-3` (versus `1.0` for the ALM process).
 
 ### MPC frictional contact (`SLIP` flag)
 
@@ -462,7 +462,7 @@ All keys live in the `Parameters` of `alm_contact_process` (identical in `penalt
 | `tresca_thresholds` | `{"0": 0.0, …, "9": 0.0}` | `TRESCA_FRICTION_THRESHOLD` (property → nodes) | Tresca threshold per contact pair, or maximum threshold with `"CappedCoulomb"` |
 | `friction_cohesions` | `{"0": 0.0, …, "9": 0.0}` | `FRICTION_COHESION` (property → nodes) | Cohesion per contact pair, only with `"CappedCoulomb"` |
 | `not_normal_update_frictional` | `false` | process | disable the automatic `WithNormalUpdate` |
-| `tangent_factor` | `2.5e-2` (`1.0e-3` penalty, `1.0e-1` MPC) | `TANGENT_FACTOR` | $$\kappa = \varepsilon_\tau / \varepsilon_n$$ |
+| `tangent_factor` | `1.0` (`1.0e-3` penalty, `1.0e-1` MPC) | `TANGENT_FACTOR` | $$\kappa = \varepsilon_\tau / \varepsilon_n$$ |
 | `operator_threshold` | `1.0e-3` | `OPERATOR_THRESHOLD` | objective / non-objective slip switch |
 | `slip_augmentation_coefficient` | `1.0` | `SLIP_AUGMENTATION_COEFFICIENT` | $$\alpha$$ in the tangential augmentation of slipping nodes |
 | `slip_threshold` | `2.0e-2` | `SLIP_THRESHOLD` | hysteresis of the slip → stick transition |

@@ -112,7 +112,7 @@ text{font-family:Helvetica,Arial,sans-serif;fill:#1f2937}
 
 <text x="56" y="778" class="k">"friction_coefficients"</text><text x="260" y="778" class="t">{"0": 0.0, ...} → FRICTION_COEFFICIENT</text><text x="560" y="778" class="sym">μ</text>
 <text x="56" y="798" class="k">"frictional_law"</text><text x="200" y="798" class="t">"Coulomb" · "slip_threshold" 2e-2 · "operator_threshold" 1e-3</text>
-<text x="56" y="818" class="k">"tangent_factor"</text><text x="200" y="818" class="t">2.5e-2 → TANGENT_FACTOR (penalty 1e-3, explicit 1e-4)</text>
+<text x="56" y="818" class="k">"tangent_factor"</text><text x="200" y="818" class="t">1.0 → TANGENT_FACTOR (penalty 1e-3, explicit 1e-4)</text>
 <line x1="56" y1="830" x2="664" y2="830" class="row"/>
 
 <text x="56" y="854" class="k">"integration_order"</text><text x="220" y="854" class="t">2 → INTEGRATION_ORDER_CONTACT · "consider_tessellation"</text>
