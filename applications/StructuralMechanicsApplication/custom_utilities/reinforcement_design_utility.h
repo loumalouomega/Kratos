@@ -89,6 +89,12 @@ public:
     /// Each row has the factors of the cases in a combination
     void AddCombinations(const Matrix& rFactors);
 
+    /// Forces of a stored case. There is one row for each integration point, in the order of the elements
+    Matrix GetUnitCase(const std::size_t Index) const;
+
+    /// Adds a combination with other forces, with the rows of GetUnitCase
+    void AddForces(const Matrix& rForces);
+
     /// Sets the results in the elements
     void WriteResults() const;
 

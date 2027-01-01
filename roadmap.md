@@ -246,7 +246,7 @@ Smaller observations:
 
 | ID | Title | Target | Value | Size | Phase | Depends on | Status |
 |---|---|---|---|---|---|---|---|
-| [DY-01](#dy-01) | Response-spectrum analysis | SMA | High | M | 1 | [FND-13](#fnd-13) | TODO |
+| [DY-01](#dy-01) | Response-spectrum analysis | SMA | High | M | 1 | [FND-13](#fnd-13) | DONE |
 | [DY-02](#dy-02) | Transient analysis on a modal basis with local nonlinearities | SMA | High | M | 2 | [FND-13](#fnd-13) | TODO |
 | [DY-03](#dy-03) | Accelerograms and signal tools | SMA | High | S | 1 | none | DONE |
 | [DY-04](#dy-04) | Absorbing boundaries, incident waves, domain reduction | SMA, Geo | High | L | 2 | [FND-14](#fnd-14) | TODO |
@@ -3688,7 +3688,7 @@ substructuring.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | High | M | 1 | [FND-13](#fnd-13) | [DY-03](#dy-03) | none |
+| DONE | SMA | High | M | 1 | [FND-13](#fnd-13) | [DY-03](#dy-03) | none |
 
 **Why.** It is the standard seismic design method, required by most codes. It is a post-processing of modes, so its
 cost is small.
@@ -3769,6 +3769,17 @@ see [EN-02](#en-02) and [PP-01](#pp-01) for their use.
 response spectrum result must be close to the mean peak of transient runs with ten matching accelerograms from
 [DY-03](#dy-03). Code_Aster tests: `sdld30a`, `sdld301a`, `sdld33a`, `sdll23a`. See the warning on version 13 in
 [section 3](#method).
+
+**Implementation.** In StructuralMechanicsApplication: `python_scripts/seismic/response_spectrum_analysis.py` (`ResponseSpectrumAnalysis`, `CreateSpectrum`), `seismic/modal_combination.py` (the rules), new spectra in `seismic/response_spectrum_tools.py`, and `response_spectrum_process`. Tests: `test_response_spectrum_analysis.py`.
+
+- The sums use NumPy, so there is no C++ `ModalCombinationUtility`. In C++ there are only `ElementResultsUtilities::GetResults` (any result of the elements in one vector) and `ModalBasisUtility::SetSolution`.
+- Each contribution is a static displacement with its absolute acceleration. The reactions are `K u + M a`, so with the missing mass the base shear of a stiff structure is exactly the mass multiplied by the acceleration of the ground, also with the mass of the fixed nodes.
+- The modes are scaled to small displacements before the elements calculate, because the corotational shells are not linear with the size of a normalised mode. A result that is not linear (von Mises) is detected with a combination of the states, and gives an error.
+- Different from the design above: the sign is `"sign_mode"` in each direction. Each direction can have `"supports"` with their own spectra and `"anchor_displacement"`.
+- For the steel, the largest values of the eight forces do not happen together. `CalculateSimultaneousValues` takes the points of the ellipsoid of the possible forces where each one is the largest (Menun and Der Kiureghian 2000). These 16 points are not the complete ellipsoid, so the envelope of the steel is not strictly an upper bound. [EN-02](#en-02) can refine it.
+- The mean of ten transient analyses with accelerograms of [DY-03](#dy-03) agrees within 10 % in the displacement of the end of a cantilever, and 15 % in the base shear.
+- It found a defect in [PP-01](#pp-01), corrected here: the thin and the legacy thick shells only give their local axes in the first integration point, and the other points were ignored in the design without any message.
+- Not done: the Code_Aster tests were not reproduced, and the two-storey frame by hand was replaced by a cantilever with the sums by hand.
 
 <a id="dy-02"></a>
 ### DY-02 · Transient analysis on a modal basis with local nonlinearities

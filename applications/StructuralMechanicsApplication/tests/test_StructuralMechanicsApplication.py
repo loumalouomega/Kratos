@@ -278,6 +278,11 @@ from test_seismic import TestAccelerogram as TTestAccelerogram
 from test_seismic import TestResponseSpectrum as TTestResponseSpectrum
 from test_seismic import TestAccelerogramGenerator as TTestAccelerogramGenerator
 from test_seismic import TestSeismicBaseMotionProcess as TTestSeismicBaseMotionProcess
+from test_response_spectrum_analysis import TestResponseSpectra as TTestResponseSpectra
+from test_response_spectrum_analysis import TestModalCombination as TTestModalCombination
+from test_response_spectrum_analysis import TestResponseSpectrumAnalysis as TTestResponseSpectrumAnalysis
+from test_response_spectrum_analysis import TestSeveralSupports as TTestSeveralSupports
+from test_response_spectrum_analysis import TestShellDesign as TTestShellDesign
 from test_modal_basis import TestModalBasis as TTestModalBasis
 from test_modal_basis import TestModalBasisProcess as TTestModalBasisProcess
 from test_arc_length_snap_through import TestArcLengthSnapThrough as TTestArcLengthSnapThrough
@@ -515,6 +520,11 @@ def AssembleTestSuites():
     for name in ("test_finite_strain_2d", "test_finite_strain_3d"): nightSuite.addTest(TTestManufacturedFiniteStrain(name))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestAccelerogram, TTestResponseSpectrum, TTestAccelerogramGenerator, TTestSeismicBaseMotionProcess]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestModalBasis]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestResponseSpectra]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestModalCombination]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestResponseSpectrumAnalysis]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestSeveralSupports]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestShellDesign]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestModalBasisProcess]))
 
     nightSuite.addTest(TTestAdjointSensitivityAnalysisBeamStructureLocalStress('test_execution'))

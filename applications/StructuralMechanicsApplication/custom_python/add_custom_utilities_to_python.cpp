@@ -62,6 +62,14 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
     auto element_results_utilities = m.def_submodule("ElementResultsUtilities", "Integrals of the results of the elements");
     element_results_utilities.def("CalculateIntegral", &ElementResultsUtilities::CalculateIntegral);
     element_results_utilities.def("CalculateWeights", &ElementResultsUtilities::CalculateWeights);
+    element_results_utilities.def("GetResults", &ElementResultsUtilities::GetResults<double>);
+    element_results_utilities.def("GetResultsLayout", &ElementResultsUtilities::GetResultsLayout<double>);
+    element_results_utilities.def("GetResults", &ElementResultsUtilities::GetResults<array_1d<double, 3>>);
+    element_results_utilities.def("GetResultsLayout", &ElementResultsUtilities::GetResultsLayout<array_1d<double, 3>>);
+    element_results_utilities.def("GetResults", &ElementResultsUtilities::GetResults<Vector>);
+    element_results_utilities.def("GetResultsLayout", &ElementResultsUtilities::GetResultsLayout<Vector>);
+    element_results_utilities.def("GetResults", &ElementResultsUtilities::GetResults<Matrix>);
+    element_results_utilities.def("GetResultsLayout", &ElementResultsUtilities::GetResultsLayout<Matrix>);
 
     // Energy release rate and stress intensity factors
     const auto get_vectors = [](const CrackFrontUtility& rSelf, const array_1d<double, 3> CrackFrontUtility::FrontPoint::* pMember) {
@@ -197,6 +205,8 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def("AddCurrentForces", &ReinforcementDesignUtility::AddCurrentForces)
         .def("StoreUnitCase", &ReinforcementDesignUtility::StoreUnitCase)
         .def("AddCombinations", &ReinforcementDesignUtility::AddCombinations)
+        .def("GetUnitCase", &ReinforcementDesignUtility::GetUnitCase)
+        .def("AddForces", [](ReinforcementDesignUtility& rUtility, const Matrix& rForces) { rUtility.AddForces(rForces); })
         .def("WriteResults", &ReinforcementDesignUtility::WriteResults)
         .def("Clear", &ReinforcementDesignUtility::Clear)
         ;
@@ -264,6 +274,8 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def("SolveMass", &ModalBasisUtility::SolveMass)
         .def("CalculateRigidBodyMotion", &ModalBasisUtility::CalculateRigidBodyMotion)
         .def("CountEigenvaluesBelow", &ModalBasisUtility::CountEigenvaluesBelow)
+        .def("SetSolution", &ModalBasisUtility::SetSolution)
+        .def("GetSolution", &ModalBasisUtility::GetSolution)
         .def("AssignToNodes", &ModalBasisUtility::AssignToNodes)
         .def("GetNumberOfDofs", &ModalBasisUtility::GetNumberOfDofs)
         .def("GetDofIndex", &ModalBasisUtility::GetDofIndex)

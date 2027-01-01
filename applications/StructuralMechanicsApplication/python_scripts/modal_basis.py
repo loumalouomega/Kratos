@@ -29,6 +29,7 @@ class ModalBasis:
         utility = SMA.ModalBasisUtility(model_part) if linear_solver is None else SMA.ModalBasisUtility(model_part, linear_solver)
         eigenvalues = np.array(model_part.ProcessInfo[SMA.EIGENVALUE_VECTOR])
         self._Initialize(utility, eigenvalues, np.array(utility.GetModes()), center)
+        self.model_part = model_part
 
     def _Initialize(self, utility, eigenvalues, modes, center):
         self.utility = utility
@@ -201,6 +202,7 @@ class ModalBasis:
                 raise Exception('The modes of "{}" belong to another mesh: the coordinates have changed.'.format(file_name))
             basis = cls.__new__(cls)
             basis._Initialize(utility, data["eigenvalues"], data["modes"], data["center"])
+            basis.model_part = model_part
         return basis
 
     @staticmethod

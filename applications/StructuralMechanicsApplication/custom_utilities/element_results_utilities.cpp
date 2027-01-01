@@ -84,6 +84,92 @@ double CalculateIntegral(
 /***********************************************************************************/
 /***********************************************************************************/
 
+namespace
+{
+    std::size_t GetResultSize(const double&) { return 1; }
+    std::size_t GetResultSize(const array_1d<double, 3>&) { return 3; }
+    std::size_t GetResultSize(const Vector& rValue) { return rValue.size(); }
+    std::size_t GetResultSize(const Matrix& rValue) { return rValue.size1() * rValue.size2(); }
+
+    double GetResultComponent(const double& rValue, const std::size_t) { return rValue; }
+    double GetResultComponent(const array_1d<double, 3>& rValue, const std::size_t Index) { return rValue[Index]; }
+    double GetResultComponent(const Vector& rValue, const std::size_t Index) { return rValue[Index]; }
+    double GetResultComponent(const Matrix& rValue, const std::size_t Index) { return rValue(Index / rValue.size2(), Index % rValue.size2()); }
+
+    template<class TDataType>
+    std::vector<std::vector<TDataType>> GetPointResults(
+        ModelPart& rModelPart,
+        const Variable<TDataType>& rVariable)
+    {
+        const ProcessInfo& r_process_info = rModelPart.GetProcessInfo();
+        std::vector<std::vector<TDataType>> results(rModelPart.NumberOfElements());
+        const auto it_begin = rModelPart.ElementsBegin();
+        IndexPartition<std::size_t>(results.size()).for_each([&](const std::size_t i) {
+            auto& r_element = *(it_begin + i);
+            if (r_element.IsActive()) r_element.CalculateOnIntegrationPoints(rVariable, results[i], r_process_info);
+        });
+        return results;
+    }
+}
+
+template<class TDataType>
+Vector GetResults(
+    ModelPart& rModelPart,
+    const Variable<TDataType>& rVariable)
+{
+    KRATOS_TRY
+
+    const auto results = GetPointResults(rModelPart, rVariable);
+    std::size_t size = 0;
+    for (const auto& r_points : results) for (const auto& r_value : r_points) size += GetResultSize(r_value);
+    Vector values(size);
+    std::size_t position = 0;
+    for (const auto& r_points : results) {
+        for (const auto& r_value : r_points) {
+            for (std::size_t i = 0; i < GetResultSize(r_value); ++i) values[position++] = GetResultComponent(r_value, i);
+        }
+    }
+    return values;
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template<class TDataType>
+std::vector<std::array<std::size_t, 3>> GetResultsLayout(
+    ModelPart& rModelPart,
+    const Variable<TDataType>& rVariable)
+{
+    KRATOS_TRY
+
+    const auto results = GetPointResults(rModelPart, rVariable);
+    std::vector<std::array<std::size_t, 3>> layout;
+    auto it_element = rModelPart.ElementsBegin();
+    for (const auto& r_points : results) {
+        const std::size_t id = (it_element++)->Id();
+        for (std::size_t point = 0; point < r_points.size(); ++point) {
+            for (std::size_t i = 0; i < GetResultSize(r_points[point]); ++i) layout.push_back({id, point, i});
+        }
+    }
+    return layout;
+
+    KRATOS_CATCH("")
+}
+
+template Vector KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) GetResults<double>(ModelPart&, const Variable<double>&);
+template Vector KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) GetResults<array_1d<double, 3>>(ModelPart&, const Variable<array_1d<double, 3>>&);
+template Vector KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) GetResults<Vector>(ModelPart&, const Variable<Vector>&);
+template Vector KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) GetResults<Matrix>(ModelPart&, const Variable<Matrix>&);
+template std::vector<std::array<std::size_t, 3>> KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) GetResultsLayout<double>(ModelPart&, const Variable<double>&);
+template std::vector<std::array<std::size_t, 3>> KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) GetResultsLayout<array_1d<double, 3>>(ModelPart&, const Variable<array_1d<double, 3>>&);
+template std::vector<std::array<std::size_t, 3>> KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) GetResultsLayout<Vector>(ModelPart&, const Variable<Vector>&);
+template std::vector<std::array<std::size_t, 3>> KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) GetResultsLayout<Matrix>(ModelPart&, const Variable<Matrix>&);
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 void CalculateStresses(
     Element& rElement,
     std::vector<SymmetricTensorType>& rStresses,

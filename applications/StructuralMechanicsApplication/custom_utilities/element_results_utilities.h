@@ -41,6 +41,22 @@ namespace ElementResultsUtilities
         ModelPart& rModelPart,
         const Variable<double>& rVariable);
 
+    /**
+     * @brief Values of a variable in the integration points of the active elements of a model part
+     * @details The values are in the order of the elements, the points and the components (the rows of the matrices first), see GetResultsLayout
+     * @tparam TDataType double, array_1d<double, 3>, Vector or Matrix
+     */
+    template<class TDataType>
+    Vector KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) GetResults(
+        ModelPart& rModelPart,
+        const Variable<TDataType>& rVariable);
+
+    /// Element, integration point and component of each value of GetResults
+    template<class TDataType>
+    std::vector<std::array<std::size_t, 3>> KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) GetResultsLayout(
+        ModelPart& rModelPart,
+        const Variable<TDataType>& rVariable);
+
     /// Components xx, yy, zz, xy, yz, xz of a tensor
     using SymmetricTensorType = std::array<double, 6>;
 

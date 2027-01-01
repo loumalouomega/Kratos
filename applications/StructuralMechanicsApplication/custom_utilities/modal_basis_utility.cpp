@@ -413,6 +413,29 @@ ModalBasisUtility::IndexType ModalBasisUtility::CountEigenvaluesBelow(const doub
 /***********************************************************************************/
 /***********************************************************************************/
 
+void ModalBasisUtility::SetSolution(const Vector& rVector) const
+{
+    KRATOS_TRY
+
+    CheckSize(rVector);
+    IndexPartition<IndexType>(mDofs.size()).for_each([&](const IndexType i) { mDofs[i]->GetSolutionStepValue() = rVector[i]; });
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Vector ModalBasisUtility::GetSolution() const
+{
+    Vector result(mDofs.size());
+    IndexPartition<IndexType>(mDofs.size()).for_each([&](const IndexType i) { result[i] = mDofs[i]->GetSolutionStepValue(); });
+    return result;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 void ModalBasisUtility::AssignToNodes(
     const Vector& rVector,
     const Variable<array_1d<double, 3>>& rTranslationVariable,

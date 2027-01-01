@@ -107,6 +107,12 @@ public:
      */
     IndexType CountEigenvaluesBelow(const double Shift) const;
 
+    /// Copies a vector to the dofs of the nodes, so that the results of the elements can be computed with it
+    void SetSolution(const Vector& rVector) const;
+
+    /// Current values of the dofs
+    Vector GetSolution() const;
+
     /// Copies a vector to a non historical variable of the nodes. The dofs without translation or rotation are ignored
     void AssignToNodes(
         const Vector& rVector,

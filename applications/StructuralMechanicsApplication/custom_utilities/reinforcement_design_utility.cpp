@@ -431,7 +431,9 @@ std::vector<std::vector<ReinforcementDesignUtility::ForcesType>> ReinforcementDe
             << "The element " << r_element.Id() << " does not give SHELL_FORCE_GLOBAL, SHELL_MOMENT_GLOBAL and its local axes, so its reinforcement cannot be designed." << std::endl;
         result[Index].resize(n);
         for (std::size_t i = 0; i < n; ++i) {
-            array_1d<double, 3> normal = MathUtils<double>::CrossProduct(rTLS.Axis1[i], rTLS.Axis2[i]);
+            // Some shells have one system for all the element, and they only give it in the first point
+            const std::size_t axis_point = norm_2(rTLS.Axis1[i]) > 0.0 ? i : 0;
+            array_1d<double, 3> normal = MathUtils<double>::CrossProduct(rTLS.Axis1[axis_point], rTLS.Axis2[axis_point]);
             normal /= norm_2(normal);
             array_1d<double, 3> x = mAxis - inner_prod(mAxis, normal) * normal;
             if (norm_2(x) < 1.0e-2) x = mSecondAxis - inner_prod(mSecondAxis, normal) * normal;
@@ -467,6 +469,7 @@ void ReinforcementDesignUtility::AddForces(const std::vector<std::vector<ForcesT
         const auto& r_section = mSections.at(GetThickness(*(it_begin + Index)));
         auto& r_result = mResults[Index];
         for (const auto& r_forces : rForces[Index]) {
+            KRATOS_ERROR_IF_NOT(std::isfinite(norm_2(r_forces))) << "The forces of the element " << (it_begin + Index)->Id() << " are not finite." << std::endl;
             const auto values = Calculate(r_forces, r_section);
             double sum = 0.0;
             for (std::size_t i = 0; i < 4; ++i) {
@@ -500,6 +503,42 @@ void ReinforcementDesignUtility::AddCurrentForces()
 void ReinforcementDesignUtility::StoreUnitCase()
 {
     mCases.push_back(GetCurrentForces());
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Matrix ReinforcementDesignUtility::GetUnitCase(const std::size_t Index) const
+{
+    KRATOS_TRY
+
+    KRATOS_ERROR_IF(Index >= mCases.size()) << "There are only " << mCases.size() << " load cases." << std::endl;
+    std::size_t size = 0;
+    for (const auto& r_points : mCases[Index]) size += r_points.size();
+    Matrix result(size, 8);
+    std::size_t position = 0;
+    for (const auto& r_points : mCases[Index]) for (const auto& r_forces : r_points) noalias(row(result, position++)) = r_forces;
+    return result;
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void ReinforcementDesignUtility::AddForces(const Matrix& rForces)
+{
+    KRATOS_TRY
+
+    auto forces = mCases.empty() ? GetCurrentForces() : mCases[0]; // For the number of points
+    std::size_t size = 0;
+    for (const auto& r_points : forces) size += r_points.size();
+    KRATOS_ERROR_IF(rForces.size1() != size || rForces.size2() != 8) << "The forces must have " << size << " rows and 8 columns." << std::endl;
+    std::size_t position = 0;
+    for (auto& r_points : forces) for (auto& r_forces : r_points) noalias(r_forces) = row(rForces, position++);
+    AddForces(forces);
+
+    KRATOS_CATCH("")
 }
 
 /***********************************************************************************/

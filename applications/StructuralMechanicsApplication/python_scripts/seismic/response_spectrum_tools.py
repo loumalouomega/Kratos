@@ -113,6 +113,65 @@ def CompareWithTarget(accelerograms, target, frequencies=None):
     return frequencies, ratios, float(ratios.min()), float(ratios.max())
 
 
+class DampedSpectrum:
+    """Spectra for several damping ratios. Between them the logarithms of both are linear, and outside they are the nearest one."""
+
+    def __init__(self, spectra):
+        self.spectra = sorted(spectra, key=lambda spectrum: spectrum.damping)
+        if len({spectrum.damping for spectrum in self.spectra}) != len(self.spectra): raise Exception("There are two spectra with the same damping.")
+
+    def __call__(self, frequencies, damping):
+        frequencies, damping = np.broadcast_arrays(np.asarray(frequencies, dtype=float), np.asarray(damping, dtype=float))
+        values = np.log([spectrum(frequencies) for spectrum in self.spectra])
+        if len(self.spectra) == 1: return np.exp(values[0])
+        ratios = np.log([max(spectrum.damping, 1.0e-12) for spectrum in self.spectra])
+        x = np.clip(np.log(np.maximum(damping, 1.0e-12)), ratios[0], ratios[-1])
+        i = np.clip(np.searchsorted(ratios, x, side="right") - 1, 0, len(ratios) - 2)
+        weight = (x - ratios[i]) / (ratios[i + 1] - ratios[i])
+        first, second = np.take_along_axis(values, i[None], axis=0)[0], np.take_along_axis(values, i[None] + 1, axis=0)[0]
+        return np.exp((1.0 - weight) * first + weight * second)
+
+
+def CreateSpectrumFromTable(abscissas, values, damping=0.05, abscissa="frequency", kind="acceleration"):
+    """Spectrum from a table with the frequency (Hz) or the period, and the acceleration, the pseudo-velocity or the displacement"""
+    abscissas, values = np.asarray(abscissas, dtype=float), np.asarray(values, dtype=float)
+    if abscissa not in ("frequency", "period"): raise Exception('The abscissa is "frequency" or "period", not "{}".'.format(abscissa))
+    exponents = {"acceleration" : 0, "velocity" : 1, "displacement" : 2}
+    if kind not in exponents: raise Exception('The kind of spectrum is one of {}, not "{}".'.format(list(exponents), kind))
+    if (abscissas <= 0.0).any(): raise Exception("The frequencies and the periods must be positive.")
+    frequencies = abscissas if abscissa == "frequency" else 1.0 / abscissas
+    return ResponseSpectrum(frequencies, values * (2.0 * math.pi * frequencies)**exponents[kind], damping)
+
+
+def CreateEurocode8DesignSpectrum(ground_acceleration, soil_factor, tb, tc, td, behaviour_factor, lower_bound=0.2, frequencies=None):
+    """Horizontal design spectrum of EN 1998-1, 3.2.2.5, where the behaviour factor already has the damping"""
+    if frequencies is None: frequencies = np.unique(np.concatenate((GetFrequencies(0.1, 50.0), 1.0 / np.array([tb, tc, td]))))
+    plateau = 2.5 / behaviour_factor
+    values = []
+    for period in 1.0 / np.asarray(frequencies, dtype=float):
+        if period < tb: shape = soil_factor * (2.0 / 3.0 + period / tb * (plateau - 2.0 / 3.0))
+        elif period < tc: shape = soil_factor * plateau
+        elif period < td: shape = max(soil_factor * plateau * tc / period, lower_bound)
+        else: shape = max(soil_factor * plateau * tc * td / period**2, lower_bound)
+        values.append(ground_acceleration * shape)
+    return ResponseSpectrum(frequencies, values)
+
+
+def CreateAsce7Spectrum(short_period_acceleration, one_second_acceleration, long_period=8.0, frequencies=None):
+    """Design spectrum of ASCE 7, 11.4, with S_DS, S_D1 and T_L"""
+    ts = one_second_acceleration / short_period_acceleration
+    t0 = 0.2 * ts
+    if frequencies is None: frequencies = np.unique(np.concatenate((GetFrequencies(0.1, 50.0), 1.0 / np.array([t0, ts, long_period]))))
+    values = []
+    for period in 1.0 / np.asarray(frequencies, dtype=float):
+        if period < t0: value = short_period_acceleration * (0.4 + 0.6 * period / t0)
+        elif period < ts: value = short_period_acceleration
+        elif period < long_period: value = one_second_acceleration / period
+        else: value = one_second_acceleration * long_period / period**2
+        values.append(value)
+    return ResponseSpectrum(frequencies, values)
+
+
 def CreateEurocode8Spectrum(ground_acceleration, soil_factor, tb, tc, td, damping=0.05, frequencies=None):
     """Horizontal elastic spectrum of EN 1998-1, 3.2.2.2. The parameters are the ones of the soil in the National Annex."""
     if frequencies is None: frequencies = np.unique(np.concatenate((GetFrequencies(0.1, 50.0), 1.0 / np.array([tb, tc, td]))))

@@ -301,6 +301,20 @@ class TestReinforcementDesignInShells(KratosUnittest.TestCase):
                 self.assertLess(shell.GetValue(SMA.STEEL_AREA_Y_TOP), 0.1 * shell.GetValue(SMA.STEEL_AREA_X_TOP))
                 self.assertEqual(shell.GetValue(SMA.REINFORCEMENT_STATUS), 0)
 
+    def test_forces_of_all_the_points(self):
+        # Some shells give their local axes only in the first point
+        for element in ("ShellThinElementCorotational3D4N", "LegacyThickShellElement3D4N", "MITCThickShellElement3D4N", "ShellThinElement3D3N"):
+            with self.subTest(element=element):
+                model_part = self._create_model_part(KM.Model(), element)
+                utility = SMA.ReinforcementDesignUtility(model_part, self._settings())
+                self._set_displacement(model_part, 1.0e-6)
+                utility.StoreUnitCase()
+                forces = utility.GetUnitCase(0)
+                self.assertGreater(forces.Size1(), 1)
+                for i in range(forces.Size1()):
+                    self.assertAlmostEqual(forces[i, 0] / (1.0e-6 * 3.0e10 * 0.5), 1.0, 4)
+                    self.assertAlmostEqual(forces[i, 1] / (1.0e-6 * 3.0e10 * 0.5), 0.0, 4)
+
     def test_global_forces_have_the_shear(self):
         # The same displacement gives the shear in the second direction in all the thick shells
         for element in ("MITCThickShellElement3D4N", "LegacyThickShellElement3D4N", "CSDSG3ThickShellLinearElement3D3N"):
