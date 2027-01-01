@@ -41,6 +41,8 @@ namespace Kratos
  * UNVERIFIED: no reference was found for the transformation of the quad9. Popp (2012), p. 74, does not transform it, see ContactAlpha
  * The dual shape functions, written with the original shape functions, are Phi = Ae * N, with Ae = De * Me^-1.
  * De is the integral of the products of Phi and N, eq. (3.76). It is only diagonal without transformation (Alpha = 0).
+ * For mesh tying the multipliers of the tri6 and the quad8 are only on the corners, see CalculateMeshTyingAe. With a multiplier on each
+ * node no dual basis of these elements reproduces a linear traction, and the order of convergence is reduced.
  * @tparam TNumNodes The number of nodes of the slave geometry: 2 (line2), 3 (line3 or tri3), 4 (quad4), 6 (tri6), 8 (quad8) or 9 (quad9)
  */
 template<std::size_t TNumNodes>
@@ -62,10 +64,14 @@ public:
     /// The nodes of the transformation are the ones of the line3, the tri6, the quad8 and the quad9
     static constexpr bool HasTransformation = TNumNodes == 3 || TNumNodes == 6 || TNumNodes == 8 || TNumNodes == 9;
 
-    /// Parameter for mesh tying, Popp (2012), p. 75. All the integrals are positive on fully integrated elements, except on strongly
-    /// distorted quad8: random displacements of the nodes by 15% of the side are enough to find a negative one.
-    /// The line3 and the quad9 do not need the transformation, eq. (3.69) and p. 74
-    static constexpr double MeshTyingAlpha = (TNumNodes == 6 || TNumNodes == 8) ? 1.0 / 5.0 : 0.0;
+    /// Parameter for mesh tying, eqs. (3.10) and (3.12) of B.P. Lamichhane, R.P. Stevenson and B.I. Wohlmuth, "Higher order mortar
+    /// finite element methods in 3D with dual Lagrange multiplier bases", Numer. Math. 102, 93-121, 2005. With these values the dual
+    /// shape functions reproduce a linear traction on triangles with straight sides and on parallelograms.
+    /// The line3 and the quad9 do not need the transformation, Popp (2012), eq. (3.69) and p. 74
+    static constexpr double MeshTyingAlpha = TNumNodes == 6 ? 1.0 / 12.0 : (TNumNodes == 8 ? 1.0 / 5.0 : 0.0);
+
+    /// The number of multipliers for mesh tying, on the first nodes of the geometry. The tri6 and the quad8 only have them on the corners
+    static constexpr std::size_t NumMeshTyingMultipliers = (TNumNodes == 6 || TNumNodes == 8) ? TNumNodes / 2 : TNumNodes;
 
     /// Parameter for contact, where the elements can be partially integrated: N~ >= 0 in any point. These are the smallest values
     /// for the line3, the quad8 and the quad9. The tri6 only needs 1/4, but meshes with both tri6 and quad8 require a common value.
@@ -120,6 +126,25 @@ public:
         const MatrixType& rMe,
         MatrixType& rAe,
         MatrixType& rInverseMe,
+        const double ConditionNumberLimit = DefaultConditionNumberLimit
+        );
+
+    /**
+     * @brief Computes the coefficients of the dual shape functions for mesh tying, Phi = Ae * N
+     * @details On the tri6 and the quad8, Lamichhane et al. (2005), section 3.2, the multipliers are only on the corners, and their shape
+     * functions are spanned by the linear (or bilinear) ones, NL. They are biorthogonal to the transformed shape functions of the corners,
+     * N~_c = N_c + MeshTyingAlpha * sum(N_e), but not to the ones of the edge nodes, which are coupled with the multipliers:
+     *   Phi = D~ G^-1 NL, with G = int(NL N~^T) and D~ the diagonal matrix of the integrals of N~
+     * NL has a partition of unity, so Phi has it too. The coefficients of the paper are the ones of undistorted elements. Here they are
+     * computed in each element, so the biorthogonality is exact with any shape or overlap. The other geometries use De without transformation
+     * @param rMe The integral of the products of the original shape functions
+     * @param rAe The coefficients of the dual shape functions. The rows of the nodes without multiplier are zero
+     * @param ConditionNumberLimit The limit for the condition number of G, scaled with the norms of the shape functions, or of Me
+     * @return False if the matrix to be inverted is too badly conditioned
+     */
+    static bool CalculateMeshTyingAe(
+        const MatrixType& rMe,
+        MatrixType& rAe,
         const double ConditionNumberLimit = DefaultConditionNumberLimit
         );
 

@@ -247,6 +247,52 @@ void CheckDualBasis(
     KRATOS_EXPECT_LT(MaxDualDifference(De, De_reference), tolerance * integrals.Area);
 }
 
+/// Checks the dual shape functions of mesh tying, with multipliers only on the corners. If the element is undistorted they reproduce a linear field
+template<std::size_t TNumNodes>
+void CheckCornerDualBasis(
+    const Geometry<Point>& rGeometry,
+    const std::vector<ParentIntegrationPoint>& rPoints,
+    const bool CheckLinearField
+    )
+{
+    using Utility = MortarDualBasisUtility<TNumNodes>;
+    constexpr std::size_t corners = NumCorners<TNumNodes>;
+    constexpr double tolerance = 1.0e-12;
+    KRATOS_EXPECT_EQ(Utility::NumMeshTyingMultipliers, corners);
+
+    const ElementIntegrals<TNumNodes> integrals(rGeometry, rPoints);
+    typename Utility::MatrixType Ae;
+    KRATOS_EXPECT_TRUE(Utility::CalculateMeshTyingAe(integrals.Matrix, Ae));
+
+    // The shape functions of the edge nodes are not scaled, so only the rows of the corners are compared
+    const auto transformation = Transformation<TNumNodes>(Utility::MeshTyingAlpha);
+    Matrix D_transformed = ZeroMatrix(corners, corners);
+    Matrix reference = ZeroMatrix(corners, corners);
+    double error_partition_of_unity = 0.0, error_linear_field = 0.0;
+    for (const auto& r_point : rPoints) {
+        array_1d<double, 3> coordinates = ZeroVector(3);
+        coordinates[0] = r_point.Xi;
+        coordinates[1] = r_point.Eta;
+        Vector N;
+        rGeometry.ShapeFunctionsValues(N, coordinates);
+        const Vector N_transformed = prod(trans(transformation), N);
+        const Vector phi = prod(Ae, N);
+        const double weight = r_point.Weight * rGeometry.DeterminantOfJacobian(coordinates);
+        array_1d<double, 2> field = ZeroVector(2);
+        for (std::size_t i = 0; i < corners; ++i) {
+            for (std::size_t j = 0; j < corners; ++j) D_transformed(i, j) += weight * phi[i] * N_transformed[j];
+            reference(i, i) += weight * N_transformed[i];
+            for (std::size_t d = 0; d < 2; ++d) field[d] += phi[i] * rGeometry[i][d];
+        }
+        for (std::size_t i = corners; i < TNumNodes; ++i) KRATOS_EXPECT_EQ(phi[i], 0.0);
+        error_partition_of_unity = std::max(error_partition_of_unity, std::abs(sum(phi) - 1.0));
+        error_linear_field = std::max({error_linear_field, std::abs(field[0] - r_point.Xi), std::abs(field[1] - r_point.Eta)});
+    }
+    KRATOS_EXPECT_LT(error_partition_of_unity, tolerance);
+    KRATOS_EXPECT_LT(MaxDualDifference(D_transformed, reference), tolerance * integrals.Area);
+    if (CheckLinearField) KRATOS_EXPECT_LT(error_linear_field, tolerance);
+}
+
 /// The smallest integral of the transformed shape functions, relative to the area, on cells covering the element
 template<std::size_t TNumNodes, class TGeometry>
 double MinimumPartialIntegral(const double Alpha)
@@ -332,7 +378,7 @@ KRATOS_TEST_CASE_IN_SUITE(MortarDualBasisTransformedIntegrals, KratosCoreFastSui
 
     const auto triangle = CreateParentGeometry<Triangle3D6<Point>>();
     const ElementIntegrals<6> triangle_integrals(triangle, FullIntegration(triangle));
-    check(triangle_integrals, MortarDualBasisUtility<6>::MeshTyingAlpha, 3, 1.0 / 15.0, 1.0 / 10.0);
+    check(triangle_integrals, MortarDualBasisUtility<6>::MeshTyingAlpha, 3, 1.0 / 36.0, 5.0 / 36.0);
     check(triangle_integrals, MortarDualBasisUtility<6>::ContactAlpha, 3, 1.0 / 8.0, 1.0 / 24.0);
 
     const auto quadrilateral = CreateParentGeometry<Quadrilateral3D8<Point>>();
@@ -364,6 +410,47 @@ KRATOS_TEST_CASE_IN_SUITE(MortarDualBasisBiorthogonality, KratosCoreFastSuite)
         CheckDualBasis<9>(quadrilateral_9, FullIntegration(quadrilateral_9), MortarDualBasisUtility<9>::MeshTyingAlpha);
         CheckDualBasis<9>(quadrilateral_9, FullIntegration(quadrilateral_9), MortarDualBasisUtility<9>::ContactAlpha);
     }
+}
+
+/// Only the corners have multipliers in the tri6 and the quad8 for mesh tying, as in Lamichhane et al. (2005), section 3.2
+KRATOS_TEST_CASE_IN_SUITE(MortarDualBasisMeshTyingCorners, KratosCoreFastSuite)
+{
+    for (const double distortion : {0.0, 0.2}) {
+        const auto triangle = CreateParentGeometry<Triangle3D6<Point>>(distortion);
+        CheckCornerDualBasis<6>(triangle, FullIntegration(triangle), distortion == 0.0);
+        const auto quadrilateral = CreateParentGeometry<Quadrilateral3D8<Point>>(distortion);
+        CheckCornerDualBasis<8>(quadrilateral, FullIntegration(quadrilateral), distortion == 0.0);
+
+        // Partial integration
+        std::vector<ParentIntegrationPoint> points;
+        AddParentTriangle({{{0.1, 0.0}, {0.9, 0.05}, {0.3, 0.6}}}, points);
+        CheckCornerDualBasis<6>(triangle, points, false);
+        CheckCornerDualBasis<8>(quadrilateral, points, false);
+    }
+
+    // The dual shape functions of the paper in the undistorted elements. The first one of the quad8 is
+    // (NL_1 + Alpha (NL_3 - NL_2 - NL_4)) / (1 - Alpha) with Alpha = 1/6, and the ones of the tri6 are the linear shape functions
+    const auto triangle = CreateParentGeometry<Triangle3D6<Point>>();
+    MortarDualBasisUtility<6>::MatrixType triangle_Ae;
+    KRATOS_EXPECT_TRUE(MortarDualBasisUtility<6>::CalculateMeshTyingAe(ElementIntegrals<6>(triangle, FullIntegration(triangle)).Matrix, triangle_Ae));
+    const auto quadrilateral = CreateParentGeometry<Quadrilateral3D8<Point>>();
+    MortarDualBasisUtility<8>::MatrixType quadrilateral_Ae;
+    KRATOS_EXPECT_TRUE(MortarDualBasisUtility<8>::CalculateMeshTyingAe(ElementIntegrals<8>(quadrilateral, FullIntegration(quadrilateral)).Matrix, quadrilateral_Ae));
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = 0; j < 3; ++j) KRATOS_EXPECT_NEAR(triangle_Ae(i, j), i == j ? 1.0 : 0.0, 1.0e-12);
+    }
+    for (std::size_t i = 0; i < 4; ++i) {
+        for (std::size_t j = 0; j < 4; ++j) KRATOS_EXPECT_NEAR(quadrilateral_Ae(i, j), i == j ? 6.0 / 5.0 : ((i + 2) % 4 == j ? 1.0 / 5.0 : - 1.0 / 5.0), 1.0e-12);
+    }
+
+    // The other geometries have a multiplier on each node
+    const auto line = CreateParentGeometry<Line2D3<Point>>(0.2);
+    const ElementIntegrals<3> line_integrals(line, FullIntegration(line));
+    MortarDualBasisUtility<3>::MatrixType De, Ae, inverse_Me, mesh_tying_Ae;
+    MortarDualBasisUtility<3>::CalculateDe(line_integrals.Vector, 0.0, De);
+    KRATOS_EXPECT_TRUE(MortarDualBasisUtility<3>::CalculateAe(De, line_integrals.Matrix, Ae, inverse_Me));
+    KRATOS_EXPECT_TRUE(MortarDualBasisUtility<3>::CalculateMeshTyingAe(line_integrals.Matrix, mesh_tying_Ae));
+    KRATOS_EXPECT_LT(MaxDualDifference(Ae, mesh_tying_Ae), 1.0e-12);
 }
 
 /// The element is partially integrated, as in the contact conditions

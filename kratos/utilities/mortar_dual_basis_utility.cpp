@@ -108,6 +108,77 @@ bool MortarDualBasisUtility<TNumNodes>::CalculateAe(
 /***********************************************************************************/
 
 template<std::size_t TNumNodes>
+bool MortarDualBasisUtility<TNumNodes>::CalculateMeshTyingAe(
+    const MatrixType& rMe,
+    MatrixType& rAe,
+    const double ConditionNumberLimit
+    )
+{
+    // The shape functions are a partition of unity, so their integrals are the sums of the rows
+    if constexpr (NumMeshTyingMultipliers == TNumNodes) {
+        VectorType integrals;
+        for (IndexType i = 0; i < TNumNodes; ++i) integrals[i] = sum(row(rMe, i));
+        MatrixType De, inverse_Me;
+        CalculateDe(integrals, MeshTyingAlpha, De);
+        return CalculateAe(De, rMe, rAe, inverse_Me, ConditionNumberLimit);
+    } else {
+        constexpr IndexType num_corners = NumMeshTyingMultipliers;
+        using CornerMatrixType = BoundedMatrix<double, num_corners, num_corners>;
+        using CoefficientsType = BoundedMatrix<double, num_corners, TNumNodes>;
+
+        // The linear shape functions and the transformed ones of the corners, written with the original shape functions
+        CoefficientsType linear = ZeroMatrix(num_corners, TNumNodes);
+        CoefficientsType transformed = ZeroMatrix(num_corners, TNumNodes);
+        for (IndexType i = 0; i < num_corners; ++i) {
+            linear(i, i) = 1.0;
+            transformed(i, i) = 1.0;
+            for (const IndexType i_edge : {num_corners + i, num_corners + (i + num_corners - 1) % num_corners}) {
+                linear(i, i_edge) = 0.5;
+                transformed(i, i_edge) = MeshTyingAlpha;
+            }
+        }
+
+        // G, with rows and columns scaled with the norms of the shape functions
+        const CoefficientsType linear_mass = prod(linear, rMe);
+        const CoefficientsType transformed_mass = prod(transformed, rMe);
+        CornerMatrixType G = prod(linear_mass, trans(transformed));
+        array_1d<double, num_corners> linear_scale, transformed_scale, integrals;
+        for (IndexType i = 0; i < num_corners; ++i) {
+            const double linear_norm = inner_prod(row(linear_mass, i), row(linear, i));
+            const double transformed_norm = inner_prod(row(transformed_mass, i), row(transformed, i));
+            if (!(linear_norm > 0.0 && transformed_norm > 0.0)) return false;
+            linear_scale[i] = 1.0 / std::sqrt(linear_norm);
+            transformed_scale[i] = 1.0 / std::sqrt(transformed_norm);
+            integrals[i] = sum(row(transformed_mass, i));
+        }
+        for (IndexType i = 0; i < num_corners; ++i) {
+            for (IndexType j = 0; j < num_corners; ++j) G(i, j) *= linear_scale[i] * transformed_scale[j];
+        }
+
+        const double norm = norm_frobenius(G);
+        permutation_matrix<std::size_t> permutation(num_corners);
+        if (lu_factorize(G, permutation) != 0) return false;
+        CornerMatrixType coefficients = IdentityMatrix(num_corners);
+        lu_substitute(G, permutation, coefficients);
+        if (!(norm * norm_frobenius(coefficients) < ConditionNumberLimit)) return false;
+
+        // D~ G^-1, without the scale
+        for (IndexType i = 0; i < num_corners; ++i) {
+            for (IndexType j = 0; j < num_corners; ++j) coefficients(i, j) *= integrals[i] * transformed_scale[i] * linear_scale[j];
+        }
+        noalias(rAe) = ZeroMatrix(TNumNodes, TNumNodes);
+        const CoefficientsType corner_Ae = prod(coefficients, linear);
+        for (IndexType i = 0; i < num_corners; ++i) {
+            for (IndexType j = 0; j < TNumNodes; ++j) rAe(i, j) = corner_Ae(i, j);
+        }
+        return true;
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template<std::size_t TNumNodes>
 void MortarDualBasisUtility<TNumNodes>::CalculateSliverAe(
     const double Alpha,
     MatrixType& rAe
