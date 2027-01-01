@@ -109,8 +109,9 @@ UpdateMeasures UpdateNormalMultiplier(ModelPart& rModelPart)
         auto& r_slave_geometry = rCondition.GetGeometry().GetGeometryPart(0);
         for (std::size_t i_node = 0; i_node < r_slave_geometry.size(); ++i_node) {
             const Node& r_node = r_slave_geometry[i_node];
-            if (r_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) < 0.0 || r_node.FastGetSolutionStepValue(WEIGHTED_GAP) < 0.0) {
-                offset[i_node] -= r_pair_area[i_node]/r_node.GetValue(NODAL_AREA) * r_node.FastGetSolutionStepValue(WEIGHTED_GAP);
+            const double nodal_area = r_node.GetValue(NODAL_AREA);
+            if (nodal_area > 0.0 && (r_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) < 0.0 || r_node.FastGetSolutionStepValue(WEIGHTED_GAP) < 0.0)) {
+                offset[i_node] -= r_pair_area[i_node]/nodal_area * r_node.FastGetSolutionStepValue(WEIGHTED_GAP);
             } else {
                 offset[i_node] = 0.0;
             }

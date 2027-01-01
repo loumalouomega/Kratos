@@ -203,6 +203,16 @@ KRATOS_TEST_CASE_IN_SUITE(UzawaPairGapOffset, KratosContactStructuralMechanicsFa
         KRATOS_EXPECT_NEAR(offset_1 + offset_2, 0.0, tolerance);
         KRATOS_EXPECT_NEAR(gap[0][i_node] - offset_1, area[0][i_node]/total_area * weighted_gap, tolerance);
     }
+
+    // The pairs do not overlap any more, but there is a residual gap in the nodes
+    for (std::size_t i_node = 3; i_node <= 6; ++i_node) r_contact_model_part.GetNode(i_node).X() += 10.0;
+    for (auto& r_node : r_slave_geometry) r_node.FastGetSolutionStepValue(WEIGHTED_GAP) = -1.0e-20;
+    UzawaUtilities::UpdateNormalMultiplier(r_model_part);
+    for (std::size_t i_node = 0; i_node < 2; ++i_node) {
+        KRATOS_EXPECT_EQ(r_slave_geometry[i_node].GetValue(NODAL_AREA), 0.0);
+        KRATOS_EXPECT_EQ(r_slave_geometry[i_node].FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER), 0.0);
+        for (std::size_t i = 0; i < 2; ++i) KRATOS_EXPECT_EQ(r_computing_model_part.GetCondition(4 + i).GetValue(UZAWA_PAIR_GAP_OFFSET)[i_node], 0.0);
+    }
 }
 
 /**
