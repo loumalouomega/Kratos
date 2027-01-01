@@ -149,7 +149,8 @@
                 "check_variables"      : ["VECTOR_LAGRANGE_MULTIPLIER_X","VECTOR_LAGRANGE_MULTIPLIER_Y"],
                 "input_file_name"      : "ALM_frictional_contact_test_2D/hertz_complete_test_LM_results.json",
                 "model_part_name"      : "Structure.CONTACT_Contact_Part",
-                "time_frequency"       : 1.0e-1
+                "time_frequency"       : 1.0e-1,
+                "tolerance"            : 1.0e-6
             }
         }
         ]
