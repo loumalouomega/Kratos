@@ -23,6 +23,18 @@
 #include "geometries/tetrahedra_3d_4.h"
 #include "geometries/hexahedra_3d_8.h"
 #include "geometries/hexahedra_3d_27.h"
+#include "geometries/hexahedra_3d_20.h"
+#include "geometries/line_2d_2.h"
+#include "geometries/line_2d_3.h"
+#include "geometries/prism_3d_6.h"
+#include "geometries/quadrilateral_2d_8.h"
+#include "geometries/quadrilateral_2d_9.h"
+#include "geometries/quadrilateral_3d_4.h"
+#include "geometries/quadrilateral_3d_8.h"
+#include "geometries/quadrilateral_3d_9.h"
+#include "geometries/tetrahedra_3d_10.h"
+#include "geometries/triangle_2d_6.h"
+#include "geometries/triangle_3d_6.h"
 #include "convection_diffusion_application.h"
 #include "includes/variables.h"
 
@@ -56,6 +68,30 @@ KratosConvectionDiffusionApplication::KratosConvectionDiffusionApplication()
       mMixedLaplacianElement3D4N(0, Element::GeometryType::Pointer(new Tetrahedra3D4<Node >(Element::GeometryType::PointsArrayType(4)))),
       mMixedLaplacianShiftedBoundary2D3N(0, Element::GeometryType::Pointer(new Triangle2D3<Node>(Element::GeometryType::PointsArrayType(3)))),
       mMixedLaplacianShiftedBoundary3D4N(0, Element::GeometryType::Pointer(new Tetrahedra3D4<Node>(Element::GeometryType::PointsArrayType(4)))),
+      mNonlinearHeatElement2D3N(0, Element::GeometryType::Pointer(new Triangle2D3<Node>(Element::GeometryType::PointsArrayType(3)))),
+      mNonlinearHeatElement2D4N(0, Element::GeometryType::Pointer(new Quadrilateral2D4<Node>(Element::GeometryType::PointsArrayType(4)))),
+      mNonlinearHeatElement2D6N(0, Element::GeometryType::Pointer(new Triangle2D6<Node>(Element::GeometryType::PointsArrayType(6)))),
+      mNonlinearHeatElement2D8N(0, Element::GeometryType::Pointer(new Quadrilateral2D8<Node>(Element::GeometryType::PointsArrayType(8)))),
+      mNonlinearHeatElement2D9N(0, Element::GeometryType::Pointer(new Quadrilateral2D9<Node>(Element::GeometryType::PointsArrayType(9)))),
+      mNonlinearHeatElement3D4N(0, Element::GeometryType::Pointer(new Tetrahedra3D4<Node>(Element::GeometryType::PointsArrayType(4)))),
+      mNonlinearHeatElement3D6N(0, Element::GeometryType::Pointer(new Prism3D6<Node>(Element::GeometryType::PointsArrayType(6)))),
+      mNonlinearHeatElement3D8N(0, Element::GeometryType::Pointer(new Hexahedra3D8<Node>(Element::GeometryType::PointsArrayType(8)))),
+      mNonlinearHeatElement3D10N(0, Element::GeometryType::Pointer(new Tetrahedra3D10<Node>(Element::GeometryType::PointsArrayType(10)))),
+      mNonlinearHeatElement3D20N(0, Element::GeometryType::Pointer(new Hexahedra3D20<Node>(Element::GeometryType::PointsArrayType(20)))),
+      mNonlinearHeatElement3D27N(0, Element::GeometryType::Pointer(new Hexahedra3D27<Node>(Element::GeometryType::PointsArrayType(27)))),
+      mAxisymmetricNonlinearHeatElement2D3N(0, Element::GeometryType::Pointer(new Triangle2D3<Node>(Element::GeometryType::PointsArrayType(3)))),
+      mAxisymmetricNonlinearHeatElement2D4N(0, Element::GeometryType::Pointer(new Quadrilateral2D4<Node>(Element::GeometryType::PointsArrayType(4)))),
+      mAxisymmetricNonlinearHeatElement2D6N(0, Element::GeometryType::Pointer(new Triangle2D6<Node>(Element::GeometryType::PointsArrayType(6)))),
+      mAxisymmetricNonlinearHeatElement2D8N(0, Element::GeometryType::Pointer(new Quadrilateral2D8<Node>(Element::GeometryType::PointsArrayType(8)))),
+      mDryingFace2D2N(0, Element::GeometryType::Pointer(new Line2D2<Node>(Element::GeometryType::PointsArrayType(2)))),
+      mDryingFace2D3N(0, Element::GeometryType::Pointer(new Line2D3<Node>(Element::GeometryType::PointsArrayType(3)))),
+      mDryingFace3D3N(0, Element::GeometryType::Pointer(new Triangle3D3<Node>(Element::GeometryType::PointsArrayType(3)))),
+      mDryingFace3D4N(0, Element::GeometryType::Pointer(new Quadrilateral3D4<Node>(Element::GeometryType::PointsArrayType(4)))),
+      mDryingFace3D6N(0, Element::GeometryType::Pointer(new Triangle3D6<Node>(Element::GeometryType::PointsArrayType(6)))),
+      mDryingFace3D8N(0, Element::GeometryType::Pointer(new Quadrilateral3D8<Node>(Element::GeometryType::PointsArrayType(8)))),
+      mDryingFace3D9N(0, Element::GeometryType::Pointer(new Quadrilateral3D9<Node>(Element::GeometryType::PointsArrayType(9)))),
+      mAxisymmetricDryingFace2D2N(0, Element::GeometryType::Pointer(new Line2D2<Node>(Element::GeometryType::PointsArrayType(2)))),
+      mAxisymmetricDryingFace2D3N(0, Element::GeometryType::Pointer(new Line2D3<Node>(Element::GeometryType::PointsArrayType(3)))),
       mAdjointDiffusionElement2D3N(0, Element::GeometryType::Pointer(new Triangle2D3<Node >(Element::GeometryType::PointsArrayType(3)))),
       mAdjointDiffusionElement3D4N(0, Element::GeometryType::Pointer(new Tetrahedra3D4<Node >(Element::GeometryType::PointsArrayType(4)))),
       mAxisymmetricThermalFace2D2N(0, Element::GeometryType::Pointer(new Line2D2<Node >(Element::GeometryType::PointsArrayType(2)))),
@@ -97,8 +133,23 @@ void KratosConvectionDiffusionApplication::Register() {
     KRATOS_REGISTER_VARIABLE(TRANSFER_COEFFICIENT)
     KRATOS_REGISTER_VARIABLE(ADJOINT_HEAT_TRANSFER)
     KRATOS_REGISTER_VARIABLE(SCALAR_PROJECTION)
+    KRATOS_REGISTER_VARIABLE(DIFFUSION_LAW)
+    KRATOS_REGISTER_VARIABLE(DRYING_DIFFUSIVITY)
+    KRATOS_REGISTER_VARIABLE(DRYING_EXPONENT)
+    KRATOS_REGISTER_VARIABLE(DRYING_DIFFUSIVITY_RATIO)
+    KRATOS_REGISTER_VARIABLE(DRYING_CRITICAL_HUMIDITY)
+    KRATOS_REGISTER_VARIABLE(DRYING_ACTIVATION_TEMPERATURE)
+    KRATOS_REGISTER_VARIABLE(INTRINSIC_PERMEABILITY)
+    KRATOS_REGISTER_VARIABLE(CAPILLARY_PRESSURE_SCALE)
+    KRATOS_REGISTER_VARIABLE(CAPILLARY_EXPONENT)
+    KRATOS_REGISTER_VARIABLE(VAPOUR_POROSITY_EXPONENT)
+    KRATOS_REGISTER_VARIABLE(VAPOUR_SATURATION_EXPONENT)
+    KRATOS_REGISTER_VARIABLE(DRYING_SURFACE_COEFFICIENT)
+    KRATOS_REGISTER_VARIABLE(AMBIENT_WATER_CONTENT)
+    KRATOS_REGISTER_VARIABLE(AMBIENT_RELATIVE_HUMIDITY)
 
     KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS(CONVECTION_VELOCITY)
+    KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS(DIFFUSION_FLUX)
 
     // Registering elements and conditions here
     KRATOS_REGISTER_ELEMENT("AxisymmetricEulerianConvectionDiffusion2D3N", mAxisymmetricEulerianConvectionDiffusion2D3N);
@@ -130,6 +181,21 @@ void KratosConvectionDiffusionApplication::Register() {
     KRATOS_REGISTER_ELEMENT("DConvectionDiffusionExplicit2D3N", mDConvectionDiffusionExplicit2D3N);
     KRATOS_REGISTER_ELEMENT("DConvectionDiffusionExplicit3D4N", mDConvectionDiffusionExplicit3D4N);
 
+    KRATOS_REGISTER_ELEMENT("NonlinearHeatElement2D3N", mNonlinearHeatElement2D3N);
+    KRATOS_REGISTER_ELEMENT("NonlinearHeatElement2D4N", mNonlinearHeatElement2D4N);
+    KRATOS_REGISTER_ELEMENT("NonlinearHeatElement2D6N", mNonlinearHeatElement2D6N);
+    KRATOS_REGISTER_ELEMENT("NonlinearHeatElement2D8N", mNonlinearHeatElement2D8N);
+    KRATOS_REGISTER_ELEMENT("NonlinearHeatElement2D9N", mNonlinearHeatElement2D9N);
+    KRATOS_REGISTER_ELEMENT("NonlinearHeatElement3D4N", mNonlinearHeatElement3D4N);
+    KRATOS_REGISTER_ELEMENT("NonlinearHeatElement3D6N", mNonlinearHeatElement3D6N);
+    KRATOS_REGISTER_ELEMENT("NonlinearHeatElement3D8N", mNonlinearHeatElement3D8N);
+    KRATOS_REGISTER_ELEMENT("NonlinearHeatElement3D10N", mNonlinearHeatElement3D10N);
+    KRATOS_REGISTER_ELEMENT("NonlinearHeatElement3D20N", mNonlinearHeatElement3D20N);
+    KRATOS_REGISTER_ELEMENT("NonlinearHeatElement3D27N", mNonlinearHeatElement3D27N);
+    KRATOS_REGISTER_ELEMENT("AxisymmetricNonlinearHeatElement2D3N", mAxisymmetricNonlinearHeatElement2D3N);
+    KRATOS_REGISTER_ELEMENT("AxisymmetricNonlinearHeatElement2D4N", mAxisymmetricNonlinearHeatElement2D4N);
+    KRATOS_REGISTER_ELEMENT("AxisymmetricNonlinearHeatElement2D6N", mAxisymmetricNonlinearHeatElement2D6N);
+    KRATOS_REGISTER_ELEMENT("AxisymmetricNonlinearHeatElement2D8N", mAxisymmetricNonlinearHeatElement2D8N);
     KRATOS_REGISTER_ELEMENT("AdjointDiffusionElement2D3N", mAdjointDiffusionElement2D3N);
     KRATOS_REGISTER_ELEMENT("AdjointDiffusionElement3D4N", mAdjointDiffusionElement3D4N);
 
@@ -143,6 +209,15 @@ void KratosConvectionDiffusionApplication::Register() {
     KRATOS_REGISTER_CONDITION("LaplacianShiftedBoundaryCondition", mLaplacianShiftedBoundaryCondition);
     KRATOS_REGISTER_CONDITION("MixedLaplacianShiftedBoundaryCondition", mMixedLaplacianShiftedBoundaryCondition);
 
+    KRATOS_REGISTER_CONDITION("DryingFace2D2N", mDryingFace2D2N);
+    KRATOS_REGISTER_CONDITION("DryingFace2D3N", mDryingFace2D3N);
+    KRATOS_REGISTER_CONDITION("DryingFace3D3N", mDryingFace3D3N);
+    KRATOS_REGISTER_CONDITION("DryingFace3D4N", mDryingFace3D4N);
+    KRATOS_REGISTER_CONDITION("DryingFace3D6N", mDryingFace3D6N);
+    KRATOS_REGISTER_CONDITION("DryingFace3D8N", mDryingFace3D8N);
+    KRATOS_REGISTER_CONDITION("DryingFace3D9N", mDryingFace3D9N);
+    KRATOS_REGISTER_CONDITION("AxisymmetricDryingFace2D2N", mAxisymmetricDryingFace2D2N);
+    KRATOS_REGISTER_CONDITION("AxisymmetricDryingFace2D3N", mAxisymmetricDryingFace2D3N);
     KRATOS_REGISTER_CONDITION("AdjointThermalFace2D2N", mAdjointThermalFace2D2N);
     KRATOS_REGISTER_CONDITION("AdjointThermalFace3D3N", mAdjointThermalFace3D3N);
 }

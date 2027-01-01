@@ -43,6 +43,8 @@ class ConvectionDiffusionStationarySolver(convection_diffusion_solver.Convection
         #Variable defining the temporal scheme (0: Forward Euler, 1: Backward Euler, 0.5: Crank-Nicolson)
         self.GetComputingModelPart().ProcessInfo[KratosMultiphysics.TIME_INTEGRATION_THETA] = 1.0
         self.GetComputingModelPart().ProcessInfo[KratosMultiphysics.DYNAMIC_TAU] = 0.0
+        # For the elements with a time derivative that is not in the scheme
+        self.GetComputingModelPart().ProcessInfo[KratosMultiphysics.STATIONARY] = 1
 
         # As the (no) time integration is managed by the element, we set a "fake" scheme to perform the solution update
         if not self.main_model_part.IsDistributed():

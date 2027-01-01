@@ -17,6 +17,7 @@ set( KRATOS_CONVECTION_DIFFUSION_APPLICATION_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/custom_elements/laplacian_element.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/custom_elements/laplacian_shifted_boundary_element.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/custom_elements/mixed_laplacian_element.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/custom_elements/nonlinear_heat_element.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/custom_elements/mixed_laplacian_shifted_boundary_element.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/custom_elements/embedded_laplacian_element.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/custom_elements/qs_convection_diffusion_explicit.cpp
@@ -27,12 +28,15 @@ set( KRATOS_CONVECTION_DIFFUSION_APPLICATION_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/custom_conditions/axisymmetric_thermal_face.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/custom_conditions/thermal_face.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/custom_conditions/flux_condition.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/custom_conditions/drying_face.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/custom_conditions/laplacian_shifted_boundary_condition.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/custom_conditions/mixed_laplacian_shifted_boundary_condition.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/custom_conditions/adjoint_thermal_face.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/custom_utilities/embedded_mls_constraint_process.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/custom_utilities/nonlinear_diffusion_law.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/custom_utilities/nonlinear_heat_utility.cpp
 )
 
 ## define python interface sources

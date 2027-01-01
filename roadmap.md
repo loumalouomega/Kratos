@@ -298,7 +298,7 @@ Smaller observations:
 
 | ID | Title | Target | Value | Size | Phase | Depends on | Status |
 |---|---|---|---|---|---|---|---|
-| [TH-01](#th-01) | Nonlinear heat with enthalpy, and concrete drying | ConvDiff | High | M | 2 | none | TODO |
+| [TH-01](#th-01) | Nonlinear heat with enthalpy, and concrete drying | ConvDiff | High | M | 2 | none | DONE |
 | [TH-02](#th-02) | Thermo-hydro-mechanical coupling | Geo | High | XL | 3 | none | TODO |
 | [TH-03](#th-03) | Two-phase flow in deformable porous media | Geo | Medium | XL | 4 | [TH-02](#th-02), [CL-12](#cl-12) | TODO |
 
@@ -5564,7 +5564,7 @@ is constant, so expect poorer pressure than with multipliers.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | ConvDiff | High | M | 2 | none | none | none |
+| DONE | ConvDiff | High | M | 2 | none | none | none |
 
 **Why.** Solidification, freezing and fire need latent heat. Drying of concrete is the same kind of nonlinear
 diffusion, and it feeds [CL-07](#cl-07).
@@ -5612,6 +5612,17 @@ The drying case uses the same element with other variables (`WATER_CONTENT`) and
 **Validation.** One-phase Stefan problem with Stefan number 1: front `s = 2 L sqrt(a t)` with `L exp(L^2) erf(L) =
 1/sqrt(pi)`, `L` = 0.62006. Point source `q` on a half-space moving along `x`: `T - T0 = q / (2 pi k R) exp( -V (R +
 x) / (2 a) )`, `x` positive ahead of the source, `a = k/(rho c)`.
+
+**Implementation.** Done with `NonlinearHeatElement` and `AxisymmetricNonlinearHeatElement`, the conditions `DryingFace` and `AxisymmetricDryingFace`, `NonlinearDiffusionLaw` (the laws are the string property `DIFFUSION_LAW`) and `NonlinearHeatUtility`, all in the ConvectionDiffusionApplication, and `"drying_solver_settings"` in `coupled_structural_thermal_solver.py`. Its README has the equations and the parameters. Tests: `test_nonlinear_heat.py`.
+
+- Step 1: the unregistered change-of-phase element was removed. It was not in the list of files to compile, it was 2D only, and the new element covers its use.
+- Stefan problem with `L` = 0.62006, 60 elements until the front and a solidification interval of 2 % of the jump of temperature: the front has an error of 0.2 % with 400 steps, 0.4 % with 40 and 2 % with only 4, with 1 to 6 iterations by step. The heat balance closes to 1e-8 in all of them. The line search was enough, without other changes of the Newton method.
+- Drying: 1 % from the error function and from the similarity solution of the law of Granger. The mean content of a cylinder is 0.03 % from an independent calculation by finite volumes, for both surface fluxes. The balance of water closes to 1e-7. No published weight loss curve was compared.
+- Rosenthal: the largest error is 2 % of the largest temperature with 2 mm elements and 0.4 % with 1 mm, outside a box around the source, where the exact values are imposed.
+- Wall that dries: the stresses are equal to the elastic solution in 4 digits, with compression in the core and tension in the skin.
+- `WATER_CONTENT`, `INITIAL_WATER_CONTENT` and `RELATIVE_HUMIDITY` are now variables of the core, because two applications need them.
+- The solvers of the application now set `STATIONARY`. Before, the old elements `ConvDiff2D` and `ConvDiff3D` kept the inertia in the stationary solver. The check of the orientation of the mesh is skipped without triangles or tetrahedra: it threw an error with any condition of a quadrilateral or hexahedral mesh.
+- Step 3, radiation and conduction in cavities, is not done. The stabilisation does not have the derivative of its parameter in the tangent, which only changes the number of iterations.
 
 <a id="th-02"></a>
 ### TH-02 · Thermo-hydro-mechanical coupling

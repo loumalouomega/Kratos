@@ -18,6 +18,9 @@ class CoupledThermoMechanicalSolver(PythonSolver):
     @classmethod
     def GetDefaultParameters(cls):
 
+        # "drying_solver_settings" is optional. They are the settings of other convection-diffusion solver, with the water content of the concrete as the unknown and NonlinearHeatElement. It is solved
+        # after the thermal one, and it calculates RELATIVE_HUMIDITY too, for the structural laws with creep and shrinkage.
+        # Its materials need other "properties_id" than the ones of the thermal solver, because each one has its own DIFFUSION_LAW
         default_settings = KratosMultiphysics.Parameters("""
         {
             "solver_type" : "ThermoMechanicallyCoupled",
@@ -47,6 +50,7 @@ class CoupledThermoMechanicalSolver(PythonSolver):
                         "materials_filename": "ThermalMaterials.json"
                 }
             },
+            "drying_solver_settings": {},
             "time_integration_method": "implicit"
         }
         """)
@@ -66,6 +70,19 @@ class CoupledThermoMechanicalSolver(PythonSolver):
 
         from KratosMultiphysics.ConvectionDiffusionApplication import python_solvers_wrapper_convection_diffusion
         self.thermal_solver = python_solvers_wrapper_convection_diffusion.CreateSolverByParameters(self.model,self.settings["thermal_solver_settings"],"OpenMP")
+
+        self.drying_solver = None
+        if self.settings["drying_solver_settings"].Has("solver_type"):
+            drying_settings = self.settings["drying_solver_settings"]
+            if not drying_settings.Has("model_part_name"): drying_settings.AddString("model_part_name", "DryingModelPart")
+            if not drying_settings.Has("convection_diffusion_variables"): drying_settings.AddValue("convection_diffusion_variables", KratosMultiphysics.Parameters("{}"))
+            if not drying_settings["convection_diffusion_variables"].Has("unknown_variable"): drying_settings["convection_diffusion_variables"].AddString("unknown_variable", "WATER_CONTENT")
+            for variable in ("volume_source_variable", "surface_source_variable", "convection_variable"):
+                # By default, the sources and the velocity of the heat are not the ones of the water
+                if not drying_settings["convection_diffusion_variables"].Has(variable): drying_settings["convection_diffusion_variables"].AddString(variable, "")
+            self.drying_solver = python_solvers_wrapper_convection_diffusion.CreateSolverByParameters(self.model, drying_settings, "OpenMP")
+        self.diffusion_solvers = [solver for solver in (self.thermal_solver, self.drying_solver) if solver is not None]
+
         solver_type = self.settings["structural_solver_settings"]["solver_type"].GetString()
         self.is_dynamic = solver_type == "dynamic"
 
@@ -73,7 +90,12 @@ class CoupledThermoMechanicalSolver(PythonSolver):
         # Import the structural and thermal solver variables. Then merge them to have them in both structural and thermal solvers.
         self.structural_solver.AddVariables()
         self.thermal_solver.AddVariables()
+        if self.drying_solver is not None:
+            self.drying_solver.AddVariables()
+            self.drying_solver.main_model_part.AddNodalSolutionStepVariable(KratosMultiphysics.RELATIVE_HUMIDITY)
+            KratosMultiphysics.MergeVariableListsUtility().Merge(self.structural_solver.main_model_part, self.drying_solver.main_model_part)
         KratosMultiphysics.MergeVariableListsUtility().Merge(self.structural_solver.main_model_part, self.thermal_solver.main_model_part)
+        if self.drying_solver is not None: KratosMultiphysics.MergeVariableListsUtility().Merge(self.structural_solver.main_model_part, self.drying_solver.main_model_part)
 
     def ImportModelPart(self):
         # Call the structural solver to import the model part from the mdpa
@@ -82,30 +104,28 @@ class CoupledThermoMechanicalSolver(PythonSolver):
     def PrepareModelPart(self):
         self.structural_solver.PrepareModelPart()
 
-        # Save the convection diffusion settings
-        convection_diffusion_settings = self.thermal_solver.main_model_part.ProcessInfo.GetValue(KratosMultiphysics.CONVECTION_DIFFUSION_SETTINGS)
+        # Save the convection diffusion settings. All the solvers share the ProcessInfo
+        self.convection_diffusion_settings = [solver.main_model_part.ProcessInfo.GetValue(KratosMultiphysics.CONVECTION_DIFFUSION_SETTINGS) for solver in self.diffusion_solvers]
+        self.time_integration_parameters = {}
 
         # Here the structural model part is cloned to be thermal model part so that the nodes are shared
         modeler = KratosMultiphysics.ConnectivityPreserveModeler()
-        if self.domain_size == 2:
-            modeler.GenerateModelPart(self.structural_solver.main_model_part,
-                                      self.thermal_solver.main_model_part,
-                                      "EulerianConvDiff2D",
-                                      "ThermalFace2D2N")
-        else:
-            modeler.GenerateModelPart(self.structural_solver.main_model_part,
-                                      self.thermal_solver.main_model_part,
-                                      "EulerianConvDiff3D",
-                                      "ThermalFace3D3N")
+        element_name, condition_name = ("EulerianConvDiff2D", "ThermalFace2D2N") if self.domain_size == 2 else ("EulerianConvDiff3D", "ThermalFace3D3N")
+        for solver in self.diffusion_solvers:
+            modeler.GenerateModelPart(self.structural_solver.main_model_part, solver.main_model_part, element_name, condition_name)
+            self._Activate(solver)
+            solver.PrepareModelPart()
 
-        # Set the saved convection diffusion settings to the new thermal model part
-        self.thermal_solver.main_model_part.ProcessInfo.SetValue(KratosMultiphysics.CONVECTION_DIFFUSION_SETTINGS, convection_diffusion_settings)
-
-        self.thermal_solver.PrepareModelPart()
+    def _Activate(self, solver):
+        """Set the values of the ProcessInfo that are different in each diffusion solver"""
+        index = self.diffusion_solvers.index(solver)
+        process_info = solver.main_model_part.ProcessInfo
+        process_info.SetValue(KratosMultiphysics.CONVECTION_DIFFUSION_SETTINGS, self.convection_diffusion_settings[index])
+        for variable, value in self.time_integration_parameters.get(index, []): process_info[variable] = value
 
     def AddDofs(self):
         self.structural_solver.AddDofs()
-        self.thermal_solver.AddDofs()
+        for solver in self.diffusion_solvers: solver.AddDofs()
 
     def AdaptMesh(self):
         pass
@@ -118,24 +138,30 @@ class CoupledThermoMechanicalSolver(PythonSolver):
 
     def GetMinimumBufferSize(self):
         buffer_size_fluid = self.structural_solver.GetMinimumBufferSize()
-        buffer_size_thermal = self.thermal_solver.GetMinimumBufferSize()
+        buffer_size_thermal = max(solver.GetMinimumBufferSize() for solver in self.diffusion_solvers)
         return max(buffer_size_fluid, buffer_size_thermal)
 
     def Initialize(self):
         self.structural_solver.Initialize()
-        self.thermal_solver.Initialize()
+        for index, solver in enumerate(self.diffusion_solvers):
+            self._Activate(solver)
+            solver.Initialize()
+            variables = (KratosMultiphysics.TIME_INTEGRATION_THETA, KratosMultiphysics.DYNAMIC_TAU, KratosMultiphysics.STATIONARY)
+            self.time_integration_parameters[index] = [(variable, solver.main_model_part.ProcessInfo[variable]) for variable in variables]
 
     def Clear(self):
         (self.structural_solver).Clear()
-        (self.thermal_solver).Clear()
+        for solver in self.diffusion_solvers: solver.Clear()
 
     def Check(self):
         (self.structural_solver).Check()
-        (self.thermal_solver).Check()
+        for solver in self.diffusion_solvers:
+            self._Activate(solver)
+            solver.Check()
 
     def SetEchoLevel(self, level):
         (self.structural_solver).SetEchoLevel(level)
-        (self.thermal_solver).SetEchoLevel(level)
+        for solver in self.diffusion_solvers: solver.SetEchoLevel(level)
 
     def AdvanceInTime(self, current_time):
         #NOTE: the cloning is done ONLY ONCE since the nodes are shared
@@ -149,11 +175,21 @@ class CoupledThermoMechanicalSolver(PythonSolver):
         pass
 
     def SolveSolutionStep(self):
+        self._Activate(self.thermal_solver)
         self.thermal_solver.InitializeSolutionStep()
         self.thermal_solver.Predict()
 
         KratosMultiphysics.Logger.PrintInfo("\t" + "Solving THERMAL part...")
         thermal_is_converged = self.thermal_solver.SolveSolutionStep()
+
+        drying_is_converged = True
+        if self.drying_solver is not None:
+            self._Activate(self.drying_solver)
+            self.drying_solver.InitializeSolutionStep()
+            self.drying_solver.Predict()
+            KratosMultiphysics.Logger.PrintInfo("\t" + "Solving DRYING part...")
+            drying_is_converged = self.drying_solver.SolveSolutionStep()
+            ConvDiff.NonlinearHeatUtility.CalculateNodalHumidity(self.drying_solver.GetComputingModelPart())
 
         self.structural_solver.InitializeSolutionStep()
 
@@ -164,11 +200,13 @@ class CoupledThermoMechanicalSolver(PythonSolver):
 
         self.RemoveConvectiveVelocity()
 
-        return solid_is_converged and thermal_is_converged
+        return solid_is_converged and thermal_is_converged and drying_is_converged
 
     def FinalizeSolutionStep(self):
         self.structural_solver.FinalizeSolutionStep()
-        self.thermal_solver.FinalizeSolutionStep()
+        for solver in self.diffusion_solvers:
+            self._Activate(solver)
+            solver.FinalizeSolutionStep()
 
     def RemoveConvectiveVelocity(self):
         if self.is_dynamic:

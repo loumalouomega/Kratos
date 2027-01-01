@@ -19,6 +19,7 @@
 #include "includes/define_python.h"
 #include "processes/process.h"
 #include "custom_python/add_custom_utilities_to_python.h"
+#include "custom_utilities/nonlinear_heat_utility.h"
 #include "custom_utilities/face_heat_utilities.h"
 #include "custom_utilities/pure_convection_tools.h"
 #include "custom_utilities/pure_convection_CrankN_tools.h"
@@ -65,6 +66,12 @@ void  AddCustomUtilitiesToPython(pybind11::module& m)
 {
     namespace py = pybind11;
 
+
+    py::class_<NonlinearHeatUtility>(m,"NonlinearHeatUtility")
+    .def_static("CalculateStoredAmount",&NonlinearHeatUtility::CalculateStoredAmount)
+    .def_static("CalculateOutwardFlux",&NonlinearHeatUtility::CalculateOutwardFlux)
+    .def_static("CalculateNodalHumidity",&NonlinearHeatUtility::CalculateNodalHumidity)
+    ;
 
     py::class_<FaceHeatUtilities>(m,"FaceHeatUtilities").def(py::init<>())
     .def("ApplyFaceHeat",&FaceHeatUtilities::ApplyFaceHeat)

@@ -32,6 +32,7 @@
 #include "custom_elements/laplacian_element.h"
 #include "custom_elements/laplacian_shifted_boundary_element.h"
 #include "custom_elements/mixed_laplacian_element.h"
+#include "custom_elements/nonlinear_heat_element.h"
 #include "custom_elements/mixed_laplacian_shifted_boundary_element.h"
 #include "custom_elements/embedded_laplacian_element.h"
 #include "custom_elements/adjoint_diffusion_element.h"
@@ -40,6 +41,7 @@
 
 #include "custom_conditions/axisymmetric_thermal_face.h"
 #include "custom_conditions/thermal_face.h"
+#include "custom_conditions/drying_face.h"
 #include "custom_conditions/flux_condition.h"
 #include "custom_conditions/adjoint_thermal_face.h"
 #include "custom_conditions/laplacian_shifted_boundary_condition.h"
@@ -86,7 +88,7 @@ namespace Kratos
     * Eulerian convection-diffusion (both 2D/3D)
     * Axisymmetric Eulerian convection-diffusion
     * Convection-diffusion (both 2D/3D)
-    * Convection-diffusion with change of phase (2D)
+    * Nonlinear heat with enthalpy, and drying of concrete (2D/3D/axisymmetric)
 - Strategies:
     * Non-linear/linear convection-diffusion strategy
     * Eulerian convection-diffusion strategy
@@ -262,6 +264,30 @@ private:
     const MixedLaplacianShiftedBoundaryElement<2> mMixedLaplacianShiftedBoundary2D3N;
     const MixedLaplacianShiftedBoundaryElement<3> mMixedLaplacianShiftedBoundary3D4N;
 
+    const NonlinearHeatElement<false> mNonlinearHeatElement2D3N;
+    const NonlinearHeatElement<false> mNonlinearHeatElement2D4N;
+    const NonlinearHeatElement<false> mNonlinearHeatElement2D6N;
+    const NonlinearHeatElement<false> mNonlinearHeatElement2D8N;
+    const NonlinearHeatElement<false> mNonlinearHeatElement2D9N;
+    const NonlinearHeatElement<false> mNonlinearHeatElement3D4N;
+    const NonlinearHeatElement<false> mNonlinearHeatElement3D6N;
+    const NonlinearHeatElement<false> mNonlinearHeatElement3D8N;
+    const NonlinearHeatElement<false> mNonlinearHeatElement3D10N;
+    const NonlinearHeatElement<false> mNonlinearHeatElement3D20N;
+    const NonlinearHeatElement<false> mNonlinearHeatElement3D27N;
+    const NonlinearHeatElement<true> mAxisymmetricNonlinearHeatElement2D3N;
+    const NonlinearHeatElement<true> mAxisymmetricNonlinearHeatElement2D4N;
+    const NonlinearHeatElement<true> mAxisymmetricNonlinearHeatElement2D6N;
+    const NonlinearHeatElement<true> mAxisymmetricNonlinearHeatElement2D8N;
+    const DryingFace<false> mDryingFace2D2N;
+    const DryingFace<false> mDryingFace2D3N;
+    const DryingFace<false> mDryingFace3D3N;
+    const DryingFace<false> mDryingFace3D4N;
+    const DryingFace<false> mDryingFace3D6N;
+    const DryingFace<false> mDryingFace3D8N;
+    const DryingFace<false> mDryingFace3D9N;
+    const DryingFace<true> mAxisymmetricDryingFace2D2N;
+    const DryingFace<true> mAxisymmetricDryingFace2D3N;
     const AdjointDiffusionElement<LaplacianElement> mAdjointDiffusionElement2D3N;
     const AdjointDiffusionElement<LaplacianElement> mAdjointDiffusionElement3D4N;
 

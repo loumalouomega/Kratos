@@ -127,6 +127,12 @@ class ConvectionDiffusionSolver(PythonSolver):
             "reform_dofs_at_each_step": false,
             "gradient_dofs" : false,
             "line_search": false,
+            "line_search_settings": {
+                "max_line_search_iterations" : 5,
+                "min_alpha"                  : 0.1,
+                "max_alpha"                  : 2.0,
+                "line_search_tolerance"      : 0.5
+            },
             "compute_reactions": true,
             "block_builder": true,
             "clear_storage": false,
@@ -328,14 +334,18 @@ class ConvectionDiffusionSolver(PythonSolver):
                     self.main_model_part,
                     self._get_element_condition_replace_settings()).Execute()
 
-                tmoc = KratosMultiphysics.TetrahedralMeshOrientationCheck
-                throw_errors = False
-                flags = (tmoc.COMPUTE_NODAL_NORMALS).AsFalse() | (tmoc.COMPUTE_CONDITION_NORMALS).AsFalse()
-                if assign_neighbour_elements:
-                    flags |= tmoc.ASSIGN_NEIGHBOUR_ELEMENTS_TO_CONDITIONS
+                # The check only knows triangles and tetrahedra. With conditions on other elements it throws an error
+                if self._has_simplex_elements():
+                    tmoc = KratosMultiphysics.TetrahedralMeshOrientationCheck
+                    throw_errors = False
+                    flags = (tmoc.COMPUTE_NODAL_NORMALS).AsFalse() | (tmoc.COMPUTE_CONDITION_NORMALS).AsFalse()
+                    if assign_neighbour_elements:
+                        flags |= tmoc.ASSIGN_NEIGHBOUR_ELEMENTS_TO_CONDITIONS
+                    else:
+                        flags |= (tmoc.ASSIGN_NEIGHBOUR_ELEMENTS_TO_CONDITIONS).AsFalse()
+                    tmoc(self.main_model_part, throw_errors, flags).Execute()
                 else:
-                    flags |= (tmoc.ASSIGN_NEIGHBOUR_ELEMENTS_TO_CONDITIONS).AsFalse()
-                tmoc(self.main_model_part, throw_errors, flags).Execute()
+                    KratosMultiphysics.Logger.PrintInfo("::[ConvectionDiffusionSolver]:: ", "Without triangles or tetrahedra the orientation is not checked, and the conditions do not get their neighbour elements.")
 
             self._set_and_fill_buffer()
 
@@ -347,6 +357,11 @@ class ConvectionDiffusionSolver(PythonSolver):
             KratosMultiphysics.Logger.PrintInfo(self.model)
 
         KratosMultiphysics.Logger.PrintInfo("::[ConvectionDiffusionSolver]::", "ModelPart prepared for Solver.")
+
+    def _has_simplex_elements(self):
+        families = (KratosMultiphysics.GeometryData.KratosGeometryFamily.Kratos_Triangle, KratosMultiphysics.GeometryData.KratosGeometryFamily.Kratos_Tetrahedra)
+        number = sum(1 for element in self.main_model_part.Elements if element.GetGeometry().GetGeometryFamily() in families)
+        return self.main_model_part.GetCommunicator().GetDataCommunicator().SumAll(number) > 0
 
     def Initialize(self):
         """Perform initialization after adding nodal variables and dofs to the main model part."""
@@ -554,7 +569,7 @@ class ConvectionDiffusionSolver(PythonSolver):
         ## Elements
         ## Note that we check for the elements that require substitution to allow for custom elements
         element_name = self.settings["element_replace_settings"]["element_name"].GetString()
-        element_list = ["EulerianConvDiff","LaplacianElement","MixedLaplacianElement","AdjointHeatDiffusionElement","QSConvectionDiffusionExplicit","DConvectionDiffusionExplicit","AxisymmetricEulerianConvectionDiffusion"]
+        element_list = ["EulerianConvDiff","LaplacianElement","MixedLaplacianElement","AdjointHeatDiffusionElement","QSConvectionDiffusionExplicit","DConvectionDiffusionExplicit","AxisymmetricEulerianConvectionDiffusion","NonlinearHeatElement","AxisymmetricNonlinearHeatElement"]
         if element_name in element_list:
             num_nodes_elements = 0
             if (len(self.main_model_part.Elements) > 0):
@@ -571,7 +586,7 @@ class ConvectionDiffusionSolver(PythonSolver):
 
         ## Conditions
         condition_name = self.settings["element_replace_settings"]["condition_name"].GetString()
-        condition_list = ["FluxCondition","ThermalFace","AxisymmetricThermalFace","LineCondition","SurfaceCondition"]
+        condition_list = ["FluxCondition","ThermalFace","AxisymmetricThermalFace","LineCondition","SurfaceCondition","DryingFace","AxisymmetricDryingFace"]
         if condition_name in condition_list:
             num_nodes_conditions = 0
             if (len(self.main_model_part.Conditions) > 0):
@@ -716,19 +731,19 @@ class ConvectionDiffusionSolver(PythonSolver):
 
     def _create_line_search_strategy(self):
         computing_model_part = self.GetComputingModelPart()
-        convection_diffusion_scheme = self._GetScheme()
-        convection_diffusion_convergence_criterion = self._GetConvergenceCriterion()
-        builder_and_solver = self._GetBuilderAndSolver()
         if not computing_model_part.IsDistributed():
+            strategy_settings = self.settings["line_search_settings"].Clone()
+            strategy_settings.ValidateAndAssignDefaults(self.GetDefaultParameters()["line_search_settings"])
+            strategy_settings.AddValue("max_iteration", self.settings["max_iteration"])
+            strategy_settings.AddValue("compute_reactions", self.settings["compute_reactions"])
+            strategy_settings.AddValue("reform_dofs_at_each_step", self.settings["reform_dofs_at_each_step"])
+            strategy_settings.AddValue("move_mesh_flag", self.settings["move_mesh_flag"])
             return KratosMultiphysics.LineSearchStrategy(
                 computing_model_part,
-                convection_diffusion_scheme,
-                convection_diffusion_convergence_criterion,
-                builder_and_solver,
-                self.settings["max_iteration"].GetInt(),
-                self.settings["compute_reactions"].GetBool(),
-                self.settings["reform_dofs_at_each_step"].GetBool(),
-                self.settings["move_mesh_flag"].GetBool())
+                self._GetScheme(),
+                self._GetConvergenceCriterion(),
+                self._GetBuilderAndSolver(),
+                strategy_settings)
         else:
             err_msg = "\'line_search\' solution strategy is not MPI compatible."
             raise Exception(err_msg)
