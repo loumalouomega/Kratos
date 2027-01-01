@@ -1,0 +1,117 @@
+name: Shared Memory Backends
+
+# Compiles and tests the core with the shared memory parallelizations that are not covered in "ci.yml", which uses OpenMP
+
+on:
+  pull_request:
+    branches:
+      - master
+    paths:
+    - '.github/workflows/shared_memory_backends.yml'
+    - 'kratos/includes/lock_object.h'
+    - 'kratos/utilities/atomic_utilities.h'
+    - 'kratos/utilities/device/**'
+    - 'kratos/utilities/openmp_utils.h'
+    - 'kratos/utilities/parallel_backends/**'
+    - 'kratos/utilities/parallel_utilities.*'
+    - 'kratos/utilities/reduction_utilities.h'
+
+  schedule:
+    - cron:  '0 3 * * *'
+
+  workflow_dispatch:
+
+# for cancelling redundant runs
+concurrency:
+  group: shared-memory-backends-${{ github.head_ref }}
+  cancel-in-progress: true
+
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: ["C++11", "TBB", "Kokkos"]
+
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Installing dependencies
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libboost-dev libtbb-dev ninja-build python3-dev python3-numpy python3-scipy python3-sympy
+        if [ "${{ matrix.backend }}" = "Kokkos" ]; then
+          $CONDA/bin/conda create -y -p ${RUNNER_TEMP}/kokkos --override-channels -c conda-forge "kokkos=5.3.1=h*"
+        fi
+
+    - name: Build
+      shell: bash
+      run: |
+        cmake -GNinja -S . -B build                                       \
+        -DCMAKE_BUILD_TYPE=Custom                                         \
+        -DCMAKE_CXX_FLAGS="-O1 -Wno-unknown-pragmas"                      \
+        -DCMAKE_INSTALL_PREFIX="${GITHUB_WORKSPACE}/bin"                  \
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5                                \
+        -DCMAKE_UNITY_BUILD=ON                                            \
+        -DPYTHON_EXECUTABLE=/usr/bin/python3                              \
+        -DUSE_MPI=OFF                                                     \
+        -DKRATOS_BUILD_TESTING=ON                                         \
+        -DKRATOS_GENERATE_PYTHON_STUBS=OFF                                \
+        -DKRATOS_SHARED_MEMORY_PARALLELIZATION="${{ matrix.backend }}"    \
+        -DKRATOS_ENABLE_DEVICE=${{ matrix.backend == 'Kokkos' && 'ON' || 'OFF' }} \
+        -DKokkos_DIR="${RUNNER_TEMP}/kokkos/lib/cmake/Kokkos"
+        cmake --build build --target install -- -j4
+
+    - name: Running C++ tests
+      shell: bash
+      run: |
+        export LD_LIBRARY_PATH=${GITHUB_WORKSPACE}/bin/libs:${RUNNER_TEMP}/kokkos/lib
+        ./bin/test/KratosCoreTest
+
+    - name: Running python tests
+      shell: bash
+      run: |
+        export PYTHONPATH=${GITHUB_WORKSPACE}/bin
+        export LD_LIBRARY_PATH=${GITHUB_WORKSPACE}/bin/libs:${RUNNER_TEMP}/kokkos/lib
+        cd bin/kratos/tests
+        python3 test_KratosCore.py -l small
+
+  thread-sanitizer:
+    runs-on: ubuntu-24.04
+
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Installing dependencies
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y clang-18 libclang-rt-18-dev libboost-dev ninja-build python3-dev python3-numpy
+
+    - name: Build
+      shell: bash
+      run: |
+        export CC=/usr/bin/clang-18
+        export CXX=/usr/bin/clang++-18
+        cmake -GNinja -S . -B build                                       \
+        -DCMAKE_BUILD_TYPE=Custom                                         \
+        -DCMAKE_CXX_FLAGS="-fsanitize=thread -g1 -O1 -Wno-unknown-pragmas" \
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5                                \
+        -DCMAKE_UNITY_BUILD=ON                                            \
+        -DPYTHON_EXECUTABLE=/usr/bin/python3                              \
+        -DUSE_MPI=OFF                                                     \
+        -DKRATOS_BUILD_TESTING=ON                                         \
+        -DKRATOS_GENERATE_PYTHON_STUBS=OFF                                \
+        -DKRATOS_SHARED_MEMORY_PARALLELIZATION="C++11"
+        cmake --build build --target KratosCoreTest -- -j4
+
+    - name: Running C++ tests
+      shell: bash
+      run: |
+        ./build/kratos/KratosCoreTest --gtest_filter='*Parallel*:*Partition*:*Reduction*:*ParUtils*:*Atomic*:*CriticalSection*'

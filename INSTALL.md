@@ -313,6 +313,28 @@ Don't use this unless you have problems during the compilation. Path to the Eige
 
 Version of Eigen to download automatically when Eigen is not found on the system. Defaults to `5.0.0`.
 
+`KRATOS_SHARED_MEMORY_PARALLELIZATION`
+
+Shared memory parallelization used by *Kratos*. The configuration fails if the corresponding library is not found. See [the documentation](docs/pages/Kratos/For_Developers/Parallelism/Shared_Memory_Backends.md) for the differences between them.
+
+| Value | Parallelization | Dependency |
+|-------|-----------------|------------|
+| `OpenMP` (default) | *OpenMP* | Included in most of the compilers |
+| `C++11` or `StdThreads` | Threads of the standard library | - |
+| `TBB` | [*oneTBB*](https://github.com/uxlfoundation/oneTBB) | Version 2021.5 or newer, e.g. `libtbb-dev` on Ubuntu 22.04 or newer. Set `TBB_DIR` if it is not found |
+| `Kokkos` | [*Kokkos*](https://kokkos.org), only in the CPU | Version 4.7 or newer, compiled with a parallel host backend (e.g. `Kokkos_ENABLE_OPENMP=ON`) and as position independent code. Set `Kokkos_DIR` if it is not found |
+| `None` | Serial | - |
+
+**NOTE**: Only `OpenMP` parallelizes the whole code. With the other options the loops that use *OpenMP* directly are serial, as well as the linear solvers of external libraries such as *AMGCL*. The number of them is printed during the configuration.
+
+`KRATOS_ENABLE_DEVICE`
+
+`ON` or `OFF` (default). Experimental linear algebra for GPUs, based on *Kokkos*. It can be used with any value of `KRATOS_SHARED_MEMORY_PARALLELIZATION`. *Kokkos* (version 4.7 or newer) has to be compiled for the GPU, otherwise a warning is shown and the functions run in the CPU.
+
+`KRATOS_USE_TBB`
+
+`ON` or `OFF` (default). Uses *TBB* directly in some specific algorithms. It is independent of `KRATOS_SHARED_MEMORY_PARALLELIZATION=TBB`.
+
 ## Configuration scripts examples
 
 These examples are also located [in the /scripts folder](https://github.com/KratosMultiphysics/Kratos/tree/master/scripts). You can simply create your own copy:

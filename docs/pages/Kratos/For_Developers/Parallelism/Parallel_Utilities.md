@@ -12,7 +12,8 @@ We propose a number of utilities which should simplify the parallelization of lo
 A number of advantages of the proposed functions are the following:
 * direct iteration over containers with random access.
 * allow defining custom reductions, a feature that we were currently prevented from using due to limitations of OpenMP support in MSVC.
-* will (in a future) allow switching to pure-c++ implementation (no openmp), which will **allow handling exceptions in parallel!!**
+* **exceptions can be thrown inside of the loop**, they are collected and thrown again after the loop.
+* the library used to create the threads can be changed, see [Shared Memory Parallelization Backends](Shared_Memory_Backends).
 
 ## Basic, statically scheduled, for loop 
 the implementation is divded, under the hood, in a partitioner class and a "for" function, both contained in the header "parallel_utilities.h"
@@ -104,11 +105,9 @@ class CustomReducer{
             this->max_abs   = std::max(this->max_abs,std::abs(function_return_value));
         }
         void ThreadSafeReduce(CustomReducer& rOther){
-            #pragma omp critical
-            {
-                this->max_value = std::max(this->max_value,rOther.max_value);
-                this->max_abs   = std::max(this->max_abs,std::abs(rOther.max_abs));
-            }
+            KRATOS_CRITICAL_SECTION
+            this->max_value = std::max(this->max_value,rOther.max_value);
+            this->max_abs   = std::max(this->max_abs,std::abs(rOther.max_abs));
         }
 };
 ```
@@ -132,4 +131,3 @@ some features that will (well, let's say "may", also depending on requests) be a
 * Add a proxy for "atomic" operations
 * Add version of for loops with explicit TLS storage => https://github.com/KratosMultiphysics/Kratos/pull/7261
 * add possibility to merge multiple loops (emulating OpenMP's nowait)
-* possibility to switch between OpenMP-based and c++11-based implementation depending on compilation macro => https://github.com/KratosMultiphysics/Kratos/pull/7262
