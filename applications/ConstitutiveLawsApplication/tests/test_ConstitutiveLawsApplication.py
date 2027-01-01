@@ -8,6 +8,7 @@ from test_perfect_plasticity_implementation_verification import TestPerfectPlast
 from test_material_point_analysis import TestMaterialPointAnalysis, TestLawRobustnessSuite
 from test_implicit_laws import TestImplicitLaws
 from test_axisymmetric_finite_strain_elements import TestAxisymmetricFiniteStrainElements
+from test_creep_laws import TestLemaitreCreep
 from test_wrapper_laws import TestLogarithmicStrainLaw, TestDimensionReductionLaw, TestStressStateReductionLaw, TestFiniteStrainPlasticity
 
 from test_factory import SimpleSmallDeformationPlasticityMCTest
@@ -85,6 +86,7 @@ def AssembleTestSuites():
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestPerfectPlasticityImplementationVerification]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLawRobustnessSuite]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestImplicitLaws]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLemaitreCreep]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestAxisymmetricFiniteStrainElements]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLogarithmicStrainLaw, TestDimensionReductionLaw, TestStressStateReductionLaw, TestFiniteStrainPlasticity]))
     nightSuite.addTest(SmallDeformationPlasticityTest('test_execution'))

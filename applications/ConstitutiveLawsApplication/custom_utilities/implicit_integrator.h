@@ -50,6 +50,10 @@ namespace Kratos
  *     template<class T> void CalculateStress(const std::array<T, StateSize>& rState, std::array<T, StrainSize>& rStress) const;
  * It can have, to reject solutions without physical meaning, such as the ones with a negative plastic multiplier,
  *     bool IsAdmissible(const State& rIncrement, const State& rPreviousState) const;
+ * to start from a better guess than the elastic prediction,
+ *     void CalculateInitialGuess(const State& rPreviousState, const Strain& rStrainIncrement, double DeltaTime, State& rIncrement) const;
+ * to increase the absolute tolerance when the residual amplifies the rounding errors of the strains,
+ *     double CalculateRoundingFactor(const State& rPreviousState, const State& rIncrement) const;
  * and, if HasAnalyticalJacobian is true,
  *     void CalculateJacobian(const State& rIncrement, const State& rPreviousState, const Strain& rStrainIncrement, double DeltaTime,
  *         StateMatrix& rIncrementDerivative, StateMatrix& rPreviousStateDerivative) const;
@@ -218,7 +222,8 @@ private:
         if (pStateDerivative) *pStateDerivative = StateStrainMatrixType{};
 
         typename LocalNewtonSolver<StateSize>::Settings newton_settings;
-        newton_settings.Tolerance = std::max(rSettings.AbsoluteTolerance, rSettings.RelativeTolerance * largest_strain);
+        const double tolerance = std::max(rSettings.AbsoluteTolerance, rSettings.RelativeTolerance * largest_strain);
+        newton_settings.Tolerance = tolerance;
         newton_settings.MaximumIterations = rSettings.MaximumIterations;
 
         StateMatrixType previous_state_derivative;
@@ -237,6 +242,12 @@ private:
             result.IsElastic = false;
 
             const StateType previous_state = rState;
+            if constexpr (requires { rModel.CalculateInitialGuess(previous_state, strain_increment, delta_time, increment); }) {
+                rModel.CalculateInitialGuess(previous_state, strain_increment, delta_time, increment);
+            }
+            if constexpr (requires { rModel.CalculateRoundingFactor(previous_state, increment); }) {
+                newton_settings.Tolerance = std::max(tolerance, rSettings.AbsoluteTolerance * rModel.CalculateRoundingFactor(previous_state, increment));
+            }
             const auto residual_function = [&](const StateType& rIncrement, StateType& rResidual) {
                 rModel.CalculateResidual(rIncrement, previous_state, strain_increment, delta_time, rResidual);
             };

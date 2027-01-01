@@ -16,6 +16,7 @@
 #include <vector>
 
 // Application includes
+#include "custom_constitutive/small_strains/implicit/models/lemaitre_creep_model.h"
 #include "custom_constitutive/small_strains/implicit/models/von_mises_isotropic_hardening_model.h"
 #include "custom_utilities/implicit_integrator.h"
 #include "tests/cpp_tests/constitutive_laws_fast_suite.h"
@@ -233,6 +234,66 @@ KRATOS_TEST_CASE_IN_SUITE(ImplicitIntegratorFailure, KratosConstitutiveLawsFastS
     state = previous_state;
     KRATOS_EXPECT_FALSE(VonMisesIntegrator::Integrate(CreateVonMisesModel(), previous_state, wrong_increment, 0.0, VonMisesIntegrator::Settings(), state).Converged());
     for (std::size_t i = 0; i < 7; ++i) KRATOS_EXPECT_EQ(state[i], previous_state[i]);
+}
+
+KRATOS_TEST_CASE_IN_SUITE(LemaitreCreepLocalSolver, KratosConstitutiveLawsFastSuite)
+{
+    using Integrator = ImplicitIntegrator<LemaitreCreepModel>;
+    LemaitreCreepModel model;
+    model.BulkModulus = 150000.0 / (3.0 * (1.0 - 2.0 * 0.3));
+    model.ShearModulus = 150000.0 / (2.0 * (1.0 + 0.3));
+    model.Resistance = 500.0;
+
+    for (const double exponent : {1.0, 2.0, 5.0, 10.0, 15.0}) {
+        for (const double hardening_exponent : {0.0, 0.1, 0.5}) {
+            for (const double previous_strain : {0.0, 0.01}) {
+                for (const double theta : {1.0, 0.5}) {
+                    model.Exponent = exponent;
+                    model.HardeningExponent = hardening_exponent;
+                    model.Theta = theta;
+                    Integrator::StateType initial_state = {2.0e-3, -1.0e-3, 0.5e-3, 3.0e-3, 1.0e-3, -2.0e-3, previous_strain};
+                    for (int power = -6; power <= 6; ++power) {
+                        const double delta_time = std::pow(10.0, power);
+                        Integrator::StateType state;
+                        Integrator::StateStrainMatrixType derivative, other_derivative;
+                        const Integrator::StrainType increment = {1.0e-3, 0.0, -0.5e-3, 1.0e-3, 0.0, 0.0};
+                        const auto result = Integrator::Integrate(model, initial_state, increment, delta_time, {}, state, &derivative);
+                        KRATOS_EXPECT_TRUE(result.Converged());
+                        if (!result.Converged()) continue;
+                        KRATOS_EXPECT_EQ(result.Substeps, 1);
+
+                        // The rate is the one of the stress at t_n + theta dt
+                        Integrator::StateType middle_state;
+                        for (std::size_t i = 0; i < 7; ++i) middle_state[i] = (1.0 - theta) * initial_state[i] + theta * state[i];
+                        const auto stress = Integrator::CalculateStress(model, middle_state);
+                        const double equivalent_stress = VoigtOperations::VonMisesNormOfDeviator(VoigtOperations::Deviator(stress));
+                        const double trial_stress = model.CalculateTrialStress(initial_state, increment);
+                        const double plastic_increment = state[6] - previous_strain;
+                        if (plastic_increment > 1.0e-10) { // The rest are lost in the rounding of the previous strain
+                            KRATOS_EXPECT_NEAR(equivalent_stress, 500.0 * std::pow(plastic_increment / delta_time, 1.0 / exponent)
+                                * std::pow(middle_state[6], hardening_exponent), 1.0e-5 * trial_stress);
+                        }
+                        KRATOS_EXPECT_LT(equivalent_stress, trial_stress * (1.0 + 1.0e-12));
+
+                        if (equivalent_stress > 1.0e-4 * trial_stress) {
+                            // Derivatives of the model
+                            Integrator::Settings settings;
+                            settings.UseDualNumbers = true;
+                            Integrator::Integrate(model, initial_state, increment, delta_time, settings, state, &other_derivative);
+                            for (std::size_t i = 0; i < 7; ++i) {
+                                for (std::size_t j = 0; j < 6; ++j) KRATOS_EXPECT_NEAR(derivative[i][j], other_derivative[i][j], 1.0e-8);
+                            }
+                        } else {
+                            // Complete relaxation. Only the volumetric strain is elastic
+                            for (std::size_t i = 0; i < 6; ++i) {
+                                for (std::size_t j = 0; j < 6; ++j) KRATOS_EXPECT_NEAR(derivative[i][j], (i < 3 && j < 3 ? 1.0 / 3.0 : 0.0), 1.0e-3);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 } // namespace Kratos::Testing

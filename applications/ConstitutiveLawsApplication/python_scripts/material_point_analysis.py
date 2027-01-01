@@ -3,7 +3,7 @@ import KratosMultiphysics as KM
 import KratosMultiphysics.ConstitutiveLawsApplication as CLA
 
 
-def CreateMaterial(constitutive_law_name, material_parameters, tables=None):
+def CreateMaterial(constitutive_law_name, material_parameters, tables=None, accessors=None):
     """Returns the constitutive law and the properties of a material.
 
     The values of material_parameters and tables have the format of the "Variables" and "Tables" of the StructuralMaterials files.
@@ -20,6 +20,8 @@ def CreateMaterial(constitutive_law_name, material_parameters, tables=None):
     settings["Variables"] = material_parameters
     if tables is not None:
         settings["Tables"] = tables
+    if accessors is not None:
+        settings.AddValue("accessors", accessors)
 
     model = KM.Model()
     properties = KM.Properties(1)
@@ -72,7 +74,7 @@ class MaterialPointAnalysis:
             if not self.GetDefaultParameters().Has(key):
                 raise Exception('Unknown setting "{}" of the material point analysis.'.format(key))
 
-        law, self.properties = CreateMaterial(self.settings["constitutive_law"], self.settings["material_parameters"], self.settings["tables"])
+        law, self.properties = CreateMaterial(self.settings["constitutive_law"], self.settings["material_parameters"], self.settings["tables"], self.settings["accessors"])
         driver_settings = self.settings["driver_settings"]
         if not driver_settings.Has("strain_measure"):
             driver_settings.AddValue("strain_measure", self.settings["strain_measure"])
@@ -81,6 +83,13 @@ class MaterialPointAnalysis:
 
         self.time_settings = self.settings["time_steps"]
         self.time_settings.ValidateAndAssignDefaults(self.GetDefaultParameters()["time_steps"])
+        # With a list of times the steps do not have the same length
+        self.times = list(self.time_settings["times"].GetVector()) if self.time_settings["times"].size() > 0 else None
+        if self.times is not None:
+            if any(t1 <= t0 for t0, t1 in zip([0.0] + self.times, self.times)):
+                raise Exception("The times of the material point analysis must be positive and increasing.")
+            self.time_settings["number_of_steps"].SetInt(len(self.times))
+            self.time_settings["end_time"].SetDouble(self.times[-1])
 
         self.output_variables = [KM.KratosGlobals.GetVariable(name) for name in self.settings["output_variables"].GetStringArray()
             if name not in ("CAUCHY_STRESS_VECTOR", "STRAIN")]
@@ -96,11 +105,13 @@ class MaterialPointAnalysis:
             "constitutive_law"    : "",
             "material_parameters" : {},
             "tables"              : {},
+            "accessors"           : {},
             "strain_measure"      : "infinitesimal",
             "driver_settings"     : {},
             "time_steps"          : {
                 "end_time"        : 1.0,
                 "number_of_steps" : 100,
+                "times"           : [],
                 "max_step_cuts"   : 6
             },
             "controls"            : {},
@@ -165,7 +176,8 @@ class MaterialPointAnalysis:
         number_of_steps = self.time_settings["number_of_steps"].GetInt()
         end_time = self.time_settings["end_time"].GetDouble()
         for step in range(first_step, last_step + 1):
-            self._AdvanceTo(end_time * step / number_of_steps, self.time_settings["max_step_cuts"].GetInt())
+            time = end_time * step / number_of_steps if self.times is None else self.times[step - 1]
+            self._AdvanceTo(time, self.time_settings["max_step_cuts"].GetInt())
             self._SaveResults()
 
     def SolveStepWithoutFinalizing(self, time):

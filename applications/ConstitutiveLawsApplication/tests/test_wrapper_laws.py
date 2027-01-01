@@ -9,6 +9,8 @@ import KratosMultiphysics.ConstitutiveLawsApplication as CLA
 from KratosMultiphysics.ConstitutiveLawsApplication.material_point_analysis import MaterialPointAnalysis, CreateMaterial
 from KratosMultiphysics.ConstitutiveLawsApplication.law_robustness_suite import RunLawRobustnessSuite
 
+from constitutive_law_test_utilities import NewtonResiduals, QuadraticConstant, CreateStrategy
+
 
 plastic_parameters = """{
     "YOUNG_MODULUS"                       : 200.0e9,
@@ -31,33 +33,6 @@ def _settings(law, base_law, controls, parameters=plastic_parameters, number_of_
     if finite_strain:
         settings.AddString("strain_measure", "deformation_gradient")
     return settings
-
-
-def _newton_residuals(strategy, model_part, maximum_iterations=15, tolerance=0.0):
-    """Solves a step with a strategy that does one iteration in each call, and returns the residual of each one."""
-    residuals = []
-    for _ in range(maximum_iterations):
-        strategy.SolveSolutionStep()
-        residual = strategy.GetSystemVector()
-        residuals.append(math.sqrt(sum(residual[node.GetDof(variable).EquationId]**2 for node in model_part.Nodes
-            for variable in (KM.DISPLACEMENT_X, KM.DISPLACEMENT_Y, KM.DISPLACEMENT_Z) if node.HasDofFor(variable) and not node.IsFixed(variable))))
-        if residuals[-1] < max(tolerance, 1.0e-11 * max(residuals)): break
-    return residuals
-
-
-def _quadratic_constant(residuals):
-    """Constant C of r_(k+1) = C r_k^2 in the last iteration before the rounding errors, with the residuals relative to the first one."""
-    relative = [r / residuals[0] for r in residuals if r > 1.0e-10 * residuals[0]]
-    return relative[-1] / relative[-2]**2
-
-
-def _create_strategy(model_part):
-    scheme = KM.ResidualBasedIncrementalUpdateStaticScheme()
-    builder_and_solver = KM.ResidualBasedBlockBuilderAndSolver(KM.SkylineLUFactorizationSolver())
-    strategy = KM.ResidualBasedNewtonRaphsonStrategy(model_part, scheme, KM.ResidualCriteria(1.0e-30, 1.0e-30), builder_and_solver, 1, True, False, True)
-    strategy.SetEchoLevel(0)
-    strategy.Initialize()
-    return strategy
 
 
 class TestLogarithmicStrainLaw(KratosUnittest.TestCase):
@@ -126,7 +101,7 @@ class TestLogarithmicStrainLaw(KratosUnittest.TestCase):
         ends = [node for node in model_part.Nodes if node.X0 in (0.0, 2.0)]
         for node in ends:
             for variable in (KM.DISPLACEMENT_X, KM.DISPLACEMENT_Y, KM.DISPLACEMENT_Z): node.Fix(variable)
-        strategy = _create_strategy(model_part)
+        strategy = CreateStrategy(model_part)
 
         constants = []
         for step in range(1, number_of_steps + 1):
@@ -142,9 +117,9 @@ class TestLogarithmicStrainLaw(KratosUnittest.TestCase):
                 node.SetSolutionStepValue(KM.DISPLACEMENT, (x - X).tolist())
                 node.X, node.Y, node.Z = x
             strategy.InitializeSolutionStep()
-            residuals = _newton_residuals(strategy, model_part)
+            residuals = NewtonResiduals(strategy, model_part)
             self.assertLess(residuals[-1], 1.0e-8 * max(residuals), msg=str(residuals))
-            constants.append(_quadratic_constant(residuals))
+            constants.append(QuadraticConstant(residuals))
             strategy.FinalizeSolutionStep()
 
         stresses = []
@@ -223,7 +198,7 @@ class TestLogarithmicStrainLaw(KratosUnittest.TestCase):
         for j in range(n_length + 1):
             model_part.GetNode(index(0, j)).Fix(KM.DISPLACEMENT_X)
 
-        strategy = _create_strategy(model_part)
+        strategy = CreateStrategy(model_part)
         elongations = [0.1 * (i + 1) for i in range(80)]
         forces, neck_radii, end_radii, increments = [], [], [], {}
         for elongation in elongations:
@@ -239,7 +214,7 @@ class TestLogarithmicStrainLaw(KratosUnittest.TestCase):
                 node.SetSolutionStepValue(KM.DISPLACEMENT, displacement.tolist())
                 node.X, node.Y = node.X0 + displacement[0], node.Y0 + displacement[1]
             strategy.InitializeSolutionStep()
-            residuals = _newton_residuals(strategy, model_part, 15, 1.0e-5)
+            residuals = NewtonResiduals(strategy, model_part, 15, 1.0e-5)
             self.assertLess(residuals[-1], 1.0e-5, msg=str(residuals))
             strategy.FinalizeSolutionStep()
             increments = {node.Id : np.array(node.GetSolutionStepValue(KM.DISPLACEMENT)) - np.array(node.GetSolutionStepValue(KM.DISPLACEMENT, 1)) for node in model_part.Nodes}
@@ -395,7 +370,7 @@ class TestDimensionReductionLaw(KratosUnittest.TestCase):
                     model_part.CreateNewElement("AxisymSmallDisplacementElement2D4N", i + 1, nodes, properties)
                 KM.VariableUtils().AddDof(KM.DISPLACEMENT_X, KM.REACTION_X, model_part)
                 KM.VariableUtils().AddDof(KM.DISPLACEMENT_Y, KM.REACTION_Y, model_part)
-                strategy = _create_strategy(model_part)
+                strategy = CreateStrategy(model_part)
                 model_part.CloneTimeStep(1.0)
                 # A uniform hoop and radial strain with the same value are a homogeneous deformation
                 for node in model_part.Nodes:
@@ -406,7 +381,7 @@ class TestDimensionReductionLaw(KratosUnittest.TestCase):
                     model_part.GetNode(node_id).Free(KM.DISPLACEMENT_X)
                     model_part.GetNode(node_id).Free(KM.DISPLACEMENT_Y)
                 strategy.InitializeSolutionStep()
-                _newton_residuals(strategy, model_part, 30, 1.0e-4)
+                NewtonResiduals(strategy, model_part, 30, 1.0e-4)
                 for node_id in range(5, 9):
                     node = model_part.GetNode(node_id)
                     self.assertAlmostEqual(node.GetSolutionStepValue(KM.DISPLACEMENT_X) / (radial_strain * node.X0), 1.0, 8)
@@ -473,7 +448,7 @@ class TestDimensionReductionLaw(KratosUnittest.TestCase):
             else:
                 if abs(node.X0) < 1.0e-9: node.Fix(KM.DISPLACEMENT_X)
                 if abs(node.Y0) < 1.0e-9: node.Fix(KM.DISPLACEMENT_Y)
-        strategy = _create_strategy(model_part)
+        strategy = CreateStrategy(model_part)
         limit_pressure = 2.0 / math.sqrt(3.0) * 200.0e6 * math.log(2.0)
         for step in range(1, 11):
             model_part.CloneTimeStep(float(step))
@@ -482,7 +457,7 @@ class TestDimensionReductionLaw(KratosUnittest.TestCase):
                 node.SetSolutionStepValue(SMA.POINT_LOAD, [pressure * force * direction[0], pressure * force * direction[1], 0.0])
             strategy.InitializeSolutionStep()
             try:
-                residuals = _newton_residuals(strategy, model_part, 25)
+                residuals = NewtonResiduals(strategy, model_part, 25)
             except RuntimeError: # Singular stiffness
                 return None
             if not residuals[-1] < 1.0e-8 * pressure: return None
@@ -614,12 +589,12 @@ class TestStressStateReductionLaw(KratosUnittest.TestCase):
             KM.VariableUtils().AddDof(variable, reaction, model_part)
             for node in model_part.Nodes:
                 if node.Id != 2 or variable != KM.DISPLACEMENT_X: node.Fix(variable)
-        strategy = _create_strategy(model_part)
+        strategy = CreateStrategy(model_part)
         for step in range(1, 11):
             model_part.CloneTimeStep(float(step))
             model_part.GetNode(3).SetSolutionStepValue(KM.DISPLACEMENT_X, 0.001 * step)
             strategy.InitializeSolutionStep()
-            residuals = _newton_residuals(strategy, model_part)
+            residuals = NewtonResiduals(strategy, model_part)
             self.assertLess(residuals[-1], 1.0e-3)
             strategy.FinalizeSolutionStep()
         stretch = 1.005
@@ -695,7 +670,7 @@ class TestStressStateReductionLaw(KratosUnittest.TestCase):
                     if abs(node.Y0 - 0.5 * width) < 1.0e-6: node.Fix(KM.DISPLACEMENT_Y)
         for node in end: node.Fix(KM.DISPLACEMENT_Z)
 
-        strategy = _create_strategy(model_part)
+        strategy = CreateStrategy(model_part)
         forces, previous, increments = [], {}, {}
         for step in range(1, 9):
             model_part.CloneTimeStep(float(step))

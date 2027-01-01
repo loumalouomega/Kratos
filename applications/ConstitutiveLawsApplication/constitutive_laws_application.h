@@ -42,6 +42,7 @@
 #include "custom_constitutive/small_strains/plasticity/small_strain_j2_plasticity_plane_strain_2d.h"
 #include "custom_constitutive/small_strains/plasticity/small_strain_j2_plasticity_3d.h"
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
+#include "custom_constitutive/small_strains/implicit/models/lemaitre_creep_model.h"
 #include "custom_constitutive/wrappers/dimension_reduction_law.h"
 #include "custom_constitutive/wrappers/logarithmic_strain_law.h"
 #include "custom_constitutive/wrappers/stress_state_reduction_law.h"
@@ -324,6 +325,9 @@ private:
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 6> mSmallStrainImplicitVonMises3D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 4> mSmallStrainImplicitVonMisesAxisymmetric2D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 3> mSmallStrainImplicitVonMisesPlaneStrain2D;
+    const SmallStrainImplicitLaw<LemaitreCreepModel, 6> mSmallStrainImplicitLemaitreCreep3D;
+    const SmallStrainImplicitLaw<LemaitreCreepModel, 4> mSmallStrainImplicitLemaitreCreepAxisymmetric2D;
+    const SmallStrainImplicitLaw<LemaitreCreepModel, 3> mSmallStrainImplicitLemaitreCreepPlaneStrain2D;
 
     const SmallStrainJ2PlasticityPlaneStrain2D mSmallStrainJ2PlasticityPlaneStrain2D;
     const SmallStrainIsotropicDamage3D mSmallStrainIsotropicDamage3D;

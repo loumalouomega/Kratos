@@ -200,7 +200,7 @@ Smaller observations:
 | ID | Title | Target | Value | Size | Phase | Depends on | Status |
 |---|---|---|---|---|---|---|---|
 | [CL-01](#cl-01) | Chaboche family (multi back-stress, viscosity, memory) | CLA | High | M | 1 | [FND-03](#fnd-03), [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
-| [CL-02](#cl-02) | Norton and Lemaitre creep | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
+| [CL-02](#cl-02) | Norton and Lemaitre creep | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-08](#fnd-08) | IN PROGRESS |
 | [CL-03](#cl-03) | Creep damage (Kachanov-Rabotnov, Hayhurst) | CLA | Medium | M | 2 | [CL-02](#cl-02) | TODO |
 | [CL-04](#cl-04) | Cyclic uniaxial steel and concrete laws | CLA | High | S | 1 | [FND-07](#fnd-07) | TODO |
 | [CL-05](#cl-05) | Mazars and mu damage for concrete | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-04](#fnd-04) | TODO |
@@ -1607,7 +1607,7 @@ and give the uniaxial formula above.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-08](#fnd-08) | none | [CL-03](#cl-03), [CL-18](#cl-18), [NU-05](#nu-05) |
+| IN PROGRESS | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-08](#fnd-08) | none | [CL-03](#cl-03), [CL-18](#cl-18), [NU-05](#nu-05) |
 
 **Why.** Creep and relaxation of metals at high temperature, bolts and pressure equipment. It is also the base of
 [CL-03](#cl-03), [CL-18](#cl-18) and [NU-05](#nu-05).
@@ -1648,6 +1648,23 @@ stress when `dp` is close to zero, because the exponents make the slope infinite
 - Thick sphere and cylinder under pressure in steady creep: closed forms in [Lemaitre & Chaboche
   1990](#ref-lemaitrechaboche1990).
 - Code_Aster tests: `ssna104a`, `ssnp05a`, `szlz109a`.
+
+**Implementation.** `SmallStrainImplicitLemaitreCreep{3D,PlaneStrain2D,Axisymmetric2D}Law` in
+`applications/ConstitutiveLawsApplication`, with the model in
+`custom_constitutive/small_strains/implicit/models/lemaitre_creep_model.h`. The parameters are `CREEP_K`, `CREEP_N`,
+`CREEP_M_INVERSE` and `CREEP_THETA`, and each can come from a temperature table with an accessor.
+
+- The increment of `p` is found with a Newton iteration on its logarithm inside an interval, so one unknown covers both
+  forms of the local equation. The result is the initial guess of the general integrator, which then gives the tangent.
+- Models with von Mises flow now share `von_mises_flow_model.h`. A model can give the integrator an initial guess and a
+  factor for the rounding errors: when the stress has almost disappeared its direction is known with few digits.
+- Checks (`tests/test_creep_laws.py`, `LemaitreCreepLocalSolver`): `n` from 1 to 15 over 12 decades of `dt` without
+  substeps; rate 3.2e-4; relaxation to 26.862 MPa, with first order for backward Euler and second order for the midpoint
+  rule; steady creep of a thick cylinder, with an error of 1.3, 0.3 and 0.08 % in three meshes; robustness suite.
+- The thick sphere was not computed. The cylinder needs the `SmallDisplacementBbar` element, because the steady flow is
+  incompressible.
+
+Left: step 3, the rule for the step size, is done with [FND-12](#fnd-12).
 
 <a id="cl-03"></a>
 ### CL-03 · Creep damage (Kachanov-Rabotnov, Hayhurst)

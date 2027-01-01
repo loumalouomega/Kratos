@@ -90,6 +90,9 @@ The application includes tests to check the proper functioning of the applicatio
         * `PlaneStrainReduction2DLaw` and `AxisymmetricReduction2DLaw`. The out of plane stress is in `OUT_OF_PLANE_STRESS`
         * `PlaneStressReduction2DLaw` (plane stress elements and layers of shells) and `UniaxialReduction1DLaw` (trusses). The strains of the components with zero stress are computed in each integration point, and the one in the thickness is in `OUT_OF_PLANE_STRAIN`
         * `LogarithmicStrain3DLaw`, `LogarithmicStrainPlaneStrain2DLaw`, `LogarithmicStrainPlaneStress2DLaw` and `LogarithmicStrainAxisymmetric2DLaw`: finite strains with a small strain law, for the total and updated Lagrangian elements. The plastic and elastic logarithmic strains are added, which is an approximation with large rotations of the plastic flow or large anisotropic plastic strains
+    * *Laws with implicit integration* (`3D`, `PlaneStrain2D` and `Axisymmetric2D`; the rest with the laws above)
+        * `SmallStrainImplicitVonMises3DLaw`: von Mises with linear and exponential isotropic hardening
+        * `SmallStrainImplicitLemaitreCreep3DLaw`: creep of metals, `dp/dt = (J / (CREEP_K p^CREEP_M_INVERSE))^CREEP_N`. Without `CREEP_M_INVERSE` it is the law of Norton. `CREEP_THETA` is 1 (backward Euler, default) or 0.5 (midpoint rule, of second order, with steps smaller than the relaxation time)
 
 - **Utilities**
     * *Generic constitutive laws utilities*

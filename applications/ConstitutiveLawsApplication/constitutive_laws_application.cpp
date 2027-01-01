@@ -145,6 +145,9 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitVonMises3DLaw", mSmallStrainImplicitVonMises3D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitVonMisesAxisymmetric2DLaw", mSmallStrainImplicitVonMisesAxisymmetric2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitVonMisesPlaneStrain2DLaw", mSmallStrainImplicitVonMisesPlaneStrain2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitLemaitreCreep3DLaw", mSmallStrainImplicitLemaitreCreep3D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitLemaitreCreepAxisymmetric2DLaw", mSmallStrainImplicitLemaitreCreepAxisymmetric2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitLemaitreCreepPlaneStrain2DLaw", mSmallStrainImplicitLemaitreCreepPlaneStrain2D);
 
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainIsotropicDamagePlaneStrain2DLaw", mSmallStrainIsotropicDamagePlaneStrain2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainIsotropicDamage3DLaw", mSmallStrainIsotropicDamage3D);
@@ -618,6 +621,10 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_VARIABLE(LOCAL_INTEGRATION_FAILED)
     KRATOS_REGISTER_VARIABLE(OUT_OF_PLANE_STRESS)
     KRATOS_REGISTER_VARIABLE(OUT_OF_PLANE_STRAIN)
+    KRATOS_REGISTER_VARIABLE(CREEP_THETA)
+    KRATOS_REGISTER_VARIABLE(CREEP_M_INVERSE)
+    KRATOS_REGISTER_VARIABLE(CREEP_N)
+    KRATOS_REGISTER_VARIABLE(CREEP_K)
     KRATOS_REGISTER_VARIABLE(TENSION_STRESS_TENSOR)
     KRATOS_REGISTER_VARIABLE(COMPRESSION_STRESS_TENSOR)
     KRATOS_REGISTER_VARIABLE(TENSION_STRESS_VECTOR)
