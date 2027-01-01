@@ -92,13 +92,13 @@ jobs:
       shell: bash
       run: |
         sudo apt-get update
-        sudo apt-get install -y clang-18 libclang-rt-18-dev libboost-dev ninja-build python3-dev python3-numpy
+        sudo apt-get install -y g++-13 libboost-dev ninja-build python3-dev python3-numpy
 
     - name: Build
       shell: bash
       run: |
-        export CC=/usr/bin/clang-18
-        export CXX=/usr/bin/clang++-18
+        export CC=/usr/bin/gcc-13
+        export CXX=/usr/bin/g++-13
         cmake -GNinja -S . -B build                                       \
         -DCMAKE_BUILD_TYPE=Custom                                         \
         -DCMAKE_CXX_FLAGS="-fsanitize=thread -g1 -O1 -Wno-unknown-pragmas" \
