@@ -98,6 +98,8 @@
 #include "custom_elements/beam_elements/timoshenko_curved_beam_element_2D3N.h"
 #include "custom_elements/beam_elements/timoshenko_curved_beam_element_3D3N.h"
 #include "custom_elements/beam_elements/force_based_beam_element.h"
+#include "custom_elements/interface_elements/cohesive_interface_element.h"
+#include "custom_geometries/double_sided_interface_geometry.h"
 
 /* Conditions */
 #include "custom_conditions/base_load_condition.h"
@@ -352,6 +354,22 @@ private:
     const MassElement mLineMassElement3D2N;
     const MassElement mSurfaceMassElement3D3N;
     const MassElement mSurfaceMassElement3D4N;
+
+    // Interfaces
+    const CohesiveInterfaceElement mSmallDisplacementCohesiveElement2D4N{0, Kratos::make_shared<QuadrilateralInterface2D4<Node>>(Element::GeometryType::PointsArrayType(4)), false, false};
+    const CohesiveInterfaceElement mSmallDisplacementCohesiveElement2D6N{0, Kratos::make_shared<DoubleSidedInterfaceGeometry<Line2D3<Node>, 3>>(Element::GeometryType::PointsArrayType(6)), false, false};
+    const CohesiveInterfaceElement mSmallDisplacementCohesiveElement3D6N{0, Kratos::make_shared<PrismInterface3D6<Node>>(Element::GeometryType::PointsArrayType(6)), false, false};
+    const CohesiveInterfaceElement mSmallDisplacementCohesiveElement3D8N{0, Kratos::make_shared<HexahedraInterface3D8<Node>>(Element::GeometryType::PointsArrayType(8)), false, false};
+    const CohesiveInterfaceElement mSmallDisplacementCohesiveElement3D12N{0, Kratos::make_shared<DoubleSidedInterfaceGeometry<Triangle3D6<Node>, 6>>(Element::GeometryType::PointsArrayType(12)), false, false};
+    const CohesiveInterfaceElement mSmallDisplacementCohesiveElement3D16N{0, Kratos::make_shared<DoubleSidedInterfaceGeometry<Quadrilateral3D8<Node>, 8>>(Element::GeometryType::PointsArrayType(16)), false, false};
+    const CohesiveInterfaceElement mLargeRotationCohesiveElement2D4N{0, Kratos::make_shared<QuadrilateralInterface2D4<Node>>(Element::GeometryType::PointsArrayType(4)), true, false};
+    const CohesiveInterfaceElement mLargeRotationCohesiveElement2D6N{0, Kratos::make_shared<DoubleSidedInterfaceGeometry<Line2D3<Node>, 3>>(Element::GeometryType::PointsArrayType(6)), true, false};
+    const CohesiveInterfaceElement mLargeRotationCohesiveElement3D6N{0, Kratos::make_shared<PrismInterface3D6<Node>>(Element::GeometryType::PointsArrayType(6)), true, false};
+    const CohesiveInterfaceElement mLargeRotationCohesiveElement3D8N{0, Kratos::make_shared<HexahedraInterface3D8<Node>>(Element::GeometryType::PointsArrayType(8)), true, false};
+    const CohesiveInterfaceElement mLargeRotationCohesiveElement3D12N{0, Kratos::make_shared<DoubleSidedInterfaceGeometry<Triangle3D6<Node>, 6>>(Element::GeometryType::PointsArrayType(12)), true, false};
+    const CohesiveInterfaceElement mLargeRotationCohesiveElement3D16N{0, Kratos::make_shared<DoubleSidedInterfaceGeometry<Quadrilateral3D8<Node>, 8>>(Element::GeometryType::PointsArrayType(16)), true, false};
+    const CohesiveInterfaceElement mAxisymSmallDisplacementCohesiveElement2D4N{0, Kratos::make_shared<QuadrilateralInterface2D4<Node>>(Element::GeometryType::PointsArrayType(4)), false, true};
+    const CohesiveInterfaceElement mAxisymSmallDisplacementCohesiveElement2D6N{0, Kratos::make_shared<DoubleSidedInterfaceGeometry<Line2D3<Node>, 3>>(Element::GeometryType::PointsArrayType(6)), false, true};
 
     // Linear kinematic elements
     const SmallDisplacement mSmallDisplacement2D3N;

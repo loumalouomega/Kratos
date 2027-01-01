@@ -29,6 +29,7 @@
 #include "custom_utilities/step_control_utility.h"
 #include "custom_utilities/rotating_body_load_utility.h"
 #include "custom_utilities/crack_front_utility.h"
+#include "custom_utilities/interface_insertion_utility.h"
 #include "custom_utilities/local_approach_fracture_utility.h"
 #include "custom_utilities/modal_basis_utility.h"
 #include "custom_utilities/notch_energy_utility.h"
@@ -75,6 +76,9 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
     element_results_utilities.def("GetResultsLayout", &ElementResultsUtilities::GetResultsLayout<Matrix>);
 
     // Energy release rate and stress intensity factors
+    py::class_<InterfaceInsertionUtility>(m, "InterfaceInsertionUtility")
+        .def_static("Insert", &InterfaceInsertionUtility::Insert);
+
     const auto get_vectors = [](const CrackFrontUtility& rSelf, const array_1d<double, 3> CrackFrontUtility::FrontPoint::* pMember) {
         const auto& r_front = rSelf.GetFront();
         Matrix values(r_front.size(), 3);

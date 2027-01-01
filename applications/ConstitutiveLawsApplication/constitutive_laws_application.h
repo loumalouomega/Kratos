@@ -47,6 +47,10 @@
 #include "custom_constitutive/small_strains/explicit/models/mu_damage_model.h"
 #include "custom_constitutive/small_strains/explicit/models/swelling_clay_model.h"
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
+#include "custom_constitutive/interface/cohesive_law.h"
+#include "custom_constitutive/interface/models/linear_cohesive_model.h"
+#include "custom_constitutive/interface/models/mixed_mode_bilinear_cohesive_model.h"
+#include "custom_constitutive/interface/models/park_paulino_roesler_model.h"
 #include "custom_constitutive/small_strains/implicit/models/distributed_cracking_model.h"
 #include "custom_constitutive/small_strains/implicit/models/hardening_soil_model.h"
 #include "custom_constitutive/small_strains/implicit/models/multi_surface_model.h"
@@ -405,6 +409,12 @@ private:
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 6> mSmallStrainImplicitVonMises3D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 4> mSmallStrainImplicitVonMisesAxisymmetric2D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 3> mSmallStrainImplicitVonMisesPlaneStrain2D;
+    const CohesiveLaw<LinearCohesiveModel, 2> mLinearCohesive2D;
+    const CohesiveLaw<LinearCohesiveModel, 3> mLinearCohesive3D;
+    const CohesiveLaw<MixedModeBilinearCohesiveModel, 2> mMixedModeBilinearCohesive2D;
+    const CohesiveLaw<MixedModeBilinearCohesiveModel, 3> mMixedModeBilinearCohesive3D;
+    const CohesiveLaw<ParkPaulinoRoeslerModel, 2> mParkPaulinoRoeslerCohesive2D;
+    const CohesiveLaw<ParkPaulinoRoeslerModel, 3> mParkPaulinoRoeslerCohesive3D;
     const SmallStrainImplicitLaw<DistributedCrackingModel, 6> mSmallStrainImplicitDistributedCracking3D;
     const SmallStrainImplicitLaw<DistributedCrackingModel, 4> mSmallStrainImplicitDistributedCrackingAxisymmetric2D;
     const SmallStrainImplicitLaw<DistributedCrackingModel, 3> mSmallStrainImplicitDistributedCrackingPlaneStrain2D;

@@ -119,6 +119,10 @@ The application includes tests to check the proper functioning of the applicatio
     * *Uniaxial laws* for trusses and fibres
         * `UniaxialMenegottoPintoLaw`: cyclic law of steel bars. Optional isotropic hardening (`MENEGOTTO_PINTO_A3`, `MENEGOTTO_PINTO_A4`), buckling (`BAR_SLENDERNESS`) and rupture (`ULTIMATE_STRAIN`). For a corroded bar use its remaining area and a smaller `ULTIMATE_STRAIN`
         * `UniaxialKentParkConcreteLaw`: cyclic law of concrete, with softening in tension and compression that depends on the length of the element, so the energy does not depend on the mesh
+    * *Cohesive laws* for the interface elements of the *Structural Mechanics Application* (`SmallDisplacementCohesiveElement2D4N`...), with the names `2D` and `3D`. The strain is the opening: first the sliding, then the normal
+        * `LinearCohesive3DLaw`: two stiffnesses, `COHESIVE_NORMAL_STIFFNESS` and `COHESIVE_SHEAR_STIFFNESS`
+        * `MixedModeBilinearCohesive3DLaw`: damage for delamination and adhesives with the energy of Benzeggagh and Kenane. Optional viscosity (`DAMAGE_RELAXATION_TIME`) and fatigue with the law of Paris (`PARIS_COEFFICIENT`, `PARIS_EXPONENT`), in which the time is the number of cycles. For the fatigue add `cohesive_fatigue_process`, which calculates the length of the process zone so that the crack grows with the law of Paris
+        * `ParkPaulinoRoeslerCohesive3DLaw`: potential-based law with a different energy, strength and shape of the softening in each mode
     - **Laws compiled by the user**. The library runs its own machine code: only use the ones that you trust
         * `Umat3DLaw`, `UmatPlaneStrain2DLaw`, `UmatPlaneStress2DLaw` and `UmatAxisymmetric2DLaw`. Libraries with a `UMAT` subroutine (Fortran, C or C++), in small or finite strain. All the arguments have a value. See the settings and the meaning of the arguments in `custom_constitutive/user_materials/umat_constitutive_law.h`
         * `MGIS3DLaw`, `MGISPlaneStrain2DLaw`, `MGISPlaneStress2DLaw` and `MGISAxisymmetric2DLaw`. Behaviours written with [MFront](https://thelfer.github.io/tfel/web/index.html) and compiled with `mfront --obuild --interface=generic file.mfront`, in small or finite strain. Kratos must be configured with `-DUSE_MGIS=ON`, with [MFrontGenericInterfaceSupport](https://thelfer.github.io/mgis/web/index.html) installed (`-DMGIS_DIR=path` if CMake does not find it). The versions of MGIS and TFEL must be compatible, and the library must be compiled with the same TFEL. `GetMFrontBehaviourInformation(library, behaviour, hypothesis)` gives the names of the variables and parameters. See the settings in `custom_constitutive/user_materials/mgis_constitutive_law.h`
@@ -139,6 +143,7 @@ The application includes tests to check the proper functioning of the applicatio
 - **Processes**
     * *Automatic initial damage*
     * *Advance in time HCF*
+    * *Fatigue of cohesive cracks*: `cohesive_fatigue_process`, for interfaces with one crack front
     * *Material stability*: `material_stability_process` gives the loss of ellipticity of the law (`LOCALIZATION_INDICATOR`, with the normal of the band) and how far the load is from a proportional one (`STRESS_PATH_INDICATOR`)
 
 - **Several python unittest, including Validation tests, and several cpp tests**

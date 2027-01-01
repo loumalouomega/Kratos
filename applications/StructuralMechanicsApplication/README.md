@@ -50,6 +50,10 @@ The application includes tests to check the proper functioning of the applicatio
         * Isotropic shell element
         * Thin shell (Quadrilateral and triangular)
         * Thick shell (Quadrilateral and triangular)
+    * *Interface elements* for delamination, adhesives and discrete cracks, with the cohesive laws of the [`ConstitutiveLawsApplication`](../ConstitutiveLawsApplication/README.md) or the ones of the Poromechanics Application:
+        * `SmallDisplacementCohesiveElement` with `2D4N`, `2D6N`, `3D6N`, `3D8N`, `3D12N` and `3D16N`, and `LargeRotationCohesiveElement` with the same geometries, which takes the axes from the deformed middle surface. `AxisymSmallDisplacementCohesiveElement` with `2D4N` and `2D6N`
+        * The thickness can be zero. The nodes are the ones of the lower side and then the ones of the upper side in the same order, except in `2D4N`, which is counterclockwise
+        * `insert_interface_elements_process` separates two sub model parts and creates the elements between them. It prints the length of the process zone and the size of the elements: there should be at least four elements in this length
 
 - **Constitutive laws**:
     * *Isotropic laws (Plane strain, plane stress and 3D)*

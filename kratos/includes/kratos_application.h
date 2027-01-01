@@ -33,6 +33,9 @@
 #include "geometries/register_kratos_components_for_geometry.h"
 #include "geometries/line_2d_2.h"
 #include "geometries/line_2d_3.h"
+#include "geometries/hexahedra_interface_3d_8.h"
+#include "geometries/prism_interface_3d_6.h"
+#include "geometries/quadrilateral_interface_2d_4.h"
 #include "geometries/line_3d_2.h"
 #include "geometries/line_3d_3.h"
 #include "geometries/point.h"
@@ -448,6 +451,10 @@ class KRATOS_API(KRATOS_CORE) KratosApplication {
     //Hexahedra:
     const Hexahedra3D8<NodeType> mHexahedra3D8Prototype = Hexahedra3D8<NodeType>( GeometryType::PointsArrayType(8));
     const Hexahedra3D20<NodeType> mHexahedra3D20Prototype = Hexahedra3D20<NodeType>( GeometryType::PointsArrayType(20));
+    // Interface prototypes
+    const QuadrilateralInterface2D4<NodeType> mQuadrilateralInterface2D4Prototype = QuadrilateralInterface2D4<NodeType>( GeometryType::PointsArrayType(4));
+    const PrismInterface3D6<NodeType> mPrismInterface3D6Prototype = PrismInterface3D6<NodeType>( GeometryType::PointsArrayType(6));
+    const HexahedraInterface3D8<NodeType> mHexahedraInterface3D8Prototype = HexahedraInterface3D8<NodeType>( GeometryType::PointsArrayType(8));
     const Hexahedra3D27<NodeType> mHexahedra3D27Prototype = Hexahedra3D27<NodeType>( GeometryType::PointsArrayType(27));
     //QuadraturePointGeometries:
     const QuadraturePointGeometry<Node,1> mQuadraturePointGeometryPoint1D = QuadraturePointGeometry<Node,1>(GeometryType::PointsArrayType(),

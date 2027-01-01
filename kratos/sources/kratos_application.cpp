@@ -338,6 +338,9 @@ void KratosApplication::RegisterKratosCore() {
     KRATOS_REGISTER_GEOMETRY("Pyramid3D13", mPyramid3D13Prototype);
     KRATOS_REGISTER_GEOMETRY("Hexahedra3D8", mHexahedra3D8Prototype);
     KRATOS_REGISTER_GEOMETRY("Hexahedra3D20", mHexahedra3D20Prototype);
+    KRATOS_REGISTER_GEOMETRY("QuadrilateralInterface2D4", mQuadrilateralInterface2D4Prototype);
+    KRATOS_REGISTER_GEOMETRY("PrismInterface3D6", mPrismInterface3D6Prototype);
+    KRATOS_REGISTER_GEOMETRY("HexahedraInterface3D8", mHexahedraInterface3D8Prototype);
     KRATOS_REGISTER_GEOMETRY("Hexahedra3D27", mHexahedra3D27Prototype);
     KRATOS_REGISTER_GEOMETRY("QuadraturePointGeometryPoint1D", mQuadraturePointGeometryPoint1D);
     KRATOS_REGISTER_GEOMETRY("QuadraturePointGeometryPoint2D", mQuadraturePointGeometryPoint2D);

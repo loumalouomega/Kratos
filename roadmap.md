@@ -228,7 +228,7 @@ Smaller observations:
 |---|---|---|---|---|---|---|---|
 | [FR-01](#fr-01) | Energy release rate and stress intensity factors | SMA | High | M | 1 | none | DONE |
 | [FR-02](#fr-02) | Fatigue crack growth with remeshing | SMA, Meshing | High | L | 2 | [FR-01](#fr-01) | TODO |
-| [FR-03](#fr-03) | Interface elements in SMA and a shared cohesive library | SMA, CLA | High | M | 2 | [FND-01](#fnd-01) | TODO |
+| [FR-03](#fr-03) | Interface elements in SMA and a shared cohesive library | SMA, CLA | High | M | 2 | [FND-01](#fnd-01) | DONE |
 | [FR-04](#fr-04) | Mixed interface element with exact initial rigidity | SMA | Medium | L | 3 | [FR-03](#fr-03), [FR-07](#fr-07) | TODO |
 | [FR-05](#fr-05) | Phase-field fracture (AT1, AT2, PF-CZM) | SMA, CLA | High | L | 2 | [FND-07](#fnd-07) | TODO |
 | [FR-06](#fr-06) | Gradient damage | SMA, CLA | Medium | L | 3 | [FND-08](#fnd-08), [FR-05](#fr-05) | TODO |
@@ -3150,7 +3150,7 @@ duplicate the nodes of the lips with `split_internal_interfaces_process.h`, refi
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA, CLA | High | M | 2 | [FND-01](#fnd-01) | [FR-07](#fr-07) | [FR-04](#fr-04), [FR-11](#fr-11), [FR-12](#fr-12) |
+| DONE | SMA, CLA | High | M | 2 | [FND-01](#fnd-01) | [FR-07](#fr-07) | [FR-04](#fr-04), [FR-11](#fr-11), [FR-12](#fr-12) |
 
 **Why.** Delamination, adhesive joints and discrete cracks need interface elements in SMA. Today a user must load a
 poromechanics application, and its laws have the limits of [FND-01](#fnd-01).
@@ -3209,6 +3209,24 @@ clash with the Dam element. A process creates zero-thickness elements between tw
 (one-element energies), `ssna112a` (pull-out).
 
 **Risks.** Snap-back at propagation: use [FR-07](#fr-07) or viscous regularisation, and report the viscous energy.
+
+**Implementation.** SMA: `SmallDisplacementCohesiveElement{2D4N,2D6N,3D6N,3D8N,3D12N,3D16N}`, `LargeRotationCohesiveElement` with the same geometries, `AxisymSmallDisplacementCohesiveElement{2D4N,2D6N}`, `InterfaceInsertionUtility` and
+`insert_interface_elements_process`. CLA: `CohesiveLaw<TModel, 2|3>` with the laws `LinearCohesive`, `MixedModeBilinearCohesive` and `ParkPaulinoRoeslerCohesive` (`2D` and `3D`), and `cohesive_fatigue_process`. Core: the three linear interface
+geometries were not registered, so a model with them could not be restarted. Tests in CLA: `test_cohesive_laws.py` and `test_cohesive_interfaces.py`.
+
+- **One base (step 1).** The Dam and Poro elements have the strain "sliding, then normal" and Gauss points; the ones of Geo have their own geometry and licence, and the normal first. The new element follows the order of Dam and Poro, with nodal points. Its
+  name is different from the one of this design because Dam already has `SmallDisplacementInterfaceElement`.
+- **The laws of Poro were not moved (change of step 3).** Its users would have to compile CLA. They work in the new element as they are, which is tested. The Poro and Dam tests do not change.
+- **Large rotations.** The force and the matrix are the first and second derivatives of one potential, so the matrix includes the change of the axes.
+- **Mixed mode.** With different penalties, the energy is right for any change of mode only if `K_s / K_n = G_I s_s^2 / (G_II s_n^2)` (Turon 2010). This is the default of `COHESIVE_SHEAR_STIFFNESS`. The PPR tangent is symmetric while no mode is truncated to zero.
+- **Double cantilever beam.** The peak is 124 N and not 140.3 N, because the arms rotate at the front of the crack. The branch after it agrees within 1.5 % with `P = (b E I G_c)^(3/4) sqrt(2 / (3 E I delta))`, which does not need the crack length.
+- **Modes II and mixed (change of step 7).** Arms with end moments replace ENF and mixed-mode bending. The energy does not depend on the crack length, so the critical load is exact: with 0, 30, 50, 70 and 100 % of mode II the crack does not grow at 0.94 of
+  the critical moment, and grows along the whole model at 1.07. ENF gave the critical energy at the peak (1.48 against 1.5 N/mm), but its branch after the peak is almost vertical and needs [FR-07](#fr-07).
+- **Fatigue (step 8).** With the formulas of the process zone length of the literature the growth was from 0.3 to 0.5 of the Paris law in these thin arms, and it also changed with the load. Two changes solve it: the energy of a point is the work of its
+  tractions and not the area of the static curve, and the process measures the length of the zone in each step. Now the growth is from 1.00 to 1.12 of the input line, for two loads and two exponents. The process needs one crack front per model part.
+- The quadratic interface geometries have no cell type in the VTK output.
+
+Not done: `ENF` and mixed-mode bending specimens, the pull-out of `ssna112a` and the other Code_Aster tests, and the regularised and mixed (Lagrangian) laws of its list.
 
 <a id="fr-04"></a>
 ### FR-04 · Mixed interface element with exact initial rigidity

@@ -739,6 +739,25 @@ void KratosStructuralMechanicsApplication::Register() {
 
     KRATOS_REGISTER_ELEMENT("ZStrainDriven2p5DSmallDisplacementElement2D3N", mZStrainDriven2p5DSmallDisplacement2D3N)
     KRATOS_REGISTER_ELEMENT("ZStrainDriven2p5DSmallDisplacementElement2D4N", mZStrainDriven2p5DSmallDisplacement2D4N)
+
+    // Interfaces
+    KRATOS_REGISTER_ELEMENT("SmallDisplacementCohesiveElement2D4N", mSmallDisplacementCohesiveElement2D4N)
+    KRATOS_REGISTER_ELEMENT("SmallDisplacementCohesiveElement2D6N", mSmallDisplacementCohesiveElement2D6N)
+    KRATOS_REGISTER_ELEMENT("SmallDisplacementCohesiveElement3D6N", mSmallDisplacementCohesiveElement3D6N)
+    KRATOS_REGISTER_ELEMENT("SmallDisplacementCohesiveElement3D8N", mSmallDisplacementCohesiveElement3D8N)
+    KRATOS_REGISTER_ELEMENT("SmallDisplacementCohesiveElement3D12N", mSmallDisplacementCohesiveElement3D12N)
+    KRATOS_REGISTER_ELEMENT("SmallDisplacementCohesiveElement3D16N", mSmallDisplacementCohesiveElement3D16N)
+    KRATOS_REGISTER_ELEMENT("LargeRotationCohesiveElement2D4N", mLargeRotationCohesiveElement2D4N)
+    KRATOS_REGISTER_ELEMENT("LargeRotationCohesiveElement2D6N", mLargeRotationCohesiveElement2D6N)
+    KRATOS_REGISTER_ELEMENT("LargeRotationCohesiveElement3D6N", mLargeRotationCohesiveElement3D6N)
+    KRATOS_REGISTER_ELEMENT("LargeRotationCohesiveElement3D8N", mLargeRotationCohesiveElement3D8N)
+    KRATOS_REGISTER_ELEMENT("LargeRotationCohesiveElement3D12N", mLargeRotationCohesiveElement3D12N)
+    KRATOS_REGISTER_ELEMENT("LargeRotationCohesiveElement3D16N", mLargeRotationCohesiveElement3D16N)
+    KRATOS_REGISTER_ELEMENT("AxisymSmallDisplacementCohesiveElement2D4N", mAxisymSmallDisplacementCohesiveElement2D4N)
+    KRATOS_REGISTER_ELEMENT("AxisymSmallDisplacementCohesiveElement2D6N", mAxisymSmallDisplacementCohesiveElement2D6N)
+    Serializer::Register("DoubleSidedInterfaceGeometry2D6N", DoubleSidedInterfaceGeometry<Line2D3<Node>, 3>(Element::GeometryType::PointsArrayType(6)));
+    Serializer::Register("DoubleSidedInterfaceGeometry3D12N", DoubleSidedInterfaceGeometry<Triangle3D6<Node>, 6>(Element::GeometryType::PointsArrayType(12)));
+    Serializer::Register("DoubleSidedInterfaceGeometry3D16N", DoubleSidedInterfaceGeometry<Quadrilateral3D8<Node>, 8>(Element::GeometryType::PointsArrayType(16)));
     KRATOS_REGISTER_ELEMENT("ZStrainDriven2p5DSmallDisplacementElement2D6N", mZStrainDriven2p5DSmallDisplacement2D6N)
     KRATOS_REGISTER_ELEMENT("ZStrainDriven2p5DSmallDisplacementElement2D8N", mZStrainDriven2p5DSmallDisplacement2D8N)
     KRATOS_REGISTER_ELEMENT("ZStrainDriven2p5DSmallDisplacementElement2D9N", mZStrainDriven2p5DSmallDisplacement2D9N)
