@@ -37,6 +37,9 @@ namespace Kratos
  *     void CalculateSecantMatrix(const std::array<double, 6>& rStrain, const StateType& rState, std::array<std::array<double, 6>, 6>& rMatrix) const;
  * It can have, if the unloading does not go to the origin,
  *     double CalculateStrainEnergy(const std::array<double, 6>& rStress, const StateType& rState) const;
+ * and if it depends on the suction, which is given to the law with SetValue(SUCTION) or is read by the model,
+ *     void SetSuction(double Suction);
+ *     void SetInitialSuction(double Suction);       The one without suction strains, which is a parameter of the material if it is not given to the law
  * @tparam TVoigtSize The size of the strain vector of the element
  */
 template<class TModel, std::size_t TVoigtSize>
@@ -68,6 +71,12 @@ public:
     double& GetValue(const Variable<double>& rThisVariable, double& rValue) override;
     Vector& GetValue(const Variable<Vector>& rThisVariable, Vector& rValue) override;
 
+    /// SUCTION and INITIAL_SUCTION, for the models that use it
+    void SetValue(
+        const Variable<double>& rThisVariable,
+        const double& rValue,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
     /// INTERNAL_VARIABLES has the state of the model
     void SetValue(
         const Variable<Vector>& rThisVariable,
@@ -88,6 +97,20 @@ public:
 private:
     StateType mState{};                     /// At the end of the last step
     double mCharacteristicLength = 1.0;
+    double mSuction = -1.0;                 /// Only for the models that use it, if it is given with SetValue
+    double mInitialSuction = -1.0;
+
+    static constexpr bool UsesSuction = requires(TModel& rModel) { rModel.SetSuction(0.0); };
+
+    TModel CreateModel(ConstitutiveLaw::Parameters& rValues) const
+    {
+        TModel model(rValues, mCharacteristicLength);
+        if constexpr (UsesSuction) {
+            if (mInitialSuction >= 0.0) model.SetInitialSuction(mInitialSuction);
+            if (mSuction >= 0.0) model.SetSuction(mSuction);
+        }
+        return model;
+    }
 
     /// Strain of the element, with the one of the initial stress
     StrainType CalculateStrain(

@@ -38,6 +38,15 @@ namespace Kratos
  *     explicit TModel(ConstitutiveLaw::Parameters& rValues), or TModel(ConstitutiveLaw::Parameters& rValues, double CharacteristicLength) for the laws with softening;
  *     static int Check(const Properties& rMaterialProperties);
  *     static bool GetInternalVariable(const StateType& rState, const Variable<double>& rVariable, double& rValue);
+ * It can have, if the state without strain is not zero, such as in the laws whose stiffness depends on the pressure,
+ *     StateType CalculateInitialState(const StrainType& rInitialStress) const;
+ * if there is a volumetric strain that does not come from the stress, such as the one of the suction (each normal component),
+ *     double CalculateFreeStrain() const;
+ * if it depends on the suction, which is given to the law with SetValue(SUCTION) or is read by the model,
+ *     void SetSuction(double Suction);
+ *     void SetInitialSuction(double Suction);       The one without suction strains, which is a parameter of the material if it is not given to the law
+ * and if the elasticity is not linear,
+ *     double CalculateStrainEnergy(const StateType& rState) const;
  * @tparam TVoigtSize The size of the strain vector of the element
  */
 template<class TModel, std::size_t TVoigtSize>
@@ -81,6 +90,12 @@ public:
         const Variable<double>& rThisVariable,
         double& rValue) override;
 
+    /// SUCTION and INITIAL_SUCTION, for the models that use it
+    void SetValue(
+        const Variable<double>& rThisVariable,
+        const double& rValue,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
     /// INTERNAL_VARIABLES has the state of the model and the strain at the end of the last step
     void SetValue(
         const Variable<Vector>& rThisVariable,
@@ -99,12 +114,27 @@ private:
     double mOutOfPlaneStress = 0.0;     /// Only in plane strain, at the end of the last step
     double mCharacteristicLength = 1.0; /// Only for the models that use it
 
+    static constexpr bool UsesSuction = requires(TModel& rModel) { rModel.SetSuction(0.0); };
+    static constexpr bool HasInitialStateOfModel = requires(const TModel& rModel, const StrainType& rStress) { rModel.CalculateInitialState(rStress); };
+
+    bool mIsStateInitialized = false;   /// Only for the models with CalculateInitialState
+    double mSuction = -1.0;             /// Only for the models that use it, if it is given with SetValue
+    double mInitialSuction = -1.0;
+
     static constexpr bool UsesCharacteristicLength = std::is_constructible_v<TModel, ConstitutiveLaw::Parameters&, double>;
 
     TModel CreateModel(ConstitutiveLaw::Parameters& rValues) const
     {
-        if constexpr (UsesCharacteristicLength) return TModel(rValues, mCharacteristicLength);
-        else return TModel(rValues);
+        if constexpr (UsesCharacteristicLength) {
+            return TModel(rValues, mCharacteristicLength);
+        } else if constexpr (UsesSuction) {
+            TModel model(rValues);
+            if (mInitialSuction >= 0.0) model.SetInitialSuction(mInitialSuction);
+            if (mSuction >= 0.0) model.SetSuction(mSuction);
+            return model;
+        } else {
+            return TModel(rValues);
+        }
     }
 
     /// Strain of the element, with the contribution of the initial strain and the initial stress

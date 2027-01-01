@@ -82,11 +82,12 @@ public:
             StrainType result;
             rModel.CalculateStress(rState, result);
             return result;
+        } else {
+            StrainType elastic_strain, stress;
+            for (std::size_t i = 0; i < StrainSize; ++i) elastic_strain[i] = rState[i];
+            rModel.CalculateElasticStress(elastic_strain, stress);
+            return stress;
         }
-        StrainType elastic_strain, stress;
-        for (std::size_t i = 0; i < StrainSize; ++i) elastic_strain[i] = rState[i];
-        rModel.CalculateElasticStress(elastic_strain, stress);
-        return stress;
     }
 
     static TangentType CalculateTangent(
@@ -106,16 +107,17 @@ public:
             TangentType result;
             for (std::size_t i = 0; i < StrainSize; ++i) result[i] = dual_stress[i].Derivatives;
             return result;
+        } else {
+            std::array<DualType, StrainSize> elastic_strain, stress;
+            for (std::size_t i = 0; i < StrainSize; ++i) {
+                elastic_strain[i].Value = rState[i];
+                elastic_strain[i].Derivatives = rStateDerivative[i];
+            }
+            rModel.CalculateElasticStress(elastic_strain, stress);
+            TangentType tangent;
+            for (std::size_t i = 0; i < StrainSize; ++i) tangent[i] = stress[i].Derivatives;
+            return tangent;
         }
-        std::array<DualType, StrainSize> elastic_strain, stress;
-        for (std::size_t i = 0; i < StrainSize; ++i) {
-            elastic_strain[i].Value = rState[i];
-            elastic_strain[i].Derivatives = rStateDerivative[i];
-        }
-        rModel.CalculateElasticStress(elastic_strain, stress);
-        TangentType tangent;
-        for (std::size_t i = 0; i < StrainSize; ++i) tangent[i] = stress[i].Derivatives;
-        return tangent;
     }
 };
 

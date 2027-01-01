@@ -15,6 +15,7 @@
 
 // Application includes
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
+#include "custom_constitutive/small_strains/implicit/models/critical_state_model.h"
 #include "custom_constitutive/small_strains/implicit/models/lee_fenves_model.h"
 #include "custom_constitutive/small_strains/implicit/models/chaboche_model.h"
 #include "custom_constitutive/small_strains/implicit/models/lemaitre_creep_model.h"
@@ -42,6 +43,9 @@ void SmallStrainImplicitLaw<TModel, TVoigtSize>::ResetMaterial(
     mStrain.fill(0.0);
     mIntegrationFailed = false;
     mOutOfPlaneStress = 0.0;
+    mIsStateInitialized = false;
+    mSuction = -1.0;
+    mInitialSuction = -1.0;
     if constexpr (UsesCharacteristicLength) mCharacteristicLength = ImplicitModelUtilities::CalculateRegularizationLength(rMaterialProperties, rElementGeometry);
 }
 
@@ -54,6 +58,22 @@ typename SmallStrainImplicitLaw<TModel, TVoigtSize>::StrainType SmallStrainImpli
     const TModel& rModel)
 {
     StrainType strain = this->CalculateElementStrain(rValues);
+    if constexpr (requires { rModel.CalculateFreeStrain(); }) {
+        const double free_strain = rModel.CalculateFreeStrain();
+        for (std::size_t i = 0; i < 3; ++i) strain[i] -= free_strain;
+    }
+    if constexpr (HasInitialStateOfModel) {
+        StrainType stress{};
+        this->GetInitialStress(stress);
+        const StateType initial_state = rModel.CalculateInitialState(stress);
+        for (std::size_t i = 0; i < 6; ++i) strain[i] += initial_state[i];
+        if (!mIsStateInitialized) {
+            // It is the same one in each call until the end of the first step
+            mState = initial_state;
+            std::copy(initial_state.begin(), initial_state.begin() + 6, mStrain.begin());
+        }
+        return strain;
+    }
 
     // The initial stress enters as the elastic strain that produces it, so it takes part in the yield condition
     StrainType initial_stress;
@@ -145,6 +165,7 @@ void SmallStrainImplicitLaw<TModel, TVoigtSize>::FinalizeMaterialResponseCauchy(
     KRATOS_ERROR_IF_NOT(result.Converged()) << "The step has been accepted, but the constitutive law has not converged." << std::endl;
     mState = state;
     mStrain = strain;
+    mIsStateInitialized = true;
     if constexpr (TVoigtSize == 3) mOutOfPlaneStress = IntegratorType::CalculateStress(model, state)[2];
 
     KRATOS_CATCH("")
@@ -216,6 +237,10 @@ double& SmallStrainImplicitLaw<TModel, TVoigtSize>::CalculateValue(
         const TModel model = CreateModel(rValues);
         StateType state;
         Integrate(rValues, model, CalculateStrain(rValues, model), state, nullptr);
+        if constexpr (requires { model.CalculateStrainEnergy(state); }) {
+            rValue = model.CalculateStrainEnergy(state);
+            return rValue;
+        }
         const auto stress = IntegratorType::CalculateStress(model, state);
         rValue = 0.0;
         for (std::size_t i = 0; i < 6; ++i) rValue += 0.5 * stress[i] * state[i];
@@ -250,6 +275,16 @@ double& SmallStrainImplicitLaw<TModel, TVoigtSize>::CalculateValue(
 
 template<class TModel, std::size_t TVoigtSize>
 void SmallStrainImplicitLaw<TModel, TVoigtSize>::SetValue(
+    const Variable<double>& rThisVariable,
+    const double& rValue,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    if (UsesSuction && rThisVariable == SUCTION) mSuction = std::max(rValue, 0.0);
+    if (UsesSuction && rThisVariable == INITIAL_SUCTION) mInitialSuction = std::max(rValue, 0.0);
+}
+
+template<class TModel, std::size_t TVoigtSize>
+void SmallStrainImplicitLaw<TModel, TVoigtSize>::SetValue(
     const Variable<Vector>& rThisVariable,
     const Vector& rValue,
     const ProcessInfo& rCurrentProcessInfo)
@@ -259,6 +294,7 @@ void SmallStrainImplicitLaw<TModel, TVoigtSize>::SetValue(
             << mState.size() + mStrain.size() << "." << std::endl;
         std::copy(rValue.begin(), rValue.begin() + mState.size(), mState.begin());
         std::copy(rValue.begin() + mState.size(), rValue.end(), mStrain.begin());
+        mIsStateInitialized = true;
     }
 }
 
@@ -289,6 +325,9 @@ void SmallStrainImplicitLaw<TModel, TVoigtSize>::save(Serializer& rSerializer) c
     rSerializer.save("Strain", strain);
     rSerializer.save("OutOfPlaneStress", mOutOfPlaneStress);
     rSerializer.save("CharacteristicLength", mCharacteristicLength);
+    rSerializer.save("IsStateInitialized", mIsStateInitialized);
+    rSerializer.save("Suction", mSuction);
+    rSerializer.save("InitialSuction", mInitialSuction);
 }
 
 template<class TModel, std::size_t TVoigtSize>
@@ -300,6 +339,9 @@ void SmallStrainImplicitLaw<TModel, TVoigtSize>::load(Serializer& rSerializer)
     rSerializer.load("Strain", strain);
     rSerializer.load("OutOfPlaneStress", mOutOfPlaneStress);
     rSerializer.load("CharacteristicLength", mCharacteristicLength);
+    rSerializer.load("IsStateInitialized", mIsStateInitialized);
+    rSerializer.load("Suction", mSuction);
+    rSerializer.load("InitialSuction", mInitialSuction);
     std::copy(state.begin(), state.end(), mState.begin());
     std::copy(strain.begin(), strain.end(), mStrain.begin());
 }
@@ -316,6 +358,12 @@ template class SmallStrainImplicitLaw<ChabocheModel, 6>;
 template class SmallStrainImplicitLaw<LeeFenvesModel, 3>;
 template class SmallStrainImplicitLaw<LeeFenvesModel, 4>;
 template class SmallStrainImplicitLaw<LeeFenvesModel, 6>;
+template class SmallStrainImplicitLaw<BarcelonaBasicModel, 3>;
+template class SmallStrainImplicitLaw<BarcelonaBasicModel, 4>;
+template class SmallStrainImplicitLaw<BarcelonaBasicModel, 6>;
+template class SmallStrainImplicitLaw<ModifiedCamClayModel, 3>;
+template class SmallStrainImplicitLaw<ModifiedCamClayModel, 4>;
+template class SmallStrainImplicitLaw<ModifiedCamClayModel, 6>;
 template class SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 3>;
 template class SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 4>;
 template class SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 6>;

@@ -37,6 +37,9 @@ STRESS_EXPONENTS = {
     "DRYING_CREEP_VISCOSITY" : 1, "DRYING_SHRINKAGE_COEFFICIENT" : 0, "AUTOGENOUS_SHRINKAGE_COEFFICIENT" : 0, "INITIAL_RELATIVE_HUMIDITY" : 0, "INITIAL_WATER_CONTENT" : 0, "ACTIVATION_TEMPERATURE" : 0,
     "CREEP_DAMAGE_COUPLING" : 0, "BURGERS_SPHERICAL_STIFFNESS" : 1, "BURGERS_SPHERICAL_VISCOSITY" : 1, "BURGERS_SPHERICAL_PERMANENT_VISCOSITY" : 1, "BURGERS_DEVIATORIC_STIFFNESS" : 1,
     "BURGERS_DEVIATORIC_VISCOSITY" : 1, "BURGERS_DEVIATORIC_PERMANENT_VISCOSITY" : 1, "BURGERS_CONSOLIDATION_STRAIN" : 0,
+    "CRITICAL_STATE_LINE" : 0, "NORMAL_COMPRESSION_SLOPE" : 0, "SWELLING_SLOPE" : 0, "INITIAL_VOID_RATIO" : 0, "TENSILE_PRESSURE_OFFSET" : 1, "PRE_CONSOLIDATION_STRESS" : 1, "OVER_CONSOLIDATION_RATIO" : 0,
+    "SUCTION" : 1, "INITIAL_SUCTION" : 1, "SUCTION_YIELD_LIMIT" : 1, "SUCTION_COMPRESSION_SLOPE" : 0, "SUCTION_SWELLING_SLOPE" : 0, "COMPRESSION_SLOPE_RATIO" : 0, "SUCTION_STIFFENING_RATE" : -1,
+    "SUCTION_COHESION_SLOPE" : 0, "COLLAPSE_REFERENCE_PRESSURE" : 1, "FLOW_NON_ASSOCIATIVITY" : 0, "SUCTION_REFERENCE_PRESSURE" : 1, "SWELLING_COEFFICIENT" : 0, "SWELLING_REFERENCE_SUCTION" : 1, "SWELLING_EXPONENT" : 0,
     "OGDEN_EXPONENTS" : 0, "OGDEN_POISSON_RATIOS" : 0,
     "KINEMATIC_PLASTICITY_PARAMETERS" : [1, 0, 0]}
 
@@ -132,12 +135,14 @@ class LawRobustnessSuite:
             self.reference = (results["TIME"], np.array(results["STRAIN"]), np.array(results["CAUCHY_STRESS_VECTOR"]))
         return self.reference
 
-    def _StrainDriver(self, material_parameters=None):
+    def _StrainDriver(self, material_parameters=None, stress_factor=1.0):
         """Driver at the initial state."""
         analysis = self._Analysis()
         if material_parameters is not None:
             settings = self.settings["analysis"].Clone()
             settings["material_parameters"] = material_parameters
+            if stress_factor != 1.0:
+                self._ScaleFields(settings, stress_factor)
             analysis = MaterialPointAnalysis(settings)
         self._SetState(analysis, 0.0)
         return analysis
@@ -241,6 +246,23 @@ class LawRobustnessSuite:
                 parameters[name].SetDouble(parameters[name].GetDouble() * factor**exponents)
         return parameters
 
+    @staticmethod
+    def _ScaleFields(settings, factor):
+        """The initial stress and the nodal variables with units of stress."""
+        if settings.Has("initial_stress"):
+            settings["initial_stress"].SetVector(KM.Vector([factor * value for value in settings["initial_stress"].GetVector()]))
+        if settings.Has("nodal_variables"):
+            for name in settings["nodal_variables"].keys():
+                exponent = STRESS_EXPONENTS.get(name, 0)
+                if exponent == 0:
+                    continue
+                control = settings["nodal_variables"][name]
+                if control.Has("value"):
+                    control["value"].SetDouble(control["value"].GetDouble() * factor**exponent)
+                else:
+                    for row in control["table"].values():
+                        row[1].SetDouble(row[1].GetDouble() * factor**exponent)
+
     def _Check_units(self):
         if self.settings["analysis"].Has("tables") and len(list(self.settings["analysis"]["tables"].keys())) > 0:
             return CheckResult("units", None, None, "the units of the tables are not known")
@@ -252,7 +274,7 @@ class LawRobustnessSuite:
             parameters = self._ScaleStressUnits(factor)
             if isinstance(parameters, str):
                 return CheckResult("units", None, None, 'the units of {} are not known. Add it to "stress_exponents"'.format(parameters))
-            scaled_stresses = self._ApplyPath(self._StrainDriver(parameters), times, strains) / factor
+            scaled_stresses = self._ApplyPath(self._StrainDriver(parameters, factor), times, strains) / factor
             error = max(error, self._Difference(scaled_stresses, stresses))
         return CheckResult("units", bool(error <= self._Tolerance("units")), error)
 

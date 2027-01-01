@@ -781,3 +781,19 @@ then the moment is decreased until point B, which is mirrored point A, then the 
 
 ## References
 <a id="1">[1]</a> Schanz, T., Vermeer, P.A., and Bonnier, P.G., 1999. The hardening soil model: formulation and verification. Beyond 2000 in computational geotechnics.
+
+## Laws of other applications
+
+`GeoSolidLawAdapterPlaneStrain2D` (four components of the strain, also for axisymmetric elements) and `GeoSolidLawAdapter3D` use any three-dimensional small strain law in the elements of this application, for instance the clay laws of ConstitutiveLawsApplication, which has to be imported:
+
+```json
+"constitutive_law" : {
+    "name"         : "GeoSolidLawAdapterPlaneStrain2D",
+    "base_law"     : "SmallStrainImplicitModifiedCamClay3DLaw",
+    "uses_suction" : false
+}
+```
+
+- The effective stress of the element at the beginning of the stage, for example the one of the K0 procedure, is the initial stress of the base law. With `OVER_CONSOLIDATION_RATIO` the clay laws calculate their initial preconsolidation pressure from it. This number is the quotient between the pressure of the yield surface and the one of the surface that contains the initial stress. It is not `OCR`, the one of the vertical stresses, which the K0 procedure uses.
+- The laws of the clays need an initial compressive stress. In the first stage, with the K0 procedure, use an elastic law.
+- With `"uses_suction" : true` the base law works with the net stress and the suction, as `SmallStrainImplicitBarcelonaBasic3DLaw` and `SmallStrainSwellingClay3DLaw`. The suction is the positive part of `WATER_PRESSURE`. The stress of the element is the net one minus the Bishop coefficient of the retention law multiplied by the suction and by `BIOT_COEFFICIENT`, so the equilibrium has the net stress for any retention law. The tangent matrix does not have the derivative with respect to the suction.

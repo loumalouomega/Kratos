@@ -14,6 +14,7 @@
 #include "custom_constitutive/small_strains/explicit/models/mazars_damage_model.h"
 #include "custom_constitutive/small_strains/explicit/models/concrete_creep_model.h"
 #include "custom_constitutive/small_strains/explicit/models/mu_damage_model.h"
+#include "custom_constitutive/small_strains/explicit/models/swelling_clay_model.h"
 #include "custom_constitutive/small_strains/implicit/implicit_model_utilities.h"
 #include "custom_utilities/dual_number.h"
 #include "custom_utilities/local_newton_solver.h"
@@ -37,6 +38,8 @@ void SmallStrainExplicitLaw<TModel, TVoigtSize>::ResetMaterial(
     const Vector& rShapeFunctionsValues)
 {
     mState.fill(0.0);
+    mSuction = -1.0;
+    mInitialSuction = -1.0;
     mCharacteristicLength = ImplicitModelUtilities::CalculateRegularizationLength(rMaterialProperties, rElementGeometry);
 }
 
@@ -75,7 +78,7 @@ void SmallStrainExplicitLaw<TModel, TVoigtSize>::CalculateMaterialResponseCauchy
     const bool compute_stress = r_options.Is(ConstitutiveLaw::COMPUTE_STRESS);
     const bool compute_tangent = r_options.Is(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR);
 
-    const TModel model(rValues, mCharacteristicLength);
+    const TModel model = CreateModel(rValues);
     const StrainType strain = CalculateStrain(rValues, model);
     if (!compute_stress && !compute_tangent) return;
 
@@ -116,7 +119,7 @@ void SmallStrainExplicitLaw<TModel, TVoigtSize>::FinalizeMaterialResponseCauchy(
 {
     KRATOS_TRY
 
-    const TModel model(rValues, mCharacteristicLength);
+    const TModel model = CreateModel(rValues);
     const ProcessInfo& r_process_info = rValues.GetProcessInfo();
     StrainType stress;
     StateType state;
@@ -161,6 +164,16 @@ Vector& SmallStrainExplicitLaw<TModel, TVoigtSize>::GetValue(const Variable<Vect
 
 template<class TModel, std::size_t TVoigtSize>
 void SmallStrainExplicitLaw<TModel, TVoigtSize>::SetValue(
+    const Variable<double>& rThisVariable,
+    const double& rValue,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    if (UsesSuction && rThisVariable == SUCTION) mSuction = std::max(rValue, 0.0);
+    if (UsesSuction && rThisVariable == INITIAL_SUCTION) mInitialSuction = std::max(rValue, 0.0);
+}
+
+template<class TModel, std::size_t TVoigtSize>
+void SmallStrainExplicitLaw<TModel, TVoigtSize>::SetValue(
     const Variable<Vector>& rThisVariable,
     const Vector& rValue,
     const ProcessInfo& rCurrentProcessInfo)
@@ -181,7 +194,7 @@ double& SmallStrainExplicitLaw<TModel, TVoigtSize>::CalculateValue(
     double& rValue)
 {
     if (Has(rThisVariable)) {
-        const TModel model(rValues, mCharacteristicLength);
+        const TModel model = CreateModel(rValues);
         const ProcessInfo& r_process_info = rValues.GetProcessInfo();
         StrainType stress;
         StateType state;
@@ -189,7 +202,7 @@ double& SmallStrainExplicitLaw<TModel, TVoigtSize>::CalculateValue(
         TModel::GetInternalVariable(state, rThisVariable, rValue);
     } else if (rThisVariable == STRAIN_ENERGY) {
         // The unloading goes to the origin
-        const TModel model(rValues, mCharacteristicLength);
+        const TModel model = CreateModel(rValues);
         const ProcessInfo& r_process_info = rValues.GetProcessInfo();
         const StrainType strain = CalculateStrain(rValues, model);
         StrainType stress;
@@ -229,6 +242,8 @@ void SmallStrainExplicitLaw<TModel, TVoigtSize>::save(Serializer& rSerializer) c
     std::copy(mState.begin(), mState.end(), state.begin());
     rSerializer.save("State", state);
     rSerializer.save("CharacteristicLength", mCharacteristicLength);
+    rSerializer.save("Suction", mSuction);
+    rSerializer.save("InitialSuction", mInitialSuction);
 }
 
 template<class TModel, std::size_t TVoigtSize>
@@ -239,6 +254,8 @@ void SmallStrainExplicitLaw<TModel, TVoigtSize>::load(Serializer& rSerializer)
     rSerializer.load("State", state);
     std::copy(state.begin(), state.end(), mState.begin());
     rSerializer.load("CharacteristicLength", mCharacteristicLength);
+    rSerializer.load("Suction", mSuction);
+    rSerializer.load("InitialSuction", mInitialSuction);
 }
 
 /***********************************************************************************/
@@ -259,6 +276,9 @@ template class SmallStrainExplicitLaw<ConcreteCreepModel<KelvinChainCreep, MuDam
 template class SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep, MuDamageModel>, 3>;
 template class SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep, MuDamageModel>, 4>;
 template class SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep, MuDamageModel>, 6>;
+template class SmallStrainExplicitLaw<SwellingClayModel, 3>;
+template class SmallStrainExplicitLaw<SwellingClayModel, 4>;
+template class SmallStrainExplicitLaw<SwellingClayModel, 6>;
 template class SmallStrainExplicitLaw<MuDamageModel, 3>;
 template class SmallStrainExplicitLaw<MuDamageModel, 4>;
 template class SmallStrainExplicitLaw<MuDamageModel, 6>;

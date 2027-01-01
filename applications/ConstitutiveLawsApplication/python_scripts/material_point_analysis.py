@@ -83,6 +83,8 @@ class MaterialPointAnalysis:
             driver_settings.AddStringArray("nodal_variables", list(self.nodal_variables))
         self.driver = CLA.MaterialPointDriver(law, self.properties, driver_settings)
         self.strain_size = law.GetStrainSize()
+        if self.settings["initial_stress"].size() > 0:
+            self.driver.SetInitialState(KM.Vector(self.strain_size, 0.0), self.settings["initial_stress"].GetVector())
 
         self.time_settings = self.settings["time_steps"]
         self.time_settings.ValidateAndAssignDefaults(self.GetDefaultParameters()["time_steps"])
@@ -121,6 +123,7 @@ class MaterialPointAnalysis:
             "linear_conditions"   : {},
             "temperature"         : {},
             "nodal_variables"     : {},
+            "initial_stress"      : [],
             "output_variables"    : [],
             "check_material"      : true
         }""")

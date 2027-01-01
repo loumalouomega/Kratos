@@ -210,7 +210,7 @@ Smaller observations:
 | [CL-09](#cl-09) | Ductile damage: GTN and Rousselier | CLA | High | L | 3 | [FND-08](#fnd-08), [FND-10](#fnd-10) | TODO |
 | [CL-10](#cl-10) | Metallurgical phases and transformation plasticity | CLA | High | L | 3 | [FND-08](#fnd-08), [CL-01](#cl-01) | TODO |
 | [CL-11](#cl-11) | Crystal plasticity and polycrystals | CLA | Medium | L | 3 | [FND-08](#fnd-08) | TODO |
-| [CL-12](#cl-12) | Modified Cam-Clay and Barcelona Basic Model | CLA, Geo | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08) | TODO |
+| [CL-12](#cl-12) | Modified Cam-Clay and Barcelona Basic Model | CLA, Geo | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08) | DONE |
 | [CL-13](#cl-13) | Hoek-Brown | CLA, Geo | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08) | TODO |
 | [CL-14](#cl-14) | Small-strain cyclic soil laws: Iwan, CSSM, HS-small | CLA, Geo | High | M | 2 | [FND-08](#fnd-08), [CL-12](#cl-12) | TODO |
 | [CL-15](#cl-15) | Advanced cyclic soil: SANISAND, PM4Sand, Hujeux | CLA, Geo | Medium | XL | 4 | [CL-14](#cl-14) | TODO |
@@ -2296,7 +2296,7 @@ Code_Aster tests: `ssnd109a`, `ssnd110a`.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA, Geo | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08) | none | [CL-14](#cl-14), [TH-03](#th-03) |
+| DONE | CLA, Geo | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08) | none | [CL-14](#cl-14), [TH-03](#th-03) |
 
 **Why.** The basic model for clays, and its extension to unsaturated soils. Kratos has Cam-Clay laws only for finite
 strain in MPM and the older PFEM solid application, where small-strain elements cannot use them.
@@ -2362,6 +2362,31 @@ lambda = 0.2, kappa = 0.04, M = 1.2, p_0 = 100 kPa :   57.43,  68.92,  65.54 kPa
 ```
 
 Code_Aster tests: `ssnv202a`, `ssnv160c`, `wtnv124a`, `wtnv126a`; potential form `ssnv160g`, `ssnv202c`.
+
+**Implementation.** `CriticalStateModel<TUseSuction>` (CLA, `custom_constitutive/small_strains/implicit/models/critical_state_model.h`) gives
+`SmallStrainImplicitModifiedCamClay{3D,...}Law` and `SmallStrainImplicitBarcelonaBasic{3D,...}Law`; `SwellingClayModel` gives
+`SmallStrainSwellingClay{3D,...}Law`. In Geo, `GeoSolidLawAdapterPlaneStrain2D` and `GeoSolidLawAdapter3D`
+(`applications/GeoMechanicsApplication/custom_constitutive/solid_law_adapter.h`) use **any 3D small-strain law** in the elements, with
+the effective stress of the previous stage as initial stress. Tests: `test_critical_state_laws.py` (CLA) and
+`test_solid_law_adapter.py` (Geo). What was learned:
+
+- The direction of the deviator does not change in the return, so there are three unknowns for both models. With the ratio of the
+  shear strains as unknown, and not the strain, the tangent has no singularity under isotropic stress.
+- The second Barcelona surface is only a lower bound for the plastic volumetric strain of the step.
+- Stored energy with a shear modulus proportional to the pressure: `(p_r/k) exp(k eps_v + 3/2 k g eps_q^2)`. The potential with the
+  shear term outside of the exponential has a largest stress ratio (0.83 for `nu` = 0.3), below `M`, so it is not usable here.
+  Then `p` depends on the shear strain, and the closed values of the undrained test need the constant shear modulus.
+- The laws calculate `p_c` from the initial stress and `OVER_CONSOLIDATION_RATIO`, so there is no process. That ratio is the
+  one of the yield surfaces, not the `OCR` of the vertical stresses.
+- New hooks of `SmallStrainImplicitLaw`, for [CL-14](#cl-14): `CalculateInitialState`, `CalculateFreeStrain`, `SetSuction` and
+  `CalculateStrainEnergy`. The material point analysis and the robustness suite accept `"initial_stress"`.
+- With suction the adapter converts between the net stress and the Bishop stress of the element, so the equilibrium has the net
+  stress with any retention law. The derivative of the stress with respect to the suction is not in the Jacobian.
+- Rigid smooth footing, undrained, with 80 quadratic elements: capacity of 5.30 times the strength, against `2 + pi`.
+  Newton needs the increment of the last step as initial guess.
+
+Not done: comparison with the laboratory results of Alonso and with the numbers of the Code_Aster tests (closed solutions are used
+instead), and a dependence of `M` on the Lode angle.
 
 <a id="cl-13"></a>
 ### CL-13 · Hoek-Brown

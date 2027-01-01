@@ -45,7 +45,10 @@
 #include "custom_constitutive/small_strains/explicit/models/mazars_damage_model.h"
 #include "custom_constitutive/small_strains/explicit/models/concrete_creep_model.h"
 #include "custom_constitutive/small_strains/explicit/models/mu_damage_model.h"
+#include "custom_constitutive/small_strains/explicit/models/swelling_clay_model.h"
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
+#include "custom_constitutive/small_strains/implicit/models/critical_state_model.h"
+#include "custom_constitutive/small_strains/implicit/models/critical_state_model.h"
 #include "custom_constitutive/small_strains/implicit/models/lee_fenves_model.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/hyperelastic_potential_law.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/potentials/invariant_potentials.h"
@@ -384,6 +387,9 @@ private:
     const SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep, MuDamageModel>, 6> mSmallStrainBurgersCreepMuDamage3D;
     const SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep, MuDamageModel>, 4> mSmallStrainBurgersCreepMuDamageAxisymmetric2D;
     const SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep, MuDamageModel>, 3> mSmallStrainBurgersCreepMuDamagePlaneStrain2D;
+    const SmallStrainExplicitLaw<SwellingClayModel, 6> mSmallStrainSwellingClay3D;
+    const SmallStrainExplicitLaw<SwellingClayModel, 4> mSmallStrainSwellingClayAxisymmetric2D;
+    const SmallStrainExplicitLaw<SwellingClayModel, 3> mSmallStrainSwellingClayPlaneStrain2D;
     const SmallStrainExplicitLaw<MuDamageModel, 6> mSmallStrainMuDamage3D;
     const SmallStrainExplicitLaw<MuDamageModel, 4> mSmallStrainMuDamageAxisymmetric2D;
     const SmallStrainExplicitLaw<MuDamageModel, 3> mSmallStrainMuDamagePlaneStrain2D;
@@ -394,6 +400,12 @@ private:
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 6> mSmallStrainImplicitVonMises3D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 4> mSmallStrainImplicitVonMisesAxisymmetric2D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 3> mSmallStrainImplicitVonMisesPlaneStrain2D;
+    const SmallStrainImplicitLaw<BarcelonaBasicModel, 6> mSmallStrainImplicitBarcelonaBasic3D;
+    const SmallStrainImplicitLaw<BarcelonaBasicModel, 4> mSmallStrainImplicitBarcelonaBasicAxisymmetric2D;
+    const SmallStrainImplicitLaw<BarcelonaBasicModel, 3> mSmallStrainImplicitBarcelonaBasicPlaneStrain2D;
+    const SmallStrainImplicitLaw<ModifiedCamClayModel, 6> mSmallStrainImplicitModifiedCamClay3D;
+    const SmallStrainImplicitLaw<ModifiedCamClayModel, 4> mSmallStrainImplicitModifiedCamClayAxisymmetric2D;
+    const SmallStrainImplicitLaw<ModifiedCamClayModel, 3> mSmallStrainImplicitModifiedCamClayPlaneStrain2D;
     const SmallStrainImplicitLaw<LeeFenvesModel, 6> mSmallStrainImplicitLeeFenves3D;
     const SmallStrainImplicitLaw<LeeFenvesModel, 4> mSmallStrainImplicitLeeFenvesAxisymmetric2D;
     const SmallStrainImplicitLaw<LeeFenvesModel, 3> mSmallStrainImplicitLeeFenvesPlaneStrain2D;

@@ -124,6 +124,7 @@
 #include "custom_constitutive/small_strain_umat_2D_plane_strain_law.h"
 #include "custom_constitutive/small_strain_umat_3D_interface_law.h"
 #include "custom_constitutive/small_strain_umat_law.h"
+#include "custom_constitutive/solid_law_adapter.h"
 #include "custom_constitutive/three_dimensional.h"
 #include "custom_constitutive/truss_backbone_constitutive_law.h"
 #include "custom_elements/interface_stress_state.h"
@@ -1002,6 +1003,9 @@ private:
         std::make_unique<InterfacePlaneStrain>()};
     const GeoIncrementalLinearElasticInterfaceLaw mIncrementalLinearElasticInterface3DSurfaceLaw{
         std::make_unique<InterfaceThreeDimensionalSurface>()};
+
+    const GeoSolidLawAdapter mSolidLawAdapterPlaneStrain{std::make_unique<PlaneStrain>()};
+    const GeoSolidLawAdapter mSolidLawAdapter3D{std::make_unique<ThreeDimensional>()};
 
     const MohrCoulombLaw mMohrCoulombLawPlaneStrain{std::make_unique<PlaneStrain>()};
     const MohrCoulombLaw mMohrCoulombLaw3D{std::make_unique<ThreeDimensional>()};

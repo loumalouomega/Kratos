@@ -188,6 +188,9 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainBurgersCreepMuDamage3DLaw", mSmallStrainBurgersCreepMuDamage3D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainBurgersCreepMuDamageAxisymmetric2DLaw", mSmallStrainBurgersCreepMuDamageAxisymmetric2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainBurgersCreepMuDamagePlaneStrain2DLaw", mSmallStrainBurgersCreepMuDamagePlaneStrain2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainSwellingClay3DLaw", mSmallStrainSwellingClay3D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainSwellingClayAxisymmetric2DLaw", mSmallStrainSwellingClayAxisymmetric2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainSwellingClayPlaneStrain2DLaw", mSmallStrainSwellingClayPlaneStrain2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainMuDamage3DLaw", mSmallStrainMuDamage3D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainMuDamageAxisymmetric2DLaw", mSmallStrainMuDamageAxisymmetric2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainMuDamagePlaneStrain2DLaw", mSmallStrainMuDamagePlaneStrain2D);
@@ -198,6 +201,12 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitVonMises3DLaw", mSmallStrainImplicitVonMises3D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitVonMisesAxisymmetric2DLaw", mSmallStrainImplicitVonMisesAxisymmetric2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitVonMisesPlaneStrain2DLaw", mSmallStrainImplicitVonMisesPlaneStrain2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitBarcelonaBasic3DLaw", mSmallStrainImplicitBarcelonaBasic3D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitBarcelonaBasicAxisymmetric2DLaw", mSmallStrainImplicitBarcelonaBasicAxisymmetric2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitBarcelonaBasicPlaneStrain2DLaw", mSmallStrainImplicitBarcelonaBasicPlaneStrain2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitModifiedCamClay3DLaw", mSmallStrainImplicitModifiedCamClay3D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitModifiedCamClayAxisymmetric2DLaw", mSmallStrainImplicitModifiedCamClayAxisymmetric2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitModifiedCamClayPlaneStrain2DLaw", mSmallStrainImplicitModifiedCamClayPlaneStrain2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitLeeFenves3DLaw", mSmallStrainImplicitLeeFenves3D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitLeeFenvesAxisymmetric2DLaw", mSmallStrainImplicitLeeFenvesAxisymmetric2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitLeeFenvesPlaneStrain2DLaw", mSmallStrainImplicitLeeFenvesPlaneStrain2D);
@@ -680,6 +689,23 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_VARIABLE(LOCAL_INTEGRATION_FAILED)
     KRATOS_REGISTER_VARIABLE(OUT_OF_PLANE_STRESS)
     KRATOS_REGISTER_VARIABLE(OUT_OF_PLANE_STRAIN)
+    KRATOS_REGISTER_VARIABLE(PLASTIC_VOLUMETRIC_COMPRESSION)
+    KRATOS_REGISTER_VARIABLE(SWELLING_EXPONENT)
+    KRATOS_REGISTER_VARIABLE(SWELLING_REFERENCE_SUCTION)
+    KRATOS_REGISTER_VARIABLE(SWELLING_COEFFICIENT)
+    KRATOS_REGISTER_VARIABLE(SUCTION_REFERENCE_PRESSURE)
+    KRATOS_REGISTER_VARIABLE(FLOW_NON_ASSOCIATIVITY)
+    KRATOS_REGISTER_VARIABLE(COLLAPSE_REFERENCE_PRESSURE)
+    KRATOS_REGISTER_VARIABLE(SUCTION_COHESION_SLOPE)
+    KRATOS_REGISTER_VARIABLE(SUCTION_STIFFENING_RATE)
+    KRATOS_REGISTER_VARIABLE(COMPRESSION_SLOPE_RATIO)
+    KRATOS_REGISTER_VARIABLE(SUCTION_SWELLING_SLOPE)
+    KRATOS_REGISTER_VARIABLE(SUCTION_COMPRESSION_SLOPE)
+    KRATOS_REGISTER_VARIABLE(SUCTION_YIELD_LIMIT)
+    KRATOS_REGISTER_VARIABLE(INITIAL_SUCTION)
+    KRATOS_REGISTER_VARIABLE(SUCTION)
+    KRATOS_REGISTER_VARIABLE(TENSILE_PRESSURE_OFFSET)
+    KRATOS_REGISTER_VARIABLE(INITIAL_VOID_RATIO)
     KRATOS_REGISTER_VARIABLE(BURGERS_CONSOLIDATION_STRAIN)
     KRATOS_REGISTER_VARIABLE(BURGERS_DEVIATORIC_PERMANENT_VISCOSITY)
     KRATOS_REGISTER_VARIABLE(BURGERS_DEVIATORIC_VISCOSITY)
