@@ -142,6 +142,31 @@ class ModalBasis:
         """Static displacements caused by the inertia that is not carried by the first modes (missing mass correction)."""
         return self.SolveStatic(self.GetResidualInertia(direction, number_of_modes))
 
+    def AddStaticModes(self, vectors, tolerance=1.0e-8):
+        """Returns a basis with these modes and other vectors, for example the ones of GetAttachmentMode, which is needed for local forces.
+
+        The new modes are the solution of the eigenvalue problem in the space of all of them, so they also are orthogonal with respect to the mass and the stiffness. The vectors that are a combination of
+        the other ones are not used. See R.R. Craig, A.J. Kurdila, Fundamentals of Structural Dynamics, 2006.
+        """
+        space = [mode / math.sqrt(mass) for mode, mass in zip(self.modes, self.generalised_masses)]
+        for vector in vectors:
+            vector = np.array(vector, dtype=float)
+            norm = math.sqrt(max(vector @ self.MultiplyMass(vector), 0.0))
+            if norm == 0.0: continue
+            vector /= norm
+            for _ in range(2): # The second time removes the rounding errors
+                mass_vector = self.MultiplyMass(vector)
+                vector -= sum((mode @ mass_vector) * mode for mode in space)
+            norm = math.sqrt(max(vector @ self.MultiplyMass(vector), 0.0))
+            if norm > tolerance: space.append(vector / norm)
+        space = np.array(space)
+        stiffness = space @ np.array([self.MultiplyStiffness(vector) for vector in space]).T
+        eigenvalues, combinations = np.linalg.eigh(0.5 * (stiffness + stiffness.T))
+        basis = self.__class__.__new__(self.__class__)
+        basis._Initialize(self.utility, eigenvalues, combinations.T @ space, self.center)
+        basis.model_part = self.model_part
+        return basis
+
     # Checks of the modes
 
     def CheckMissingModes(self, relative_shift=1.0e-3):

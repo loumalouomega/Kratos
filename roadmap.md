@@ -247,7 +247,7 @@ Smaller observations:
 | ID | Title | Target | Value | Size | Phase | Depends on | Status |
 |---|---|---|---|---|---|---|---|
 | [DY-01](#dy-01) | Response-spectrum analysis | SMA | High | M | 1 | [FND-13](#fnd-13) | DONE |
-| [DY-02](#dy-02) | Transient analysis on a modal basis with local nonlinearities | SMA | High | M | 2 | [FND-13](#fnd-13) | TODO |
+| [DY-02](#dy-02) | Transient analysis on a modal basis with local nonlinearities | SMA | High | M | 2 | [FND-13](#fnd-13) | DONE |
 | [DY-03](#dy-03) | Accelerograms and signal tools | SMA | High | S | 1 | none | DONE |
 | [DY-04](#dy-04) | Absorbing boundaries, incident waves, domain reduction | SMA, Geo | High | L | 2 | [FND-14](#fnd-14) | TODO |
 | [DY-05](#dy-05) | Quadratic eigenproblem and complex modes | SMA, LinSolvers | Medium | M | 2 | [FND-13](#fnd-13) | TODO |
@@ -3978,7 +3978,7 @@ response spectrum result must be close to the mean peak of transient runs with t
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | High | M | 2 | [FND-13](#fnd-13) | [EL-07](#el-07) | none |
+| DONE | SMA | High | M | 2 | [FND-13](#fnd-13) | [EL-07](#el-07) | none |
 
 **Why.** Long transients of nearly linear structures with a few shocks, gaps, friction points or dampers run orders of
 magnitude faster on a modal basis: pipework, spent-fuel racks, equipment, pounding.
@@ -4018,6 +4018,19 @@ coordinates; physical fields are rebuilt on demand for chosen nodes, elements an
 **Validation.** Chain fixed at one end with three equal masses and springs, reduced to its first mode plus the static
 shape of a load on the last mass: `w^2` = 0.198 and 1.667 in units of `k/m`, against 0.198 and 1.555 for the first two
 exact modes. Code_Aster tests: `sdld21a`, `sdld103a`, `sdld325a`, `sdnd104a` (wear), `sdnd105a`, `sdnd107a`.
+
+**Implementation.** `SMA.ModalTransientAnalysis` (`applications/StructuralMechanicsApplication/custom_utilities/modal_transient_analysis.h`) integrates the generalised coordinates,
+`python_scripts/modal_transient_analysis.py` has the structure (loads, base accelerations, connections, fields on demand) and `modal_transient_process.py` the JSON settings.
+`ModalBasis.AddStaticModes` adds static modes and solves the reduced eigenvalue problem again. Tests: `applications/StructuralMechanicsApplication/tests/test_modal_transient.py`.
+
+Learned:
+
+- The chain has 0.198 and 1.667 with the first mode and the static shape. The force of a stop on the last mass has an error of 24 % without the static mode, and less than 0.1 % with it.
+- The size of the explicit steps in a stick-slip problem needs care. The elongation of the friction spring is corrected at the end of each step, so if the sliding changes its direction inside of a
+  large step the friction keeps the wrong sign, and the estimation of the error does not see it. These steps are repeated with a smaller size. The other option, a rate of zero over the limit, makes the steps extremely small.
+- The dampers with an exponent lower than one have an infinite slope without velocity: `"linear_velocity"` makes the force linear under a small velocity.
+- The stiffness per direction of a shock is constant. The buckling of a shock and other laws with history belong to [EL-07](#el-07). A new law only needs a class derived from `ModalTransientAnalysis::Connection`.
+- The tests of code_aster were not reproduced. The validation uses exact solutions: bouncing mass, sliding block, belt, nonlinear damper and Zener model.
 
 <a id="dy-03"></a>
 ### DY-03 · Accelerograms and signal tools

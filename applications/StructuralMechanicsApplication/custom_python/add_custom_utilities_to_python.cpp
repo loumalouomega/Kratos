@@ -32,6 +32,7 @@
 #include "custom_utilities/interface_insertion_utility.h"
 #include "custom_utilities/local_approach_fracture_utility.h"
 #include "custom_utilities/modal_basis_utility.h"
+#include "custom_utilities/modal_transient_analysis.h"
 #include "custom_utilities/notch_energy_utility.h"
 #include "custom_utilities/rayleigh_damping_coefficients_utilities.h"
 #include "custom_utilities/explicit_integration_utilities.h"
@@ -347,6 +348,23 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def(py::init<ModelPart&, LinearSolverPointerTypeDense, Parameters>())
         .def("CreateRandomFieldVectors", &PerturbGeometrySubgridUtility::CreateRandomFieldVectors)
         .def("ApplyRandomFieldVectorsToGeometry", &PerturbGeometrySubgridUtility::ApplyRandomFieldVectorsToGeometry)
+        ;
+
+    py::class_<ModalTransientAnalysis, ModalTransientAnalysis::Pointer>(m, "ModalTransientAnalysis")
+        .def(py::init<const Vector&, const Vector&, const Vector&>(), py::arg("masses"), py::arg("stiffnesses"), py::arg("dampings"))
+        .def("AddLoad", &ModalTransientAnalysis::AddLoad, py::arg("generalised_forces"), py::arg("times"), py::arg("values"))
+        .def("AddConnection", &ModalTransientAnalysis::AddConnection, py::arg("relative_modes"), py::arg("settings"))
+        .def("SetInitialConditions", &ModalTransientAnalysis::SetInitialConditions, py::arg("displacements"), py::arg("velocities"))
+        .def("Solve", &ModalTransientAnalysis::Solve, py::arg("times"), py::arg("settings"))
+        .def("GetDisplacements", [](const ModalTransientAnalysis& rAnalysis) { return Matrix(rAnalysis.GetDisplacements()); })
+        .def("GetVelocities", [](const ModalTransientAnalysis& rAnalysis) { return Matrix(rAnalysis.GetVelocities()); })
+        .def("GetAccelerations", [](const ModalTransientAnalysis& rAnalysis) { return Matrix(rAnalysis.GetAccelerations()); })
+        .def("GetConnectionForces", [](const ModalTransientAnalysis& rAnalysis, const std::size_t Index) { return Matrix(rAnalysis.GetConnectionForces(Index)); })
+        .def("GetConnectionDisplacements", [](const ModalTransientAnalysis& rAnalysis, const std::size_t Index) { return Matrix(rAnalysis.GetConnectionDisplacements(Index)); })
+        .def("GetConnectionIntegrals", [](const ModalTransientAnalysis& rAnalysis, const std::size_t Index) { return Matrix(rAnalysis.GetConnectionIntegrals(Index)); })
+        .def("GetConnectionEvents", &ModalTransientAnalysis::GetConnectionEvents)
+        .def("GetNumberOfSteps", &ModalTransientAnalysis::GetNumberOfSteps)
+        .def("GetNumberOfRejectedSteps", &ModalTransientAnalysis::GetNumberOfRejectedSteps)
         ;
 
     py::class_<ModalBasisUtility, ModalBasisUtility::Pointer>(m,"ModalBasisUtility")
