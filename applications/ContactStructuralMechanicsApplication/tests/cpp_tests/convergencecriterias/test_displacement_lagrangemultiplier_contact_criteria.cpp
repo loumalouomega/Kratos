@@ -244,4 +244,57 @@ KRATOS_TEST_CASE_IN_SUITE(DisplacementLagrangeMultiplierResidualFrictionalContac
     });
 }
 
+/**
+* Checks that ensure_contact only throws an error if there are not active nodes, and not if the residual is zero because the problem is already solved
+*/
+template<class TCriteria>
+void TestEnsureContact()
+{
+    for (const bool active : {true, false}) {
+        Model this_model;
+        ModelPart& r_model_part = this_model.CreateModelPart("Main", 2);
+        r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+        r_model_part.AddNodalSolutionStepVariable(VECTOR_LAGRANGE_MULTIPLIER);
+        r_model_part.AddNodalSolutionStepVariable(NORMAL);
+
+        auto p_node = r_model_part.CreateNewNode(1, 0.0, 0.0, 0.0);
+        p_node->FastGetSolutionStepValue(NORMAL_X) = 1.0;
+        p_node->SetValue(FRICTION_COEFFICIENT, 0.5);
+        p_node->Set(SLAVE, true);
+        p_node->Set(ACTIVE, active);
+
+        const std::vector<const Variable<double>*> variables = {&DISPLACEMENT_X, &VECTOR_LAGRANGE_MULTIPLIER_X, &VECTOR_LAGRANGE_MULTIPLIER_Y};
+        ModelPart::DofsArrayType dof_set;
+        for (std::size_t i = 0; i < variables.size(); ++i) {
+            auto p_dof = p_node->pAddDof(*variables[i]);
+            p_dof->SetEquationId(i);
+            dof_set.push_back(p_dof);
+        }
+        dof_set.Sort();
+
+        SparseSpaceType::MatrixType A(3, 3);
+        SparseSpaceType::VectorType Dx(3), b(3);
+        SparseSpaceType::SetToZero(Dx);
+        SparseSpaceType::SetToZero(b);
+        TCriteria criteria(Parameters(R"({"ensure_contact" : true})"));
+        criteria.SetEchoLevel(0);
+        criteria.InitializeSolutionStep(r_model_part, dof_set, A, Dx, b);
+        if (active) {
+            KRATOS_EXPECT_TRUE(criteria.PostCriteria(r_model_part, dof_set, A, Dx, b));
+        } else {
+            KRATOS_EXPECT_EXCEPTION_IS_THROWN(criteria.PostCriteria(r_model_part, dof_set, A, Dx, b), "CONTACT LOST");
+        }
+    }
+}
+
+KRATOS_TEST_CASE_IN_SUITE(DisplacementLagrangeMultiplierResidualContactCriteriaEnsureContact, KratosContactStructuralMechanicsFastSuite)
+{
+    TestEnsureContact<DisplacementLagrangeMultiplierResidualContactCriteria<SparseSpaceType, LocalSpaceType>>();
+}
+
+KRATOS_TEST_CASE_IN_SUITE(DisplacementLagrangeMultiplierResidualFrictionalContactCriteriaEnsureContact, KratosContactStructuralMechanicsFastSuite)
+{
+    TestEnsureContact<DisplacementLagrangeMultiplierResidualFrictionalContactCriteria<SparseSpaceType, LocalSpaceType>>();
+}
+
 } // namespace Kratos::Testing
