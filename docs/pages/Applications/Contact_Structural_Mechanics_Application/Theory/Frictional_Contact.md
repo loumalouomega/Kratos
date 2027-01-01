@@ -397,24 +397,24 @@ The `custom_frictional_laws/` folder contains the object-oriented formulation of
 
 **The traction of the node.** A slave node can belong to several pairs, and in some of them the gap can be open even if the node is in contact. Therefore the Coulomb law is applied to the total force of the node. In each iteration `ComputePenaltyFrictionalActiveSet` computes the mean gap $$\bar{g}_j$$ and the mean slip $$\bar{\mathbf{s}}_j$$ of the pairs of the node, weighted with their areas, and the return mapping:
 
-<p align="center">$$ \mathbf{t}^{tr}_j = \kappa \varepsilon_j \bar{\mathbf{s}}_j, \qquad \mathbf{t}_j = \begin{cases} \mathbf{t}^{tr}_j & \Vert \mathbf{t}^{tr}_j \Vert \le - \mu_j \varepsilon_j \bar{g}_j \quad \text{(stick)} \\ - \mu_j \varepsilon_j \bar{g}_j \dfrac{\mathbf{t}^{tr}_j}{\Vert \mathbf{t}^{tr}_j \Vert} & \text{otherwise (slip)} \end{cases} $$</p>
+<p align="center">$$ \mathbf{t}^{tr}_j = \mathbf{t}^{t}_j + \kappa \varepsilon_j \bar{\mathbf{s}}_j, \qquad \mathbf{t}_j = \begin{cases} \mathbf{t}^{tr}_j & \Vert \mathbf{t}^{tr}_j \Vert \le - \mu_j \varepsilon_j \bar{g}_j \quad \text{(stick)} \\ - \mu_j \varepsilon_j \bar{g}_j \dfrac{\mathbf{t}^{tr}_j}{\Vert \mathbf{t}^{tr}_j \Vert} & \text{otherwise (slip)} \end{cases} $$</p>
 
-`TANGENT_SLIP` stores $$\bar{\mathbf{s}}_j$$ and `AUGMENTED_TANGENT_CONTACT_PRESSURE` stores $$\mathbf{t}_j$$. The node is active if $$\bar{g}_j \lt 0$$.
+$$\mathbf{t}^{t}_j$$ is the traction at the end of the previous step, projected on the current tangent plane. It is the previous value of `AUGMENTED_TANGENT_CONTACT_PRESSURE` in the historical database, so it is also right if a step is repeated or divided. The non-historical `AUGMENTED_TANGENT_CONTACT_PRESSURE` stores $$\mathbf{t}_j$$, and `TANGENT_SLIP` stores the slip that generates the trial traction, $$\mathbf{t}^{tr}_j / (\kappa \varepsilon_j)$$. The node is active if $$\bar{g}_j \lt 0$$.
 
-**The contribution of the pair.** Each pair $$p$$ applies the traction $$\beta_j \, \kappa \varepsilon_j \mathbf{s}_{p,j}$$, with its own slip and $$\beta_j = \Vert \mathbf{t}_j \Vert / \Vert \mathbf{t}^{tr}_j \Vert$$, so the sum of the pairs is the force of the node. It is applied with the operators of the previous step, $$\mathbf{D}^t$$ and $$\mathbf{M}^t$$, the same ones that measure the slip, and both sides are in equilibrium. The tangent matrix contains the derivatives of the slip and, for the nodes in slip, the ones of the Coulomb limit with respect to the normal pressure.
+**The contribution of the pair.** Each pair $$p$$ applies the traction $$\beta_j \, (\mathbf{t}^{t}_j + \kappa \varepsilon_j \mathbf{s}_{p,j})$$, with its own slip and $$\beta_j = \Vert \mathbf{t}_j \Vert / \Vert \mathbf{t}^{tr}_j \Vert$$, so the sum of the pairs is the force of the node. The slip is measured with the operators of the previous step, $$\mathbf{D}^t$$ and $$\mathbf{M}^t$$, and the traction is applied with the current ones, $$\mathbf{D}$$ and $$\mathbf{M}$$, so both sides are in equilibrium. The tangent matrix contains the derivatives of the slip and, for the nodes in slip, the ones of the Coulomb limit with respect to the normal pressure.
 
-**The iterations.** Three rules avoid that the active set or the direction of the friction change indefinitely. They do not modify the converged solution of a node in slip:
-- The Coulomb limit of a node that was not active is bounded with the maximum pressure of the nodes that were, because its first penetration can be several orders of magnitude larger than the converged one.
-- The step is not converged while the traction of a node in slip changes more than $$10^{-4}$$ times the limit.
-- If the slip changes four times to the opposite direction in the same step (`SLIP_REVERSALS`) the node is considered in stick. This happens when the motion is reversed and it is too small to slide in the new direction, so the force is between both limits.
+**The iterations.** Four rules are required for the convergence of the active set and the stick/slip state. They do not modify the converged solution of a node in slip:
+- All the nodes start the step in stick, with the traction $$\mathbf{t}^{t}_j$$ (`InitializePenaltyFrictionalTraction`).
+- A node that was not active has no friction in its first iteration, because its first penetration, and then its Coulomb limit, can be several orders of magnitude larger than the converged one.
+- The step is not converged while the traction of a node in slip changes more than $$10^{-4}$$ times the limit, or if the system was solved with that node in stick.
+- If the slip changes four times to the opposite direction in the same step (`SLIP_REVERSALS`) the node is considered in stick. It happens when a node that sticks loses the contact in some iterations, mainly in dynamic cases, and when the motion is reversed and it is too small to slide in the new direction.
 
 **Limitations:**
 - The slip of a node that sticks is not zero, but the one required to generate the traction. It decreases with the `tangent_factor` of `penalty_contact_process`. The default is `1.0e-3` (versus `2.5e-2` for the ALM process), and values between `1.0e-2` and `1.0e-1` are closer to the ALM solution.
-- The traction is not stored between steps, so the slip starts from zero in each one. The nodes that stick move a small distance in each step, and the friction force also decreases if the motion of a step is too small to reach the Coulomb limit. Use the Uzawa loop or the ALM formulation if the steps are very small.
-- If the motion is reversed abruptly the nodes can lose the contact in the first iterations, and the step does not converge. Use smaller steps in this case.
+- If the motion is reversed abruptly the nodes can lose the contact in the first iterations, and the step may not converge, mainly with a large `tangent_factor`. Use smaller steps in this case.
 - It is not available in the explicit solver, which prints a `PENALTY FRICTION` warning.
 
-The [Uzawa loop](../Usage/Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop) stores the traction, which removes the first two limitations. In this case the return mapping is done in each pair (see [its formulation](Constrained_Optimisation_Methods.html)).
+The [Uzawa loop](../Usage/Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop) removes the first limitation, because it updates the stored traction until the nodes in stick do not move. In this case the return mapping is done in each pair (see [its formulation](Constrained_Optimisation_Methods.html)).
 
 ### MPC frictional contact (`SLIP` flag)
 
@@ -512,6 +512,7 @@ The corresponding solver-side settings are `mortar_type` (`ALMContactFrictional`
 | `TANGENT_XI`, `TANGENT_ETA` (non-historical) | `ComputeNodesTangentModelPart` | `TangentSlave` in the conditions |
 | `TANGENT_SLIP` (non-historical) | `ComputePenaltyFrictionalActiveSet` | The penalty frictional condition |
 | `SLIP_REVERSALS` (non-historical) | `ComputePenaltyFrictionalActiveSet` | The same function, to detect cycles |
+| `AUGMENTED_TANGENT_CONTACT_PRESSURE` (historical, only in the penalty frictional case) | `ComputePenaltyFrictionalActiveSet` | The same function and the condition, in the next step |
 | `FRICTION_COEFFICIENT` | `ALMContactProcess` | `GetFrictionCoefficient`, active set |
 | flags `ACTIVE`, `SLIP` on nodes | active set (`SLIP` reset by `_reset_slip_flag`) | branch selection in the generated code, DoF split in the criteria |
 | flag `MODIFIED` on conditions | generated `CalculateLocalLHS/RHS` | explicit slip computation |

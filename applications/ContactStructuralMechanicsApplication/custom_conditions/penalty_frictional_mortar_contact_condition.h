@@ -326,7 +326,7 @@ public:
 
     /**
      * @brief Adds the friction, and the contribution of the Uzawa outer loop
-     * @details The tangent traction is the projection of \f$ \epsilon_t s \f$ on the Coulomb circle of the normal pressure \f$ \epsilon g \f$, with the stick/slip state of the node (TANGENT_SLIP and AUGMENTED_TANGENT_CONTACT_PRESSURE, which are computed by ActiveSetUtilities::ComputePenaltyFrictionalActiveSet). With the stored multipliers of the Uzawa loop (if UZAWA_NORMAL_MULTIPLIER is in the nodal database) the normal pressure becomes \f$ \bar{\lambda} + \epsilon g \f$, and the tangent traction is the projection of \f$ \bar{t} + \epsilon_t s \f$ on the circle of \f$ \bar{\lambda} \f$
+     * @details The tangent traction is the projection of \f$ t_0 + \epsilon_t s \f$ on the Coulomb circle of the normal pressure \f$ \epsilon g \f$, where \f$ t_0 \f$ is the traction of the previous step, with the stick/slip state of the node (TANGENT_SLIP and AUGMENTED_TANGENT_CONTACT_PRESSURE, which are computed by ActiveSetUtilities::ComputePenaltyFrictionalActiveSet). With the stored multipliers of the Uzawa loop (if UZAWA_NORMAL_MULTIPLIER is in the nodal database) the normal pressure becomes \f$ \bar{\lambda} + \epsilon g \f$, and the tangent traction is the projection of \f$ \bar{t} + \epsilon_t s \f$ on the circle of \f$ \bar{\lambda} \f$
      * @param rLocalLHS The local LHS, only valid if ComputeLHS is true
      * @param rLocalRHS The local RHS, only valid if ComputeRHS is true
      * @param rMortarConditionMatrices The mortar operators to be considered (the derivatives are only available if ComputeLHS is true)

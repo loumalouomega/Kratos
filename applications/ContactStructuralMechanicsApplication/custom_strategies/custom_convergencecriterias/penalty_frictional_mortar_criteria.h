@@ -165,6 +165,13 @@ public:
     {
         BaseType::PreCriteria(rModelPart, rDofSet, rA, rDx, rb);
 
+        // The step starts in stick, with the tangent traction of the previous step. NOTE: The inner loops of the simplified semi-smooth strategy start again the iterations, but not the step
+        const ProcessInfo& r_process_info = rModelPart.GetProcessInfo();
+        const bool is_first_loop = rModelPart.Is(INTERACTION) || r_process_info[INNER_LOOP_ITERATION] <= 1;
+        if (r_process_info[NL_ITERATION_NUMBER] == 1 && is_first_loop) {
+            ActiveSetUtilities::InitializePenaltyFrictionalTraction(rModelPart);
+        }
+
         return true;
     }
 

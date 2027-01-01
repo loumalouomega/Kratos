@@ -173,7 +173,7 @@ and `penalty_contact_process` as contact process. With the loop active this proc
 
 The absolute value (stress divided by length) can be also imposed with `manual_ALM` and `penalty`.
 
-**With friction** the loop removes also the error of the nodes that stick. Without it they move a small distance in each step (see [the penalty frictional condition](../Theory/Frictional_Contact.html#penalty-frictional-counterpart)). `mortar_type` is `PenaltyContactFrictional`, and the `tangent_factor` of the process (the ratio between the tangent and the normal penalty) must be increased. Its default, `1.0e-3`, is too small for the loop: the nodes that stick need many outer iterations. Values between `1.0e-2` and `0.3` are recommended, the smaller ones in 2D, together with `"acceleration" : "nesterov"`.
+**With friction** the loop removes also the error of the nodes that stick. Without it they move a small distance, the one that generates the friction force (see [the penalty frictional condition](../Theory/Frictional_Contact.html#penalty-frictional-counterpart)). `mortar_type` is `PenaltyContactFrictional`, and the `tangent_factor` of the process (the ratio between the tangent and the normal penalty) must be increased. Its default, `1.0e-3`, is too small for the loop: the nodes that stick need many outer iterations. Values between `1.0e-2` and `0.3` are recommended, the smaller ones in 2D, together with `"acceleration" : "nesterov"`.
 
 Requirements, an error is raised otherwise:
 

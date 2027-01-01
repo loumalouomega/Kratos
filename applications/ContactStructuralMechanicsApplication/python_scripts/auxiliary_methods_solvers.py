@@ -207,6 +207,7 @@ def  AuxiliaryAddVariables(main_model_part, mortar_type = ""):
         elif "PenaltyContactFrictional" in mortar_type:
             main_model_part.AddNodalSolutionStepVariable(CSMA.WEIGHTED_GAP)                         # Add normal contact gap
             main_model_part.AddNodalSolutionStepVariable(CSMA.WEIGHTED_SLIP)                        # Add contact slip
+            main_model_part.AddNodalSolutionStepVariable(CSMA.AUGMENTED_TANGENT_CONTACT_PRESSURE)   # Add tangent contact stress, the one of the previous step is considered
         elif mortar_type == "ALMContactFrictionless":
             main_model_part.AddNodalSolutionStepVariable(CSMA.LAGRANGE_MULTIPLIER_CONTACT_PRESSURE) # Add normal contact stress
             main_model_part.AddNodalSolutionStepVariable(CSMA.WEIGHTED_GAP)                         # Add normal contact gap

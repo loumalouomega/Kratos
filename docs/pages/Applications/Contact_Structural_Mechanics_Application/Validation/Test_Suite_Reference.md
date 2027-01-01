@@ -85,7 +85,7 @@ Each case has `<name>.mdpa`, `<name>_parameters.json`, `<name>_materials.json` a
 | Beams / structures | – | `ALMBeamsTestContact` (+ twin) | – | contact between beam-modelled bodies |
 | ALM frictional | `ALMHyperSimplePatchFrictionalTestContact`, `ALMNoFriction…`, `ALMPerfectStick…`, `ALMThresholdSlip…`, `ALM…FrictionalSlipTest…`, `ALM…FrictionalStickTest…` | `ALMPureFrictionalTestContact`, `ALMBasicFrictionTestContact`, `ALMStaticEvolutionLoadFrictionTestContact` | `ALMEvolutionLoadFrictionTestContact`, `ALMBlockTestFrictionalContact`, `ALMMeshMovingMatching/NotMatchingTestFrictionalPureSlipContact` | Coulomb stick, slip, threshold, zero friction, evolving loads (thesis §4.5.3, §4.5.4.1.2.2) |
 | Penalty | `PenaltyFrictionlessHyperSimplePatchTestContact`, `PenaltyThreeDSimplestPatchMatchingTestContact`, `PenaltyNoFriction…`, `PenaltyPerfectStick…`, `PenaltyThresholdSlip…`, `Penalty…FrictionalSlip/StickTestContact` | – | `ExplicitPenaltyThreeDSimplestPatchMatchingTestContact` | penalty frictionless / frictional, implicit and explicit |
-| Uzawa outer loop | `TestUzawaContactPatch` (14), `TestUzawaContactFriction` (4) | – | `TestUzawaContactHertz` (2), `TestUzawaContactPressFit` (2) | patch tests, friction, Hertz and press fit compared with the exact solution and with the ALM, see [below](#uzawa-outer-loop) |
+| Uzawa outer loop | `TestUzawaContactPatch` (14), `TestUzawaContactFriction` (8) | – | `TestUzawaContactHertz` (2), `TestUzawaContactPressFit` (2) | patch tests, friction, Hertz and press fit compared with the exact solution and with the ALM, see [below](#uzawa-outer-loop) |
 | MPC contact | `TwoDSimplestPatchMatchingTestContact`, `TwoDSimplestWithFriction…`, `ThreeDSimplestPatchMatching…`, `ThreeDSimplestWithFriction…`, `ThreeDSimplestPatchMatchingSlope…`, `ThreeDPatchMatching/NotMatchingTestContact` | `BeamAxilSimpleContactTest`, `BeamContactTest`, `BeamContactWithTyingTest`, `BeamContactWithFrictionTest` | `BeamAxilContactTest`, `BeamAxilTetraContactTest`, `PlateTest` | constraint-based contact incl. friction and tying (thesis App. D.5) |
 | Adaptive remeshing | – | `ALMThreeDSimplestPatchMatchingAdaptativeTestContact` (+ twin; needs `MeshingApplication`) | – | error-driven remeshing path (thesis Ch. 6) |
 | Integration | – | `TestDoubleCurvatureIntegration.test_moving_mesh_integration_quad` | `test_double_curvature_integration_triangle/_quad`, `test_moving_mesh_integration_quad` (+ `test_integration_quad_non_matching` in the file) | exact mortar integration on doubly curved and moving meshes (thesis App. A.2) |
@@ -121,7 +121,8 @@ The reference results of `ALMHyperSimplePatchFrictionalTestContact` were obtaine
 - `test_stick_2D` ($$\mu = 10$$ and a small motion): the forces must be the ones of the ALM within 0.5%.
 - `test_penalty_slip_2D`, `test_penalty_slip_3D`: the same resultants without the loop, also when the motion is reversed (within 0.5% in the last case).
 - `test_penalty_small_reversal`: a reversed motion that is too small to slide converges, with a force between both Coulomb limits.
-- `test_penalty_stick`: the force of the first step with motion is the one of the ALM within 5%, with `tangent_factor` `0.1`.
+- `test_penalty_stick`: the force of each step is the one of the ALM within 5%, with `tangent_factor` `0.1`.
+- `test_penalty_stick_number_of_steps`: the force of the nodes that stick is the same with 1, 2 and 20 steps (within 1%), and zero when the motion is removed.
 
 `TestUzawaContactPressFit` pushes a tapered block in a channel with the same material, with large sliding, $$10\,E/h$$ with friction and `active_set_anti_cycling`. The force of each step must be the one of the ALM within 0.1% of the maximum. See [Large sliding](#large-sliding).
 

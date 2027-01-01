@@ -122,6 +122,8 @@ struct UzawaTestFriction
     std::size_t PerturbedDof = 0;               /// The DoF perturbed, in the order of the local system
     double Perturbation = 0.0;                  /// The value of the perturbation
     Matrix SlipOffset;                          /// The slip offset of the pair. If empty, it is not defined
+    array_1d<double, 3> StoredTraction = ZeroVector(3); /// The tangent traction of the previous step, only without multipliers
+    Matrix NodalStoredTraction;                 /// Output: The part of StoredTraction that is tangent to the nodes, only without multipliers
     Matrix Slip;                                /// Output: PAIR_WEIGHTED_SLIP
     Vector Area;                                /// Output: PAIR_NODAL_AREA
     std::vector<double> NodalPressure;          /// Output: The normal pressure of the nodes, only without multipliers
@@ -158,6 +160,7 @@ void CalculateUzawaTestSystem(
     if (pFriction) {
         r_model_part.AddNodalSolutionStepVariable(WEIGHTED_SLIP);
         r_model_part.AddNodalSolutionStepVariable(UZAWA_TANGENT_MULTIPLIER);
+        if (rMultipliers.size() == 0) r_model_part.AddNodalSolutionStepVariable(AUGMENTED_TANGENT_CONTACT_PRESSURE);
         r_model_part.GetProcessInfo()[TANGENT_FACTOR] = pFriction->TangentFactor;
     }
 
@@ -222,7 +225,21 @@ void CalculateUzawaTestSystem(
         ModelPart& r_contact_model_part = r_model_part.CreateSubModelPart("Contact");
         r_contact_model_part.AddNodes(r_model_part.NodesBegin(), r_model_part.NodesEnd());
         r_model_part.CreateSubModelPart("ComputingContact").AddCondition(p_condition);
+        for (auto& r_node : *p_slave) noalias(r_node.FastGetSolutionStepValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, 1)) = pFriction->StoredTraction;
+        ActiveSetUtilities::InitializePenaltyFrictionalTraction(r_model_part);
+        for (auto& r_node : *p_slave) { // The step starts in stick, with the stored traction
+            KRATOS_EXPECT_VECTOR_NEAR(r_node.GetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE), pFriction->StoredTraction, 1.0e-12);
+            const array_1d<double, 3> equivalent_traction = pFriction->TangentFactor * UzawaTestPenalty * r_node.GetValue(TANGENT_SLIP);
+            KRATOS_EXPECT_VECTOR_NEAR(equivalent_traction, pFriction->StoredTraction, 1.0e-10);
+        }
         ActiveSetUtilities::ComputePenaltyFrictionalActiveSet(r_model_part);
+        pFriction->NodalStoredTraction.resize(p_slave->size(), 3, false);
+        for (std::size_t i = 0; i < p_slave->size(); ++i) {
+            const Node& r_node = (*p_slave)[i];
+            const array_1d<double, 3>& r_normal = r_node.FastGetSolutionStepValue(NORMAL);
+            noalias(row(pFriction->NodalStoredTraction, i)) = pFriction->StoredTraction - inner_prod(r_normal, pFriction->StoredTraction) * r_normal;
+            KRATOS_EXPECT_VECTOR_NEAR(r_node.FastGetSolutionStepValue(AUGMENTED_TANGENT_CONTACT_PRESSURE), r_node.GetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE), 0.0); // It is stored for the next step
+        }
         for (auto& r_node : *p_slave) {
             KRATOS_EXPECT_TRUE(r_node.Is(ACTIVE));
             pFriction->NodalPressure.push_back(r_node.GetValue(AUGMENTED_NORMAL_CONTACT_PRESSURE));
@@ -465,7 +482,7 @@ KRATOS_TEST_CASE_IN_SUITE(UzawaPenaltyFrictionalConditionTraction, KratosContact
 }
 
 /**
-* The friction without the Uzawa loop: its resultant, the Coulomb limit and the consistency of the tangent matrix
+* The friction without the Uzawa loop, with and without the traction of the previous step: its resultant, the Coulomb limit and the consistency of the tangent matrix
 */
 KRATOS_TEST_CASE_IN_SUITE(PenaltyFrictionalConditionTraction, KratosContactStructuralMechanicsFastSuite)
 {
@@ -475,65 +492,75 @@ KRATOS_TEST_CASE_IN_SUITE(PenaltyFrictionalConditionTraction, KratosContactStruc
         const std::size_t dimension = r_pair.Dimension;
         const std::size_t master_size = dimension * r_pair.Master.size();
         const std::size_t size = master_size + dimension * r_pair.Slave.size();
-        for (const bool is_slip : {false, true}) {
-            UzawaTestFriction friction;
-            friction.Coefficient = is_slip ? 0.02 : 1.0e3;
-            friction.SlaveMotion[0] = 0.06;
-            if (dimension == 3) friction.SlaveMotion[1] = 0.02;
-            friction.SlaveMotion[dimension - 1] -= 0.1; // All the nodes are in contact
-            UzawaTestFriction without_friction = friction;
-            without_friction.Coefficient = 0.0;
-
-            Matrix lhs, lhs_frictionless, aux_lhs;
-            Vector rhs, rhs_frictionless;
-            CalculateUzawaTestSystem(r_pair, "PenaltyFrictional", {}, active, lhs, rhs, Vector(), &friction);
-            CalculateUzawaTestSystem(r_pair, "PenaltyFrictional", {}, active, lhs_frictionless, rhs_frictionless, Vector(), &without_friction);
-
-            // The friction is opposite to the motion, and both sides are in equilibrium
-            const Vector friction_rhs = rhs - rhs_frictionless;
-            array_1d<double, 3> slave_force = ZeroVector(3), master_force = ZeroVector(3);
-            for (std::size_t i = 0; i < size; ++i) (i < master_size ? master_force : slave_force)[i%dimension] += friction_rhs[i];
-            KRATOS_EXPECT_LT(slave_force[0], 0.0);
-            const array_1d<double, 3> resultant = slave_force + master_force;
-            KRATOS_EXPECT_LT(norm_2(resultant), 1.0e-10 * norm_2(slave_force));
-
-            // The force: the Coulomb limit in slip, and the tangent penalty multiplied by the slip in stick
-            double limit = 0.0;
-            array_1d<double, 3> stick_force = ZeroVector(3);
-            for (std::size_t i = 0; i < r_pair.Slave.size(); ++i) {
-                KRATOS_EXPECT_EQ(friction.NodalSlip[i], is_slip);
-                KRATOS_EXPECT_LT(friction.NodalPressure[i], 0.0);
-                limit -= UzawaTestDynamicFactor * friction.Coefficient * friction.Area[i] * friction.NodalPressure[i];
-                noalias(stick_force) += UzawaTestDynamicFactor * UzawaTestPenalty * friction.Area[i] * row(friction.Slip, i);
-            }
-            if (is_slip) {
-                KRATOS_EXPECT_NEAR(norm_2(slave_force), limit, 0.02 * limit); // The nodal normals are tilted up to 0.07, so the tractions are not parallel
-            } else {
-                KRATOS_EXPECT_VECTOR_NEAR(slave_force, stick_force, 1.0e-10 * norm_2(stick_force));
-            }
-
-            // The tangent matrix, compared with central differences
-            const double perturbation = 1.0e-6;
-            Matrix numeric_lhs(size, size), numeric_lhs_frictionless(size, size);
-            for (std::size_t j = 0; j < size; ++j) {
-                for (const auto* p_data : {&friction, &without_friction}) {
-                    Vector rhs_plus, rhs_minus;
-                    UzawaTestFriction perturbed = *p_data;
-                    perturbed.PerturbedDof = j;
-                    perturbed.Perturbation = perturbation;
-                    CalculateUzawaTestSystem(r_pair, "PenaltyFrictional", {}, active, aux_lhs, rhs_plus, Vector(), &perturbed);
-                    perturbed.Perturbation = - perturbation;
-                    CalculateUzawaTestSystem(r_pair, "PenaltyFrictional", {}, active, aux_lhs, rhs_minus, Vector(), &perturbed);
-                    column(p_data == &friction ? numeric_lhs : numeric_lhs_frictionless, j) = - (rhs_plus - rhs_minus)/(2.0 * perturbation);
+        for (const bool is_stored : {false, true}) { // With and without the traction of the previous step
+            for (const bool is_slip : {false, true}) {
+                UzawaTestFriction friction;
+                friction.Coefficient = is_slip ? 0.02 : 1.0e3;
+                friction.SlaveMotion[0] = 0.06;
+                if (dimension == 3) friction.SlaveMotion[1] = 0.02;
+                friction.SlaveMotion[dimension - 1] -= 0.1; // All the nodes are in contact
+                if (is_stored) {
+                    friction.StoredTraction[0] = -20.0;
+                    if (dimension == 3) friction.StoredTraction[1] = 5.0;
                 }
-            }
-            const Matrix friction_lhs = lhs - lhs_frictionless;
-            const Matrix error = friction_lhs - (numeric_lhs - numeric_lhs_frictionless);
-            if (dimension == 2 && is_slip) { // The derivatives of the operators are not accurate in 2D, so the error of the Coulomb limit is the one of the normal force multiplied by the friction coefficient
-                const Matrix error_frictionless = lhs_frictionless - numeric_lhs_frictionless;
-                KRATOS_EXPECT_LT(MaximumAbsoluteValue(error), 1.001 * friction.Coefficient * MaximumAbsoluteValue(error_frictionless));
-            } else {
-                KRATOS_EXPECT_LT(MaximumAbsoluteValue(error), (dimension == 3 ? 0.01 : 0.1) * MaximumAbsoluteValue(friction_lhs));
+                UzawaTestFriction without_friction = friction;
+                without_friction.Coefficient = 0.0;
+
+                Matrix lhs, lhs_frictionless, aux_lhs;
+                Vector rhs, rhs_frictionless;
+                CalculateUzawaTestSystem(r_pair, "PenaltyFrictional", {}, active, lhs, rhs, Vector(), &friction);
+                CalculateUzawaTestSystem(r_pair, "PenaltyFrictional", {}, active, lhs_frictionless, rhs_frictionless, Vector(), &without_friction);
+
+                // The friction is opposite to the motion, and both sides are in equilibrium
+                const Vector friction_rhs = rhs - rhs_frictionless;
+                array_1d<double, 3> slave_force = ZeroVector(3), master_force = ZeroVector(3);
+                for (std::size_t i = 0; i < size; ++i) (i < master_size ? master_force : slave_force)[i%dimension] += friction_rhs[i];
+                KRATOS_EXPECT_LT(slave_force[0], 0.0);
+                const array_1d<double, 3> resultant = slave_force + master_force;
+                KRATOS_EXPECT_LT(norm_2(resultant), 1.0e-10 * norm_2(slave_force));
+
+                // The force: the Coulomb limit in slip, and the tangent penalty multiplied by the slip in stick
+                double limit = 0.0;
+                array_1d<double, 3> stick_force = ZeroVector(3);
+                for (std::size_t i = 0; i < r_pair.Slave.size(); ++i) {
+                    KRATOS_EXPECT_EQ(friction.NodalSlip[i], is_slip);
+                    KRATOS_EXPECT_LT(friction.NodalPressure[i], 0.0);
+                    limit -= UzawaTestDynamicFactor * friction.Coefficient * friction.Area[i] * friction.NodalPressure[i];
+                    noalias(stick_force) += UzawaTestDynamicFactor * friction.Area[i] * (UzawaTestPenalty * row(friction.Slip, i) + row(friction.NodalStoredTraction, i));
+                }
+                if (is_slip) {
+                    KRATOS_EXPECT_NEAR(norm_2(slave_force), limit, 0.02 * limit); // The nodal normals are tilted up to 0.07, so the tractions are not parallel
+                } else {
+                    KRATOS_EXPECT_VECTOR_NEAR(slave_force, stick_force, 1.0e-10 * norm_2(stick_force));
+                }
+
+                // The tangent matrix, compared with central differences
+                const double perturbation = 1.0e-6;
+                Matrix numeric_lhs(size, size), numeric_lhs_frictionless(size, size);
+                for (std::size_t j = 0; j < size; ++j) {
+                    for (const auto* p_data : {&friction, &without_friction}) {
+                        Vector rhs_plus, rhs_minus;
+                        UzawaTestFriction perturbed = *p_data;
+                        perturbed.PerturbedDof = j;
+                        perturbed.Perturbation = perturbation;
+                        CalculateUzawaTestSystem(r_pair, "PenaltyFrictional", {}, active, aux_lhs, rhs_plus, Vector(), &perturbed);
+                        perturbed.Perturbation = - perturbation;
+                        CalculateUzawaTestSystem(r_pair, "PenaltyFrictional", {}, active, aux_lhs, rhs_minus, Vector(), &perturbed);
+                        column(p_data == &friction ? numeric_lhs : numeric_lhs_frictionless, j) = - (rhs_plus - rhs_minus)/(2.0 * perturbation);
+                    }
+                }
+                const Matrix friction_lhs = lhs - lhs_frictionless;
+                const Matrix error = friction_lhs - (numeric_lhs - numeric_lhs_frictionless);
+                if (dimension == 2 && is_slip) { // The derivatives of the operators are not accurate in 2D, so the error of the Coulomb limit is the one of the normal force multiplied by the friction coefficient
+                    const Matrix error_frictionless = lhs_frictionless - numeric_lhs_frictionless;
+                    KRATOS_EXPECT_LT(MaximumAbsoluteValue(error), 1.001 * friction.Coefficient * MaximumAbsoluteValue(error_frictionless));
+                } else if (is_stored) { // The stored traction only multiplies the derivatives of the operators, so their error, relative to the force, is the one of the normal force (the distribution in the nodes is not the same)
+                    const Matrix error_frictionless = lhs_frictionless - numeric_lhs_frictionless;
+                    const double normal_force = limit/friction.Coefficient;
+                    KRATOS_EXPECT_LT(MaximumAbsoluteValue(error), 1.1 * norm_2(slave_force)/normal_force * MaximumAbsoluteValue(error_frictionless));
+                } else {
+                    KRATOS_EXPECT_LT(MaximumAbsoluteValue(error), (dimension == 3 ? 0.01 : 0.1) * MaximumAbsoluteValue(friction_lhs));
+                }
             }
         }
     }

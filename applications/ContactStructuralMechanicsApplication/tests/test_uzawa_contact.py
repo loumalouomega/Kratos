@@ -523,16 +523,31 @@ class TestUzawaContactFriction(TestUzawaContactBlocks):
                 self.assertLess(abs(forces[3][0]), 0.9 * limit)
 
     def test_penalty_stick(self):
-        """The stick is not exact without the loop, so only the first step with motion is compared with ALM"""
+        """The stick is regularized without the loop, so the force is close to the one of ALM but not the same"""
         for mesh, displacement, friction_coefficient in (
             (("SmallDisplacementElement2D4N", (6, 2), (3, 2)), (1.0e-4,), 10.0),
             (("SmallDisplacementElement3D4N", (4, 4, 1), (3, 3, 1)), (1.0e-4, 5.0e-5), 1.0)):
             with self.subTest(displacement = displacement):
-                alm_forces, _ = self._RunFriction(mesh, "ALMContactFrictional", friction_coefficient, displacement, factors = (0, 1))
-                forces, _ = self._RunFriction(mesh, "PenaltyContactFrictional", friction_coefficient, displacement, 1.0e-1, uzawa = False, factors = (0, 1))
-                modulus = math.hypot(*alm_forces[1][:-1])
-                for component, alm_component in zip(forces[1], alm_forces[1]):
-                    self.assertAlmostEqual(component, alm_component, delta = 5.0e-2 * modulus)
+                alm_forces, _ = self._RunFriction(mesh, "ALMContactFrictional", friction_coefficient, displacement)
+                forces, _ = self._RunFriction(mesh, "PenaltyContactFrictional", friction_coefficient, displacement, 1.0e-1, uzawa = False)
+                for force, alm_force in zip(forces[1:], alm_forces[1:]):
+                    modulus = math.hypot(*alm_force[:-1])
+                    for component, alm_component in zip(force, alm_force):
+                        self.assertAlmostEqual(component, alm_component, delta = 5.0e-2 * modulus)
+
+    def test_penalty_stick_number_of_steps(self):
+        """The traction of the previous step is considered, so the nodes that stick do not move more with more steps, and the force is zero when the motion is removed"""
+        displacement = (1.0e-4,)
+        for mesh in ((6, 2), (3, 2)), ((4, 2), (4, 2)):
+            with self.subTest(mesh = mesh):
+                reference = None
+                for number_of_steps in (1, 2, 20):
+                    factors = [2.0 * i/number_of_steps for i in range(number_of_steps + 1)] + [0.0]
+                    forces, _ = self._RunFriction(("SmallDisplacementElement2D4N", *mesh), "PenaltyContactFrictional", 10.0, displacement, uzawa = False, factors = factors)
+                    if reference is None: reference = forces[-2][0]
+                    self.assertGreater(reference, 0.0)
+                    self.assertAlmostEqual(forces[-2][0], reference, delta = 1.0e-2 * reference)
+                    self.assertAlmostEqual(forces[-1][0], 0.0, delta = 2.0e-2 * reference)
 
 class TestUzawaContactPressFit(KratosUnittest.TestCase):
     """A tapered block is pushed with large displacements in a channel with the same material. Only one half is modelled.

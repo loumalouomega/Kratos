@@ -120,6 +120,29 @@ std::size_t ComputePenaltyFrictionlessActiveSet(ModelPart& rModelPart)
 /***********************************************************************************/
 /***********************************************************************************/
 
+void InitializePenaltyFrictionalTraction(ModelPart& rModelPart)
+{
+    if (rModelPart.HasNodalSolutionStepVariable(UZAWA_NORMAL_MULTIPLIER) || !rModelPart.HasNodalSolutionStepVariable(AUGMENTED_TANGENT_CONTACT_PRESSURE)) return;
+
+    const ProcessInfo& r_process_info = rModelPart.GetProcessInfo();
+    const double common_epsilon = r_process_info[INITIAL_PENALTY];
+    const double tangent_factor = r_process_info[TANGENT_FACTOR];
+
+    block_for_each(rModelPart.GetSubModelPart("Contact").Nodes(), [&](Node& rNode) {
+        if (rNode.IsNot(SLAVE)) return;
+
+        const array_1d<double, 3>& r_stored_traction = rNode.FastGetSolutionStepValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, 1);
+        const double tangent_epsilon = tangent_factor * (rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_epsilon);
+        array_1d<double, 3> equivalent_slip = ZeroVector(3);
+        if (tangent_epsilon > 0.0) noalias(equivalent_slip) = r_stored_traction/tangent_epsilon;
+        rNode.SetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, r_stored_traction);
+        rNode.SetValue(TANGENT_SLIP, equivalent_slip);
+    });
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
     ModelPart& rModelPart,
     const bool PureSlip,
@@ -147,23 +170,13 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
         const double tangent_factor = r_process_info[TANGENT_FACTOR];
         const bool consider_uzawa_multiplier = rModelPart.HasNodalSolutionStepVariable(UZAWA_NORMAL_MULTIPLIER);
         const bool has_pairs = rModelPart.HasSubModelPart("ComputingContact");
+        const bool has_stored_traction = !consider_uzawa_multiplier && rModelPart.HasNodalSolutionStepVariable(AUGMENTED_TANGENT_CONTACT_PRESSURE);
         if (has_pairs) {
             if (consider_uzawa_multiplier) UzawaUtilities::CalculateNodalGap(rModelPart);
             else CalculateNodalGapAndSlip(rModelPart);
         }
 
         auto& r_nodes_array = rModelPart.GetSubModelPart("Contact").Nodes();
-
-        // The maximum pressure of the nodes that were already active. The penetration of a node that was not active, and then its Coulomb limit, can be several orders of magnitude larger than the converged one, so the limit of these nodes is computed with this pressure. This does not change the solution, as another iteration is always computed if the active set changes
-        double maximum_pressure = std::numeric_limits<double>::max();
-        if (has_pairs && !consider_uzawa_multiplier) {
-            maximum_pressure = block_for_each<MaxReduction<double>>(rModelPart.GetSubModelPart("Contact").GetCommunicator().LocalMesh().Nodes(), [&](Node& rNode) {
-                if (rNode.IsNot(SLAVE) || rNode.IsNot(ACTIVE) || rNode.GetValue(NODAL_AREA) <= 0.0) return 0.0;
-                const double epsilon = rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_epsilon;
-                return - epsilon * rNode.GetValue(NODAL_PAUX);
-            });
-            maximum_pressure = std::max(0.0, rModelPart.GetCommunicator().GetDataCommunicator().MaxAll(maximum_pressure));
-        }
 
         block_for_each(r_nodes_array, [&](Node& rNode) {
             if (rNode.Is(SLAVE)) {
@@ -196,14 +209,23 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
                     const double mu = rNode.GetValue(FRICTION_COEFFICIENT);
 
                     // The weighted slip and the Coulomb limit
-                    const array_1d<double, 3> gt = has_resultants ? rNode.GetValue(NODAL_VAUX) : rNode.FastGetSolutionStepValue(WEIGHTED_SLIP);
-                    const double limit = mu * (rNode.Is(ACTIVE) ? - augmented_normal_pressure : std::min(- augmented_normal_pressure, maximum_pressure));
+                    array_1d<double, 3> gt = has_resultants ? rNode.GetValue(NODAL_VAUX) : rNode.FastGetSolutionStepValue(WEIGHTED_SLIP);
+                    const double tangent_epsilon = tangent_factor * epsilon;
+                    if (has_stored_traction && tangent_epsilon > 0.0) { // The traction of the previous step is considered as an additional slip
+                        const array_1d<double, 3>& r_stored_traction = rNode.FastGetSolutionStepValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, 1);
+                        const array_1d<double, 3>& r_normal = rNode.FastGetSolutionStepValue(NORMAL);
+                        noalias(gt) += (r_stored_traction - inner_prod(r_normal, r_stored_traction) * r_normal)/tangent_epsilon;
+                    }
+
+                    // The penetration of a node that was not active, and then its Coulomb limit, can be several orders of magnitude larger than the converged one, so these nodes have no friction in their first iteration. This does not change the solution, as another iteration is always computed if the active set changes
+                    const double limit = has_pairs && rNode.IsNot(ACTIVE) ? 0.0 : - mu * augmented_normal_pressure;
 
                     // Computing the augmented tangent pressure
-                    const array_1d<double,3> augmented_tangent_pressure_components = tangent_factor * epsilon * gt;
+                    const array_1d<double,3> augmented_tangent_pressure_components = tangent_epsilon * gt;
 
                     // Finally we assign and compute the norm. NOTE: TANGENT_SLIP and AUGMENTED_TANGENT_CONTACT_PRESSURE are considered by the conditions
                     const array_1d<double, 3> previous_tangent_pressure_components = rNode.GetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE);
+                    const bool was_stick = norm_2(previous_tangent_pressure_components) >= (1.0 - 1.0e-12) * tangent_epsilon * norm_2(rNode.GetValue(TANGENT_SLIP));
                     rNode.SetValue(TANGENT_SLIP, gt);
                     rNode.SetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, augmented_tangent_pressure_components);
                     const double augmented_tangent_pressure = norm_2(augmented_tangent_pressure_components);
@@ -244,11 +266,11 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
                         const array_1d<double,3> tangent_direction = augmented_tangent_pressure_components/augmented_tangent_pressure;
                         rNode.SetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, limit * tangent_direction);
 
-                        // The system has been solved with the traction of the previous iteration, so it must not change
+                        // The system has been solved with the traction of the previous iteration, so it must not change, and the node must not have been in stick
                         if (has_pairs && (is_slip || PureSlip)) {
                             const double tolerance = 1.0e-4;
                             const array_1d<double, 3> difference = limit * tangent_direction - previous_tangent_pressure_components;
-                            if (norm_2(difference) > tolerance * limit) AtomicAdd(is_converged_1, aux_1_index);
+                            if (was_stick || norm_2(difference) > tolerance * limit) AtomicAdd(is_converged_1, aux_1_index);
                         }
                         if (!is_slip && !PureSlip) {
                             rNode.Set(SLIP, true);
@@ -267,6 +289,9 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
                         AtomicAdd(is_converged_0, aux_1_index);
                     }
                 }
+
+                // It is the initial traction of the next step
+                if (has_stored_traction) noalias(rNode.FastGetSolutionStepValue(AUGMENTED_TANGENT_CONTACT_PRESSURE)) = rNode.GetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE);
             }
         });
     }

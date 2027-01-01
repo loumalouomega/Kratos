@@ -303,12 +303,14 @@ void PenaltyMethodFrictionalMortarContactCondition<TDim,TNumNodes,TNormalVariati
         const double gap_offset = has_gap_offset ? this->GetValue(UZAWA_PAIR_GAP_OFFSET)[i_lm] : 0.0;
         const double multiplier = is_uzawa ? r_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) - epsilon * gap_offset : 0.0;
 
-        // The trial tangent traction of the pair
-        const array_1d<double, 3> tangent_multiplier = is_uzawa ? r_node.FastGetSolutionStepValue(UZAWA_TANGENT_MULTIPLIER) : array_1d<double, 3>(ZeroVector(3));
+        // The trial tangent traction of the pair. Without the Uzawa loop the stored traction is the one of the previous step
+        array_1d<double, 3> stored_traction = ZeroVector(3);
+        if (is_uzawa) noalias(stored_traction) = r_node.FastGetSolutionStepValue(UZAWA_TANGENT_MULTIPLIER);
+        else if (r_node.SolutionStepsDataHas(AUGMENTED_TANGENT_CONTACT_PRESSURE)) noalias(stored_traction) = r_node.FastGetSolutionStepValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, 1);
         array_1d<double, TDim> predictor;
         for (IndexType i_dim = 0; i_dim < TDim; ++i_dim) {
             const double slip_offset = has_slip_offset ? this->GetValue(UZAWA_PAIR_SLIP_OFFSET)(i_lm, i_dim) : 0.0;
-            predictor[i_dim] = tangent_multiplier[i_dim] + tangent_epsilon * (node_motion[i_dim] - slip_offset);
+            predictor[i_dim] = stored_traction[i_dim] + tangent_epsilon * (node_motion[i_dim] - slip_offset);
         }
         const double normal_predictor = inner_prod(normal, predictor);
         const array_1d<double, TDim> trial = predictor - normal_predictor * normal;

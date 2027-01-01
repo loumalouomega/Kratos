@@ -149,7 +149,7 @@ Depending on `contact_settings.mortar_type` the solver adds nodal variables and 
 |---|---|---|
 | any non-empty value | `NORMAL`, `NODAL_H` | – |
 | `PenaltyContactFrictionless` | `WEIGHTED_GAP` | – |
-| `PenaltyContactFrictional*` | `WEIGHTED_GAP`, `WEIGHTED_SLIP` | – |
+| `PenaltyContactFrictional*` | `WEIGHTED_GAP`, `WEIGHTED_SLIP`, `AUGMENTED_TANGENT_CONTACT_PRESSURE` | – |
 | `ALMContactFrictionless` | `LAGRANGE_MULTIPLIER_CONTACT_PRESSURE`, `WEIGHTED_GAP`, `WEIGHTED_SCALAR_RESIDUAL` | `LAGRANGE_MULTIPLIER_CONTACT_PRESSURE` (reaction `WEIGHTED_SCALAR_RESIDUAL`) |
 | `ALMContactFrictionlessComponents` | `VECTOR_LAGRANGE_MULTIPLIER`, `WEIGHTED_GAP`, `WEIGHTED_VECTOR_RESIDUAL` | `VECTOR_LAGRANGE_MULTIPLIER_X/Y/Z` |
 | `ALMContactFrictional*` | `VECTOR_LAGRANGE_MULTIPLIER`, `WEIGHTED_GAP`, `WEIGHTED_SLIP`, `WEIGHTED_VECTOR_RESIDUAL` | `VECTOR_LAGRANGE_MULTIPLIER_X/Y/Z` |

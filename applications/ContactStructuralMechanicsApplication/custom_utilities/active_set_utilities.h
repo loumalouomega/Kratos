@@ -71,6 +71,13 @@ namespace ActiveSetUtilities
     std::size_t KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) ComputePenaltyFrictionlessActiveSet(ModelPart& rModelPart);
 
     /**
+     * @brief This function initializes the friction of the penalty frictional cases at the beginning of the step
+     * @details The nodes start in stick with the tangent traction of the previous step, which is the one in the historical database. Nothing is done if AUGMENTED_TANGENT_CONTACT_PRESSURE is not a solution step variable, or with the Uzawa outer loop, which has its own multiplier
+     * @param rModelPart The modelpart to compute
+     */
+    void KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) InitializePenaltyFrictionalTraction(ModelPart& rModelPart);
+
+    /**
      * @brief This function computes the active set for penalty frictional cases
      * @param rThisModelPart The modelpart to compute
      * @param PureSlip If we are considering pure slip case
