@@ -23,6 +23,7 @@ from test_contact_convergence_criteria_factory import TestContactConvergenceCrit
 from test_mpc_contact_criteria import TestMPCContactCriteria as TTestMPCContactCriteria
 from test_alm_frictionless_components_criteria import TestALMFrictionlessComponentsCriteria as TTestALMFrictionlessComponentsCriteria
 from test_residual_contact_criteria import TestResidualContactCriteria    as TTestResidualContactCriteria
+from test_alm_pure_slip import TestALMPureSlip                             as TTestALMPureSlip
 from test_symbolic_generation import TestSymbolicGeneration                   as TTestSymbolicGeneration
 from test_double_curvature_integration import TestDoubleCurvatureIntegration as TTestDoubleCurvatureIntegration
 from test_dynamic_search import TestDynamicSearch                            as TTestDynamicSearch
@@ -224,6 +225,8 @@ def AssembleTestSuites():
         smallSuite.addTest(TTestALMFrictionlessComponentsCriteria('test_normal_update_in_iterations'))
         smallSuite.addTest(TTestResidualContactCriteria('test_frictionless_criteria'))
         smallSuite.addTest(TTestResidualContactCriteria('test_frictional_criteria'))
+        smallSuite.addTest(TTestALMPureSlip('test_pure_slip_matching'))
+        smallSuite.addTest(TTestALMPureSlip('test_pure_slip_not_matching'))
 
         # Test symbolic generation of the conditions (requires sympy)
         smallSuite.addTest(TTestSymbolicGeneration('test_alm_frictionless_2d2n'))
