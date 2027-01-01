@@ -177,7 +177,7 @@ The values used are printed at start-up (`SCALE_FACTOR: …`, `INITIAL_PENALTY: 
 | `integration_order` | `2` | Gauss order per integration cell (`INTEGRATION_ORDER_CONTACT`, 1–5); see [Mortar integration](../Theory/Mortar_Integration_And_Dual_Lagrange_Multipliers.html). |
 | `consider_tessellation` | `false` | Tessellate warped quadrilaterals before the segmentation (`CONSIDER_TESSELLATION`). Mesh tying defaults to `true`. |
 | `consider_quadratic_geometry` | `false` | Keep the quadratic faces (`Line2D3`, `Triangle3D6`, `Quadrilateral3D8`, `Quadrilateral3D9`) instead of coercing them to linear ones. The master can be of the same type, or its linear counterpart. The integration order is always 5. Available in the ALM and penalty processes, without axisymmetry. For vector multipliers (components and frictional) set also `mixed_ulm_solver_parameters.allow_triangular_dual_lm`. |
-| `consistent_friction_direction` | `false` | Only for the frictional ALM process with linear faces, without axisymmetry. Use the conditions which include the direction of the friction in the linearization, see [Frictional contact](../Theory/Frictional_Contact.html). The integration order is always 5, and `consider_tessellation` is ignored. If there are several contact processes set the same value in all of them. In pure slip (`FrictionalPureSlip`) the direction is still the one of the previous iteration. The quadratic faces always consider the direction. |
+| `consistent_friction_direction` | `false` | Only for the frictional ALM and penalty processes (not the explicit one) with linear faces, without axisymmetry. Use the conditions which include the direction of the friction in the linearization, see [Frictional contact](../Theory/Frictional_Contact.html). The integration order is always 5, and `consider_tessellation` is ignored. If there are several contact processes set the same value in all of them. In pure slip (`FrictionalPureSlip`) the direction is still the one of the previous iteration. The quadratic faces always consider the direction. With the penalty process it also corrects the value of the friction, which is too small without it; use it with a `tangent_factor` of up to 1.0. |
 | `zero_tolerance_factor` | `1.0` | Multiplies the machine epsilon used as geometric tolerance in the segmentation (`ZERO_TOLERANCE_FACTOR`). |
 | `normal_check_proportion` | `0.1` | Offset (fraction of the element size) used by `NormalCheckProcess` to detect inverted condition normals. |
 | `clear_inactive_for_post` | `true` | Zero the augmented pressures of inactive nodes before writing output. |
@@ -221,6 +221,7 @@ The process chooses the condition **stem**; the search appends the geometry suff
 | ALM | `Frictional*` | no / yes | yes | `ALMFrictionalAxisymMortarContact` / `ALMNVFrictionalAxisymMortarContact` |
 | Penalty (implicit or explicit) | `Frictionless` | no / yes | no / yes | `Penalty[NV]Frictionless[Axisym]MortarContact` |
 | Penalty (implicit or explicit) | `Frictional*` | no / yes | no / yes | `Penalty[NV]Frictional[Axisym]MortarContact` |
+| ALM or penalty (implicit) with `consistent_friction_direction` | `Frictional*` | no / yes | no | `ALMConsistentFrictionalMortarContact` / `PenaltyConsistentFrictionalMortarContact` |
 | MPC | any | – | – | `MPCMortarContact` |
 | Mesh tying | – | – | – | `MeshTyingMortar` |
 

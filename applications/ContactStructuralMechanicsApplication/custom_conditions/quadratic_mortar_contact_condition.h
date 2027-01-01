@@ -52,7 +52,9 @@ namespace Kratos
  * With friction the slip is computed with the mortar operators of the previous step, or with the increment of the positions if the
  * variation of the operators is below OPERATOR_THRESHOLD. The direction of the friction is the one of the multiplier plus the
  * slip multiplied by a stiffness, see ActiveSetUtilities::ComputeSlipStiffness, and it is considered in the linearization.
- * For this reason the FRICTIONAL formulation is also available for the linear geometries, as ALMConsistentFrictionalMortarContactCondition
+ * For this reason the FRICTIONAL formulation is also available for the linear geometries, as ALMConsistentFrictionalMortarContactCondition.
+ * Also FRICTIONAL_PENALTY, as PenaltyConsistentFrictionalMortarContactCondition, because in PenaltyMethodFrictionalMortarContactCondition the
+ * friction is proportional to the variation of the mortar operators in the step
  * @tparam TDim The dimension of work
  * @tparam TNumNodes The number of nodes of the slave
  * @tparam TNumNodesMaster The number of nodes of the master

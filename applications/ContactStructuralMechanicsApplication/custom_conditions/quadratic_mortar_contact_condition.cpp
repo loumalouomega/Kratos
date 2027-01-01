@@ -684,6 +684,11 @@ template class QuadraticMortarContactCondition<3, 8, 8, FrictionalCase::FRICTION
 template class QuadraticMortarContactCondition<3, 8, 4, FrictionalCase::FRICTIONAL>;
 template class QuadraticMortarContactCondition<3, 9, 9, FrictionalCase::FRICTIONAL>;
 template class QuadraticMortarContactCondition<3, 9, 4, FrictionalCase::FRICTIONAL>;
+template class QuadraticMortarContactCondition<2, 2, 2, FrictionalCase::FRICTIONAL_PENALTY>;
+template class QuadraticMortarContactCondition<3, 3, 3, FrictionalCase::FRICTIONAL_PENALTY>;
+template class QuadraticMortarContactCondition<3, 4, 4, FrictionalCase::FRICTIONAL_PENALTY>;
+template class QuadraticMortarContactCondition<3, 3, 4, FrictionalCase::FRICTIONAL_PENALTY>;
+template class QuadraticMortarContactCondition<3, 4, 3, FrictionalCase::FRICTIONAL_PENALTY>;
 template class QuadraticMortarContactCondition<2, 3, 3, FrictionalCase::FRICTIONAL_PENALTY>;
 template class QuadraticMortarContactCondition<2, 3, 2, FrictionalCase::FRICTIONAL_PENALTY>;
 template class QuadraticMortarContactCondition<3, 6, 6, FrictionalCase::FRICTIONAL_PENALTY>;

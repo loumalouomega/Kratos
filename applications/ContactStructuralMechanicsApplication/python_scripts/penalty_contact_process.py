@@ -58,6 +58,7 @@ class PenaltyContactProcess(alm_contact_process.ALMContactProcess):
             "integration_order"             : 2,
             "consider_tessellation"         : false,
             "consider_quadratic_geometry"   : false,
+            "consistent_friction_direction" : false,
             "normal_check_proportion"       : 0.1,
             "clear_inactive_for_post"       : true,
             "slip_step_reset_frequency"     : 1,
@@ -208,7 +209,9 @@ class PenaltyContactProcess(alm_contact_process.ALMContactProcess):
                 else:
                     condition_name = "PenaltyFrictionlessMortarContact"
         elif self.is_frictional:
-            if self.normal_variation == CSMA.NormalDerivativesComputation.NODAL_ELEMENTAL_DERIVATIVES:
+            if self.contact_settings["consistent_friction_direction"].GetBool(): # With or without the derivatives of the normal
+                condition_name = "PenaltyConsistentFrictionalMortarContact"
+            elif self.normal_variation == CSMA.NormalDerivativesComputation.NODAL_ELEMENTAL_DERIVATIVES:
                 if self.contact_settings["alternative_formulations"]["axisymmetric"].GetBool():
                     condition_name = "PenaltyNVFrictionalAxisymMortarContact"
                 else:

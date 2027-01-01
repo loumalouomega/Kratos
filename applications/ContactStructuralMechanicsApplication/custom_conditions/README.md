@@ -23,11 +23,11 @@ $d$ = dimension, $n_s$ / $n_m$ = slave / master nodes. `TFrictional` is the enum
 
 ## Registered names
 
-121 conditions are registered in `contact_structural_mechanics_application.cpp`, 73 for linear pairs and 48 for quadratic ones. The name decodes as
+126 conditions are registered in `contact_structural_mechanics_application.cpp`, 78 for linear pairs and 48 for quadratic ones. The name decodes as
 
 ```
 [ALM|Penalty][NV][Frictionless|FrictionlessComponents|Frictional][Axisym]MortarContactCondition<geometry>
-ALMConsistentFrictionalMortarContactCondition<geometry>
+[ALM|Penalty]ConsistentFrictionalMortarContactCondition<geometry>
 MeshTyingMortarCondition<geometry>
 MPCMortarContactCondition<geometry>
 ```
@@ -39,6 +39,8 @@ with `<geometry>` one of `2D2N` (line–line), `3D3N` (triangle–triangle), `3D
 The same pairs are registered for the contact conditions `ALMFrictionlessMortarContactCondition`, `ALMFrictionlessComponentsMortarContactCondition`, `ALMFrictionalMortarContactCondition`, `PenaltyFrictionlessMortarContactCondition` and `PenaltyFrictionalMortarContactCondition`, all of them `QuadraticMortarContactCondition`. There are no `NV` names: the derivatives of the normals are considered or not depending on `CONSIDER_NORMAL_VARIATION`.
 
 `ALMConsistentFrictionalMortarContactCondition` is this same class for the linear pairs, only with friction and ALM. The process uses it with `consistent_friction_direction`, instead of the generated conditions, where the direction of the friction is one iteration late. The notes of [Quadratic contact](#quadratic-contact) apply to it, without the basis transformation.
+
+`PenaltyConsistentFrictionalMortarContactCondition` is the same for the penalty method, with the same option. In the generated `PenaltyFrictionalMortarContactCondition` the friction is multiplied by the variation of the mortar operators in the step, so it is much smaller than the one of Coulomb.
 
 ## Quadratic mesh tying
 

@@ -233,7 +233,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             movement = 5.0e-3 if slip else 1.0e-4
             reactions = []
             for formulation, penalty in (("Frictional", None), ("PenaltyFrictional", 1.0e5), ("PenaltyFrictional", 1.0e6)):
-                analysis = self._create_analysis(dimension, formulation, friction_coefficient = friction_coefficient, penalty = penalty or 1.0e10, solver_parameters = """{"max_iteration" : 15}""")
+                analysis = self._create_analysis(dimension, formulation, friction_coefficient = friction_coefficient, penalty = penalty or 1.0e10, solver_parameters = """{"max_iteration" : 15}""", is_linear = slave_element in self.linear_elements)
                 self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: xi[:-1] + [xi[-1]], lambda xi: [2.0*v - 0.5 for v in xi[:-1]] + [xi[-1] - 1.0])
                 self._impose_displacement(lambda node: [0.0, 0.0, 0.0])
                 analysis.Initialize()
@@ -544,19 +544,21 @@ class TestQuadraticContact(KratosUnittest.TestCase):
     def test_consistent_friction_direction_settings(self):
         """ The option is off by default, and not available with the formulations without conditions for it """
         from KratosMultiphysics.ContactStructuralMechanicsApplication import alm_contact_process
+        from KratosMultiphysics.ContactStructuralMechanicsApplication import penalty_contact_process
 
-        def create_process(settings):
+        def create_process(process_class, settings):
             model = KM.Model()
             model.CreateModelPart("Structure").ProcessInfo[KM.DOMAIN_SIZE] = 2
             parameters = KM.Parameters("""{"model_part_name" : "Structure", "contact_type" : "Frictional"}""")
             parameters.AddMissingParameters(KM.Parameters(settings))
-            return alm_contact_process.ALMContactProcess(model, parameters)
+            return process_class(model, parameters)
 
-        self.assertEqual(create_process("{}")._get_condition_name(), "ALMFrictionalMortarContact")
-        self.assertEqual(create_process("""{"consistent_friction_direction" : true}""")._get_condition_name(), "ALMConsistentFrictionalMortarContact")
-        for settings in ("""{"consistent_friction_direction" : true, "consider_quadratic_geometry" : true}""", """{"consistent_friction_direction" : true, "alternative_formulations" : {"axisymmetric" : true}}"""):
-            with self.assertRaisesRegex(Exception, "consistent_friction_direction"):
-                create_process(settings)
+        for process_class, prefix in ((alm_contact_process.ALMContactProcess, "ALM"), (penalty_contact_process.PenaltyContactProcess, "Penalty")):
+            self.assertEqual(create_process(process_class, "{}")._get_condition_name(), prefix + "FrictionalMortarContact")
+            self.assertEqual(create_process(process_class, """{"consistent_friction_direction" : true}""")._get_condition_name(), prefix + "ConsistentFrictionalMortarContact")
+            for settings in ("""{"consistent_friction_direction" : true, "consider_quadratic_geometry" : true}""", """{"consistent_friction_direction" : true, "alternative_formulations" : {"axisymmetric" : true}}"""):
+                with self.assertRaisesRegex(Exception, "consistent_friction_direction"):
+                    create_process(process_class, settings)
 
     def test_small_slip_line2(self):
         self._small_slip_test("2D4N", (4,2), (6,2))
@@ -578,6 +580,21 @@ class TestQuadraticContact(KratosUnittest.TestCase):
 
     def test_small_slip_quad9(self):
         self._small_slip_test("3D27N", (2,2,1), (3,3,1))
+
+    def test_penalty_friction_line2_line2(self):
+        self._penalty_friction_test("2D4N", "2D3N", (4,2), (6,2))
+
+    def test_penalty_friction_tri3_tri3(self):
+        self._penalty_friction_test("3D4N", "3D4N", (3,3,1), (4,4,1))
+
+    def test_penalty_friction_tri3_quad4(self):
+        self._penalty_friction_test("3D4N", "3D8N", (3,3,1), (4,4,1))
+
+    def test_penalty_friction_quad4_quad4(self):
+        self._penalty_friction_test("3D8N", "3D8N", (3,3,1), (4,4,1))
+
+    def test_penalty_friction_quad4_tri3(self):
+        self._penalty_friction_test("3D8N", "3D4N", (3,3,1), (4,4,1))
 
     def test_penalty_friction_line3(self):
         self._penalty_friction_test("2D8N", "2D9N", (4,2), (6,2))
