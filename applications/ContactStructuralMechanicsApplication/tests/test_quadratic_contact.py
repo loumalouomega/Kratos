@@ -274,10 +274,19 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         x, y = (2.4*v - 1.2 for v in xi[:-1])
         return [0.5 + math.cos(0.5)*x - math.sin(0.5)*y, 0.5 + math.sin(0.5)*x + math.cos(0.5)*y, xi[-1] - 1.0]
 
-    def _solve_linear_pairs(self, master_element, slave_divisions, master_divisions, formulation, displacement, max_iteration, **options):
-        """ One step with slave faces of four nodes, and the conditions without the linearization of the direction of the friction. Returns if it converges, and the analysis """
-        analysis = self._create_analysis(3, formulation, solver_parameters = """{"max_iteration" : %d}""" % max_iteration, is_linear = True, consistent_friction_direction = False, **options)
-        self._create_blocks("3D8N", master_element, slave_divisions, master_divisions, lambda xi: xi[:], self._rotated_mapping)
+    def _solve_linear_pairs(self, master_element, slave_divisions, master_divisions, formulation, displacement, max_iteration, slave_element = "3D8N", curvature = 0.0, consistent_friction_direction = False, **options):
+        """ One step with linear faces. Returns if it converges, and the analysis
+
+        Keyword arguments:
+        curvature -- Factor of the height of both surfaces
+        """
+        def curved_mapping(mapping):
+            def curved(xi):
+                x = mapping(xi)
+                return [x[0], x[1], x[2] + curvature*(math.sin(2.0*x[0]) + x[0]*x[1])]
+            return curved
+        analysis = self._create_analysis(3, formulation, solver_parameters = """{"max_iteration" : %d}""" % max_iteration, is_linear = True, consistent_friction_direction = consistent_friction_direction, **options)
+        self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, curved_mapping(lambda xi: xi[:]), curved_mapping(self._rotated_mapping))
         self._impose_displacement(lambda node: [0.0, 0.0, 0.0])
         analysis.Initialize()
         solver = analysis._GetSolver()
@@ -672,6 +681,25 @@ class TestQuadraticContact(KratosUnittest.TestCase):
 
     def test_normal_derivatives_convergence_components_quad4(self):
         self._normal_derivatives_convergence_test("Components")
+    def test_friction_compression_quad4(self):
+        """ The surfaces only slide because of the lateral expansion, in the radial direction. Without the option it needs more than 20 iterations """
+        friction_coefficient = 0.1
+        is_converged, analysis = self._solve_linear_pairs("3D8N", (3,3,1), (4,4,1), "Frictional", lambda node: [0.0, 0.0, -1.0e-3], 8, consistent_friction_direction = True, friction_coefficient = friction_coefficient, integration_order = 4)
+        self.assertTrue(is_converged)
+        for node in self.slave_interface:
+            self.assertTrue(node.Is(KM.ACTIVE) and node.Is(KM.SLIP))
+            multiplier = node.GetSolutionStepValue(KM.VECTOR_LAGRANGE_MULTIPLIER)
+            normal = node.GetSolutionStepValue(KM.NORMAL)
+            pressure = - sum(a*b for a, b in zip(multiplier, normal))
+            friction = [a + pressure*b for a, b in zip(multiplier, normal)]
+            norm_friction = math.sqrt(sum(v**2 for v in friction))
+            self.assertGreater(pressure, 0.0)
+            self.assertLess(abs(norm_friction/(friction_coefficient*pressure) - 1.0), 1.0e-3)
+            # With the sign of the multiplier, the friction has the direction of the slip
+            slip = node.GetSolutionStepValue(CSMA.WEIGHTED_SLIP)
+            cosine = sum(a*b for a, b in zip(friction, slip))/(norm_friction*math.sqrt(sum(v**2 for v in slip)))
+            self.assertGreater(cosine, 1.0 - 1.0e-4)
+
 
     def test_integration_order_components_quad4_quad4(self):
         self._integration_order_test("3D8N", "Components")
