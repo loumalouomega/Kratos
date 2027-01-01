@@ -55,7 +55,8 @@ class MaterialPointAnalysis:
     """Solves one material point under mixed control of the strains and the stresses.
 
     Each component of "controls" (XX, YY, ZZ, XY, YZ, XZ) prescribes a strain or a stress. The components that are not
-    given have zero stress. The shear strains are engineering ones. More general conditions are given in "linear_conditions",
+    given have zero stress. The shear strains are engineering ones. The generalised laws of shells also have the curvatures
+    KXX, KYY and KXY, whose stresses are the moments. More general conditions are given in "linear_conditions",
     each one in the place of a component: {"XX" : {"stress_factors" : [...], "strain_factors" : [...], "value" : 0.0}}
 
     The results are in the dictionary "results" after Run: "TIME", "STRAIN", "CAUCHY_STRESS_VECTOR" and the "output_variables".
@@ -65,7 +66,8 @@ class MaterialPointAnalysis:
         1 : ["XX"],
         3 : ["XX", "YY", "XY"],
         4 : ["XX", "YY", "ZZ", "XY"],
-        6 : ["XX", "YY", "ZZ", "XY", "YZ", "XZ"]}
+        6 : ["XX", "YY", "ZZ", "XY", "YZ", "XZ"],
+        8 : ["XX", "YY", "XY", "KXX", "KYY", "KXY", "YZ", "XZ"]}
 
     def __init__(self, settings):
         self.settings = settings

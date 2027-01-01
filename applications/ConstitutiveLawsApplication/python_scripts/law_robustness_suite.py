@@ -19,6 +19,9 @@ STRESS_EXPONENTS = {
     "MAXIMUM_SURFACE_STRAIN" : 0, "CRITICAL_STATE_SHEAR_RATIO" : 0, "NORMAL_EARTH_PRESSURE_COEFFICIENT" : 0, "FAILURE_RATIO" : 0, "NUMBER_OF_YIELD_SURFACES" : 0,
     "BACKBONE_SHEAR_STRAINS" : 0, "BACKBONE_MODULUS_RATIOS" : 0, "REFERENCE_PRESSURE" : 1, "SECANT_MODULUS_50" : 1, "UNLOADING_MODULUS" : 1,
     "OEDOMETER_MODULUS" : 1, "SMALL_STRAIN_SHEAR_MODULUS" : 1,
+    "CRACKING_FORCE" : 1, "CRACKING_MOMENT" : 1, "CRACKED_TENSION_RATIO" : 0, "CRACKED_BENDING_RATIO" : 0, "CRACKED_COMPRESSION_RATIO" : 0, "COMPRESSION_DAMAGE_FORCE" : 1,
+    "BENDING_YOUNG_MODULUS" : 1, "STEEL_YIELD_STRESS" : 1, "STEEL_LEVER_ARM" : 0, "STEEL_HARDENING_MODULUS" : 1, "STEEL_AREA_X_TOP" : 0, "STEEL_AREA_Y_TOP" : 0,
+    "STEEL_AREA_X_BOTTOM" : 0, "STEEL_AREA_Y_BOTTOM" : 0,
     "UNIAXIAL_COMPRESSIVE_STRENGTH" : 1, "HOEK_BROWN_MI" : 0, "GEOLOGICAL_STRENGTH_INDEX" : 0, "RESIDUAL_GEOLOGICAL_STRENGTH_INDEX" : 0, "DISTURBANCE_FACTOR" : 0,
     "HOEK_BROWN_MB" : 0, "HOEK_BROWN_S" : 0, "HOEK_BROWN_A" : 0, "HOEK_BROWN_DILATION_RATIO" : 0, "STRENGTH_REDUCTION_FACTOR" : 0, "RESIDUAL_COHESION" : 1,
     "RESIDUAL_FRICTION_ANGLE" : 0, "SOFTENING_PLASTIC_STRAIN" : 0, "SOFTENING_REFERENCE_LENGTH" : 0, "APEX_ROUNDING" : 0, "LODE_ROUNDING_ANGLE" : 0,
@@ -207,6 +210,16 @@ class LawRobustnessSuite:
             axis = np.array(axis) / np.linalg.norm(axis)
             K = np.array([[0.0, -axis[2], axis[1]], [axis[2], 0.0, -axis[0]], [-axis[1], axis[0], 0.0]])
             return np.eye(3) + math.sin(angle) * K + (1.0 - math.cos(angle)) * K @ K
+        if strain_size == 8: # Shells: membrane, bending and transverse shear
+            Q = rotation([0.0, 0.0, 1.0], 0.6)
+            plane_strain, plane_stress = LawRobustnessSuite._RotationMatrices(3)
+            shear = Q[1::-1, 1::-1]
+            strain_rotation, stress_rotation = np.zeros((8, 8)), np.zeros((8, 8))
+            for start in (0, 3):
+                strain_rotation[start:start + 3, start:start + 3] = plane_strain
+                stress_rotation[start:start + 3, start:start + 3] = plane_stress
+            strain_rotation[6:, 6:] = stress_rotation[6:, 6:] = shear
+            return strain_rotation, stress_rotation
         Q = rotation([1.0, 2.0, -0.7], 0.9) if strain_size == 6 else rotation([0.0, 0.0, 1.0], 0.6)
         if strain_size == 1: Q = np.eye(3) # There are no other directions
         pairs = {1 : [(0, 0)], 3 : [(0, 0), (1, 1), (0, 1)], 4 : [(0, 0), (1, 1), (2, 2), (0, 1)],

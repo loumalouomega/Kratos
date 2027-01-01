@@ -214,7 +214,7 @@ Smaller observations:
 | [CL-13](#cl-13) | Hoek-Brown | CLA, Geo | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08) | DONE |
 | [CL-14](#cl-14) | Small-strain cyclic soil laws: Iwan, CSSM, HS-small | CLA, Geo | High | M | 2 | [FND-08](#fnd-08), [CL-12](#cl-12) | DONE |
 | [CL-15](#cl-15) | Advanced cyclic soil: SANISAND, PM4Sand, Hujeux | CLA, Geo | Medium | XL | 4 | [CL-14](#cl-14) | TODO |
-| [CL-16](#cl-16) | Global laws for reinforced-concrete plates | CLA, SMA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
+| [CL-16](#cl-16) | Global laws for reinforced-concrete plates | CLA, SMA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | DONE |
 | [CL-17](#cl-17) | Visco-hyperelasticity | CLA | Medium | S | 2 | [FND-07](#fnd-07) | TODO |
 | [CL-18](#cl-18) | Irradiation creep and swelling | CLA | Low | S | 4 | [CL-02](#cl-02) | TODO |
 | [CL-19](#cl-19) | Local tension-compression damage for reinforced concrete | CLA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
@@ -2576,7 +2576,7 @@ calibration path. SANISAND in 3D next. Hujeux only if a user asks, and first thr
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA, SMA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | [NU-06](#nu-06) | none |
+| DONE | CLA, SMA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | [NU-06](#nu-06) | none |
 
 **Why.** Whole-building seismic analysis cannot afford layered concrete shells everywhere. Global laws relate membrane
 forces and moments directly to membrane strain and curvature.
@@ -2625,6 +2625,24 @@ and 1. They are identified from uniaxial curves of the section, which a layered 
 
 **Validation.** Pure bending of a plate strip: cracking moment and post-cracking slope by hand. Code_Aster tests:
 `ssns106a`, `ssns112a`, `ssls118t`; for DHRC `ssns106c`, `ssnl119d`.
+
+**Implementation.** `ReinforcedConcretePlateConstitutiveLaw` (CLA, `custom_constitutive/structural_elements_constitutive_laws/`), for the shells with 8 generalised strains
+(`MITCThickShellElement3D4N`, `CSDSG3ThickShellElement3D3N`). Tests: `test_reinforced_concrete_plate.py`. Steps 1 to 4 are done, step 5 in part and step 6 waits for
+[NU-06](#nu-06).
+
+- The parameters are the cracking force and moment of the section and the slopes after cracking. `k_0`, `a` and `a_c` are computed from them, with the lateral contraction. In compression the lateral
+  extension cracks the plate at about `1 / nu` times the cracking force, whatever `a_c` is, so a larger threshold for the damage in compression is an error.
+- The plasticity is different from the sum of step 4, and uses only data of the reinforcement: each face has `N/2 +- M/z`, and its largest principal value is limited by the yield force of the steel. That is
+  Johansen's criterion in each face, so the axial force changes the plastic moment without any other parameter. The steel does not yield in compression and the concrete does not crush.
+- Damage and plasticity are written as projections, without a list of active mechanisms. Newton alone failed in half of the cases with large strains; with a
+  projected gradient as the beginning it solves all of them.
+- Work minus stored energy is `k_0 (d1 + d2)` within 2e-4, and with yielding also the work of the yield forces.
+- `reinforced_concrete_plate_identification.py` gives the parameters from the section, or from curves. The fall of the force of a brittle section at cracking is not in the law; after it the difference is below 5 %.
+- Cost of the local system of a shell, without the part of the element: 0.7 times the one of 11 layers of isotropic damage, and 1.5 times the one of 5. So the saving
+  in time is small; the advantage is that there are only a few parameters of the section.
+- `MaterialPointDriver`, `MaterialPointAnalysis` and the robustness suite accept the laws with 8 components (`XX`, `YY`, `XY`, `KXX`, `KYY`, `KXY`, `YZ`, `XZ`).
+
+Not done: the wall is solved with cyclic loads with this law, but it is not compared with layered shells, because there is no law for layers of bars in one direction. The Code_Aster tests were not run.
 
 <a id="cl-17"></a>
 ### CL-17 · Visco-hyperelasticity

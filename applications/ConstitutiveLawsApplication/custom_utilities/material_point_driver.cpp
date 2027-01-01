@@ -83,8 +83,9 @@ MaterialPointDriver::MaterialPointDriver(
 
     const std::size_t strain_size = mpConstitutiveLaw->GetStrainSize();
     const std::size_t dimension = mpConstitutiveLaw->WorkingSpaceDimension();
-    KRATOS_ERROR_IF(strain_size != 1 && strain_size != 3 && strain_size != 4 && strain_size != 6)
-        << "The material point driver needs a law with 1, 3, 4 or 6 strain components, but this one has " << strain_size << "." << std::endl;
+    KRATOS_ERROR_IF(strain_size == 8 && mIsFiniteStrain) << "The generalised laws of shells need \"strain_measure\" : \"infinitesimal\"." << std::endl;
+    KRATOS_ERROR_IF(strain_size != 1 && strain_size != 3 && strain_size != 4 && strain_size != 6 && strain_size != 8)
+        << "The material point driver needs a law with 1, 3, 4, 6 or 8 strain components, but this one has " << strain_size << "." << std::endl;
 
     // One element. Some laws ask for the geometry and its size
     mpModelPart = &mModel.CreateModelPart("material_point", 2);
