@@ -12,6 +12,8 @@
 
 #pragma once
 
+#ifdef HAVE_EPETRA
+
 // System includes
 
 // External includes
@@ -33,3 +35,5 @@ namespace MPIMapperDefinitions {
 }  // namespace MPIMapperDefinitions.
 
 }  // namespace Kratos.
+
+#endif // HAVE_EPETRA

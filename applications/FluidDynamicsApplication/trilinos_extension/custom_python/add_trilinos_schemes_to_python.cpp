@@ -12,11 +12,6 @@
 
 #include "add_trilinos_utilities_to_python.h"
 
-// Trilinos includes
-#include "Epetra_FEVector.h"
-#include "Epetra_FECrsMatrix.h"
-#include "Epetra_MpiComm.h"
-
 // KratosCore dependencies
 #include "containers/variable.h"
 #include "processes/process.h"
@@ -24,10 +19,7 @@
 #include "spaces/default_spaces.h"
 
 // TrilinosApplication dependencies
-#include "trilinos_space.h"
-#ifdef HAVE_TPETRA
-#include "trilinos_space_experimental.h"
-#endif
+#include "custom_utilities/trilinos_backend.h"
 
 // FluidDynamicsApplication dependencies
 #include "custom_strategies/schemes/bdf2_turbulent_scheme.h"
@@ -76,15 +68,9 @@ void RegisterTrilinosSchemes(pybind11::module& m, const std::string& Prefix)
 
 void AddTrilinosSchemesToPython(pybind11::module& m)
 {
-    using TrilinosSparseSpace = TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector>;
-
-    RegisterTrilinosSchemes<TrilinosSparseSpace>(m, "Trilinos");
-
-#ifdef HAVE_TPETRA
-    using TrilinosExperimentalSparseSpace = TrilinosSpaceExperimental<Tpetra::FECrsMatrix<>, Tpetra::FEMultiVector<>>;
-
-    RegisterTrilinosSchemes<TrilinosExperimentalSparseSpace>(m, "TrilinosExperimental");
-#endif
+    TrilinosBackend::CallWithActiveSpace([&m]<class TSparseSpace>() {
+        RegisterTrilinosSchemes<TSparseSpace>(m, "Trilinos");
+    });
 }
 
 }

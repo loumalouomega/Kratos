@@ -9,10 +9,18 @@
 # TRILINOS_FOUND       - Do not attempt to use if "no" or undefined.
 #
 # Required packages are:
-# - Epetra, Teuchos
+# - Teuchos
+# - Tpetra (with Kokkos, KokkosKernels and TpetraExt) and/or Epetra (with EpetraExt). At least one of them is needed.
 # Optional packages are:
-# - Amesos, Amesos2, AztecOO, Ifpack, LOCA, ML, NOX, Triutils, EpetraExt, TPetra, TPetraExt, Zoltan, Scalapack
+# - For Tpetra: Amesos2, Belos, Ifpack2, MueLu (with Xpetra)
+# - For Epetra: Amesos, AztecOO, Ifpack, LOCA, ML, NOX, Triutils
+# - Zoltan, Scalapack
 #
+# NOTE: The Epetra packages were removed from Trilinos in release 17.0. They can also be ignored, even if they are available,
+# by setting -DTRILINOS_EXCLUDE_EPETRA=ON
+#
+
+OPTION ( TRILINOS_EXCLUDE_EPETRA "Ignore Epetra and the packages that depend on it, even if they are available" OFF )
 
 SET(ERROR_NOT_FOUND_MESSAGE "Could not find Trilinos or one of its packages. Please set the CMake var TRILINOS_ROOT or the environment vars TRILINOS_INCLUDE_DIR and TRILINOS_LIBRARY_DIR, note also that if in your system the library have a prefix, like \"libtrilinos_epetra.so\" instead of \"libepetra.so\" you can specify the prefix by the variable -DTRILINOS_LIBRARY_PREFIX=\"trilinos_\".\nAn alternative is using Spack and load Trilinos, this will be automatically detected as well.")
 IF (TRILINOS_LIBRARY_DIR OR TRILINOS_INCLUDE_DIR OR TRILINOS_ROOT)
@@ -27,10 +35,11 @@ ELSE (TRILINOS_LIBRARY_DIR OR TRILINOS_INCLUDE_DIR OR TRILINOS_ROOT)
 
     # If found
     IF (Trilinos_FOUND)
-        LIST(FIND Trilinos_PACKAGE_LIST Epetra package_index)
-        IF (${package_index} EQUAL -1)
-            MESSAGE(FATAL_ERROR "Epetra package is required by TrilinosApplication")
-        ENDIF (${package_index} EQUAL -1)
+        LIST(FIND Trilinos_PACKAGE_LIST Epetra epetra_index)
+        LIST(FIND Trilinos_PACKAGE_LIST Tpetra tpetra_index)
+        IF (${epetra_index} EQUAL -1 AND ${tpetra_index} EQUAL -1)
+            MESSAGE(FATAL_ERROR "Tpetra or Epetra package is required by TrilinosApplication")
+        ENDIF (${epetra_index} EQUAL -1 AND ${tpetra_index} EQUAL -1)
 
         LIST(FIND Trilinos_PACKAGE_LIST Teuchos package_index)
         IF (${package_index} EQUAL -1)
@@ -152,6 +161,14 @@ FIND_LIBRARY(ZOLTAN_LIBRARY         "${TRILINOS_LIBRARY_PREFIX}zoltan"          
 
 INCLUDE(FindPackageHandleStandardArgs)
 
+# Ignoring Epetra and all the packages that need it
+IF(TRILINOS_EXCLUDE_EPETRA)
+    FOREACH(package AMESOS AZTECOO EPETRA EPETRAEXT IFPACK LOCA LOCA_EPETRA ML NOX NOX_EPETRA TRIUTILS)
+        SET(${package}_LIBRARY "${package}_LIBRARY-NOTFOUND")
+    ENDFOREACH(package)
+    MESSAGE(STATUS "TRILINOS_EXCLUDE_EPETRA is ON. Ignoring Epetra and the packages that depend on it")
+ENDIF(TRILINOS_EXCLUDE_EPETRA)
+
 IF(EPETRA_INCLUDE_PATH AND EPETRA_LIBRARY)
     SET(TRILINOS_INCLUDE_DIR ${TRILINOS_INCLUDE_DIR} ${EPETRA_INCLUDE_PATH})
     SET(TRILINOS_LIBRARIES ${TRILINOS_LIBRARIES} ${EPETRA_LIBRARY})
@@ -269,12 +286,6 @@ IF(LEN GREATER 1)
     LIST(REMOVE_DUPLICATES TRILINOS_INCLUDE_DIR)
 ENDIF(LEN GREATER 1)
 
-IF(EPETRA_FOUND AND TEUCHOS_FOUND)
-    SET(TRILINOS_FOUND TRUE)
-ELSE(EPETRA_FOUND AND TEUCHOS_FOUND) # Not found. This will raise an error
-    SET(TRILINOS_FOUND FALSE)
-ENDIF(EPETRA_FOUND AND TEUCHOS_FOUND)
-
 IF(ZOLTAN_INCLUDE_PATH AND ZOLTAN_LIBRARY)
     SET(TRILINOS_INCLUDE_DIR ${TRILINOS_INCLUDE_DIR} ${ZOLTAN_INCLUDE_PATH})
     SET(TRILINOS_LIBRARIES ${TRILINOS_LIBRARIES} ${ZOLTAN_LIBRARY})
@@ -287,6 +298,11 @@ ENDIF(ZOLTAN_INCLUDE_PATH AND ZOLTAN_LIBRARY)
 IF(TPETRA_INCLUDE_PATH AND TPETRA_LIBRARY)
     MESSAGE(STATUS "TPETRA_INCLUDE_PATH: " ${TPETRA_INCLUDE_PATH})
     MESSAGE(STATUS "TPETRA_LIBRARY: " ${TPETRA_LIBRARY})
+
+    # Getting the major version, as the C++ standard that the headers support depends on it
+    FILE(STRINGS "${TPETRA_INCLUDE_PATH}/Trilinos_version.h" TRILINOS_MAJOR_VERSION REGEX "#define TRILINOS_MAJOR_VERSION ")
+    STRING(REGEX MATCH "[0-9]+" TRILINOS_MAJOR_VERSION "${TRILINOS_MAJOR_VERSION}")
+    MESSAGE(STATUS "TRILINOS_MAJOR_VERSION: " ${TRILINOS_MAJOR_VERSION})
 
     # Setting TPetra library
     SET(TRILINOS_INCLUDE_DIR ${TRILINOS_INCLUDE_DIR} ${TPETRA_INCLUDE_PATH})
@@ -302,6 +318,7 @@ IF(TPETRA_INCLUDE_PATH AND TPETRA_LIBRARY)
         SET(KOKKOS_INCLUDE_SEARCH_PATH ${KOKKOS_INCLUDE_DIR})
     ELSE (KOKKOS_INCLUDE_DIR)
         SET(KOKKOS_INCLUDE_SEARCH_PATH
+            ${TRILINOS_INCLUDE_SEARCH_PATH}
             /usr/include
             /usr/local/include/
             /usr/include/kokkos/
@@ -314,6 +331,7 @@ IF(TPETRA_INCLUDE_PATH AND TPETRA_LIBRARY)
         SET(KOKKOS_LIB_SEARCH_PATH ${KOKKOS_LIBRARY_DIR})
     ELSE (KOKKOS_LIBRARY_DIR)
         SET(KOKKOS_LIB_SEARCH_PATH
+            ${TRILINOS_LIB_SEARCH_PATH}
             /usr/lib64
             /usr/lib
             /usr/local/lib/
@@ -337,7 +355,7 @@ IF(TPETRA_INCLUDE_PATH AND TPETRA_LIBRARY)
     ELSE (KOKKOS_CORE_LIBRARY)
         MESSAGE(FATAL_ERROR "Kokkos Core is required by TPetra")
     ENDIF(KOKKOS_CORE_LIBRARY)
-    FIND_LIBRARY(KOKKOS_KERNELS_LIBRARY "${TRILINOS_LIBRARY_PREFIX}kokkoscore" ${KOKKOS_LIB_SEARCH_PATH} NO_DEFAULT_PATH)
+    FIND_LIBRARY(KOKKOS_KERNELS_LIBRARY "${TRILINOS_LIBRARY_PREFIX}kokkoskernels" ${KOKKOS_LIB_SEARCH_PATH} NO_DEFAULT_PATH)
     IF (KOKKOS_KERNELS_LIBRARY)
         MESSAGE(STATUS "KOKKOS_KERNELS_LIBRARY: " ${KOKKOS_KERNELS_LIBRARY})
     ELSE (KOKKOS_KERNELS_LIBRARY)
@@ -360,6 +378,7 @@ IF(TPETRA_INCLUDE_PATH AND TPETRA_LIBRARY)
         SET(TPETRAEXT_INCLUDE_SEARCH_PATH ${TPETRAEXT_INCLUDE_DIR})
     ELSE (TPETRAEXT_INCLUDE_DIR)
         SET(TPETRAEXT_INCLUDE_SEARCH_PATH
+            ${TRILINOS_INCLUDE_SEARCH_PATH}
             /usr/include
             /usr/local/include/
             /usr/include/trilinos/
@@ -371,6 +390,7 @@ IF(TPETRA_INCLUDE_PATH AND TPETRA_LIBRARY)
         SET(TPETRAEXT_LIB_SEARCH_PATH ${TPETRAEXT_LIBRARY_DIR})
     ELSE (TPETRAEXT_LIBRARY_DIR)
         SET(TPETRAEXT_LIB_SEARCH_PATH
+            ${TRILINOS_LIB_SEARCH_PATH}
             /usr/lib64
             /usr/lib
             /usr/local/lib/
@@ -461,6 +481,13 @@ IF(TPETRA_INCLUDE_PATH AND TPETRA_LIBRARY)
         MESSAGE(STATUS "MUELU_LIBRARY: " ${MUELU_LIBRARY})
     ENDIF(MUELU_INCLUDE_PATH AND MUELU_LIBRARY)
 ENDIF(TPETRA_INCLUDE_PATH AND TPETRA_LIBRARY)
+
+# Teuchos and at least one of the linear algebra packages are needed. This will raise an error otherwise
+IF(HAVE_TEUCHOS AND (HAVE_TPETRA OR HAVE_EPETRA))
+    SET(TRILINOS_FOUND TRUE)
+ELSE(HAVE_TEUCHOS AND (HAVE_TPETRA OR HAVE_EPETRA))
+    SET(TRILINOS_FOUND FALSE)
+ENDIF(HAVE_TEUCHOS AND (HAVE_TPETRA OR HAVE_EPETRA))
 
 IF(TRILINOS_FOUND)
     MESSAGE(STATUS "Trilinos packages found.")

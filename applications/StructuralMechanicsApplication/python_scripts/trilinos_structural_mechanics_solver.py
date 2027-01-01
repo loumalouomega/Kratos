@@ -32,8 +32,7 @@ class TrilinosMechanicalSolver(MechanicalSolver):
         this_defaults = KratosMultiphysics.Parameters("""{
             "multi_point_constraints_used": false,
             "linear_solver_settings" : {
-                "solver_type" : "amesos",
-                "amesos_solver_type" : "Amesos_Klu"
+                "solver_type" : "klu2"
             }
         }""")
         this_defaults.AddMissingParameters(super().GetDefaultParameters())
@@ -70,7 +69,7 @@ class TrilinosMechanicalSolver(MechanicalSolver):
     #### Private functions ####
 
     def _create_epetra_communicator(self):
-        return TrilinosApplication.CreateEpetraCommunicator(self.main_model_part.GetCommunicator().GetDataCommunicator())
+        return TrilinosApplication.CreateTrilinosCommunicator(self.main_model_part.GetCommunicator().GetDataCommunicator())
 
     def _CreateConvergenceCriterion(self):
         convergence_criterion = convergence_criteria_factory.convergence_criterion(self._get_convergence_criterion_settings())

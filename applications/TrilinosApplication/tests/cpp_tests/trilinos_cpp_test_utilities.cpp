@@ -43,6 +43,7 @@ TrilinosCPPTestUtilities::TrilinosLocalMatrixType TrilinosCPPTestUtilities::Gene
     return A;
 }
 
+#ifdef HAVE_EPETRA
 /***********************************************************************************/
 /***********************************************************************************/
 
@@ -118,6 +119,7 @@ TrilinosCPPTestUtilities::TrilinosSparseMatrixType TrilinosCPPTestUtilities::Gen
 
     return A;
 }
+#endif
 
 /***********************************************************************************/
 /***********************************************************************************/
@@ -135,6 +137,7 @@ TrilinosCPPTestUtilities::TrilinosLocalVectorType TrilinosCPPTestUtilities::Gene
     return b;
 }
 
+#ifdef HAVE_EPETRA
 /***********************************************************************************/
 /***********************************************************************************/
 
@@ -463,5 +466,6 @@ TrilinosCPPTestUtilities::TrilinosSparseMatrixType TrilinosCPPTestUtilities::Gen
 
     return A;
 }
+#endif
 
 } /// namespace Kratos

@@ -68,8 +68,9 @@ class DistributedGiDOutputProcess(GiDOutputProcess):
     def _CreateCuttingUtility(self):
         if not CheckIfApplicationsAvailable("TrilinosApplication"):
             raise Exception("Defining output cuts requires the TrilinosApplication, which appears to be unavailable.")
-        self.epetra_comm = KratosTrilinos.CreateCommunicator()
-        return KratosTrilinos.TrilinosCuttingApplication(self.epetra_comm)
+        if not hasattr(KratosTrilinos, "TrilinosCuttingApplication"):
+            raise Exception("Defining output cuts requires the TrilinosApplication to be compiled with Epetra, which is not available in Trilinos 17 or newer.")
+        return KratosTrilinos.TrilinosCuttingApplication(self.model_part.GetCommunicator().GetDataCommunicator())
 
     def _SetCurrentTimeParameters(self, additional_list_files):
         ''' doing nothing here in MPI'''

@@ -13,6 +13,7 @@
 #pragma once
 
 // System includes
+#include <algorithm>
 #include <unordered_map>
 
 // External includes
@@ -25,6 +26,7 @@
 #include "custom_utilities/trilinos_solver_utilities.h"
 #include "external_includes/muelu_solver_internals.h"
 #include "trilinos_application.h"
+#include "trilinos_space_experimental.h"
 
 namespace Kratos
 {
@@ -146,9 +148,14 @@ public:
         // The actual solve lives in muelu_solver_internals.cpp: the MueLu headers cannot be
         // included here (see muelu_solver_internals.h for the rationale). The FE matrix and
         // vector bind to their Tpetra::CrsMatrix / Tpetra::MultiVector base classes.
+        Teuchos::ParameterList muelu_parameters(mMueLuParameterList);
+        if (!muelu_parameters.isParameter("number of equations")) {
+            muelu_parameters.set("number of equations", mNumDof);
+        }
+
         int iteration_count = 0;
         const bool converged = MueLuSolverInternals::SolveWithMueLuPreconditionedBelos(
-            rA, rX, rB, mBelosParameterList, mMueLuParameterList, mSolverName, iteration_count);
+            rA, rX, rB, mBelosParameterList, muelu_parameters, mSolverName, iteration_count);
 
         KRATOS_WARNING_IF("MueLuSolver", !converged)
             << "MueLu-preconditioned Belos solver \"" << mSolverName << "\" did not converge within "
@@ -170,6 +177,57 @@ public:
         return false;
     }
 
+    /// The number of DoFs per node is needed to aggregate the DoFs of each node together
+    bool AdditionalPhysicalDataIsNeeded() override
+    {
+        return true;
+    }
+
+    /**
+     * Detects the number of DoFs per node. It is 1 unless it is the same in all the nodes, and all the DoFs are in the system.
+     * @param rA. System matrix
+     * @param rX. Solution vector.
+     * @param rB. Right hand side vector.
+     * @param rDofSet. The DoFs of the problem, which are sorted by node.
+     * @param rModelPart. The model part that is solved.
+     */
+    void ProvideAdditionalData(
+        SparseMatrixType& rA,
+        VectorType& rX,
+        VectorType& rB,
+        typename ModelPart::DofsArrayType& rDofSet,
+        ModelPart& rModelPart
+        ) override
+    {
+        const auto& r_data_communicator = rModelPart.GetCommunicator().GetDataCommunicator();
+        const int rank = r_data_communicator.Rank();
+
+        int num_dof = 0;
+        std::size_t num_local_dofs = 0;
+        bool is_uniform = true;
+        for (auto it_dof = rDofSet.begin(); it_dof != rDofSet.end();) {
+            const std::size_t node_id = it_dof->Id();
+            int num_node_dofs = 0;
+            for (; it_dof != rDofSet.end() && it_dof->Id() == node_id; ++it_dof) {
+                ++num_node_dofs;
+                num_local_dofs += it_dof->GetSolutionStepValue(PARTITION_INDEX) == rank;
+            }
+            if (num_dof == 0) {
+                num_dof = num_node_dofs;
+            }
+            is_uniform = is_uniform && num_dof == num_node_dofs;
+        }
+
+        // The DoFs may not be in the system, as with the elimination builder and solver
+        is_uniform = is_uniform && num_local_dofs == static_cast<std::size_t>(Detail::GetNumLocalRows(rA));
+
+        // All the ranks have to agree. The ranks without DoFs follow the other ones
+        const int max_num_dof = r_data_communicator.MaxAll(num_dof);
+        is_uniform = r_data_communicator.AndReduceAll(is_uniform && (num_dof == 0 || num_dof == max_num_dof));
+
+        mNumDof = is_uniform ? std::max(max_num_dof, 1) : 1;
+    }
+
     ///@}
     ///@name Input and output
     ///@{
@@ -189,6 +247,7 @@ private:
     Teuchos::ParameterList mBelosParameterList;
     Teuchos::ParameterList mMueLuParameterList;
     std::string mSolverName;
+    int mNumDof = 1;
 
     ///@}
 

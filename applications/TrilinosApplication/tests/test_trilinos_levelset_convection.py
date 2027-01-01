@@ -69,12 +69,12 @@ class TestTrilinosLevelSetConvection(KratosUnittest.TestCase):
             if node.X < 0.001:
                 node.Fix(KratosMultiphysics.DISTANCE)
 
-        # Set the Trilinos linear solver and Epetra communicator
+        # Set the Trilinos linear solver and communicator
         trilinos_linear_solver = trilinos_linear_solver_factory.ConstructSolver(
-            KratosMultiphysics.Parameters("""{"solver_type" : "amesos" }""")
+            KratosMultiphysics.Parameters("""{"solver_type" : "klu2" }""")
         )
 
-        epetra_comm = TrilinosApplication.CreateEpetraCommunicator(KratosMultiphysics.DataCommunicator.GetDefault())
+        trilinos_comm = TrilinosApplication.CreateTrilinosCommunicator(KratosMultiphysics.DataCommunicator.GetDefault())
 
         # Fake time advance
         self.model_part.CloneTimeStep(40.0)
@@ -87,7 +87,7 @@ class TestTrilinosLevelSetConvection(KratosUnittest.TestCase):
             "element_type" : "levelset_convection_supg"
         }""")
         TrilinosApplication.TrilinosLevelSetConvectionProcess2D(
-            epetra_comm,
+            trilinos_comm,
             self.model_part,
             trilinos_linear_solver,
             levelset_convection_settings).Execute()
@@ -120,11 +120,11 @@ class TestTrilinosLevelSetConvection(KratosUnittest.TestCase):
             if node.X < 0.001:
                 node.Fix(KratosMultiphysics.DISTANCE)
 
-        # Set the Trilinos linear solver and Epetra communicator
+        # Set the Trilinos linear solver and communicator
         trilinos_linear_solver = trilinos_linear_solver_factory.ConstructSolver(
-            KratosMultiphysics.Parameters("""{"solver_type" : "amesos" }""")
+            KratosMultiphysics.Parameters("""{"solver_type" : "klu2" }""")
         )
-        epetra_comm = TrilinosApplication.CreateEpetraCommunicator(KratosMultiphysics.DataCommunicator.GetDefault())
+        trilinos_comm = TrilinosApplication.CreateTrilinosCommunicator(KratosMultiphysics.DataCommunicator.GetDefault())
 
         # Fake time advance
         self.model_part.CloneTimeStep(30.0)
@@ -138,7 +138,7 @@ class TestTrilinosLevelSetConvection(KratosUnittest.TestCase):
             "element_type" : "levelset_convection_supg"
         }""")
         TrilinosApplication.TrilinosLevelSetConvectionProcess2D(
-            epetra_comm,
+            trilinos_comm,
             self.model_part,
             trilinos_linear_solver,
             levelset_convection_settings).Execute()

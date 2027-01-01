@@ -75,6 +75,43 @@ def _CheckIfTypeIsDeprecated(config):
         KM.Logger.PrintWarning("Trilinos-Linear-Solver-Factory", depr_msg)
         config["solver_type"].SetString(new_name)
 
+def _CheckIfTpetraSolverIsCompiled(solver_type):
+    """
+    @brief Checks if a specific solver type is available for Tpetra in the KratosTrilinos compilation.
+
+    The names of the solvers that only work with Epetra are also valid, as the factory replaces them
+        (and translates their settings) with the equivalent solvers of Belos, Amesos2 and MueLu.
+
+    @param solver_type The type of the solver to check, provided as a string.
+
+    @return @c bool: Returns @c True if the solver is both available and compiled; otherwise, @c False.
+    """
+    # --- 1. Check that the package that provides the solver is compiled ---
+    solvers_by_package = {
+        "BelosSolver"   : {"belos", "aztec", "cg", "bicgstab", "gmres"},
+        "MueLuSolver"   : {"muelu", "multi_level"},
+        "Amesos2Solver" : {"amesos", "amesos2", "klu", "klu2", "super_lu_dist", "super_lu_dist2", "mumps", "mumps2", "basker"}
+    }
+    for package_solver, solver_types in solvers_by_package.items():
+        if solver_type in solver_types and not hasattr(KratosTrilinos, package_solver):
+            KM.Logger.PrintWarning("Trilinos-Linear-Solver-Factory", 'The solver "{}" requires {}, which is not available in the current compilation!'.format(solver_type, package_solver))
+            return False
+
+    # --- 2. Check that Amesos2 was compiled with the corresponding direct solver ---
+    amesos2_names = {
+        "klu"            : "amesos2_klu2",
+        "klu2"           : "amesos2_klu2",
+        "super_lu_dist"  : "amesos2_superludist",
+        "super_lu_dist2" : "amesos2_superludist",
+        "mumps"          : "amesos2_mumps",
+        "mumps2"         : "amesos2_mumps",
+        "basker"         : "basker"
+    }
+    if solver_type in amesos2_names:
+        return KratosTrilinos.Amesos2Solver.HasSolver(amesos2_names[solver_type])
+
+    return True
+
 def _CheckIfSolverIsCompiled(solver_type):
     """
     @brief Checks if a specific solver type is available in the KratosTrilinos compilation.
@@ -90,6 +127,9 @@ def _CheckIfSolverIsCompiled(solver_type):
         for creating solvers of this type, has been completely disabled during the Kratos 
         compilation process.
     """
+    if KratosTrilinos.GetTrilinosBackend() == "tpetra":
+        return _CheckIfTpetraSolverIsCompiled(solver_type)
+
     # --- 1. Define Solver Groups ---
     aztec_solvers = {"aztec", "cg", "bicgstab", "gmres"}
     ml_solvers = {"multi_level"}

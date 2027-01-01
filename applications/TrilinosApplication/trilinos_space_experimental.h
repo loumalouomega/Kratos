@@ -283,6 +283,17 @@ public:
     }
 
     /**
+     * @brief Creates a reference counted copy of a communicator
+     * @details The maps keep the communicator, hence they need their own copy in order to outlive the given one. The underlying MPI communicator is shared, not duplicated
+     * @param rComm The MPI communicator
+     * @return The copy of the communicator
+     */
+    inline static CommunicatorPointerType CopyCommunicator(const CommunicatorType& rComm)
+    {
+        return Teuchos::rcp(new CommunicatorType(rComm));
+    }
+
+    /**
      * @brief Returns a Tpetra map for this rank's local rows starting at FirstMyId.
      * @param rComm The MPI communicator
      * @param LocalSize The number of locally owned rows on this rank
@@ -302,7 +313,7 @@ public:
             Teuchos::OrdinalTraits<Tpetra::global_size_t>::invalid(),
             Teuchos::ArrayView<const GO>(local_ids.data(), static_cast<int>(local_ids.size())),
             0,
-            Teuchos::rcp(&rComm, false)));
+            CopyCommunicator(rComm)));
     }
 
     /**
@@ -445,7 +456,7 @@ public:
      */
     inline static VectorPointerType CreateEmptyVectorPointer(CommunicatorType& rComm)
     {
-        return CreateEmptyVectorPointer(Teuchos::rcp(&rComm, false));
+        return CreateEmptyVectorPointer(CopyCommunicator(rComm));
     }
 
 
@@ -482,8 +493,12 @@ public:
             max_entries_per_row = std::max(max_entries_per_row,
                 static_cast<std::size_t>(rMatrix.getNumEntriesInLocalRow(i)));
         }
+        // The column map can only be used as the owned plus shared row map if the columns are distributed as the rows
+        // (e.g. it is not the case of the mapping matrices, which are rectangular).
+        const auto p_domain_map = rMatrix.getDomainMap();
         Teuchos::RCP<GraphType> p_graph = Teuchos::rcp(new GraphType(
-            p_row_map, p_col_map, max_entries_per_row));
+            p_row_map, p_domain_map->isSameAs(*p_row_map) ? p_col_map : p_row_map, max_entries_per_row,
+            Teuchos::RCP<const ImportType>(), p_domain_map, rMatrix.getRangeMap()));
 
         // Insert column indices (global indexing)
         p_graph->beginAssembly();
@@ -544,7 +559,7 @@ public:
      */
     inline static MatrixPointerType CreateEmptyMatrixPointer(CommunicatorType& rComm)
     {
-        return CreateEmptyMatrixPointer(Teuchos::rcp(&rComm, false));
+        return CreateEmptyMatrixPointer(CopyCommunicator(rComm));
     }
 
     /**
@@ -1861,13 +1876,9 @@ public:
         // May need to be updated and reordered. In fact I think it depends of the size of the equation system
         std::vector<std::string> faster_direct_solvers({
             "mumps2",         // Amesos2 (if compiled with MUMPS-support)
-            "mumps",          // Amesos (if compiled with MUMPS-support)
             "super_lu_dist2", // Amesos2 SuperLUDist (if compiled with MPI-support)
-            "super_lu_dist",  // Amesos SuperLUDist (if compiled with MPI-support)
             "amesos2",        // Amesos2
-            "amesos",         // Amesos
             "klu2",           // Amesos2 KLU
-            "klu",            // Amesos KLU
             "basker"          // Amesos2 Basker
         });
         return faster_direct_solvers;
@@ -2501,31 +2512,51 @@ public:
     }
 
     /**
+     * @brief Read a vector from a MatrixMarket file
+     * @param rFileName The name of the file to read
+     * @param rComm The Tpetra MPI communicator
+     * @param N The global size of the vector
+     * @return The FEMultiVector read from the file
+     */
+    inline static VectorPointerType ReadMatrixMarketVector(
+        const std::string& rFileName,
+        CommunicatorType& rComm,
+        const int N
+        )
+    {
+        return ReadMatrixMarketVector(rFileName, CopyCommunicator(rComm), N);
+    }
+
+    /**
      * @brief Writes a matrix to a file in MatrixMarket format
      * @param pFileName The name of the file to be written
      * @param rA The matrix to be written
      * @param Symmetric If the matrix is symmetric (unused; kept for API compatibility)
+     * @return True. In case of failure an exception is thrown
      */
-    static void WriteMatrixMarketMatrix(
+    static bool WriteMatrixMarketMatrix(
         const char* pFileName,
         const MatrixType& rA,
         const bool Symmetric
         )
     {
         TpetraMatrixMarketIO::WriteMatrix(pFileName, rA);
+        return true;
     }
 
     /**
      * @brief Writes a vector to a file in MatrixMarket format
      * @param pFileName The name of the file to be written
      * @param rV The vector to be written
+     * @return True. In case of failure an exception is thrown
      */
-    static void WriteMatrixMarketVector(
+    static bool WriteMatrixMarketVector(
         const char* pFileName,
         const VectorType& rV
         )
     {
         TpetraMatrixMarketIO::WriteVector(pFileName, rV);
+        return true;
     }
 
     /**

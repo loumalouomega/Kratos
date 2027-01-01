@@ -38,7 +38,7 @@ class TrilinosPartitionedFSIBaseSolver(partitioned_fsi_base_solver.PartitionedFS
         return self._epetra_communicator
 
     def _CreateEpetraCommunicator(self):
-        return KratosTrilinos.CreateCommunicator()
+        return KratosTrilinos.CreateTrilinosCommunicator(KratosMultiphysics.DataCommunicator.GetDefault())
 
     def _CreateConvergenceAccelerator(self):
         """ Create the MPI parallel convergence accelerator and assign it to the structure FSI coupling interface"""

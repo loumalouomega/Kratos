@@ -13,6 +13,8 @@
 // "Development and Implementation of a Parallel
 //  Framework for Non-Matching Grid Mapping"
 
+#ifdef HAVE_EPETRA
+
 // System includes
 #include <set>
 
@@ -245,3 +247,5 @@ void MappingMatrixUtilitiesType::BuildMappingMatrix(
 template class MappingMatrixUtilities< MappingSparseSpaceType, DenseSpaceType >;
 
 }  // namespace Kratos.
+
+#endif // HAVE_EPETRA

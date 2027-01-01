@@ -19,15 +19,12 @@
 
 // Project includes
 #include "includes/define_python.h"
-#include "trilinos_space.h"
-#ifdef HAVE_TPETRA
-#include "trilinos_space_experimental.h"
-#endif
 #include "spaces/default_spaces.h"
 #include "includes/model_part.h"
 
 // Linear solvers
 #include "custom_utilities/linear_solver_trilinos.h"
+#include "custom_utilities/trilinos_backend.h"
 #include "linear_solvers/fallback_linear_solver.h"
 #include "custom_factories/trilinos_linear_solver_factory.h"
 
@@ -53,34 +50,50 @@
 #include "external_includes/amgcl_mpi_solver.h"
 #include "external_includes/amgcl_mpi_schur_complement_solver.h"
 
+#if defined(HAVE_TPETRA) && defined(HAVE_BELOS)
+#include "external_includes/belos_solver.h"
+#endif
+
+#if defined(HAVE_TPETRA) && defined(HAVE_BELOS) && defined(HAVE_MUELU)
+#include "external_includes/muelu_solver.h"
+#endif
+
 namespace Kratos::Python
 {
 
 namespace py = pybind11;
 
-using TrilinosSparseSpaceType = TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector>;
-using TrilinosLocalSpaceType = TDefaultDenseSpace<double>;
-using TrilinosLinearSolverType = LinearSolver<TrilinosSparseSpaceType, TrilinosLocalSpaceType>;
-
-void Solve(TrilinosLinearSolverType& solver,
-           TrilinosSparseSpaceType::MatrixType& rA,
-           TrilinosSparseSpaceType::VectorType& rX,
-           TrilinosSparseSpaceType::VectorType& rB)
+namespace
 {
-    solver.Solve(rA,rX,rB);
+
+using TrilinosLocalSpaceType = TDefaultDenseSpace<double>;
+
+/// Registers a linear solver that has the interface that is common to all of them
+template<class TSolverType, class TSparseSpace>
+auto RegisterLinearSolver(pybind11::module& m, const std::string& rName)
+{
+    return py::class_<TSolverType, typename TSolverType::Pointer, LinearSolver<TSparseSpace, TrilinosLocalSpaceType>>(m, rName.c_str())
+        .def(py::init<Parameters>())
+        .def("__str__", PrintObject<TSolverType>)
+        ;
 }
 
-void  AddLinearSolvers(pybind11::module& m)
+/// Registers the linear solvers that are available for all the linear algebra libraries
+template<class TSparseSpace>
+void RegisterCommonLinearSolvers(pybind11::module& m)
 {
-    py::class_<TrilinosLinearSolverType, TrilinosLinearSolverType::Pointer > (m,"TrilinosLinearSolver")
+    using TrilinosLinearSolverType = LinearSolver<TSparseSpace, TrilinosLocalSpaceType>;
+    py::class_<TrilinosLinearSolverType, typename TrilinosLinearSolverType::Pointer > (m,"TrilinosLinearSolver")
         .def(py::init<>())
-        .def("Solve", Solve)
+        .def("Solve", [](TrilinosLinearSolverType& rSolver, typename TSparseSpace::MatrixType& rA, typename TSparseSpace::VectorType& rX, typename TSparseSpace::VectorType& rB) {
+            rSolver.Solve(rA, rX, rB);
+        })
         ;
 
-    using TrilinosFallbackLinearSolverType = FallbackLinearSolver<TrilinosSparseSpaceType, TrilinosLocalSpaceType>;
-    py::class_<TrilinosFallbackLinearSolverType, TrilinosFallbackLinearSolverType::Pointer, TrilinosLinearSolverType>(m, "TrilinosFallbackLinearSolver")
+    using TrilinosFallbackLinearSolverType = FallbackLinearSolver<TSparseSpace, TrilinosLocalSpaceType>;
+    py::class_<TrilinosFallbackLinearSolverType, typename TrilinosFallbackLinearSolverType::Pointer, TrilinosLinearSolverType>(m, "TrilinosFallbackLinearSolver")
         .def(py::init<Parameters>())
-        .def(py::init<const std::vector<TrilinosLinearSolverType::Pointer>&, Parameters>())
+        .def(py::init<const std::vector<typename TrilinosLinearSolverType::Pointer>&, Parameters>())
         // .def("AddSolver", [](TrilinosFallbackLinearSolverType& rSelf, TrilinosLinearSolverType::Pointer pSolver) {
         //     rSelf.AddSolver(pSolver);
         // })
@@ -95,6 +108,32 @@ void  AddLinearSolvers(pybind11::module& m)
         .def("GetCurrentSolverIndex", &TrilinosFallbackLinearSolverType::GetCurrentSolverIndex)
         .def("ClearCurrentSolverIndex", &TrilinosFallbackLinearSolverType::ClearCurrentSolverIndex)
         ;
+
+#ifndef TRILINOS_EXCLUDE_AMESOS2_SOLVER
+    using Amesos2SolverType = Amesos2Solver<TSparseSpace, TrilinosLocalSpaceType>;
+    RegisterLinearSolver<Amesos2SolverType, TSparseSpace>(m, "Amesos2Solver")
+        .def(py::init<const std::string&, Teuchos::ParameterList&>())
+        .def_static("HasSolver", &Amesos2SolverType::HasSolver)
+        ;
+#endif
+
+    RegisterLinearSolver<AmgclMPISolver<TSparseSpace, TrilinosLocalSpaceType>, TSparseSpace>(m, "AmgclMPISolver");
+    RegisterLinearSolver<AmgclMPISchurComplementSolver<TSparseSpace, TrilinosLocalSpaceType>, TSparseSpace>(m, "AmgclMPISchurComplementSolver");
+
+    using TrilinosLinearSolverFactoryType = LinearSolverFactory<TSparseSpace, TrilinosLocalSpaceType>;
+    py::class_<TrilinosLinearSolverFactoryType, typename TrilinosLinearSolverFactoryType::Pointer>(m, "TrilinosLinearSolverFactory")
+        .def( py::init< >() )
+        .def("Create",&TrilinosLinearSolverFactoryType::Create)
+        .def("Has",&TrilinosLinearSolverFactoryType::Has)
+        ;
+}
+
+#ifdef HAVE_EPETRA
+/// Registers the linear solvers of the packages that only work with Epetra
+void RegisterEpetraLinearSolvers(pybind11::module& m)
+{
+    using TrilinosSparseSpaceType = TrilinosBackend::EpetraSparseSpaceType;
+    using TrilinosLinearSolverType = LinearSolver<TrilinosSparseSpaceType, TrilinosLocalSpaceType>;
 
 #ifndef TRILINOS_EXCLUDE_AZTEC_SOLVER
     using AztecSolverType = AztecSolver<TrilinosSparseSpaceType, TrilinosLocalSpaceType >;
@@ -123,16 +162,6 @@ void  AddLinearSolvers(pybind11::module& m)
         ;
 #endif
 
-#ifndef TRILINOS_EXCLUDE_AMESOS2_SOLVER
-    using Amesos2SolverType = Amesos2Solver<TrilinosSparseSpaceType, TrilinosLocalSpaceType >;
-    py::class_<Amesos2SolverType, typename Amesos2SolverType::Pointer, TrilinosLinearSolverType >
-    (m,"Amesos2Solver").def( py::init<const std::string&, Teuchos::ParameterList& >())
-        .def(py::init<Parameters>())
-        .def_static("HasSolver", &Amesos2SolverType::HasSolver)
-        .def("__str__", PrintObject<Amesos2SolverType>)
-        ;
-#endif
-
 #ifndef TRILINOS_EXCLUDE_ML_SOLVER
     using MLSolverType = MultiLevelSolver<TrilinosSparseSpaceType, TrilinosLocalSpaceType >;
     py::class_<MLSolverType, typename MLSolverType::Pointer, TrilinosLinearSolverType >
@@ -149,72 +178,51 @@ void  AddLinearSolvers(pybind11::module& m)
         .value("LeftScaling", MLSolverType::LeftScaling)
         ;
 #endif
-
-    using AmgclMPISolverType = AmgclMPISolver<TrilinosSparseSpaceType, TrilinosLocalSpaceType >;
-    py::class_<AmgclMPISolverType, typename AmgclMPISolverType::Pointer, TrilinosLinearSolverType >
-    (m,"AmgclMPISolver")
-        .def( py::init<Parameters>())
-        .def("__str__", PrintObject<AmgclMPISolverType>)
-        ;
-
-    using AmgclMPISchurComplementSolverType = AmgclMPISchurComplementSolver<TrilinosSparseSpaceType, TrilinosLocalSpaceType >;
-    py::class_<AmgclMPISchurComplementSolverType, typename AmgclMPISchurComplementSolverType::Pointer, TrilinosLinearSolverType >
-    (m,"AmgclMPISchurComplementSolver")
-        .def( py::init<Parameters>())
-        .def("__str__", PrintObject<AmgclMPISchurComplementSolverType>)
-        ;
-
-    using TrilinosLinearSolverFactoryType = LinearSolverFactory<TrilinosSparseSpaceType, TrilinosLocalSpaceType>;
-
-    py::class_<TrilinosLinearSolverFactoryType, TrilinosLinearSolverFactoryType::Pointer>(m, "TrilinosLinearSolverFactory")
-        .def( py::init< >() )
-        .def("Create",&TrilinosLinearSolverFactoryType::Create)
-        .def("Has",&TrilinosLinearSolverFactoryType::Has)
-        ;
-
-#ifdef HAVE_TPETRA
-    using TrilinosExperimentalSparseSpaceType = TrilinosSpaceExperimental<Tpetra::FECrsMatrix<>, Tpetra::FEMultiVector<>>;
-    using TrilinosExperimentalLinearSolverType = LinearSolver<TrilinosExperimentalSparseSpaceType, TrilinosLocalSpaceType>;
-
-    py::class_<TrilinosExperimentalLinearSolverType, typename TrilinosExperimentalLinearSolverType::Pointer>(m, "TrilinosExperimentalLinearSolver")
-        .def(py::init<>())
-        ;
-
-    using TrilinosExperimentalFallbackLinearSolverType = FallbackLinearSolver<TrilinosExperimentalSparseSpaceType, TrilinosLocalSpaceType>;
-    py::class_<TrilinosExperimentalFallbackLinearSolverType, typename TrilinosExperimentalFallbackLinearSolverType::Pointer, TrilinosExperimentalLinearSolverType>(m, "TrilinosExperimentalFallbackLinearSolver")
-        .def(py::init<Parameters>())
-        .def(py::init<const std::vector<typename TrilinosExperimentalLinearSolverType::Pointer>&, Parameters>())
-        .def("GetSolvers",             &TrilinosExperimentalFallbackLinearSolverType::GetSolvers)
-        .def("GetResetSolverEachTry",  &TrilinosExperimentalFallbackLinearSolverType::GetResetSolverEachTry)
-        .def("GetParameters",          &TrilinosExperimentalFallbackLinearSolverType::GetParameters)
-        .def("GetCurrentSolverIndex",  &TrilinosExperimentalFallbackLinearSolverType::GetCurrentSolverIndex)
-        .def("ClearCurrentSolverIndex",&TrilinosExperimentalFallbackLinearSolverType::ClearCurrentSolverIndex)
-        ;
-
-#ifndef TRILINOS_EXCLUDE_AMESOS2_SOLVER
-    using TrilinosExperimentalAmesos2SolverType = Amesos2Solver<TrilinosExperimentalSparseSpaceType, TrilinosLocalSpaceType>;
-    py::class_<TrilinosExperimentalAmesos2SolverType, typename TrilinosExperimentalAmesos2SolverType::Pointer, TrilinosExperimentalLinearSolverType>(m, "TrilinosExperimentalAmesos2Solver")
-        .def(py::init<const std::string&, Teuchos::ParameterList&>())
-        .def(py::init<Parameters>())
-        .def_static("HasSolver", &TrilinosExperimentalAmesos2SolverType::HasSolver)
-        .def("__str__", PrintObject<TrilinosExperimentalAmesos2SolverType>)
-        ;
+}
 #endif
 
-    using TrilinosExperimentalLinearSolverFactoryType = LinearSolverFactory<TrilinosExperimentalSparseSpaceType, TrilinosLocalSpaceType>;
-    py::class_<TrilinosExperimentalLinearSolverFactoryType, typename TrilinosExperimentalLinearSolverFactoryType::Pointer>(m, "TrilinosExperimentalLinearSolverFactory")
-        .def(py::init<>())
-        .def("Create", &TrilinosExperimentalLinearSolverFactoryType::Create)
-        .def("Has",    &TrilinosExperimentalLinearSolverFactoryType::Has)
-        ;
+#ifdef HAVE_TPETRA
+/// Registers the linear solvers of the packages that only work with Tpetra
+void RegisterTpetraLinearSolvers(pybind11::module& m)
+{
+    using TrilinosSparseSpaceType = TrilinosBackend::TpetraSparseSpaceType;
+
+#ifdef HAVE_BELOS
+    RegisterLinearSolver<BelosSolver<TrilinosSparseSpaceType, TrilinosLocalSpaceType>, TrilinosSparseSpaceType>(m, "BelosSolver");
+#ifdef HAVE_MUELU
+    RegisterLinearSolver<MueLuSolver<TrilinosSparseSpaceType, TrilinosLocalSpaceType>, TrilinosSparseSpaceType>(m, "MueLuSolver");
+#endif
+#endif
+}
+#endif
+
+} // anonymous namespace
+
+void  AddLinearSolvers(pybind11::module& m)
+{
+    TrilinosBackend::CallWithActiveSpace([&m]<class TSparseSpace>() {
+        RegisterCommonLinearSolvers<TSparseSpace>(m);
+    });
+
+#ifdef HAVE_EPETRA
+    if (TrilinosBackend::GetActive() == TrilinosLinearAlgebraLibrary::EPETRA) {
+        RegisterEpetraLinearSolvers(m);
+    }
+#endif
+#ifdef HAVE_TPETRA
+    if (TrilinosBackend::GetActive() == TrilinosLinearAlgebraLibrary::TPETRA) {
+        RegisterTpetraLinearSolvers(m);
+    }
 #endif
 }
 
+#ifdef HAVE_EPETRA
 // Dummy solver definition to mark LinearSolver as an imported class
 // (MSVC linker workaround)
 class KRATOS_API(LINEARSOLVERS_APPLICATION) DummyDistributedLinearSolver
-    : public TrilinosLinearSolverType
+    : public LinearSolver<TrilinosBackend::EpetraSparseSpaceType, TrilinosLocalSpaceType>
 {};
+#endif
 
 } // namespace Python:: Kratos.
 

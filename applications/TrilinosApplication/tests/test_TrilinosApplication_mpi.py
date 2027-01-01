@@ -8,6 +8,7 @@ if not KratosMultiphysics.IsDistributedRun():
 import KratosMultiphysics.KratosUnittest as KratosUnittest
 
 # Import the tests o test_classes to create the suites
+import test_trilinos_backend
 import test_trilinos_linear_solvers
 import test_trilinos_matrix
 import test_trilinos_redistance
@@ -30,6 +31,7 @@ def AssembleTestSuites():
 
     # Create a test suite with the selected tests (Small tests):
     smallSuite = suites['mpi_small']
+    smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([test_trilinos_backend.TestTrilinosBackend]))
     # linear solver tests
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([test_trilinos_linear_solvers.TestAmesosLinearSolvers]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([test_trilinos_linear_solvers.TestAmesos2LinearSolvers]))

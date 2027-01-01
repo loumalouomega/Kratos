@@ -22,10 +22,7 @@
 #include "custom_python/add_trilinos_strategies_to_python.h"
 
 // Project includes
-#include "trilinos_space.h"
-#ifdef HAVE_TPETRA
-#include "trilinos_space_experimental.h"
-#endif
+#include "custom_utilities/trilinos_backend.h"
 #include "spaces/default_spaces.h"
 
 //strategies
@@ -167,18 +164,9 @@ namespace {
 
 void AddStrategies(pybind11::module& m)
 {
-    using TrilinosSparseSpaceType = TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector>;
-    using TrilinosLocalSpaceType = TDefaultDenseSpace<double>;
-    using TrilinosLinearSolverType = LinearSolver<TrilinosSparseSpaceType, TrilinosLocalSpaceType>;
-
-    RegisterStrategies<TrilinosSparseSpaceType, TrilinosLocalSpaceType, TrilinosLinearSolverType>(m, "Trilinos");
-
-#ifdef HAVE_TPETRA
-    using TrilinosExperimentalSparseSpaceType = TrilinosSpaceExperimental<Tpetra::FECrsMatrix<>, Tpetra::FEMultiVector<>>;
-    using TrilinosExperimentalLinearSolverType = LinearSolver<TrilinosExperimentalSparseSpaceType, TrilinosLocalSpaceType>;
-
-    RegisterStrategies<TrilinosExperimentalSparseSpaceType, TrilinosLocalSpaceType, TrilinosExperimentalLinearSolverType>(m, "TrilinosExperimental");
-#endif
+    TrilinosBackend::CallWithActiveSpace([&m]<class TSparseSpace>() {
+        RegisterStrategies<TSparseSpace, TDefaultDenseSpace<double>, LinearSolver<TSparseSpace, TDefaultDenseSpace<double>>>(m, "Trilinos");
+    });
 }
 
 } // namespace Kratos::Python.

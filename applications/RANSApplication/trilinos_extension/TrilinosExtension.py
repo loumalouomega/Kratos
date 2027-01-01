@@ -1,3 +1,6 @@
 
 import KratosMultiphysics.TrilinosApplication
 from KratosRANSTrilinosExtension import *
+
+from KratosMultiphysics.TrilinosApplication.experimental_names import CreateExperimentalNamesGetter
+__getattr__ = CreateExperimentalNamesGetter(globals(), KratosMultiphysics.TrilinosApplication.GetTrilinosBackend() == "tpetra")

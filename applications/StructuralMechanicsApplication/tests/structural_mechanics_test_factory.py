@@ -16,8 +16,7 @@ def SelectAndVerifyLinearSolver(settings, skiptest):
         # check if running in MPI because there we use a different default linear solver
         if IsDistributedRun():
             default_lin_solver_settings = KratosMultiphysics.Parameters("""{
-                "solver_type" : "amesos",
-                "amesos_solver_type" : "Amesos_Klu"
+                "solver_type" : "klu2"
             }""")
 
         else:

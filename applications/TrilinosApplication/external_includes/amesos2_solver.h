@@ -158,6 +158,7 @@ public:
         RCP<Teuchos::ParameterList> rcp_params = rcp(&mParameterList, false);
 
         if constexpr (TSparseSpaceType::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::EPETRA) {
+        #ifdef HAVE_EPETRA
             // Amesos2 is missing specializations for FE-matrices and vectors
             // hence here we need to use the corresponding baseclasses
             // see "Amesos2_MatrixTraits.hpp" and "Amesos2_VectorTraits.hpp"
@@ -171,6 +172,9 @@ public:
             auto solver = Amesos2::create<MAT,MV>(mSolverName, rcp_A, rcp_X, rcp_B);
             solver->setParameters(rcp_params);
             solver->symbolicFactorization().numericFactorization().solve();
+        #else
+            KRATOS_ERROR << "You must compile Kratos with EPETRA support" << std::endl;
+        #endif
         } else {
         #if (HAVE_TPETRA)
             // For Tpetra: Amesos2 is missing specializations for FE-matrices and vectors

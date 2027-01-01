@@ -15,9 +15,11 @@
 // System includes
 
 // External includes
+#ifdef HAVE_EPETRA
 #include <Epetra_SerialDenseVector.h>
 #include <Epetra_FEVector.h>
 #include <Epetra_FECrsMatrix.h>
+#endif
 #if (HAVE_TPETRA)
 #include <Tpetra_FEMultiVector.hpp>
 #include <Tpetra_FECrsMatrix.hpp>
@@ -195,6 +197,7 @@ public:
         )
     {
         if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::EPETRA) {
+        #ifdef HAVE_EPETRA
             const unsigned int system_size = rC.GlobalLength();
 
             // Count active indices
@@ -221,6 +224,9 @@ public:
                 const int ierr = rC.SumIntoGlobalValues(indices, values);
                 KRATOS_ERROR_IF(ierr != 0) << "Epetra failure found" << std::endl;
             }
+        #else
+            KRATOS_ERROR << "You must compile Kratos with EPETRA support" << std::endl;
+        #endif
         } else if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::TPETRA) {
         #if (HAVE_TPETRA)
             using GO = typename VectorType::global_ordinal_type;

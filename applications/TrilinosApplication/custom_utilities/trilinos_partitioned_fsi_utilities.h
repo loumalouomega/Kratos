@@ -22,12 +22,11 @@
 
 
 // External includes
-#include "Epetra_MpiComm.h"
-#include "Epetra_Map.h"
-#include "Epetra_Vector.h"
 
 // Project includes
 #include "includes/define.h"
+#include "utilities/parallel_utilities.h"
+#include "trilinos_application.h"
 
 #include "../FSIApplication/custom_utilities/partitioned_fsi_utilities.hpp"
 
@@ -73,13 +72,16 @@ namespace Kratos
       typedef typename TSpace::VectorPointerType              VectorPointerType;
       typedef typename TSpace::MatrixPointerType              MatrixPointerType;
 
+      typedef typename TSpace::MapType                        MapType;
+      typedef typename TSpace::CommunicatorType               CommunicatorType;
+
       ///@}
       ///@name Life Cycle
       ///@{
 
       /// Default constructor.
-      TrilinosPartitionedFSIUtilities(const Epetra_MpiComm& EpetraCommunicator):
-        mrEpetraComm(EpetraCommunicator)
+      TrilinosPartitionedFSIUtilities(const CommunicatorType& rCommunicator):
+        mrCommunicator(rCommunicator)
       {}
 
       /// Destructor.
@@ -97,17 +99,23 @@ namespace Kratos
 
       VectorPointerType SetUpInterfaceVector(ModelPart& rInterfaceModelPart) override
       {
-          // Initialize Epetra_Map for the vector
+          // Initialize the map for the vector
           int NumLocalInterfaceDofs = rInterfaceModelPart.GetCommunicator().LocalMesh().NumberOfNodes() * TDim;
           int NumGlobalInterfaceDofs = rInterfaceModelPart.GetCommunicator().GetDataCommunicator().SumAll(NumLocalInterfaceDofs);
           int IndexBase = 0; // 0 for C-style vectors, 1 for Fortran numbering
-          Epetra_Map InterfaceMap(NumGlobalInterfaceDofs,NumLocalInterfaceDofs,IndexBase,mrEpetraComm);
 
           // Create new vector using given map
-          VectorPointerType p_int_vect = Kratos::make_shared<Epetra_FEVector>(InterfaceMap);
+          VectorPointerType p_int_vect;
+          if constexpr (TSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::EPETRA) {
+              p_int_vect = VectorPointerType(new VectorType(MapType(NumGlobalInterfaceDofs,NumLocalInterfaceDofs,IndexBase,mrCommunicator)));
+          } else {
+          #ifdef HAVE_TPETRA
+              p_int_vect = TSpace::CreateVector(Teuchos::rcp(new MapType(NumGlobalInterfaceDofs,NumLocalInterfaceDofs,IndexBase,TSpace::CopyCommunicator(mrCommunicator))));
+          #endif
+          }
 
           // Set interface vector to zero
-          p_int_vect->PutScalar(0.0);
+          TSpace::SetToZero(*p_int_vect);
 
           return p_int_vect;
       }
@@ -155,13 +163,23 @@ namespace Kratos
 
       virtual void SetLocalValue(VectorType& rVector, int LocalRow, double Value) const override
       {
-          // Note: We don't go through TSpace because TrilinosSpace forces a GlobalAssemble after each SetValue
-          rVector.ReplaceMyValue(LocalRow,0,Value);
+          // Note: We don't use SetValue because TrilinosSpace forces a GlobalAssemble after each SetValue
+          if constexpr (TSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::EPETRA) {
+              TSpace::SetLocalVecNoAssemble(rVector,LocalRow,Value);
+          } else {
+              KRATOS_CRITICAL_SECTION // This is called from parallel regions, and the access to the Tpetra vectors is not thread safe
+              TSpace::SetLocalVecNoAssemble(rVector,LocalRow,Value);
+          }
       }
 
       virtual double GetLocalValue(const VectorType& rVector, int LocalRow) const override
       {
-          return rVector[0][LocalRow];
+          if constexpr (TSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::EPETRA) {
+              return rVector[0][LocalRow];
+          } else {
+              KRATOS_CRITICAL_SECTION // This is called from parallel regions, and the access to the Tpetra vectors is not thread safe
+              return rVector.getData(0)[LocalRow];
+          }
       }
 
 
@@ -191,7 +209,7 @@ namespace Kratos
       ///@name Member Variables
       ///@{
 
-      const Epetra_MpiComm& mrEpetraComm;
+      const CommunicatorType& mrCommunicator;
 
 
       ///@}

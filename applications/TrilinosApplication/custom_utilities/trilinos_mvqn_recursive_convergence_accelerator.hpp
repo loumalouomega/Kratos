@@ -13,12 +13,14 @@
 /* System includes */
 
 /* External includes */
-#include "Epetra_SerialDenseSolver.h"
+#include "Teuchos_SerialDenseSolver.hpp"
+#include "Teuchos_SerialDenseVector.hpp"
 
 /* Project includes */
 #include "includes/variables.h"
 #include "includes/kratos_parameters.h"
 #include "includes/default_interface.h"
+#include "solving_strategies/convergence_accelerators/convergence_accelerator.h"
 
 namespace Kratos
 {
@@ -72,11 +74,7 @@ public:
      * Old Jacobian pointer constructor.
      * The inverse Jacobian emulator will use information from the previous Jacobian
      */
-    TrilinosJacobianEmulator( ModelPart& rInterfaceModelPart,
-                              const Epetra_MpiComm& rEpetraCommunicator,
-                              Pointer&& OldJacobianEmulatorPointer ) :
-        mrInterfaceModelPart(rInterfaceModelPart),
-        mrEpetraCommunicator(rEpetraCommunicator)
+    TrilinosJacobianEmulator( Pointer&& OldJacobianEmulatorPointer )
     {
         mpOldJacobianEmulator = std::unique_ptr<TrilinosJacobianEmulator<TSpace> >(std::move(OldJacobianEmulatorPointer));
     }
@@ -85,12 +83,8 @@ public:
      * Old Jacobian pointer constructor with recursive previous Jacobian deleting.
      * The inverse Jacobian emulator will use information from the previous Jacobian
      */
-    TrilinosJacobianEmulator( ModelPart &rInterfaceModelPart,
-                              const Epetra_MpiComm &rEpetraCommunicator,
-                              Pointer &&OldJacobianEmulatorPointer,
-                              const unsigned int EmulatorBufferSize) :
-        mrInterfaceModelPart(rInterfaceModelPart),
-        mrEpetraCommunicator(rEpetraCommunicator)
+    TrilinosJacobianEmulator( Pointer &&OldJacobianEmulatorPointer,
+                              const unsigned int EmulatorBufferSize)
     {
         mpOldJacobianEmulator = std::unique_ptr<TrilinosJacobianEmulator<TSpace> >(std::move(OldJacobianEmulatorPointer));
 
@@ -121,18 +115,13 @@ public:
      * Empty constructor.
      * The Jacobian emulator will consider minus the identity matrix as previous Jacobian
      */
-    TrilinosJacobianEmulator( ModelPart &rInterfaceModelPart,
-                              const Epetra_MpiComm &rEpetraCommunicator) :
-        mrInterfaceModelPart(rInterfaceModelPart),
-        mrEpetraCommunicator(rEpetraCommunicator) {}
+    TrilinosJacobianEmulator() {}
 
     /**
      * Copy Constructor.
      */
     TrilinosJacobianEmulator( const TrilinosJacobianEmulator& rOther )
-        : mrInterfaceModelPart(rOther.mrInterfaceModelPart),
-          mrEpetraCommunicator(rOther.mrEpetraCommunicator),
-          mpOldJacobianEmulator(rOther.mpOldJacobianEmulator)
+        : mpOldJacobianEmulator(rOther.mpOldJacobianEmulator)
     {
     }
 
@@ -196,50 +185,41 @@ public:
         }
         else
         {
-            // Get the domain size
-            unsigned int n_dim = mrInterfaceModelPart.GetProcessInfo()[DOMAIN_SIZE];
-
-            // Construct the interface map
-            int NumLocalInterfaceDofs = mrInterfaceModelPart.GetCommunicator().LocalMesh().NumberOfNodes() * n_dim;
-            int NumGlobalInterfaceDofs = mrInterfaceModelPart.GetCommunicator().GetDataCommunicator().SumAll(NumLocalInterfaceDofs);
-            int IndexBase = 0; // 0 for C-style vectors, 1 for Fortran numbering
-            Epetra_Map InterfaceMap(NumGlobalInterfaceDofs, NumLocalInterfaceDofs, IndexBase, mrEpetraCommunicator);
-
-            // Create new vector using given map
-            auto pY(new Epetra_FEVector(InterfaceMap));
-            auto pW(new Epetra_FEVector(InterfaceMap));
+            // Create the auxiliary vectors with the same distribution as the work vector
+            VectorPointerType pY = TSpace::CreateVectorCopy(*pWorkVector);
+            VectorPointerType pW = TSpace::CreateVectorCopy(*pWorkVector);
 
             // Loop to store a std::vector<VectorType> type as Matrix type
-            Epetra_SerialDenseMatrix Vtrans_V(previous_iterations, previous_iterations);
+            Teuchos::SerialDenseMatrix<int, double> Vtrans_V(previous_iterations, previous_iterations);
 
             for (unsigned int i=0; i<previous_iterations; ++i)
             {
-                Vtrans_V(i,i) = TSpace::Dot(mJacobianObsMatrixV[i], mJacobianObsMatrixV[i]);
+                Vtrans_V(i,i) = TSpace::Dot(*mJacobianObsMatrixV[i], *mJacobianObsMatrixV[i]);
 
                 for (unsigned int j=i+1; j<previous_iterations; ++j)
                 {
-                    Vtrans_V(i,j) = TSpace::Dot(mJacobianObsMatrixV[i], mJacobianObsMatrixV[j]);
+                    Vtrans_V(i,j) = TSpace::Dot(*mJacobianObsMatrixV[i], *mJacobianObsMatrixV[j]);
                     Vtrans_V(j,i) = Vtrans_V(i,j);
                 }
             }
 
-            Epetra_SerialDenseVector Vtrans_r(previous_iterations);
-            Epetra_SerialDenseVector zSystemSol(previous_iterations);
+            Teuchos::SerialDenseVector<int, double> Vtrans_r(previous_iterations);
+            Teuchos::SerialDenseVector<int, double> zSystemSol(previous_iterations);
 
             for (unsigned int i=0; i<previous_iterations; ++i)
             {
-                Vtrans_r(i) = TSpace::Dot(mJacobianObsMatrixV[i], (*pWorkVector));
+                Vtrans_r(i) = TSpace::Dot(*mJacobianObsMatrixV[i], (*pWorkVector));
             }
 
-            Epetra_SerialDenseSolver EpetraSystemSolver;
-            EpetraSystemSolver.SetMatrix(Vtrans_V);
-            EpetraSystemSolver.SetVectors(zSystemSol,Vtrans_r);
-            EpetraSystemSolver.Solve();
+            Teuchos::SerialDenseSolver<int, double> system_solver;
+            system_solver.setMatrix(Teuchos::rcpFromRef(Vtrans_V));
+            system_solver.setVectors(Teuchos::rcpFromRef(zSystemSol), Teuchos::rcpFromRef(Vtrans_r));
+            system_solver.solve();
 
             TSpace::SetToZero(*pY);
             for (unsigned int j = 0; j < previous_iterations; ++j)
             {
-                TSpace::UnaliasedAdd(*pY, zSystemSol(j), mJacobianObsMatrixV[j]);
+                TSpace::UnaliasedAdd(*pY, zSystemSol(j), *mJacobianObsMatrixV[j]);
             }
 
             TSpace::UnaliasedAdd(*pY, -1.0, *pWorkVector);
@@ -250,7 +230,7 @@ public:
             }
             else
             {
-                VectorPointerType pYminus(new VectorType(*pY));
+                VectorPointerType pYminus = TSpace::CreateVectorCopy(*pY);
                 TSpace::Assign(*pYminus, -1.0, *pY);
                 mpOldJacobianEmulator->ApplyJacobian(pYminus, pProjectedVector); // The minus comes from the fact that we want to apply r_k - V_k*zQR
             }
@@ -259,7 +239,7 @@ public:
             TSpace::SetToZero(*pW);
             for (unsigned int j = 0; j < previous_iterations; ++j)
             {
-                TSpace::UnaliasedAdd(*pW, zSystemSol(j), mJacobianObsMatrixW[j]);
+                TSpace::UnaliasedAdd(*pW, zSystemSol(j), *mJacobianObsMatrixW[j]);
             }
 
             TSpace::UnaliasedAdd(*pProjectedVector, 1.0, *pW);
@@ -278,7 +258,7 @@ public:
     {
         KRATOS_TRY;
 
-        mJacobianObsMatrixV.push_back(rNewColV);
+        mJacobianObsMatrixV.push_back(TSpace::CreateVectorCopy(rNewColV));
 
         KRATOS_CATCH( "" );
     }
@@ -291,7 +271,7 @@ public:
     {
         KRATOS_TRY;
 
-        mJacobianObsMatrixW.push_back(rNewColW);
+        mJacobianObsMatrixW.push_back(TSpace::CreateVectorCopy(rNewColW));
 
         KRATOS_CATCH( "" );
     }
@@ -305,13 +285,13 @@ public:
         KRATOS_TRY;
 
         // Observation matrices size are close to the interface DOFs number. Old columns are to be dropped.
-        for (unsigned int i = 0; i < (TSpace::Size(mJacobianObsMatrixV[0])-1); i++)
+        for (unsigned int i = 0; i < (TSpace::Size(*mJacobianObsMatrixV[0])-1); i++)
         {
             mJacobianObsMatrixV[i] = mJacobianObsMatrixV[i+1];
         }
 
         // Substitute the last column by the new information.
-        mJacobianObsMatrixV.back() = rNewColV;
+        mJacobianObsMatrixV.back() = TSpace::CreateVectorCopy(rNewColV);
 
         KRATOS_CATCH( "" );
     }
@@ -325,13 +305,13 @@ public:
         KRATOS_TRY;
 
         // Observation matrices size are close to the interface DOFs number. Old columns are to be dropped.
-        for (unsigned int i = 0; i < (TSpace::Size(mJacobianObsMatrixV[0])-1); i++)
+        for (unsigned int i = 0; i < (TSpace::Size(*mJacobianObsMatrixV[0])-1); i++)
         {
             mJacobianObsMatrixW[i] = mJacobianObsMatrixW[i+1];
         }
 
         // Substitute the last column by the new information.
-        mJacobianObsMatrixW.back() = rNewColW;
+        mJacobianObsMatrixW.back() = TSpace::CreateVectorCopy(rNewColW);
 
         KRATOS_CATCH( "" );
     }
@@ -361,13 +341,10 @@ protected:
 
     ///@name Protected member Variables
     ///@{
-    ModelPart&                   mrInterfaceModelPart;        // Interface model part
-    const Epetra_MpiComm&              mrEpetraCommunicator;        // Epetra communicator
-
     Pointer                           mpOldJacobianEmulator;        // Pointer to the old Jacobian
 
-    std::vector<VectorType>             mJacobianObsMatrixV;        // Residual increment observation matrix
-    std::vector<VectorType>             mJacobianObsMatrixW;        // Solution increment observation matrix
+    std::vector<VectorPointerType>      mJacobianObsMatrixV;        // Residual increment observation matrix
+    std::vector<VectorPointerType>      mJacobianObsMatrixW;        // Solution increment observation matrix
 
     ///@}
 
@@ -452,6 +429,8 @@ public:
     typedef typename BaseType::MatrixType                                            MatrixType;
     typedef typename BaseType::MatrixPointerType                              MatrixPointerType;
 
+    typedef typename TSparseSpace::CommunicatorType                            CommunicatorType;
+
     ///@}
     ///@name Life Cycle
     ///@{
@@ -459,13 +438,14 @@ public:
     /**
      * Constructor.
      * MVQN convergence accelerator
+     * @param rInterfaceModelPart: Interface model part. Not used, the vectors already have the interface distribution
+     * @param rCommunicator: Communicator of the sparse space. Not used for the same reason
+     * @param rConvAcceleratorParameters: Settings
      */
     TrilinosMVQNRecursiveJacobianConvergenceAccelerator(
         ModelPart& rInterfaceModelPart,
-        const Epetra_MpiComm& rEpetraCommunicator,
+        const CommunicatorType& rCommunicator,
         Parameters rConvAcceleratorParameters)
-        : mrInterfaceModelPart(rInterfaceModelPart)
-        , mrEpetraCommunicator(rEpetraCommunicator)
     {
         Parameters mvqn_recursive_default_parameters(R"(
         {
@@ -487,11 +467,9 @@ public:
     }
 
     TrilinosMVQNRecursiveJacobianConvergenceAccelerator( ModelPart& rInterfaceModelPart,
-                                                         const Epetra_MpiComm& rEpetraCommunicator,
+                                                         const CommunicatorType& rCommunicator,
                                                          const double OmegaInitial = 0.825,
                                                          const unsigned int JacobianBufferSize = 7 ):
-        mrInterfaceModelPart(rInterfaceModelPart),
-        mrEpetraCommunicator(rEpetraCommunicator),
         mOmega_0(OmegaInitial),
         mJacobianBufferSize(JacobianBufferSize)
     {
@@ -505,9 +483,7 @@ public:
      * Copy Constructor.
      */
     TrilinosMVQNRecursiveJacobianConvergenceAccelerator( const TrilinosMVQNRecursiveJacobianConvergenceAccelerator& rOther )
-        : mrInterfaceModelPart(rOther.mrBInterfaceModelPart),
-          mrEpetraCommunicator(rOther.mrEpetraCommunicator),
-          mOmega_0(rOther.mOmega_0),
+        : mOmega_0(rOther.mOmega_0),
           mJacobianBufferSize(rOther.mJacobianBufferSize)
     {
         mConvergenceAcceleratorStep = 0;
@@ -537,9 +513,7 @@ public:
     {
         KRATOS_TRY;
 
-        mpCurrentJacobianEmulatorPointer = Kratos::make_unique<TrilinosJacobianEmulator<TSparseSpace>>(
-            mrInterfaceModelPart,
-            mrEpetraCommunicator);
+        mpCurrentJacobianEmulatorPointer = Kratos::make_unique<TrilinosJacobianEmulator<TSparseSpace>>();
 
         KRATOS_CATCH( "" );
     }
@@ -559,16 +533,12 @@ public:
         {
             // Construct the inverse Jacobian emulator
             mpCurrentJacobianEmulatorPointer = Kratos::make_unique< TrilinosJacobianEmulator<TSparseSpace>>(
-                mrInterfaceModelPart,
-                mrEpetraCommunicator,
                 std::move(mpCurrentJacobianEmulatorPointer));
         }
         else
         {
             // Construct the inverse Jacobian emulator considering the recursive elimination
             mpCurrentJacobianEmulatorPointer = Kratos::make_unique<TrilinosJacobianEmulator<TSparseSpace>>(
-                mrInterfaceModelPart,
-                mrEpetraCommunicator,
                 std::move(mpCurrentJacobianEmulatorPointer),
                 mJacobianBufferSize);
         }
@@ -589,8 +559,8 @@ public:
 
         mProblemSize = TSparseSpace::Size(rResidualVector);
 
-        VectorPointerType pAuxResidualVector(new VectorType(rResidualVector));
-        VectorPointerType pAuxIterationGuess(new VectorType(rIterationGuess));
+        VectorPointerType pAuxResidualVector = TSparseSpace::CreateVectorCopy(rResidualVector);
+        VectorPointerType pAuxIterationGuess = TSparseSpace::CreateVectorCopy(rIterationGuess);
         std::swap(mpResidualVector_1, pAuxResidualVector);
         std::swap(mpIterationValue_1, pAuxIterationGuess);
 
@@ -605,7 +575,7 @@ public:
             }
             else
             {
-                VectorPointerType pInitialCorrection(new VectorType(rResidualVector));
+                VectorPointerType pInitialCorrection = TSparseSpace::CreateVectorCopy(rResidualVector);
 
                 // The first correction of the current step is done with the previous step inverse Jacobian approximation
                 mpCurrentJacobianEmulatorPointer->ApplyPrevStepJacobian(mpResidualVector_1, pInitialCorrection);
@@ -616,8 +586,8 @@ public:
         else
         {
             // Gather the new observation matrices column information
-            VectorPointerType pNewColV(new VectorType(*mpResidualVector_1));
-            VectorPointerType pNewColW(new VectorType(*mpIterationValue_1));
+            VectorPointerType pNewColV = TSparseSpace::CreateVectorCopy(*mpResidualVector_1);
+            VectorPointerType pNewColW = TSparseSpace::CreateVectorCopy(*mpIterationValue_1);
 
             TSparseSpace::UnaliasedAdd(*pNewColV, -1.0, *mpResidualVector_0); // NewColV = ResidualVector_1 - ResidualVector_0
             TSparseSpace::UnaliasedAdd(*pNewColW, -1.0, *mpIterationValue_0); // NewColW = IterationValue_1 - IterationValue_0
@@ -636,7 +606,7 @@ public:
             }
 
             // Apply the current step inverse Jacobian emulator to the residual vector
-            VectorPointerType pIterationCorrection(new VectorType(rResidualVector));
+            VectorPointerType pIterationCorrection = TSparseSpace::CreateVectorCopy(rResidualVector);
             mpCurrentJacobianEmulatorPointer->ApplyJacobian(mpResidualVector_1, pIterationCorrection);
 
             TSparseSpace::UnaliasedAdd(rIterationGuess, -1.0, *pIterationCorrection); // Recall the minus sign coming from the Taylor expansion of the residual (Newton-Raphson)
@@ -686,8 +656,6 @@ protected:
 
     ///@name Protected member Variables
     ///@{
-    ModelPart& mrInterfaceModelPart;                                    // Interface model part
-    const Epetra_MpiComm& mrEpetraCommunicator;                         // Epetra communicator
     double mOmega_0;                                                    // Relaxation factor for the initial fixed point iteration
     unsigned int mJacobianBufferSize;                                   // User-defined Jacobian buffer-size
 

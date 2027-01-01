@@ -1281,13 +1281,17 @@ protected:
         }
 
         if constexpr (LinearAlgebraLibrary == TrilinosLinearAlgebraLibrary::EPETRA) {
+        #ifdef HAVE_EPETRA
             mpMap = Kratos::make_shared<Epetra_Map>(-1, static_cast<int>(number_of_local_dofs), global_ids.data(), 0, mrComm);
+        #else
+            KRATOS_ERROR << "You must compile Kratos with EPETRA support" << std::endl;
+        #endif
         } else if constexpr (LinearAlgebraLibrary == TrilinosLinearAlgebraLibrary::TPETRA) {
         #if (HAVE_TPETRA)
             using MapType = typename TSparseSpace::MapType;
             using GO = typename MapType::global_ordinal_type;
             std::vector<GO> tpetra_global_ids(global_ids.begin(), global_ids.end());
-            mpMap = Teuchos::rcp(new MapType(Teuchos::OrdinalTraits<GO>::invalid(), tpetra_global_ids, 0, Teuchos::rcpFromRef(mrComm)));
+            mpMap = Teuchos::rcp(new MapType(Teuchos::OrdinalTraits<GO>::invalid(), tpetra_global_ids, 0, TSparseSpace::CopyCommunicator(mrComm)));
         #else
             KRATOS_ERROR << "You must compile Kratos with TPETRA support" << std::endl;
         #endif

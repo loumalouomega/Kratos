@@ -4,6 +4,13 @@ message("**** Configuring KratosTrilinosApplication ****")
 
 include(pybind11Tools)
 
+# Aztec, Amesos and ML are only available for Epetra
+if(NOT HAVE_EPETRA)
+    set(TRILINOS_EXCLUDE_ML_SOLVER ON)
+    set(TRILINOS_EXCLUDE_AZTEC_SOLVER ON)
+    set(TRILINOS_EXCLUDE_AMESOS_SOLVER ON)
+endif(NOT HAVE_EPETRA)
+
 if(${TRILINOS_EXCLUDE_ML_SOLVER} MATCHES ON)
     add_definitions(-DTRILINOS_EXCLUDE_ML_SOLVER)
     message("**** WARNING: Manually disabled ML-Solver ****")
@@ -26,8 +33,8 @@ IF(NOT TRILINOS_FOUND)
     MESSAGE( FATAL_ERROR "Could not find Trilinos or one of its packages. Please set the cmake var TRILINOS_ROOT or the environment vars TRILINOS_INCLUDE_DIR and TRILINOS_LIBRARY_DIR, note also that if in your system the library have a prefix, like \"libtrilinos_epetra.so\" instead of \"libepetra.so\" you can specify the prefix by the variable -DTRILINOS_LIBRARY_PREFIX=\"trilinos_\" "    )
 ENDIF(NOT TRILINOS_FOUND)
 
-# Amesos2 is currenlty under development and is disabled by default. This can be removed in the future to enable it by default.
-OPTION ( TRILINOS_EXCLUDE_AMESOS2_SOLVER "Exclude Amesos2 Solver" ON )
+# Amesos2 provides the direct solvers of Tpetra, so it is enabled by default whenever it is available
+OPTION ( TRILINOS_EXCLUDE_AMESOS2_SOLVER "Exclude Amesos2 Solver" OFF )
 
 # If manually compiling some dependencies like MUMPS, linking to Fortran may be required
 OPTION ( TRILINOS_APPLICATION_LINK_GFORTRAN "Not linking Trilinos application with GFortran" OFF )
@@ -62,25 +69,30 @@ file(GLOB_RECURSE KRATOS_TRILINOS_PYTHON_INTERFACE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/custom_python/*.cpp
 )
 
-# Adding Tpetra definitions
-if(HAVE_TPETRA)
-    add_definitions(-DHAVE_TPETRA)
-endif()
+# The sources that can only be compiled with Epetra
+if(NOT HAVE_EPETRA)
+    list(REMOVE_ITEM KRATOS_TRILINOS_APPLICATION_CORE_SOURCES
+        ${CMAKE_CURRENT_SOURCE_DIR}/custom_utilities/linear_solver_trilinos.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/external_includes/amgcl_mpi_solver_impl.cpp
+    )
+endif(NOT HAVE_EPETRA)
 
-# Adding Tpetra-era solver package definitions (detected by FindTRILINOS.cmake)
-if(HAVE_BELOS)
-    add_definitions(-DHAVE_BELOS)
-endif()
-if(HAVE_IFPACK2)
-    add_definitions(-DHAVE_IFPACK2)
-endif()
-if(HAVE_MUELU)
-    add_definitions(-DHAVE_MUELU)
-endif()
+# Definitions of the available Trilinos packages (detected by FindTRILINOS.cmake).
+# They are PUBLIC in KratosTrilinosCore, hence every target linking it gets the same ones.
+set(KRATOS_TRILINOS_PACKAGE_DEFINITIONS "")
+foreach(package EPETRA TPETRA BELOS IFPACK2 MUELU)
+    if(HAVE_${package})
+        list(APPEND KRATOS_TRILINOS_PACKAGE_DEFINITIONS HAVE_${package})
+    endif(HAVE_${package})
+endforeach(package)
 
 ## Kratos tests sources. Enabled by default
 if(${KRATOS_BUILD_TESTING} MATCHES ON)
     file(GLOB_RECURSE KRATOS_TRILINOS_TEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp_tests/*.cpp)
+    if(NOT HAVE_EPETRA)
+        # The tests of the Tpetra space are the "experimental" ones
+        list(FILTER KRATOS_TRILINOS_TEST_SOURCES INCLUDE REGEX ".*(experimental|trilinos_fast_suite|trilinos_cpp_test_utilities).*")
+    endif(NOT HAVE_EPETRA)
     if(NOT HAVE_TPETRA)
         list(FILTER KRATOS_TRILINOS_TEST_SOURCES EXCLUDE REGEX ".*experimental.*")
     else()
@@ -118,6 +130,7 @@ endif()
 add_library( KratosTrilinosCore SHARED ${KRATOS_TRILINOS_APPLICATION_CORE_SOURCES} )
 target_link_libraries(KratosTrilinosCore PUBLIC ${TRILINOS_LINK_LIBS})
 set_target_properties( KratosTrilinosCore PROPERTIES COMPILE_DEFINITIONS "TRILINOS_APPLICATION=EXPORT,API")
+target_compile_definitions(KratosTrilinosCore PUBLIC ${KRATOS_TRILINOS_PACKAGE_DEFINITIONS})
 
 target_include_directories(KratosTrilinosCore SYSTEM PUBLIC ${TRILINOS_INCLUDE_DIR})
 
@@ -141,13 +154,15 @@ if(HAVE_TPETRA)
     # Same rationale as above, for the Tpetra (experimental space) instantiation of the amgcl MPI solver.
     set_source_files_properties (${CMAKE_CURRENT_SOURCE_DIR}/external_includes/amgcl_mpi_solver_experimental_impl.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
     # MueLu headers pull MatrixMarket_Tpetra.hpp (mmio_Tpetra.h), which conflicts with Kratos' mmio.h; this TU must never merge with Kratos-including TUs.
+    set_source_files_properties (${CMAKE_CURRENT_SOURCE_DIR}/external_includes/muelu_solver_internals.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
     # It is also compiled as C++17: Teuchos_StandardParameterEntryValidators.hpp (pulled by MueLu, Trilinos 13.2) declares
     # constructors with a template-id, which is ill-formed in C++20. The TU includes no Kratos headers, so this is safe.
-    set_source_files_properties (${CMAKE_CURRENT_SOURCE_DIR}/external_includes/muelu_solver_internals.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE COMPILE_OPTIONS "-std=c++17")
+    # Since Trilinos 17 its headers require C++20.
+    if(TRILINOS_MAJOR_VERSION LESS 17)
+        set_source_files_properties (${CMAKE_CURRENT_SOURCE_DIR}/external_includes/muelu_solver_internals.cpp PROPERTIES COMPILE_OPTIONS "-std=c++17")
+    endif()
     # Includes MatrixMarket_Tpetra.hpp whose mmio_Tpetra.h declares mm_read_mtx_crd_size with size_t* — conflicts with Kratos' mmio.h (int*) under C linkage.
     set_source_files_properties (${CMAKE_CURRENT_SOURCE_DIR}/custom_utilities/trilinos_matrix_market_io.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
-    # Defines anonymous-namespace helpers (ClearMatrix, SetToZero, TwoNorm, Mult, …) that collide with identically-named helpers in add_trilinos_space_to_python.cpp when merged, causing unresolved overloads.
-    set_source_files_properties (${CMAKE_CURRENT_SOURCE_DIR}/custom_python/add_trilinos_space_experimental_to_python.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
 endif(HAVE_TPETRA)
 
 # Changing the .dll suffix to .pyd

@@ -32,7 +32,9 @@
 #include <boost/property_tree/json_parser.hpp>
 
 #include <amgcl/amg.hpp>
+#ifdef HAVE_EPETRA
 #include <amgcl/adapter/epetra.hpp>
+#endif
 #ifdef HAVE_TPETRA
 #include "external_includes/amgcl_tpetra_adapter.hpp"
 #endif
@@ -369,7 +371,11 @@ private:
     static MPI_Comm GetMPIComm(const SparseMatrixType& rA)
     {
         if constexpr (LinearAlgebraLibrary == TrilinosLinearAlgebraLibrary::EPETRA) {
+#ifdef HAVE_EPETRA
             return TrilinosSolverUtilities::GetMPICommFromEpetraComm(rA.Comm());
+#else
+            KRATOS_ERROR << "You must compile Kratos with EPETRA support" << std::endl;
+#endif
         } else {
 #if (HAVE_TPETRA)
             return TrilinosSolverUtilities::GetMPICommFromTeuchosComm(*rA.getRowMap()->getComm());

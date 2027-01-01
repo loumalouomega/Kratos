@@ -621,7 +621,7 @@ class ConvectionDiffusionSolver(PythonSolver):
             else:
                 builder_and_solver = KratosMultiphysics.ResidualBasedEliminationBuilderAndSolver(linear_solver)
         else:
-            # Set the Epetra vectors communicator
+            # Set the Trilinos vectors communicator
             epetra_communicator = self.get_epetra_communicator()
 
             # Set the guess_row_size (guess about the number of zero entries) for the Trilinos builder and solver
@@ -812,5 +812,5 @@ class ConvectionDiffusionSolver(PythonSolver):
 
     def get_epetra_communicator(self):
         if not hasattr(self, '_epetra_communicator'):
-            self._epetra_communicator = KratosTrilinos.CreateCommunicator()
+            self._epetra_communicator = KratosTrilinos.CreateTrilinosCommunicator(self.main_model_part.GetCommunicator().GetDataCommunicator())
         return self._epetra_communicator

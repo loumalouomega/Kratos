@@ -18,6 +18,7 @@
 // External includes
 
 /* Trilinos includes */
+#ifdef HAVE_EPETRA
 #include <Epetra_Import.h>
 #include <Epetra_MpiComm.h>
 #include <Epetra_Map.h>
@@ -33,6 +34,7 @@
 #include <EpetraExt_RowMatrixOut.h>
 #include <EpetraExt_MultiVectorOut.h>
 #include <EpetraExt_MatrixMatrix.h>
+#endif // HAVE_EPETRA
 
 // Project includes
 #include "trilinos_application.h"
@@ -40,7 +42,12 @@
 #include "spaces/ublas_space.h"
 #include "includes/data_communicator.h"
 #include "mpi/includes/mpi_data_communicator.h"
+#ifdef HAVE_EPETRA
 #include "custom_utilities/trilinos_dof_updater.h"
+#endif
+
+// This space only exists if Epetra is compiled. The headers above are always provided
+#ifdef HAVE_EPETRA
 
 namespace Kratos
 {
@@ -1985,3 +1992,5 @@ private:
 ///@}
 
 } // namespace Kratos.
+
+#endif // HAVE_EPETRA

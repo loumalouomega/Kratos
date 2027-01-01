@@ -20,16 +20,18 @@
 // Project includes
 #include "factories/mapper_factory.h"
 #include "mapper_mpi_define.h"
+#include "mapper_mpi_define_experimental.h"
 
 
 namespace Kratos {
 
-typedef typename MPIMapperDefinitions::SparseSpaceType SparseSpaceType;
-typedef typename MPIMapperDefinitions::DenseSpaceType  DenseSpaceType;
-
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Class template instantiation
-template class MapperFactory< SparseSpaceType, DenseSpaceType >;
+#ifdef HAVE_EPETRA
+template class MapperFactory< MPIMapperDefinitions::SparseSpaceType, MPIMapperDefinitions::DenseSpaceType >;
+#endif
+#ifdef HAVE_TPETRA
+template class MapperFactory< MPIMapperDefinitionsExperimental::SparseSpaceType, MPIMapperDefinitionsExperimental::DenseSpaceType >;
+#endif
 
 }  // namespace Kratos.
-

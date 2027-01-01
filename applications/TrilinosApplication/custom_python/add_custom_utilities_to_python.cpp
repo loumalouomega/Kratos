@@ -15,171 +15,122 @@
 // External includes
 
 // Project includes
-#include "linear_solvers/linear_solver.h"
-#include "spaces/default_spaces.h"
+#include "includes/define_python.h"
+#include "mpi/includes/mpi_data_communicator.h"
 
 // Application includes
-#include "trilinos_space.h"
 #include "custom_python/add_custom_utilities_to_python.h"
-#include "custom_python/add_trilinos_convergence_accelerators_to_python.h"
 #include "custom_python/trilinos_pointer_wrapper.h"
+#include "custom_utilities/trilinos_backend.h"
+#include "custom_utilities/trilinos_partitioned_fsi_utilities.h"
+#include "custom_utilities/trilinos_solver_utilities.h"
+#ifdef HAVE_EPETRA
 #include "custom_utilities/trilinos_cutting_app.h"
 #include "custom_utilities/trilinos_cutting_iso_app.h"
 #include "custom_utilities/trilinos_refine_mesh.h"
-#include "custom_utilities/trilinos_partitioned_fsi_utilities.h"
+#endif
 
 namespace Kratos::Python
 {
 namespace py = pybind11;
 
-typedef TDefaultDenseSpace<double> TrilinosLocalSpaceType;
-typedef TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector> TrilinosSparseSpaceType;
-typedef LinearSolver<TrilinosSparseSpaceType, TrilinosLocalSpaceType > TrilinosLinearSolverType;
-
-template <class TValueType, unsigned int TDim>
-void AuxiliarUpdateInterfaceValues(
-    TrilinosPartitionedFSIUtilities<TrilinosSparseSpaceType, TValueType, TDim> &dummy,
-    ModelPart &rModelPart,
-    const Variable<TValueType> &rSolutionVariable,
-    AuxiliaryVectorWrapper &rCorrectedGuess)
+namespace
 {
-    dummy.UpdateInterfaceValues(
-        rModelPart,
-        rSolutionVariable,
-        rCorrectedGuess.GetReference());
+
+#ifdef HAVE_EPETRA
+/**
+ * @brief Adds the constructors of the utilities that always use Epetra, whichever the active backend is
+ * @tparam TArguments The constructor arguments that are before the communicator
+ */
+template<class... TArguments, class TUtility>
+void AddEpetraUtilityConstructors(py::class_<TUtility>& rClass)
+{
+    rClass.def(py::init<TArguments..., Epetra_MpiComm&>());
+    rClass.def(py::init([](TArguments... Arguments, const DataCommunicator& rDataCommunicator) {
+        return std::make_unique<TUtility>(Arguments..., MPIDataCommunicator::GetMPICommunicator(rDataCommunicator));
+    }));
+#ifdef HAVE_TPETRA
+    rClass.def(py::init([](TArguments... Arguments, const Teuchos::MpiComm<int>& rCommunicator) {
+        return std::make_unique<TUtility>(Arguments..., TrilinosSolverUtilities::GetMPICommFromTeuchosComm(rCommunicator));
+    }));
+#endif
+}
+#endif
+
+template<class TSparseSpace, class TValueType, unsigned int TDim>
+void RegisterPartitionedFSIUtilities(pybind11::module& m, const std::string& Suffix)
+{
+    using VectorWrapperType = AuxiliaryVectorWrapper<TSparseSpace>;
+
+    using BaseUtilitiesType = PartitionedFSIUtilities<TSparseSpace, TValueType, TDim>;
+    py::class_<BaseUtilitiesType, typename BaseUtilitiesType::Pointer>(m, ("PartitionedFSIUtilities" + Suffix).c_str())
+        .def("CreateCouplingSkin", &BaseUtilitiesType::CreateCouplingSkin)
+        .def("InitializeInterfaceVector", [](BaseUtilitiesType& rSelf, const ModelPart& rInterfaceModelPart, const Variable<TValueType>& rOriginVariable, VectorWrapperType& rInterfaceVector){
+            rSelf.InitializeInterfaceVector(rInterfaceModelPart, rOriginVariable, rInterfaceVector.GetReference());})
+        ;
+
+    using TrilinosUtilitiesType = TrilinosPartitionedFSIUtilities<TSparseSpace, TValueType, TDim>;
+    py::class_<TrilinosUtilitiesType, typename TrilinosUtilitiesType::Pointer, BaseUtilitiesType>(m, ("TrilinosPartitionedFSIUtilities" + Suffix).c_str())
+        .def(py::init<const typename TSparseSpace::CommunicatorType&>())
+        .def("GetInterfaceArea", &TrilinosUtilitiesType::GetInterfaceArea)
+        .def("GetInterfaceResidualSize", &TrilinosUtilitiesType::GetInterfaceResidualSize)
+        .def("SetUpInterfaceVector", [](TrilinosUtilitiesType& rSelf, ModelPart& rModelPart){
+            return VectorWrapperType(rSelf.SetUpInterfaceVector(rModelPart));})
+        .def("UpdateInterfaceValues", [](TrilinosUtilitiesType& rSelf, ModelPart& rModelPart, const Variable<TValueType>& rSolutionVariable, VectorWrapperType& rCorrectedGuess){
+            rSelf.UpdateInterfaceValues(rModelPart, rSolutionVariable, rCorrectedGuess.GetReference());})
+        .def("ComputeInterfaceResidualNorm", &TrilinosUtilitiesType::ComputeInterfaceResidualNorm)
+        .def("ComputeInterfaceResidualVector", [](
+            TrilinosUtilitiesType& rSelf,
+            ModelPart& rInterfaceModelPart,
+            const Variable<TValueType>& rOriginalVariable,
+            const Variable<TValueType>& rModifiedVariable,
+            const Variable<TValueType>& rResidualVariable,
+            VectorWrapperType& rInterfaceResidual,
+            const std::string ResidualType,
+            const Variable<double>& rResidualNormVariable){
+            rSelf.ComputeInterfaceResidualVector(rInterfaceModelPart, rOriginalVariable, rModifiedVariable, rResidualVariable, rInterfaceResidual.GetReference(), ResidualType, rResidualNormVariable);})
+        .def("ComputeAndPrintFluidInterfaceNorms", &TrilinosUtilitiesType::ComputeAndPrintFluidInterfaceNorms)
+        .def("ComputeAndPrintStructureInterfaceNorms", &TrilinosUtilitiesType::ComputeAndPrintStructureInterfaceNorms)
+        .def("CheckCurrentCoordinatesFluid", &TrilinosUtilitiesType::CheckCurrentCoordinatesFluid)
+        .def("CheckCurrentCoordinatesStructure", &TrilinosUtilitiesType::CheckCurrentCoordinatesStructure)
+        ;
 }
 
-template <class TValueType, unsigned int TDim>
-void AuxiliarComputeInterfaceResidualVector(
-    TrilinosPartitionedFSIUtilities<TrilinosSparseSpaceType, TValueType, TDim> &dummy,
-    ModelPart &rInterfaceModelPart,
-    const Variable<TValueType> &rOriginalVariable,
-    const Variable<TValueType> &rModifiedVariable,
-    const Variable<TValueType> &rResidualVariable,
-    AuxiliaryVectorWrapper &rInterfaceResidual,
-    const std::string ResidualType = "nodal",
-    const Variable<double> &rResidualNormVariable = FSI_INTERFACE_RESIDUAL_NORM)
-{
-    dummy.ComputeInterfaceResidualVector(
-        rInterfaceModelPart,
-        rOriginalVariable,
-        rModifiedVariable,
-        rResidualVariable,
-        rInterfaceResidual.GetReference(),
-        ResidualType,
-        rResidualNormVariable);
-}
+} // anonymous namespace
 
 void  AddCustomUtilitiesToPython(pybind11::module& m)
 {
-    py::class_<TrilinosCuttingApplication>(m,"TrilinosCuttingApplication").def(py::init< Epetra_MpiComm& >() )
+#ifdef HAVE_EPETRA
+    auto cutting_application = py::class_<TrilinosCuttingApplication>(m,"TrilinosCuttingApplication")
         .def("FindSmallestEdge", &TrilinosCuttingApplication::FindSmallestEdge )
         .def("GenerateCut", &TrilinosCuttingApplication::GenerateCut )
         .def("AddSkinConditions", &TrilinosCuttingApplication::AddSkinConditions )
         .def("AddVariablesToCutModelPart", &TrilinosCuttingApplication::AddVariablesToCutModelPart )
         .def("UpdateCutData", &TrilinosCuttingApplication::UpdateCutData )
         ;
+    AddEpetraUtilityConstructors(cutting_application);
 
-    py::class_<TrilinosCuttingIsosurfaceApplication >
-        (m,"TrilinosCuttingIsosurfaceApplication").def(py::init< Epetra_MpiComm& >() )
+    auto cutting_isosurface_application = py::class_<TrilinosCuttingIsosurfaceApplication>(m,"TrilinosCuttingIsosurfaceApplication")
         .def("GenerateScalarVarCut", &TrilinosCuttingIsosurfaceApplication::GenerateVariableCut<double>)
         .def("AddSkinConditions", &TrilinosCuttingIsosurfaceApplication::AddSkinConditions)
         .def("UpdateCutData", &TrilinosCuttingIsosurfaceApplication::UpdateCutData)
         .def("DeleteCutData", &TrilinosCuttingIsosurfaceApplication::DeleteCutData)
         ;
+    AddEpetraUtilityConstructors(cutting_isosurface_application);
 
-    py::class_<TrilinosRefineMesh>(m,"TrilinosRefineMesh").def(py::init<ModelPart& , Epetra_MpiComm& >() )
+    auto refine_mesh = py::class_<TrilinosRefineMesh>(m,"TrilinosRefineMesh")
         .def("Local_Refine_Mesh", &TrilinosRefineMesh::Local_Refine_Mesh )
         .def("PrintDebugInfo", &TrilinosRefineMesh::PrintDebugInfo )
         ;
+    AddEpetraUtilityConstructors<ModelPart&>(refine_mesh);
+#endif
 
-    typedef PartitionedFSIUtilities<TrilinosSparseSpaceType, double, 2> BasePartitionedFSIUtilitiesDouble2DType;
-    typedef PartitionedFSIUtilities<TrilinosSparseSpaceType, double, 3> BasePartitionedFSIUtilitiesDouble3DType;
-    typedef PartitionedFSIUtilities<TrilinosSparseSpaceType, array_1d<double,3>, 2> BasePartitionedFSIUtilitiesArray2DType;
-    typedef PartitionedFSIUtilities<TrilinosSparseSpaceType, array_1d<double,3>, 3> BasePartitionedFSIUtilitiesArray3DType;
-
-    py::class_<BasePartitionedFSIUtilitiesDouble2DType, BasePartitionedFSIUtilitiesDouble2DType::Pointer>(m, "PartitionedFSIUtilitiesDouble2D")
-        .def("CreateCouplingSkin", &BasePartitionedFSIUtilitiesDouble2DType::CreateCouplingSkin)
-        .def("InitializeInterfaceVector", [](BasePartitionedFSIUtilitiesDouble2DType& rSelf, const ModelPart& rInterfaceModelPart, const Variable<double> &rOriginVariable, AuxiliaryVectorWrapper &rInterfaceVector){
-            rSelf.InitializeInterfaceVector(rInterfaceModelPart, rOriginVariable, rInterfaceVector.GetReference());})
-        ;
-    py::class_<BasePartitionedFSIUtilitiesDouble3DType, BasePartitionedFSIUtilitiesDouble3DType::Pointer>(m, "PartitionedFSIUtilitiesDouble3D")
-        .def("CreateCouplingSkin", &BasePartitionedFSIUtilitiesDouble3DType::CreateCouplingSkin)
-        .def("InitializeInterfaceVector", [](BasePartitionedFSIUtilitiesDouble3DType& rSelf, const ModelPart& rInterfaceModelPart, const Variable<double> &rOriginVariable, AuxiliaryVectorWrapper &rInterfaceVector){
-            rSelf.InitializeInterfaceVector(rInterfaceModelPart, rOriginVariable, rInterfaceVector.GetReference());})
-        ;
-    py::class_<BasePartitionedFSIUtilitiesArray2DType, BasePartitionedFSIUtilitiesArray2DType::Pointer>(m, "PartitionedFSIUtilitiesArray2D")
-        .def("CreateCouplingSkin", &BasePartitionedFSIUtilitiesArray2DType::CreateCouplingSkin)
-        .def("InitializeInterfaceVector", [](BasePartitionedFSIUtilitiesArray2DType& rSelf, const ModelPart& rInterfaceModelPart, const Variable<array_1d<double,3>> &rOriginVariable, AuxiliaryVectorWrapper &rInterfaceVector){
-            rSelf.InitializeInterfaceVector(rInterfaceModelPart, rOriginVariable, rInterfaceVector.GetReference());})
-        ;
-    py::class_<BasePartitionedFSIUtilitiesArray3DType, BasePartitionedFSIUtilitiesArray3DType::Pointer>(m, "PartitionedFSIUtilitiesArray3D")
-        .def("CreateCouplingSkin", &BasePartitionedFSIUtilitiesArray3DType::CreateCouplingSkin)
-        .def("InitializeInterfaceVector", [](BasePartitionedFSIUtilitiesArray3DType& rSelf, const ModelPart& rInterfaceModelPart, const Variable<array_1d<double,3>> &rOriginVariable, AuxiliaryVectorWrapper &rInterfaceVector){
-            rSelf.InitializeInterfaceVector(rInterfaceModelPart, rOriginVariable, rInterfaceVector.GetReference());})
-        ;
-
-    typedef TrilinosPartitionedFSIUtilities<TrilinosSparseSpaceType, double, 2> TrilinosPartitionedFSIUtilitiesDouble2DType;
-    typedef TrilinosPartitionedFSIUtilities<TrilinosSparseSpaceType, double, 3> TrilinosPartitionedFSIUtilitiesDouble3DType;
-    typedef TrilinosPartitionedFSIUtilities<TrilinosSparseSpaceType, array_1d<double,3>, 2> TrilinosPartitionedFSIUtilitiesArray2DType;
-    typedef TrilinosPartitionedFSIUtilities<TrilinosSparseSpaceType, array_1d<double,3>, 3> TrilinosPartitionedFSIUtilitiesArray3DType;
-
-    py::class_<TrilinosPartitionedFSIUtilitiesDouble2DType, TrilinosPartitionedFSIUtilitiesDouble2DType::Pointer, BasePartitionedFSIUtilitiesDouble2DType>(m, "TrilinosPartitionedFSIUtilitiesDouble2D")
-        .def(py::init<const Epetra_MpiComm &>())
-        .def("GetInterfaceArea", &TrilinosPartitionedFSIUtilitiesDouble2DType::GetInterfaceArea)
-        .def("GetInterfaceResidualSize", &TrilinosPartitionedFSIUtilitiesDouble2DType::GetInterfaceResidualSize)
-        .def("SetUpInterfaceVector", [](TrilinosPartitionedFSIUtilitiesDouble2DType& self, ModelPart& rModelPart){
-            return AuxiliaryVectorWrapper(self.SetUpInterfaceVector(rModelPart));})
-        .def("UpdateInterfaceValues", &AuxiliarUpdateInterfaceValues<double,2>)
-        .def("ComputeInterfaceResidualNorm", &TrilinosPartitionedFSIUtilitiesDouble2DType::ComputeInterfaceResidualNorm)
-        .def("ComputeInterfaceResidualVector", &AuxiliarComputeInterfaceResidualVector<double,2>)
-        .def("ComputeAndPrintFluidInterfaceNorms", &TrilinosPartitionedFSIUtilitiesDouble2DType::ComputeAndPrintFluidInterfaceNorms)
-        .def("ComputeAndPrintStructureInterfaceNorms", &TrilinosPartitionedFSIUtilitiesDouble2DType::ComputeAndPrintStructureInterfaceNorms)
-        .def("CheckCurrentCoordinatesFluid", &TrilinosPartitionedFSIUtilitiesDouble2DType::CheckCurrentCoordinatesFluid)
-        .def("CheckCurrentCoordinatesStructure", &TrilinosPartitionedFSIUtilitiesDouble2DType::CheckCurrentCoordinatesStructure);
-
-    py::class_<TrilinosPartitionedFSIUtilitiesArray2DType, TrilinosPartitionedFSIUtilitiesArray2DType::Pointer, BasePartitionedFSIUtilitiesArray2DType>(m, "TrilinosPartitionedFSIUtilitiesArray2D")
-        .def(py::init<const Epetra_MpiComm &>())
-        .def("GetInterfaceArea", &TrilinosPartitionedFSIUtilitiesArray2DType::GetInterfaceArea)
-        .def("GetInterfaceResidualSize", &TrilinosPartitionedFSIUtilitiesArray2DType::GetInterfaceResidualSize)
-        .def("SetUpInterfaceVector", [](TrilinosPartitionedFSIUtilitiesArray2DType& self, ModelPart& rModelPart){
-            return AuxiliaryVectorWrapper(self.SetUpInterfaceVector(rModelPart));})
-        .def("UpdateInterfaceValues", &AuxiliarUpdateInterfaceValues<array_1d<double,3>,2>)
-        .def("ComputeInterfaceResidualNorm", &TrilinosPartitionedFSIUtilitiesArray2DType::ComputeInterfaceResidualNorm)
-        .def("ComputeInterfaceResidualVector", &AuxiliarComputeInterfaceResidualVector<array_1d<double,3>,2>)
-        .def("ComputeAndPrintFluidInterfaceNorms", &TrilinosPartitionedFSIUtilitiesArray2DType::ComputeAndPrintFluidInterfaceNorms)
-        .def("ComputeAndPrintStructureInterfaceNorms", &TrilinosPartitionedFSIUtilitiesArray2DType::ComputeAndPrintStructureInterfaceNorms)
-        .def("CheckCurrentCoordinatesFluid", &TrilinosPartitionedFSIUtilitiesArray2DType::CheckCurrentCoordinatesFluid)
-        .def("CheckCurrentCoordinatesStructure", &TrilinosPartitionedFSIUtilitiesArray2DType::CheckCurrentCoordinatesStructure);
-
-    py::class_<TrilinosPartitionedFSIUtilitiesDouble3DType, TrilinosPartitionedFSIUtilitiesDouble3DType::Pointer, BasePartitionedFSIUtilitiesDouble3DType>(m, "TrilinosPartitionedFSIUtilitiesDouble3D")
-        .def(py::init<const Epetra_MpiComm &>())
-        .def("GetInterfaceArea", &TrilinosPartitionedFSIUtilitiesDouble3DType::GetInterfaceArea)
-        .def("GetInterfaceResidualSize", &TrilinosPartitionedFSIUtilitiesDouble3DType::GetInterfaceResidualSize)
-        .def("SetUpInterfaceVector", [](TrilinosPartitionedFSIUtilitiesDouble3DType& self, ModelPart& rModelPart){
-            return AuxiliaryVectorWrapper(self.SetUpInterfaceVector(rModelPart));})
-        .def("UpdateInterfaceValues", &AuxiliarUpdateInterfaceValues<double,3>)
-        .def("ComputeInterfaceResidualNorm", &TrilinosPartitionedFSIUtilitiesDouble3DType::ComputeInterfaceResidualNorm)
-        .def("ComputeInterfaceResidualVector", &AuxiliarComputeInterfaceResidualVector<double,3>)
-        .def("ComputeAndPrintFluidInterfaceNorms", &TrilinosPartitionedFSIUtilitiesDouble3DType::ComputeAndPrintFluidInterfaceNorms)
-        .def("ComputeAndPrintStructureInterfaceNorms", &TrilinosPartitionedFSIUtilitiesDouble3DType::ComputeAndPrintStructureInterfaceNorms)
-        .def("CheckCurrentCoordinatesFluid", &TrilinosPartitionedFSIUtilitiesDouble3DType::CheckCurrentCoordinatesFluid)
-        .def("CheckCurrentCoordinatesStructure", &TrilinosPartitionedFSIUtilitiesDouble3DType::CheckCurrentCoordinatesStructure);
-
-    py::class_<TrilinosPartitionedFSIUtilitiesArray3DType, TrilinosPartitionedFSIUtilitiesArray3DType::Pointer, BasePartitionedFSIUtilitiesArray3DType>(m, "TrilinosPartitionedFSIUtilitiesArray3D")
-        .def(py::init<const Epetra_MpiComm &>())
-        .def("GetInterfaceArea", &TrilinosPartitionedFSIUtilitiesArray3DType::GetInterfaceArea)
-        .def("GetInterfaceResidualSize", &TrilinosPartitionedFSIUtilitiesArray3DType::GetInterfaceResidualSize)
-        .def("SetUpInterfaceVector", [](TrilinosPartitionedFSIUtilitiesArray3DType& self, ModelPart& rModelPart){
-            return AuxiliaryVectorWrapper(self.SetUpInterfaceVector(rModelPart));})
-        .def("UpdateInterfaceValues", &AuxiliarUpdateInterfaceValues<array_1d<double,3>,3>)
-        .def("ComputeInterfaceResidualNorm", &TrilinosPartitionedFSIUtilitiesArray3DType::ComputeInterfaceResidualNorm)
-        .def("ComputeInterfaceResidualVector", &AuxiliarComputeInterfaceResidualVector<array_1d<double,3>,3>)
-        .def("ComputeAndPrintFluidInterfaceNorms", &TrilinosPartitionedFSIUtilitiesArray3DType::ComputeAndPrintFluidInterfaceNorms)
-        .def("ComputeAndPrintStructureInterfaceNorms", &TrilinosPartitionedFSIUtilitiesArray3DType::ComputeAndPrintStructureInterfaceNorms)
-        .def("CheckCurrentCoordinatesFluid", &TrilinosPartitionedFSIUtilitiesArray3DType::CheckCurrentCoordinatesFluid)
-        .def("CheckCurrentCoordinatesStructure", &TrilinosPartitionedFSIUtilitiesArray3DType::CheckCurrentCoordinatesStructure);
-
+    TrilinosBackend::CallWithActiveSpace([&m]<class TSparseSpace>() {
+        RegisterPartitionedFSIUtilities<TSparseSpace, double, 2>(m, "Double2D");
+        RegisterPartitionedFSIUtilities<TSparseSpace, double, 3>(m, "Double3D");
+        RegisterPartitionedFSIUtilities<TSparseSpace, array_1d<double,3>, 2>(m, "Array2D");
+        RegisterPartitionedFSIUtilities<TSparseSpace, array_1d<double,3>, 3>(m, "Array3D");
+    });
 }
 
 } // Namespace Kratos::Python.

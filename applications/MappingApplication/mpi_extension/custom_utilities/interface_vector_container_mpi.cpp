@@ -13,6 +13,8 @@
 // "Development and Implementation of a Parallel
 //  Framework for Non-Matching Grid Mapping"
 
+#ifdef HAVE_EPETRA
+
 // System includes
 
 // External includes
@@ -99,3 +101,5 @@ void VectorContainerType::UpdateModelPartFromSystemVector(const Variable<double>
 template class InterfaceVectorContainer<SparseSpaceType, DenseSpaceType>;
 
 }  // namespace Kratos
+
+#endif // HAVE_EPETRA

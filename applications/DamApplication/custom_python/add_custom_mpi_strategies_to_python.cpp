@@ -14,12 +14,7 @@
 
 //Trilinos includes
 #include "mpi.h"
-#include "Epetra_FECrsMatrix.h"
-#include "Epetra_FEVector.h"
-#include "trilinos_space.h"
-#ifdef HAVE_TPETRA
-#include "trilinos_space_experimental.h"
-#endif
+#include "custom_utilities/trilinos_backend.h"
 
 //linear solvers
 
@@ -68,15 +63,9 @@ void RegisterMPIStrategies(pybind11::module& m, const std::string& Prefix)
 
 void  AddCustomMPIStrategiesToPython(pybind11::module& m)
 {
-    typedef TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector> TrilinosSparseSpaceType;
-
-    RegisterMPIStrategies<TrilinosSparseSpaceType>(m, "Trilinos");
-
-#ifdef HAVE_TPETRA
-    typedef TrilinosSpaceExperimental<Tpetra::FECrsMatrix<>, Tpetra::FEMultiVector<>> TrilinosExperimentalSparseSpaceType;
-
-    RegisterMPIStrategies<TrilinosExperimentalSparseSpaceType>(m, "TrilinosExperimental");
-#endif
+    TrilinosBackend::CallWithActiveSpace([&m]<class TSparseSpace>() {
+        RegisterMPIStrategies<TSparseSpace>(m, "Trilinos");
+    });
 }
 
 }  // namespace Python.

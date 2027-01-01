@@ -11,7 +11,9 @@
 //
 
 // External includes
+#ifdef HAVE_EPETRA
 #include "Epetra_MpiComm.h"
+#endif
 #include "Teuchos_DefaultMpiComm.hpp"
 
 // Project includes
@@ -30,12 +32,14 @@ void SetTeuchosParameters(const Parameters rSettings, Teuchos::ParameterList& rP
     }
 }
 
+#ifdef HAVE_EPETRA
 MPI_Comm GetMPICommFromEpetraComm(const Epetra_Comm& rEpetraComm)
 {
     // see https://github.com/trilinos/Trilinos/issues/10122#issuecomment-1021614956
     const Epetra_MpiComm& r_epetra_mpi_comm = dynamic_cast<const Epetra_MpiComm&>(rEpetraComm); // cannot use static_cast due to virtual inheritance
     return r_epetra_mpi_comm.Comm();
 }
+#endif
 
 MPI_Comm GetMPICommFromTeuchosComm(const Teuchos::Comm<int>& rTeuchosComm)
 {

@@ -21,10 +21,7 @@
 #include "linear_solvers/linear_solver.h"
 #include "processes/process.h"
 #include "processes/variational_distance_calculation_process.h"
-#include "trilinos_space.h"
-#ifdef HAVE_TPETRA
-#include "trilinos_space_experimental.h"
-#endif
+#include "custom_utilities/trilinos_backend.h"
 #include "spaces/default_spaces.h"
 #include "custom_python/add_trilinos_processes_to_python.h"
 #include "custom_processes/trilinos_levelset_convection_process.h"
@@ -130,18 +127,9 @@ void RegisterProcesses(pybind11::module& m, const std::string& Prefix)
 
 void AddProcesses(pybind11::module& m)
 {
-    using TrilinosSparseSpaceType = TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector>;
-    using TrilinosLocalSpaceType = TDefaultDenseSpace<double>;
-    using TrilinosLinearSolverType = LinearSolver<TrilinosSparseSpaceType, TrilinosLocalSpaceType>;
-
-    RegisterProcesses<TrilinosSparseSpaceType, TrilinosLocalSpaceType, TrilinosLinearSolverType>(m, "Trilinos");
-
-#ifdef HAVE_TPETRA
-    using TrilinosExperimentalSparseSpaceType = TrilinosSpaceExperimental<Tpetra::FECrsMatrix<>, Tpetra::FEMultiVector<>>;
-    using TrilinosExperimentalLinearSolverType = LinearSolver<TrilinosExperimentalSparseSpaceType, TrilinosLocalSpaceType>;
-
-    RegisterProcesses<TrilinosExperimentalSparseSpaceType, TrilinosLocalSpaceType, TrilinosExperimentalLinearSolverType>(m, "TrilinosExperimental");
-#endif
+    TrilinosBackend::CallWithActiveSpace([&m]<class TSparseSpace>() {
+        RegisterProcesses<TSparseSpace, TDefaultDenseSpace<double>, LinearSolver<TSparseSpace, TDefaultDenseSpace<double>>>(m, "Trilinos");
+    });
 }
 
 }

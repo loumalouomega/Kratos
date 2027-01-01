@@ -24,6 +24,7 @@
 #include "trilinos_space_experimental.h"
 #endif
 #include "factories/linear_solver_factory.h"
+#include "custom_utilities/trilinos_legacy_solver_settings.h"
 
 namespace Kratos
 {
@@ -77,6 +78,10 @@ protected:
      */
     typename LinearSolverType::Pointer CreateSolver(Kratos::Parameters settings) const override
     {
+        if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::TPETRA) {
+            // The settings may be the ones of a solver that only works with Epetra
+            settings = TrilinosLegacySolverSettings::Translate(settings);
+        }
         return typename LinearSolverType::Pointer(new TLinearSolverType(settings));
     }
     ///@}
@@ -107,22 +112,28 @@ inline std::ostream& operator << (std::ostream& rOStream,
 
 void RegisterTrilinosLinearSolvers();
 
+#ifdef HAVE_EPETRA
 using TrilinosSparseSpaceType = TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector>;
+#endif
 #ifdef HAVE_TPETRA
 using TrilinosExperimentalSparseSpaceType = TrilinosSpaceExperimental<Tpetra::FECrsMatrix<>, Tpetra::FEMultiVector<>>;
 #endif
 using TrilinosLocalSpaceType = TDefaultDenseSpace<double>;
 
+#ifdef HAVE_EPETRA
 using TrilinosLinearSolverFactoryType = LinearSolverFactory<TrilinosSparseSpaceType,  TrilinosLocalSpaceType>;
+#endif
 #ifdef HAVE_TPETRA
 using TrilinosExperimentalLinearSolverFactoryType = LinearSolverFactory<TrilinosExperimentalSparseSpaceType, TrilinosLocalSpaceType>;
 #endif
 
+#ifdef HAVE_EPETRA
 #ifdef KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER
 #undef KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER
 #endif
 #define KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER(name, reference) ; \
     KratosComponents<TrilinosLinearSolverFactoryType>::Add(name, reference);
+#endif
 
 #ifdef HAVE_TPETRA
 #ifdef KRATOS_REGISTER_TRILINOS_EXPERIMENTAL_LINEAR_SOLVER
@@ -132,7 +143,9 @@ using TrilinosExperimentalLinearSolverFactoryType = LinearSolverFactory<Trilinos
     KratosComponents<TrilinosExperimentalLinearSolverFactoryType>::Add(name, reference);
 #endif
 
+#ifdef HAVE_EPETRA
 KRATOS_API_EXTERN template class KRATOS_API(TRILINOS_APPLICATION) KratosComponents<TrilinosLinearSolverFactoryType>;
+#endif
 #ifdef HAVE_TPETRA
 KRATOS_API_EXTERN template class KRATOS_API(TRILINOS_APPLICATION) KratosComponents<TrilinosExperimentalLinearSolverFactoryType>;
 #endif

@@ -48,15 +48,15 @@ class TestTrilinosRedistance(KratosUnittest.TestCase):
 
         # Set the utility and compute the variational distance values
         trilinos_linear_solver = trilinos_linear_solver_factory.ConstructSolver(
-            KratosMultiphysics.Parameters("""{"solver_type" : "amesos" }"""))
+            KratosMultiphysics.Parameters("""{"solver_type" : "klu2" }"""))
 
-        epetra_comm = TrilinosApplication.CreateEpetraCommunicator(self.model_part.GetCommunicator().GetDataCommunicator())
+        trilinos_comm = TrilinosApplication.CreateTrilinosCommunicator(self.model_part.GetCommunicator().GetDataCommunicator())
 
         settings = KratosMultiphysics.Parameters("""{
             "model_part_name" : "Main",
             "max_iterations" : 2
         }""")
-        TrilinosApplication.TrilinosVariationalDistanceCalculationProcess3D(epetra_comm, self.current_model, trilinos_linear_solver, settings).Execute()
+        TrilinosApplication.TrilinosVariationalDistanceCalculationProcess3D(trilinos_comm, self.current_model, trilinos_linear_solver, settings).Execute()
 
         # Check the obtained values
         max_distance = -1.0

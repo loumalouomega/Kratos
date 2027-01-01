@@ -6,6 +6,11 @@ from KratosMultiphysics.mpi import DataCommunicatorFactory
 
 import pathlib
 
+# The names of the old solvers are also available for Tpetra, which replaces them with the equivalent ones
+is_tpetra_active = KratosMultiphysics.TrilinosApplication.GetTrilinosBackend() == "tpetra"
+def IsSolverClassAvailable(epetra_class, tpetra_class):
+    return hasattr(KratosMultiphysics.TrilinosApplication, tpetra_class if is_tpetra_active else epetra_class)
+
 def GetFilePath(fileName):
     return str(pathlib.Path(__file__).absolute().parent / fileName)
 
@@ -51,7 +56,7 @@ class TestLinearSolvers(KratosUnittest.TestCase):
             self._auxiliary_test_function(settings, self.sub_comm)
 
     def _auxiliary_test_function(self, settings, data_comm=KratosMultiphysics.Testing.GetDefaultDataCommunicator(), matrix_name="A.mm", absolute_norm=False):
-        comm = KratosMultiphysics.TrilinosApplication.CreateEpetraCommunicator(data_comm)
+        comm = KratosMultiphysics.TrilinosApplication.CreateTrilinosCommunicator(data_comm)
         space = KratosMultiphysics.TrilinosApplication.TrilinosSparseSpace()
 
         #read the matrices
@@ -107,10 +112,10 @@ class TestLinearSolvers(KratosUnittest.TestCase):
         #destroy the preconditioner - this is needed since  the solver should be destroyed before the destructor of the system matrix is called
         del linear_solver
 
-@KratosUnittest.skipUnless(hasattr(KratosMultiphysics.TrilinosApplication, 'AmesosSolver'), "AmesosSolver was explicitly disabled.")
+@KratosUnittest.skipUnless(IsSolverClassAvailable('AmesosSolver', 'Amesos2Solver'), "AmesosSolver, or its replacement for Tpetra, was explicitly disabled.")
 class TestAmesosLinearSolvers(TestLinearSolvers):
     def test_amesos_superludist(self):
-        if( not KratosMultiphysics.TrilinosApplication.AmesosSolver.HasSolver("Amesos_Superludist") ):
+        if( not trilinos_linear_solver_factory._CheckIfSolverIsCompiled("super_lu_dist") ):
             self.skipTest("Amesos_Superludist is not among the available Amesos Solvers")
 
         params_string = """
@@ -127,11 +132,12 @@ class TestAmesosLinearSolvers(TestLinearSolvers):
         with self.subTest('All ranks (MPI_COMM_WORLD)'):
             self._RunParametrized(params_string)
 
-        with self.subTest('SubComm'):
-            self._RunParametrizedWithSubComm(params_string)
+        if not is_tpetra_active: # the SuperLUDist of Amesos2 is not compatible with subcommunicators
+            with self.subTest('SubComm'):
+                self._RunParametrizedWithSubComm(params_string)
 
     def test_amesos_mumps(self):
-        if( not KratosMultiphysics.TrilinosApplication.AmesosSolver.HasSolver("Amesos_Mumps") ):
+        if( not trilinos_linear_solver_factory._CheckIfSolverIsCompiled("mumps") ):
             self.skipTest("Amesos_Mumps is not among the available Amesos Solvers")
 
         params_string = """
@@ -152,7 +158,7 @@ class TestAmesosLinearSolvers(TestLinearSolvers):
             self._RunParametrizedWithSubComm(params_string)
 
     def test_amesos_klu(self):
-        if( not KratosMultiphysics.TrilinosApplication.AmesosSolver.HasSolver("Amesos_Klu") ):
+        if( not trilinos_linear_solver_factory._CheckIfSolverIsCompiled("klu") ):
             self.skipTest("Amesos_Klu is not among the available Amesos Solvers")
 
         params_string = """
@@ -173,7 +179,7 @@ class TestAmesosLinearSolvers(TestLinearSolvers):
             self._RunParametrizedWithSubComm(params_string)
 
     def test_amesos_superludist_2(self):
-        if( not KratosMultiphysics.TrilinosApplication.AmesosSolver.HasSolver("Amesos_Superludist") ):
+        if( not trilinos_linear_solver_factory._CheckIfSolverIsCompiled("super_lu_dist") ):
             self.skipTest("Amesos_Superludist is not among the available Amesos Solvers")
 
         params_string = """
@@ -189,11 +195,12 @@ class TestAmesosLinearSolvers(TestLinearSolvers):
         with self.subTest('All ranks (MPI_COMM_WORLD)'):
             self._RunParametrized(params_string)
 
-        with self.subTest('SubComm'):
-            self._RunParametrizedWithSubComm(params_string)
+        if not is_tpetra_active: # the SuperLUDist of Amesos2 is not compatible with subcommunicators
+            with self.subTest('SubComm'):
+                self._RunParametrizedWithSubComm(params_string)
 
     def test_amesos_mumps_2(self):
-        if( not KratosMultiphysics.TrilinosApplication.AmesosSolver.HasSolver("Amesos_Mumps") ):
+        if( not trilinos_linear_solver_factory._CheckIfSolverIsCompiled("mumps") ):
             self.skipTest("Amesos_Mumps is not among the available Amesos Solvers")
 
         params_string = """
@@ -213,7 +220,7 @@ class TestAmesosLinearSolvers(TestLinearSolvers):
             self._RunParametrizedWithSubComm(params_string)
 
     def test_amesos_klu_2(self):
-        if( not KratosMultiphysics.TrilinosApplication.AmesosSolver.HasSolver("Amesos_Klu") ):
+        if( not trilinos_linear_solver_factory._CheckIfSolverIsCompiled("klu") ):
             self.skipTest("Amesos_Klu is not among the available Amesos Solvers")
 
         params_string = """
@@ -400,7 +407,7 @@ class TestAmesos2LinearSolvers(TestLinearSolvers):
         with self.subTest('SubComm'):
             self._RunParametrizedWithSubComm(params_string)
 
-@KratosUnittest.skipUnless(hasattr(KratosMultiphysics.TrilinosApplication, 'AztecSolver'), "AztecSolver was explicitly disabled.")
+@KratosUnittest.skipUnless(IsSolverClassAvailable('AztecSolver', 'BelosSolver'), "AztecSolver, or its replacement for Tpetra, was explicitly disabled.")
 class TestAztecLinearSolvers(TestLinearSolvers):
     def test_aztec_cg(self):
         params_string = """
@@ -497,7 +504,7 @@ class TestAztecLinearSolvers(TestLinearSolvers):
             self._RunParametrizedWithSubComm(params_string)
 
 
-@KratosUnittest.skipUnless(hasattr(KratosMultiphysics.TrilinosApplication, 'MultiLevelSolver'), "MultiLevelSolver was explicitly disabled.")
+@KratosUnittest.skipUnless(IsSolverClassAvailable('MultiLevelSolver', 'MueLuSolver'), "MultiLevelSolver, or its replacement for Tpetra, was explicitly disabled.")
 class TestMLLinearSolvers(TestLinearSolvers):
     def test_ml_symmetric(self):
         params_string = """

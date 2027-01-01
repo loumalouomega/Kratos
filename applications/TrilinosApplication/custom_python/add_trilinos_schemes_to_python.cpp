@@ -20,10 +20,7 @@
 // Project includes
 #include "includes/define_python.h"
 #include "custom_python/add_trilinos_schemes_to_python.h"
-#include "trilinos_space.h"
-#ifdef HAVE_TPETRA
-#include "trilinos_space_experimental.h"
-#endif
+#include "custom_utilities/trilinos_backend.h"
 #include "spaces/default_spaces.h"
 #include "includes/kratos_parameters.h"
 
@@ -43,9 +40,6 @@
 namespace Kratos::Python
 {
 namespace py = pybind11;
-
-using TrilinosSparseSpaceType = TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector>;
-using TrilinosLocalSpaceType = TDefaultDenseSpace<double>;
 
 namespace {
     template<class TSparseSpace, class TLocalSpace>
@@ -142,12 +136,9 @@ namespace {
 
 void  AddSchemes(pybind11::module& m)
 {
-    RegisterSchemes<TrilinosSparseSpaceType, TrilinosLocalSpaceType>(m, "Trilinos");
-
-#ifdef HAVE_TPETRA
-    using TrilinosExperimentalSparseSpaceType = TrilinosSpaceExperimental<Tpetra::FECrsMatrix<>, Tpetra::FEMultiVector<>>;
-    RegisterSchemes<TrilinosExperimentalSparseSpaceType, TrilinosLocalSpaceType>(m, "TrilinosExperimental");
-#endif
+    TrilinosBackend::CallWithActiveSpace([&m]<class TSparseSpace>() {
+        RegisterSchemes<TSparseSpace, TDefaultDenseSpace<double>>(m, "Trilinos");
+    });
 }
 
 } // namespace Kratos::Python.

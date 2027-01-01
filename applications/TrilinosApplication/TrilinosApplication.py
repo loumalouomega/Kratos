@@ -8,3 +8,6 @@ application = KratosTrilinosApplication()
 application_name = "KratosTrilinosApplication"
 
 _ImportApplication(application, application_name)
+
+from KratosMultiphysics.TrilinosApplication.experimental_names import CreateExperimentalNamesGetter
+__getattr__ = CreateExperimentalNamesGetter(globals(), GetTrilinosBackend() == "tpetra")

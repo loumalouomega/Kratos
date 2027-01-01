@@ -13,6 +13,7 @@
 #pragma once
 
 // System includes
+#include <type_traits>
 
 // External includes
 
@@ -257,7 +258,7 @@ public:
         this->Initialize();
 
         // Now we copy the mapping matrix
-        BaseType::mpMappingMatrix = Kratos::make_unique<TMappingMatrixType>(mpBaseMapper->GetMappingMatrix());
+        CopyBaseMappingMatrix();
 
         KRATOS_CATCH("");
     }
@@ -311,7 +312,7 @@ public:
         BaseType::UpdateInterface(MappingOptions, SearchRadius);
 
         // Now we copy the mapping matrix
-        BaseType::mpMappingMatrix = Kratos::make_unique<TMappingMatrixType>(mpBaseMapper->GetMappingMatrix());
+        CopyBaseMappingMatrix();
 
         KRATOS_CATCH("");
     }
@@ -410,6 +411,19 @@ private:
     ///@}
     ///@name Private Operations
     ///@{
+
+    /**
+     * @brief Copying the mapping matrix of the base mapper
+     */
+    void CopyBaseMappingMatrix()
+    {
+        const auto& r_base_mapping_matrix = mpBaseMapper->GetMappingMatrix();
+        if constexpr (std::is_copy_constructible_v<TMappingMatrixType>) {
+            BaseType::mpMappingMatrix = Kratos::make_unique<TMappingMatrixType>(r_base_mapping_matrix);
+        } else { // The Tpetra matrices
+            BaseType::mpMappingMatrix.reset(TSparseSpace::CreateMatrixCopy(r_base_mapping_matrix).release().get());
+        }
+    }
 
     /**
      * @brief Checking if the 2D modelpart is the origin model part

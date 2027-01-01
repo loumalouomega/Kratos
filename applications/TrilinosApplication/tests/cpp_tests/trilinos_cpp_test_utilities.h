@@ -17,7 +17,10 @@
 // External includes
 
 // Project includes
+#ifdef HAVE_EPETRA
 #include "trilinos_space.h"
+#endif
+#include "includes/data_communicator.h"
 #include "spaces/default_spaces.h"
 
 namespace Kratos
@@ -31,6 +34,7 @@ namespace Kratos
 /**
  * @class TrilinosCPPTestUtilities
  * @brief Utilities to develop C++ tests in Trilinos
+ * @details Without Epetra only the local (dense) matrices and vectors can be generated
  * @ingroup TrilinosApplication
  * @author Vicente Mataix Ferandiz
  */
@@ -44,12 +48,14 @@ public:
     KRATOS_CLASS_POINTER_DEFINITION(TrilinosCPPTestUtilities);
 
     /// Basic definitions
-    using TrilinosSparseSpaceType = TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector>;
     using TrilinosLocalSpaceType = TDefaultDenseSpace<double>;
+#ifdef HAVE_EPETRA
+    using TrilinosSparseSpaceType = TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector>;
 
     /// Trilinos definitions
     using TrilinosSparseMatrixType = TrilinosSparseSpaceType::MatrixType;
     using TrilinosVectorType = TrilinosSparseSpaceType::VectorType;
+#endif
 
     using TrilinosLocalMatrixType = TrilinosLocalSpaceType::MatrixType;
     using TrilinosLocalVectorType = TrilinosLocalSpaceType::VectorType;
@@ -75,6 +81,7 @@ public:
         const bool AddNoDiagonalValues = false
         );
 
+#ifdef HAVE_EPETRA
     /**
     * @brief Generates a dummy diagonal sparse matrix for Trilinos
     * @param rDataCommunicator The data communicator considered
@@ -88,6 +95,7 @@ public:
         const double Offset = 0.0,
         const bool AddNoDiagonalValues = false
         );
+#endif
 
     /**
     * @brief Generates a dummy local vector for Trilinos
@@ -100,6 +108,7 @@ public:
         const double Offset = 0.0
         );
 
+#ifdef HAVE_EPETRA
     /**
     * @brief Generates a dummy sparse vector for Trilinos
     * @param rDataCommunicator The data communicator considered
@@ -218,6 +227,7 @@ public:
         const std::vector<double>& rValues,
         const Epetra_Map* pMap =  nullptr
         );
+#endif
 
     ///@}
 

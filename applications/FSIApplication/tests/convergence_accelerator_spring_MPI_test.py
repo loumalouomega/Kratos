@@ -113,7 +113,7 @@ class ConvergenceAcceleratorSpringMPITest(KratosUnittest.TestCase):
         self.model_part.ProcessInfo.SetValue(KratosMultiphysics.DOMAIN_SIZE, 3)
 
         self.space = KratosTrilinos.TrilinosSparseSpace()
-        self.epetra_comm = KratosTrilinos.CreateCommunicator()
+        self.epetra_comm = KratosTrilinos.CreateTrilinosCommunicator(KratosMultiphysics.DataCommunicator.GetDefault())
 
         self.partitioned_utilities = KratosTrilinos.TrilinosPartitionedFSIUtilitiesArray3D(self.epetra_comm)
 

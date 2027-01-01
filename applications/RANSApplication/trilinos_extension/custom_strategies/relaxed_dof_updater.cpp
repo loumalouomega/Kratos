@@ -10,6 +10,8 @@
 //  Main authors:    Suneth Warnakulasuriya
 //
 
+#ifdef HAVE_EPETRA
+
 // Project includes
 #include "Epetra_FEVector.h"
 #include "trilinos_space.h"
@@ -119,3 +121,5 @@ std::string RelaxedDofUpdater<TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector>
 }
 template class RelaxedDofUpdater<TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector>>;
 } // namespace Kratos
+
+#endif // HAVE_EPETRA

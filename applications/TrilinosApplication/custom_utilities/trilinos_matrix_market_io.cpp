@@ -92,7 +92,7 @@ Teuchos::RCP<FEMatrix> ReadMatrix(
 {
     KRATOS_TRY
 
-    auto p_comm = Teuchos::rcp(&rComm, false);
+    auto p_comm = Teuchos::rcp(new Comm(rComm)); // The matrix may outlive rComm
     auto p_crs  = Tpetra::MatrixMarket::Reader<CrsMatrix>::readSparseFile(rFileName, p_comm);
 
     const auto p_row_map = p_crs->getRowMap();

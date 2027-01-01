@@ -145,7 +145,7 @@ public:
     {
         KRATOS_TRY;
 
-        VectorPointerType pAux(new VectorType(rResidualVector));
+        VectorPointerType pAux = CopyVector(rResidualVector);
         std::swap(mpResidualVector_1, pAux);
 
         if (mConvergenceAcceleratorIteration == 1)
@@ -154,7 +154,8 @@ public:
         }
         else
         {
-            VectorType Aux1minus0(*mpResidualVector_1);                  // Auxiliar copy of mResidualVector_1
+            VectorPointerType pAux1minus0 = CopyVector(*mpResidualVector_1); // Auxiliar copy of mResidualVector_1
+            VectorType& Aux1minus0 = *pAux1minus0;
             TSparseSpace::UnaliasedAdd(Aux1minus0, -1.0, *mpResidualVector_0); // mResidualVector_1 - mResidualVector_0
 
             double den = TSparseSpace::Dot(Aux1minus0, Aux1minus0);
@@ -215,8 +216,8 @@ protected:
     double mOmega_0;
     double mOmega_1 = 0.0;
 
-    VectorPointerType mpResidualVector_0 = nullptr;
-    VectorPointerType mpResidualVector_1 = nullptr;
+    VectorPointerType mpResidualVector_0;
+    VectorPointerType mpResidualVector_1;
 
     ///@}
 
@@ -226,6 +227,17 @@ protected:
 
     ///@name Protected Operations
     ///@{
+
+    /// Creates a copy of a vector. The distributed spaces do it themselves, as the Tpetra vectors have no copy constructor
+    static VectorPointerType CopyVector(const VectorType& rVector)
+    {
+        if constexpr (TSparseSpace::IsDistributed()) {
+            return TSparseSpace::CreateVectorCopy(rVector);
+        } else {
+            return VectorPointerType(new VectorType(rVector));
+        }
+    }
+
     ///@}
 
     ///@name Protected  Access

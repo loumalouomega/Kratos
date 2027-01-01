@@ -186,7 +186,7 @@ class CoupledRANSSolver(PythonSolver):
 
     def Initialize(self):
         if (IsDistributedRun()):
-            self.EpetraComm = KratosTrilinos.CreateCommunicator()
+            self.EpetraComm = KratosTrilinos.CreateTrilinosCommunicator(self.main_model_part.GetCommunicator().GetDataCommunicator())
             self.formulation.SetCommunicator(self.EpetraComm)
         else:
             self.formulation.SetCommunicator(None)

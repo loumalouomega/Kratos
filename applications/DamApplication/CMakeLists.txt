@@ -72,11 +72,6 @@ if(${USE_DAM_MPI} MATCHES ON)
     include_directories( ${KRATOS_SOURCE_DIR}/applications/TrilinosApplication )
     include_directories(${TRILINOS_INCLUDE_DIR})
 
-    # Adding Tpetra definitions (enables the experimental Trilinos space registrations)
-    if(HAVE_TPETRA)
-        add_definitions(-DHAVE_TPETRA)
-    endif()
-
     ## Define python interface sources
     set( KRATOS_DAM_APPLICATION_PYTHON_INTERFACE_SOURCES
 

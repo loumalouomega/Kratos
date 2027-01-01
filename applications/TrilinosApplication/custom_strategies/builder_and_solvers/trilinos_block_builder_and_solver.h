@@ -19,8 +19,10 @@
 // External includes
 
 /* Trilinos includes */
+#ifdef HAVE_EPETRA
 #include <Epetra_FECrsGraph.h>
 #include <Epetra_IntVector.h>
+#endif
 
 // Project includes
 #include "trilinos_space.h"
@@ -809,6 +811,7 @@ public:
         BuildRHS(pScheme, rModelPart, rb);
 
         if constexpr (LinearAlgebraLibrary == TrilinosLinearAlgebraLibrary::EPETRA) {
+        #ifdef HAVE_EPETRA
             // Initialize the Epetra importer
             // TODO: this part of the code has been pasted until a better solution
             // is found
@@ -870,6 +873,9 @@ public:
                 const double react_val = temp_RHS[pDofImporter->TargetMap().LID(i)];
                 (dof_iterator->GetSolutionStepReactionValue()) = -react_val;
             }
+        #else
+            KRATOS_ERROR << "You must compile Kratos with EPETRA support" << std::endl;
+        #endif
         } else if constexpr (LinearAlgebraLibrary == TrilinosLinearAlgebraLibrary::TPETRA) {
         #if (HAVE_TPETRA)
             using MapType = typename TSparseSpace::MapType;
@@ -968,6 +974,7 @@ public:
 
         // Apply the dirichlet conditions by setting to zero the rows and columns corresponding to the fixed dofs and setting the diagonal entry to 1 (or to the value of mScaleFactor)
         if constexpr (LinearAlgebraLibrary == TrilinosLinearAlgebraLibrary::EPETRA) {
+        #ifdef HAVE_EPETRA
             // Here we construct and fill a vector "fixed local" which cont
             Epetra_Map localmap(-1, global_ids.size(), global_ids.data(), 0, rA.Comm());
             Epetra_IntVector fixed_local(Copy, localmap, is_dirichlet.data());
@@ -1008,6 +1015,9 @@ public:
                     }
                 }
             }
+        #else
+            KRATOS_ERROR << "You must compile Kratos with EPETRA support" << std::endl;
+        #endif
         } else if constexpr (LinearAlgebraLibrary == TrilinosLinearAlgebraLibrary::TPETRA) {
         #if (HAVE_TPETRA)
             using GO = typename TSystemMatrixType::global_ordinal_type;
@@ -1025,8 +1035,8 @@ public:
             // Build a vector of fixed flags on the (one-to-one) row map, then
             // import it to the column map, which covers both owned and ghost columns.
             auto p_row_map = rA.getRowMap();
-            const LO num_local_rows = static_cast<LO>(p_row_map->getNodeNumElements());
             Tpetra::Vector<ST, LO, GO, NT> fixed_owned(p_row_map);
+            const LO num_local_rows = fixed_owned.getLocalLength();
             {
                 auto view = fixed_owned.getLocalViewHost(Tpetra::Access::ReadWrite);
                 for (LO local_row = 0; local_row < num_local_rows; ++local_row) {
@@ -2107,13 +2117,17 @@ private:
             }
 
             if constexpr (LinearAlgebraLibrary == TrilinosLinearAlgebraLibrary::EPETRA) {
+            #ifdef HAVE_EPETRA
                 mpMap = Kratos::make_shared<Epetra_Map>(-1, mLocalSystemSize, temp_primary.data(), 0, mrComm);
+            #else
+                KRATOS_ERROR << "You must compile Kratos with EPETRA support" << std::endl;
+            #endif
             }  else if constexpr (LinearAlgebraLibrary == TrilinosLinearAlgebraLibrary::TPETRA) {
             #if (HAVE_TPETRA)
                 using MapType = typename TSparseSpace::MapType;
                 using GO = typename MapType::global_ordinal_type;
                 std::vector<GO> global_ids(temp_primary.begin(), temp_primary.begin() + mLocalSystemSize);
-                mpMap = Teuchos::rcp(new MapType(Teuchos::OrdinalTraits<GO>::invalid(), global_ids, 0, Teuchos::rcpFromRef(mrComm)));
+                mpMap = Teuchos::rcp(new MapType(Teuchos::OrdinalTraits<GO>::invalid(), global_ids, 0, TSparseSpace::CopyCommunicator(mrComm)));
             #else
                 KRATOS_ERROR << "You must compile Kratos with TPETRA support" << std::endl;
             #endif

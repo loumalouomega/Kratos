@@ -10,20 +10,12 @@
 //  Main authors:    Suneth Warnakulasuriya
 //
 
-// Trilinos includes
-#include "Epetra_FECrsMatrix.h"
-#include "Epetra_FEVector.h"
-#include "Epetra_MpiComm.h"
-
 // KratosCore dependencies
 #include "includes/model_part.h"
 #include "spaces/default_spaces.h"
 
 // TrilinosApplication dependencies
-#include "trilinos_space.h"
-#ifdef HAVE_TPETRA
-#include "trilinos_space_experimental.h"
-#endif
+#include "custom_utilities/trilinos_backend.h"
 
 // RANS trilinos extensions
 // schemes
@@ -69,15 +61,9 @@ void RegisterTrilinosStrategies(pybind11::module& m, const std::string& Prefix)
 
 void AddTrilinosStrategiesToPython(pybind11::module& m)
 {
-    using MPISparseSpaceType = TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector>;
-
-    RegisterTrilinosStrategies<MPISparseSpaceType>(m, "MPI");
-
-#ifdef HAVE_TPETRA
-    using MPIExperimentalSparseSpaceType = TrilinosSpaceExperimental<Tpetra::FECrsMatrix<>, Tpetra::FEMultiVector<>>;
-
-    RegisterTrilinosStrategies<MPIExperimentalSparseSpaceType>(m, "MPIExperimental");
-#endif
+    TrilinosBackend::CallWithActiveSpace([&m]<class TSparseSpace>() {
+        RegisterTrilinosStrategies<TSparseSpace>(m, "MPI");
+    });
 }
 
 } // namespace Python

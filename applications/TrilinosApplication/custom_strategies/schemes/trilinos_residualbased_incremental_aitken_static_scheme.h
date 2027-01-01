@@ -326,6 +326,7 @@ protected:
         const std::size_t system_size = TSparseSpace::Size(Dx);
 
         if constexpr (LinearAlgebraLibrary == TrilinosLinearAlgebraLibrary::EPETRA) {
+#ifdef HAVE_EPETRA
             //defining a temporary vector to gather all of the values needed
             Epetra_Vector temp( pImporter->TargetMap() );
 
@@ -346,6 +347,9 @@ protected:
                     (dof_begin+iii)->GetSolutionStepValue() += Omega * aaa;
                 }
             }
+#else
+            KRATOS_ERROR << "You must compile Kratos with EPETRA support" << std::endl;
+#endif
         } else if constexpr (LinearAlgebraLibrary == TrilinosLinearAlgebraLibrary::TPETRA) {
 #if (HAVE_TPETRA)
             using ST = typename TSparseSpace::ST;

@@ -12,11 +12,6 @@
 
 #include "add_trilinos_utilities_to_python.h"
 
-// Trilinos includes
-#include "Epetra_FEVector.h"
-#include "Epetra_FECrsMatrix.h"
-#include "Epetra_MpiComm.h"
-
 // KratosCore dependencies
 #include "includes/model_part.h"
 #include "linear_solvers/linear_solver.h"
@@ -24,10 +19,7 @@
 #include "spaces/default_spaces.h"
 
 // TrilinosApplication dependencies
-#include "trilinos_space.h"
-#ifdef HAVE_TPETRA
-#include "trilinos_space_experimental.h"
-#endif
+#include "custom_utilities/trilinos_backend.h"
 
 // FluidDynamics trilinos extensions
 #include "custom_processes/trilinos_spalart_allmaras_turbulence_model.h"
@@ -98,17 +90,9 @@ void RegisterTrilinosProcesses(pybind11::module& m, const std::string& Prefix)
 
 void AddTrilinosProcessesToPython(pybind11::module& m)
 {
-    using TrilinosSparseSpaceType = TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector>;
-    using TrilinosLinearSolverType = LinearSolver<TrilinosSparseSpaceType, UblasLocalSpaceType>;
-
-    RegisterTrilinosProcesses<TrilinosSparseSpaceType, TrilinosLinearSolverType>(m, "Trilinos");
-
-#ifdef HAVE_TPETRA
-    using TrilinosExperimentalSparseSpaceType = TrilinosSpaceExperimental<Tpetra::FECrsMatrix<>, Tpetra::FEMultiVector<>>;
-    using TrilinosExperimentalLinearSolverType = LinearSolver<TrilinosExperimentalSparseSpaceType, UblasLocalSpaceType>;
-
-    RegisterTrilinosProcesses<TrilinosExperimentalSparseSpaceType, TrilinosExperimentalLinearSolverType>(m, "TrilinosExperimental");
-#endif
+    TrilinosBackend::CallWithActiveSpace([&m]<class TSparseSpace>() {
+        RegisterTrilinosProcesses<TSparseSpace, LinearSolver<TSparseSpace, TDefaultDenseSpace<double>>>(m, "Trilinos");
+    });
 }
 
 }

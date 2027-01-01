@@ -15,7 +15,7 @@ class ApplyTwoFluidsInletProcessMPI(apply_two_fluids_inlet_process.ApplyTwoFluid
 
     def set_variational_distance_process(self):
         # Construct the variational distance calculation process
-        self.EpetraCommunicator = KratosTrilinos.CreateCommunicator()
+        self.EpetraCommunicator = KratosTrilinos.CreateTrilinosCommunicator(self.complete_model.GetCommunicator().GetDataCommunicator())
         maximum_iterations = 5
 
         ### for MPI

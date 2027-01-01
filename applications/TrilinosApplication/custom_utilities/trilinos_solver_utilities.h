@@ -17,7 +17,9 @@
 #include "Teuchos_ParameterList.hpp"
 #include "Teuchos_Comm.hpp"
 #include <mpi.h>
+#ifdef HAVE_EPETRA
 #include "Epetra_Comm.h"
+#endif
 
 // Project includes
 #include "includes/define.h"
@@ -28,7 +30,9 @@ namespace TrilinosSolverUtilities {
 
 void SetTeuchosParameters(const Parameters rSettings, Teuchos::ParameterList& rParameterlist);
 
+#ifdef HAVE_EPETRA
 MPI_Comm GetMPICommFromEpetraComm(const Epetra_Comm& rEpetraComm);
+#endif
 
 MPI_Comm GetMPICommFromTeuchosComm(const Teuchos::Comm<int>& rTeuchosComm);
 

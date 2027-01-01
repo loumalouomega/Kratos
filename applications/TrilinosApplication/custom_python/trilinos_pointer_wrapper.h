@@ -17,7 +17,7 @@
 // External includes
 
 // Project includes
-#include "trilinos_space.h"
+#include "includes/define.h"
 
 namespace Kratos
 {
@@ -31,8 +31,6 @@ namespace Kratos
 ///@}
 ///@name Type Definitions
 ///@{
-
-typedef TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector> TrilinosSparseSpaceType;
 
 ///@}
 ///@name  Enum's
@@ -54,15 +52,17 @@ typedef TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector> TrilinosSparseSpaceTy
  * retrieved in Python by calling the GetReference() method of the AuxiliaryMatrixWrapper.
  * Alternatively, one can define an auxiliary function that does this operation before
  * the Python export.
+ * @tparam TSparseSpace The Trilinos sparse space (either the Epetra or the Tpetra one)
 */
+template<class TSparseSpace>
 class AuxiliaryMatrixWrapper
 {
 public:
     ///@name Type Definitions
     ///@{
 
-    typedef typename TrilinosSparseSpaceType::MatrixType TrilinosMatrixType;
-    typedef typename TrilinosSparseSpaceType::MatrixPointerType TrilinosMatrixPointerType;
+    typedef typename TSparseSpace::MatrixType TrilinosMatrixType;
+    typedef typename TSparseSpace::MatrixPointerType TrilinosMatrixPointerType;
 
     ///@}
     ///@name Life Cycle
@@ -168,15 +168,17 @@ private:
  * retrieved in Python by calling the GetReference() method of the AuxiliaryVectorWrapper.
  * Alternatively, one can define an auxiliary function that does this operation before
  * the Python export.
+ * @tparam TSparseSpace The Trilinos sparse space (either the Epetra or the Tpetra one)
 */
+template<class TSparseSpace>
 class AuxiliaryVectorWrapper
 {
 public:
     ///@name Type Definitions
     ///@{
 
-    typedef typename TrilinosSparseSpaceType::VectorType TrilinosVectorType;
-    typedef typename TrilinosSparseSpaceType::VectorPointerType TrilinosVectorPointerType;
+    typedef typename TSparseSpace::VectorType TrilinosVectorType;
+    typedef typename TSparseSpace::VectorPointerType TrilinosVectorPointerType;
 
     ///@}
     ///@name Life Cycle

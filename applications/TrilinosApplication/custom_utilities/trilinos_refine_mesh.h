@@ -68,6 +68,14 @@ public:
     {
     }
 
+    /**constructor that creates its own Epetra communicator:
+     *@param ModelPart& the model part to be refined
+     *@param Comm the MPI communicator to be used
+     */
+    TrilinosRefineMesh(ModelPart& model_part, MPI_Comm Comm) : mr_model_part(model_part), mpOwnedComm(Kratos::make_unique<Epetra_MpiComm>(Comm)), mrComm(*mpOwnedComm)
+    {
+    }
+
     ~TrilinosRefineMesh()
     {
     }
@@ -974,6 +982,7 @@ public:
 
 protected:
     ModelPart& mr_model_part;
+    Kratos::unique_ptr<Epetra_MpiComm> mpOwnedComm; // only used if the communicator is created by this class
     Epetra_MpiComm& mrComm;
     Kratos::shared_ptr<Epetra_Map> mp_overlapping_map;
     Kratos::shared_ptr<Epetra_Map> mp_non_overlapping_map;

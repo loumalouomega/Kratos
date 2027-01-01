@@ -49,146 +49,70 @@
 namespace Kratos {
 
 namespace {
+    /// Registers a linear solver, under all the given names, in the components of the corresponding sparse space
+    template<class TSparseSpace, class TSolverType>
+    void RegisterSolver(const std::initializer_list<std::string>& rNames)
+    {
+        using TrilinosLocalSpaceType = TDefaultDenseSpace<double>;
+        static const auto solver_factory = TrilinosLinearSolverFactory<TSparseSpace, TrilinosLocalSpaceType, TSolverType>();
+        for (const auto& r_name : rNames) {
+            KratosComponents<LinearSolverFactory<TSparseSpace, TrilinosLocalSpaceType>>::Add(r_name, solver_factory);
+        }
+    }
+
     template<class TSparseSpace>
     void RegisterSolvers()
     {
         using TrilinosLocalSpaceType = TDefaultDenseSpace<double>;
 
-        using TrilinosFallbackLinearSolverType = FallbackLinearSolver<TSparseSpace, TrilinosLocalSpaceType>;
-        const static auto TrilinosFallbackLinearSolverFactory = TrilinosLinearSolverFactory<TSparseSpace, TrilinosLocalSpaceType, TrilinosFallbackLinearSolverType>();
-        if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::EPETRA) {
-            KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER("fallback_linear_solver", TrilinosFallbackLinearSolverFactory);
-        } else if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::TPETRA) {
-#ifdef HAVE_TPETRA
-            KRATOS_REGISTER_TRILINOS_EXPERIMENTAL_LINEAR_SOLVER("fallback_linear_solver", TrilinosFallbackLinearSolverFactory);
-#endif
-        } else {
-            KRATOS_ERROR << "Only EPETRA and TPETRA are supported for now" << std::endl;
-        }
-
-#ifndef TRILINOS_EXCLUDE_AZTEC_SOLVER
-        if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::EPETRA) {
-            using AztecSolverType = AztecSolver<TSparseSpace, TrilinosLocalSpaceType >;
-            static auto AztecSolverFactory = TrilinosLinearSolverFactory<TSparseSpace, TrilinosLocalSpaceType, AztecSolverType>();
-            KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER("aztec",    AztecSolverFactory);
-            KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER("cg",       AztecSolverFactory);
-            KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER("bicgstab", AztecSolverFactory);
-            KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER("gmres",    AztecSolverFactory);
-        }
-#endif
-
-#ifndef TRILINOS_EXCLUDE_AMESOS_SOLVER
-        if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::EPETRA) {
-            using AmesosSolverType = AmesosSolver<TSparseSpace, TrilinosLocalSpaceType >;
-            static auto AmesosSolverFactory = TrilinosLinearSolverFactory<TSparseSpace, TrilinosLocalSpaceType, AmesosSolverType>();
-            KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER("amesos",        AmesosSolverFactory);
-            KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER("klu",           AmesosSolverFactory);
-            KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER("super_lu_dist", AmesosSolverFactory);
-            KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER("mumps",         AmesosSolverFactory);
-        }
-#endif
+        RegisterSolver<TSparseSpace, FallbackLinearSolver<TSparseSpace, TrilinosLocalSpaceType>>({"fallback_linear_solver"});
+        RegisterSolver<TSparseSpace, AmgclMPISolver<TSparseSpace, TrilinosLocalSpaceType>>({"amgcl"});
+        RegisterSolver<TSparseSpace, AmgclMPISchurComplementSolver<TSparseSpace, TrilinosLocalSpaceType>>({"amgcl_schur_complement"});
+        RegisterSolver<TSparseSpace, TrilinosMonotonicityPreservingSolver<TSparseSpace, TrilinosLocalSpaceType>>({"monotonicity_preserving"});
 
 #ifndef TRILINOS_EXCLUDE_AMESOS2_SOLVER
-        using Amesos2SolverType = Amesos2Solver<TSparseSpace, TrilinosLocalSpaceType >;
-        static auto Amesos2SolverFactory = TrilinosLinearSolverFactory<TSparseSpace, TrilinosLocalSpaceType, Amesos2SolverType>();
-        if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::EPETRA) {
-            KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER("amesos2",        Amesos2SolverFactory);
-            KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER("klu2",           Amesos2SolverFactory);
-            KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER("mumps2",         Amesos2SolverFactory);
-            KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER("super_lu_dist2", Amesos2SolverFactory);
-            KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER("basker",         Amesos2SolverFactory);
-        } else if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::TPETRA) {
-#ifdef HAVE_TPETRA
-            KRATOS_REGISTER_TRILINOS_EXPERIMENTAL_LINEAR_SOLVER("amesos2",        Amesos2SolverFactory);
-            KRATOS_REGISTER_TRILINOS_EXPERIMENTAL_LINEAR_SOLVER("klu2",           Amesos2SolverFactory);
-            KRATOS_REGISTER_TRILINOS_EXPERIMENTAL_LINEAR_SOLVER("mumps2",         Amesos2SolverFactory);
-            KRATOS_REGISTER_TRILINOS_EXPERIMENTAL_LINEAR_SOLVER("super_lu_dist2", Amesos2SolverFactory);
-            KRATOS_REGISTER_TRILINOS_EXPERIMENTAL_LINEAR_SOLVER("basker",         Amesos2SolverFactory);
-#endif
-        } else {
-            KRATOS_ERROR << "Only EPETRA and TPETRA are supported for now" << std::endl;
-        }
+        RegisterSolver<TSparseSpace, Amesos2Solver<TSparseSpace, TrilinosLocalSpaceType>>({"amesos2", "klu2", "mumps2", "super_lu_dist2", "basker"});
 #endif
 
+        if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::EPETRA) {
+#ifndef TRILINOS_EXCLUDE_AZTEC_SOLVER
+            RegisterSolver<TSparseSpace, AztecSolver<TSparseSpace, TrilinosLocalSpaceType>>({"aztec", "cg", "bicgstab", "gmres"});
+#endif
+#ifndef TRILINOS_EXCLUDE_AMESOS_SOLVER
+            RegisterSolver<TSparseSpace, AmesosSolver<TSparseSpace, TrilinosLocalSpaceType>>({"amesos", "klu", "super_lu_dist", "mumps"});
+#endif
 #ifndef TRILINOS_EXCLUDE_ML_SOLVER
-        if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::EPETRA) {
-            using MLSolverType = MultiLevelSolver<TSparseSpace, TrilinosLocalSpaceType >;
-            static auto MultiLevelSolverFactory = TrilinosLinearSolverFactory<TSparseSpace, TrilinosLocalSpaceType, MLSolverType>();
-            KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER("multi_level", MultiLevelSolverFactory);
-        }
+            RegisterSolver<TSparseSpace, MultiLevelSolver<TSparseSpace, TrilinosLocalSpaceType>>({"multi_level"});
 #endif
-
-        // Belos iterative solvers (Tpetra-era replacement for AztecOO): registered under
-        // the same names the Aztec solver uses for Epetra so existing settings work unchanged
-        if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::TPETRA) {
+        } else {
+            // The Tpetra replacements of the Epetra packages are also registered with the names of the solvers they replace,
+            // the settings of which are translated by the factory (see trilinos_legacy_solver_settings.h)
 #if defined(HAVE_TPETRA) && defined(HAVE_BELOS)
-            using BelosSolverType = BelosSolver<TSparseSpace, TrilinosLocalSpaceType >;
-            static auto BelosSolverFactory = TrilinosLinearSolverFactory<TSparseSpace, TrilinosLocalSpaceType, BelosSolverType>();
-            KRATOS_REGISTER_TRILINOS_EXPERIMENTAL_LINEAR_SOLVER("belos",    BelosSolverFactory);
-            KRATOS_REGISTER_TRILINOS_EXPERIMENTAL_LINEAR_SOLVER("cg",       BelosSolverFactory);
-            KRATOS_REGISTER_TRILINOS_EXPERIMENTAL_LINEAR_SOLVER("bicgstab", BelosSolverFactory);
-            KRATOS_REGISTER_TRILINOS_EXPERIMENTAL_LINEAR_SOLVER("gmres",    BelosSolverFactory);
+            RegisterSolver<TSparseSpace, BelosSolver<TSparseSpace, TrilinosLocalSpaceType>>({"belos", "cg", "bicgstab", "gmres", "aztec"});
 #endif
-        }
-
-        // MueLu algebraic multigrid (Tpetra-era replacement for ML): registered under the
-        // same name the ML solver uses for Epetra so existing settings work unchanged
-        if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::TPETRA) {
+#if defined(HAVE_TPETRA) && !defined(TRILINOS_EXCLUDE_AMESOS2_SOLVER)
+            RegisterSolver<TSparseSpace, Amesos2Solver<TSparseSpace, TrilinosLocalSpaceType>>({"amesos", "klu", "super_lu_dist", "mumps"});
+#endif
 #if defined(HAVE_TPETRA) && defined(HAVE_BELOS) && defined(HAVE_MUELU)
-            using MueLuSolverType = MueLuSolver<TSparseSpace, TrilinosLocalSpaceType >;
-            static auto MueLuSolverFactory = TrilinosLinearSolverFactory<TSparseSpace, TrilinosLocalSpaceType, MueLuSolverType>();
-            KRATOS_REGISTER_TRILINOS_EXPERIMENTAL_LINEAR_SOLVER("muelu",       MueLuSolverFactory);
-            KRATOS_REGISTER_TRILINOS_EXPERIMENTAL_LINEAR_SOLVER("multi_level", MueLuSolverFactory);
+            RegisterSolver<TSparseSpace, MueLuSolver<TSparseSpace, TrilinosLocalSpaceType>>({"muelu", "multi_level"});
 #endif
-        }
-
-        using AmgclMPISolverType = AmgclMPISolver<TSparseSpace, TrilinosLocalSpaceType >;
-        static auto AmgclMPISolverFactory = TrilinosLinearSolverFactory<TSparseSpace, TrilinosLocalSpaceType, AmgclMPISolverType>();
-        if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::EPETRA) {
-            KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER("amgcl", AmgclMPISolverFactory);
-        } else if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::TPETRA) {
-#ifdef HAVE_TPETRA
-            KRATOS_REGISTER_TRILINOS_EXPERIMENTAL_LINEAR_SOLVER("amgcl", AmgclMPISolverFactory);
-#endif
-        } else {
-            KRATOS_ERROR << "Only EPETRA and TPETRA are supported for now" << std::endl;
-        }
-
-        using AmgclMPISchurComplementSolverType = AmgclMPISchurComplementSolver<TSparseSpace, TrilinosLocalSpaceType >;
-        static auto AmgclMPISchurComplementSolverFactory = TrilinosLinearSolverFactory<TSparseSpace, TrilinosLocalSpaceType, AmgclMPISchurComplementSolverType>();
-        if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::EPETRA) {
-            KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER("amgcl_schur_complement", AmgclMPISchurComplementSolverFactory);
-        } else if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::TPETRA) {
-#ifdef HAVE_TPETRA
-            KRATOS_REGISTER_TRILINOS_EXPERIMENTAL_LINEAR_SOLVER("amgcl_schur_complement", AmgclMPISchurComplementSolverFactory);
-#endif
-        } else {
-            KRATOS_ERROR << "Only EPETRA and TPETRA are supported for now" << std::endl;
-        }
-
-        using TrilinosMonotonicityPreservingSolverType = TrilinosMonotonicityPreservingSolver<TSparseSpace, TrilinosLocalSpaceType >;
-        static auto TrilinosMonotonicityPreservingSolverFactory = TrilinosLinearSolverFactory<TSparseSpace, TrilinosLocalSpaceType, TrilinosMonotonicityPreservingSolverType>();
-        if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::EPETRA) {
-            KRATOS_REGISTER_TRILINOS_LINEAR_SOLVER("monotonicity_preserving", TrilinosMonotonicityPreservingSolverFactory);
-        } else if constexpr (TSparseSpace::LinearAlgebraLibrary() == TrilinosLinearAlgebraLibrary::TPETRA) {
-#ifdef HAVE_TPETRA
-            KRATOS_REGISTER_TRILINOS_EXPERIMENTAL_LINEAR_SOLVER("monotonicity_preserving", TrilinosMonotonicityPreservingSolverFactory);
-#endif
-        } else {
-            KRATOS_ERROR << "Only EPETRA and TPETRA are supported for now" << std::endl;
         }
     }
 }
 
 void RegisterTrilinosLinearSolvers()
 {
+#ifdef HAVE_EPETRA
     RegisterSolvers<TrilinosSparseSpaceType>();
+#endif
 #ifdef HAVE_TPETRA
     RegisterSolvers<TrilinosExperimentalSparseSpaceType>();
 #endif
 }
 
+#ifdef HAVE_EPETRA
 template class KratosComponents<TrilinosLinearSolverFactoryType>;
+#endif
 #ifdef HAVE_TPETRA
 template class KratosComponents<TrilinosExperimentalLinearSolverFactoryType>;
 #endif

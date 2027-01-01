@@ -355,7 +355,7 @@ class FSICouplingInterface:
             else:
                 raise Exception("Domain size expected to be 2 or 3. Got " + str(self.domain_size))
         else:
-            self._epetra_communicator = KratosTrilinos.CreateCommunicator()
+            self._epetra_communicator = KratosTrilinos.CreateTrilinosCommunicator(self.GetFatherModelPart().GetCommunicator().GetDataCommunicator())
             if domain_size == 2:
                 if self.scalar_output:
                     return KratosTrilinos.TrilinosPartitionedFSIUtilitiesDouble2D(self._epetra_communicator)

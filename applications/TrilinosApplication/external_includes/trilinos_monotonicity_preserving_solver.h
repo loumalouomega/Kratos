@@ -210,6 +210,7 @@ public:
     ) override
     {
         if constexpr (LinearAlgebraLibrary == TrilinosLinearAlgebraLibrary::EPETRA) {
+#ifdef HAVE_EPETRA
             std::vector<int> global_ids(rdof_set.size());
             std::vector<double> dofs_values(rdof_set.size());
 
@@ -267,6 +268,9 @@ public:
 
             rA.GlobalAssemble();
             rB.GlobalAssemble();
+#else
+            KRATOS_ERROR << "You must compile Kratos with EPETRA support" << std::endl;
+#endif
         } else if constexpr (LinearAlgebraLibrary == TrilinosLinearAlgebraLibrary::TPETRA) {
 #if (HAVE_TPETRA)
             using ST = typename TSparseSpaceType::ST;

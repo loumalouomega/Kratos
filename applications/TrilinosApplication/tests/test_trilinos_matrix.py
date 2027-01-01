@@ -5,7 +5,7 @@ import KratosMultiphysics.TrilinosApplication as KratosTrilinos
 class TestTrilinosMatrix(KratosUnittest.TestCase):
 
     def test_resize(self):
-        comm = KratosTrilinos.CreateEpetraCommunicator(KratosMultiphysics.DataCommunicator.GetDefault())
+        comm = KratosTrilinos.CreateTrilinosCommunicator(KratosMultiphysics.DataCommunicator.GetDefault())
         space = KratosTrilinos.TrilinosSparseSpace()
 
         pb = space.CreateEmptyVectorPointer(comm)

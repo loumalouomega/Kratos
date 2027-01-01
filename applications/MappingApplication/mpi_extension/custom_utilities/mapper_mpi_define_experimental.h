@@ -12,6 +12,8 @@
 
 #pragma once
 
+#ifdef HAVE_TPETRA
+
 // System includes
 
 // External includes
@@ -34,3 +36,5 @@ namespace MPIMapperDefinitionsExperimental {
 }  // namespace MPIMapperDefinitionsExperimental.
 
 }  // namespace Kratos.
+
+#endif // HAVE_TPETRA

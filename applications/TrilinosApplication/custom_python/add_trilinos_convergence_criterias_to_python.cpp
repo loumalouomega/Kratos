@@ -18,10 +18,7 @@
 // External includes
 
 // Project includes
-#include "trilinos_space.h"
-#ifdef HAVE_TPETRA
-#include "trilinos_space_experimental.h"
-#endif
+#include "custom_utilities/trilinos_backend.h"
 #include "spaces/default_spaces.h"
 #include "solving_strategies/convergencecriterias/residual_criteria.h"
 #include "solving_strategies/convergencecriterias/and_criteria.h"
@@ -100,15 +97,9 @@ namespace {
 
 void  AddConvergenceCriterias(pybind11::module& m)
 {
-    using TrilinosSparseSpaceType = TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector>;
-    using TrilinosLocalSpaceType = TDefaultDenseSpace<double>;
-
-    RegisterConvergenceCriterias<TrilinosSparseSpaceType, TrilinosLocalSpaceType>(m, "Trilinos");
-
-#ifdef HAVE_TPETRA
-    using TrilinosExperimentalSparseSpaceType = TrilinosSpaceExperimental<Tpetra::FECrsMatrix<>, Tpetra::FEMultiVector<>>;
-    RegisterConvergenceCriterias<TrilinosExperimentalSparseSpaceType, TrilinosLocalSpaceType>(m, "TrilinosExperimental");
-#endif
+    TrilinosBackend::CallWithActiveSpace([&m]<class TSparseSpace>() {
+        RegisterConvergenceCriterias<TSparseSpace, TDefaultDenseSpace<double>>(m, "Trilinos");
+    });
 }
 
 } // namespace Kratos::Python.

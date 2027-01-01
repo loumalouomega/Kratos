@@ -17,9 +17,11 @@
 
 // External includes
 
-/* Epetra includes */
+/* Epetra includes (only when Epetra support is compiled in) */
+#ifdef HAVE_EPETRA
 #include <Epetra_Vector.h>
 #include <Epetra_Import.h>
+#endif
 
 /* Tpetra includes (only when Tpetra support is compiled in) */
 #ifdef HAVE_TPETRA
@@ -191,6 +193,7 @@ private:
         // Import Dx into a local vector and compute norms.
         // Use compile-time branching so this works for both EPETRA and TPETRA spaces.
         if constexpr (LinearAlgebraLibrary == TrilinosLinearAlgebraLibrary::EPETRA) {
+        #ifdef HAVE_EPETRA
             // Epetra implementation
             Epetra_Vector local_dx(mpDofImport->TargetMap());
             int i_err = local_dx.Import(rDx, *mpDofImport, Insert);
@@ -219,6 +222,9 @@ private:
                     rDofsCount[var_local_key]++;
                 }
             }
+        #else
+            KRATOS_ERROR << "You must compile Kratos with EPETRA support" << std::endl;
+        #endif
         } else if constexpr (LinearAlgebraLibrary == TrilinosLinearAlgebraLibrary::TPETRA) {
         #if (HAVE_TPETRA)
             // Tpetra implementation

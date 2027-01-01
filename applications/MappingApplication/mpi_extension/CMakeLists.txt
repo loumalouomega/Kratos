@@ -13,9 +13,7 @@ file(
   ${CMAKE_CURRENT_SOURCE_DIR}/custom_utilities/*.cpp
 )
 
-# Adding Tpetra definitions (enables the experimental Trilinos space translation units)
 if(HAVE_TPETRA)
-    add_definitions(-DHAVE_TPETRA)
     # The experimental TUs must not merge with the Epetra ones in unity batches
     set_source_files_properties(
         ${CMAKE_CURRENT_SOURCE_DIR}/custom_utilities/mapping_matrix_utilities_mpi_experimental.cpp

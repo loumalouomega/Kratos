@@ -12,11 +12,6 @@
 
 #include "add_trilinos_utilities_to_python.h"
 
-// Trilinos includes
-#include "Epetra_FEVector.h"
-#include "Epetra_FECrsMatrix.h"
-#include "Epetra_MpiComm.h"
-
 // KratosCore dependencies
 #include "containers/variable.h"
 #include "includes/model_part.h"
@@ -25,10 +20,7 @@
 #include "spaces/default_spaces.h"
 
 // TrilinosApplication dependencies
-#include "trilinos_space.h"
-#ifdef HAVE_TPETRA
-#include "trilinos_space_experimental.h"
-#endif
+#include "custom_utilities/trilinos_backend.h"
 
 #include "custom_utilities/trilinos_fractional_step_settings.h"
 #include "custom_utilities/trilinos_fractional_step_settings_periodic.h"
@@ -53,9 +45,7 @@ void RegisterTrilinosUtilities(pybind11::module& m, const std::string& Prefix)
     PassTurbulenceModel set_turbulence_model_by_pass_overload = &BaseSolverSettings::SetTurbulenceModel;
 
     // Note: this class is just here to provide a basis for derived classes. It has no constructor and should not be creable from python.
-    // The legacy (Epetra) registration keeps the historical unprefixed name
-    const std::string base_settings_name = (Prefix == "Trilinos") ? "BaseSolverSettings" : Prefix + "BaseSolverSettings";
-    py::class_< BaseSolverSettings, typename BaseSolverSettings::Pointer >(m, base_settings_name.c_str() )
+    py::class_< BaseSolverSettings, typename BaseSolverSettings::Pointer >(m, "BaseSolverSettings")
     .def("SetTurbulenceModel",set_turbulence_model_by_build_overload)
     .def("SetTurbulenceModel",set_turbulence_model_by_pass_overload)
     ;
@@ -96,19 +86,9 @@ void RegisterTrilinosUtilities(pybind11::module& m, const std::string& Prefix)
 
 void AddTrilinosUtilitiesToPython(pybind11::module& m)
 {
-    using UblasLocalSpace = TDefaultDenseSpace<double>;
-
-    using TrilinosSparseSpace = TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector>;
-    using TrilinosLinearSolver = LinearSolver<TrilinosSparseSpace, UblasLocalSpace>;
-
-    RegisterTrilinosUtilities<TrilinosSparseSpace, TrilinosLinearSolver>(m, "Trilinos");
-
-#ifdef HAVE_TPETRA
-    using TrilinosExperimentalSparseSpace = TrilinosSpaceExperimental<Tpetra::FECrsMatrix<>, Tpetra::FEMultiVector<>>;
-    using TrilinosExperimentalLinearSolver = LinearSolver<TrilinosExperimentalSparseSpace, UblasLocalSpace>;
-
-    RegisterTrilinosUtilities<TrilinosExperimentalSparseSpace, TrilinosExperimentalLinearSolver>(m, "TrilinosExperimental");
-#endif
+    TrilinosBackend::CallWithActiveSpace([&m]<class TSparseSpace>() {
+        RegisterTrilinosUtilities<TSparseSpace, LinearSolver<TSparseSpace, TDefaultDenseSpace<double>>>(m, "Trilinos");
+    });
 }
 
 }

@@ -19,14 +19,8 @@
 #include "includes/define_python.h"
 #include "add_trilinos_strategies_to_python.h"
 
-//Trilinos includes
-#include "Epetra_FEVector.h"
-
 // Project includes
-#include "trilinos_space.h"
-#ifdef HAVE_TPETRA
-#include "trilinos_space_experimental.h"
-#endif
+#include "custom_utilities/trilinos_backend.h"
 #include "spaces/default_spaces.h"
 
 #include "solving_strategies/strategies/solving_strategy.h"
@@ -65,15 +59,9 @@ void RegisterMeshMovingStrategies(pybind11::module& m, const std::string& Prefix
 
 void AddMeshMovingStrategies(pybind11::module& m)
 {
-    typedef TrilinosSpace<Epetra_FECrsMatrix, Epetra_FEVector> TrilinosSparseSpaceType;
-
-    RegisterMeshMovingStrategies<TrilinosSparseSpaceType>(m, "Trilinos");
-
-#ifdef HAVE_TPETRA
-    typedef TrilinosSpaceExperimental<Tpetra::FECrsMatrix<>, Tpetra::FEMultiVector<>> TrilinosExperimentalSparseSpaceType;
-
-    RegisterMeshMovingStrategies<TrilinosExperimentalSparseSpaceType>(m, "TrilinosExperimental");
-#endif
+    TrilinosBackend::CallWithActiveSpace([&m]<class TSparseSpace>() {
+        RegisterMeshMovingStrategies<TSparseSpace>(m, "Trilinos");
+    });
 }
 
 } // namespace Python.
