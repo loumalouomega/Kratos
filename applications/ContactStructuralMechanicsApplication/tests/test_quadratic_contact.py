@@ -20,14 +20,17 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             "consider_quadratic_geometry" : true
         }""")
         process_parameters.AddEmptyValue("normal_variation").SetString(normal_variation)
-        process_parameters.AddEmptyValue("contact_type").SetString({"Components" : "FrictionlessComponents", "Frictional" : "Frictional"}.get(formulation, "Frictionless"))
-        process = "penalty_contact_process" if formulation == "Penalty" else "alm_contact_process"
-        mortar_type = {"ALM" : "ALMContactFrictionless", "Components" : "ALMContactFrictionlessComponents", "Penalty" : "PenaltyContactFrictionless", "Frictional" : "ALMContactFrictional"}[formulation]
-        if formulation == "Frictional":
+        process_parameters.AddEmptyValue("contact_type").SetString({"Components" : "FrictionlessComponents", "Frictional" : "Frictional"}.get(formulation.replace("Penalty", ""), "Frictionless"))
+        process = "penalty_contact_process" if "Penalty" in formulation else "alm_contact_process"
+        mortar_type = {"ALM" : "ALMContactFrictionless", "Components" : "ALMContactFrictionlessComponents", "Penalty" : "PenaltyContactFrictionless", "PenaltyFrictional" : "PenaltyContactFrictional", "Frictional" : "ALMContactFrictional"}[formulation]
+        if "Frictional" in formulation:
             process_parameters.AddValue("friction_coefficients", KM.Parameters("""{"0" : 0.0}"""))
             process_parameters["friction_coefficients"]["0"].SetDouble(friction_coefficient)
-            process_parameters.AddEmptyValue("slip_augmentation_coefficient").SetDouble(1.0) # The sliding nodes can stick again
-        if formulation == "Penalty":
+            if formulation == "Frictional":
+                process_parameters.AddEmptyValue("slip_augmentation_coefficient").SetDouble(1.0) # The sliding nodes can stick again
+            else:
+                process_parameters.AddEmptyValue("tangent_factor").SetDouble(1.0) # The same penalty in both directions
+        if "Penalty" in formulation:
             process_parameters.AddValue("advanced_ALM_parameters", KM.Parameters("""{"manual_ALM" : true}"""))
             process_parameters["advanced_ALM_parameters"].AddDouble("penalty", penalty)
         solver_parameters = KM.Parameters(solver_parameters)
@@ -208,6 +211,45 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             return x + [slave_height + xi[-1]*(1.0 - slave_height) if is_slave else -1.0 + xi[-1]*(1.0 + master_height)]
         self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: mapping(xi, True), lambda xi: mapping(xi, False),
             element_name = "TotalLagrangianElement", straight_sides = False)
+
+    def _penalty_friction_test(self, slave_element, master_element, slave_divisions, master_divisions):
+        """ A block is compressed over a bigger one and moved parallel to the interface, in one step. The solution approaches the one of the multipliers when the penalty increases.
+        It is not exactly the same limit, because the penalty is applied to the gap of each pair, and not to the sum of the pairs of the node """
+        dimension = len(slave_divisions)
+        for friction_coefficient in (0.1, 10.0): # With the second one the block must stick
+            slip = friction_coefficient < 1.0
+            movement = 5.0e-3 if slip else 1.0e-4
+            reactions = []
+            for formulation, penalty in (("Frictional", None), ("PenaltyFrictional", 1.0e5), ("PenaltyFrictional", 1.0e6)):
+                analysis = self._create_analysis(dimension, formulation, friction_coefficient = friction_coefficient, penalty = penalty or 1.0e10, solver_parameters = """{"max_iteration" : 15}""")
+                self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: xi[:-1] + [xi[-1]], lambda xi: [2.0*v - 0.5 for v in xi[:-1]] + [xi[-1] - 1.0])
+                self._impose_displacement(lambda node: [0.0, 0.0, 0.0])
+                analysis.Initialize()
+                solver = analysis._GetSolver()
+                analysis.time = solver.AdvanceInTime(analysis.time)
+                displacement = [movement] if dimension == 2 else [movement*math.cos(0.6), movement*math.sin(0.6)]
+                displacement += [-1.0e-3] + [0.0]*(3 - dimension)
+                for node in self.slave_exterior:
+                    node.SetSolutionStepValue(KM.DISPLACEMENT, displacement)
+                analysis.InitializeSolutionStep()
+                solver.Predict()
+                self.assertTrue(solver.SolveSolutionStep())
+                analysis.FinalizeSolutionStep()
+                for node in self.slave_interface:
+                    if node.Is(KM.ACTIVE):
+                        self.assertEqual(node.Is(KM.SLIP), slip)
+                forces = [[sum(node.GetSolutionStepValue(KM.REACTION)[i] for node in nodes) for i in range(dimension)] for nodes in (self.slave_exterior, self.master_exterior)]
+                for a, b in zip(*forces):
+                    self.assertAlmostEqual(a, -b, delta = 1.0e-9)
+                if slip: # Opposed to the movement, with the law of Coulomb. The difference is the slope of the deformed interface
+                    for a, b in zip(forces[0][:-1], displacement):
+                        self.assertAlmostEqual(a, - friction_coefficient*forces[0][-1]*b/movement, delta = -2.0e-3*forces[0][-1])
+                reactions.append(forces[0])
+            self.assertGreater(max(abs(v) for v in reactions[0][:-1]), 1.0e-3)
+            reference = max(abs(v) for v in reactions[0])
+            errors = [max(abs(a - b) for a, b in zip(reaction, reactions[0]))/reference for reaction in reactions[1:]]
+            self.assertLess(errors[1], 7.0e-2, msg = str(errors))
+            self.assertGreater(errors[0]/errors[1], 5.0, msg = str(errors))
 
     def _newton_test(self, slave_element, master_element, slave_divisions, master_divisions, formulation, perturbed = False, load_steps = 1):
         """ Two curved surfaces in contact with large displacements. The iterations must converge quadratically once the active set is fixed
@@ -459,6 +501,18 @@ class TestQuadraticContact(KratosUnittest.TestCase):
 
     def test_small_slip_quad9(self):
         self._small_slip_test("3D27N", (2,2,1), (3,3,1))
+
+    def test_penalty_friction_line3(self):
+        self._penalty_friction_test("2D8N", "2D9N", (4,2), (6,2))
+
+    def test_penalty_friction_tri6(self):
+        self._penalty_friction_test("3D10N", "3D10N", (2,2,1), (3,3,1))
+
+    def test_penalty_friction_quad8(self):
+        self._penalty_friction_test("3D20N", "3D20N", (2,2,1), (3,3,1))
+
+    def test_penalty_friction_quad9(self):
+        self._penalty_friction_test("3D27N", "3D27N", (2,2,1), (3,3,1))
 
 if __name__ == "__main__":
     KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)

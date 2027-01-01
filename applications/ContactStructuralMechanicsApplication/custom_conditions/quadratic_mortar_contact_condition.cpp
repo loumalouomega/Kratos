@@ -290,7 +290,7 @@ void QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulat
     for (const Node& r_node : this->GetParentGeometry()) {
         if constexpr (TFormulation == FrictionalCase::FRICTIONLESS) {
             rConditionalDofList.push_back(r_node.pGetDof(LAGRANGE_MULTIPLIER_CONTACT_PRESSURE));
-        } else if constexpr (TFormulation != FrictionalCase::FRICTIONLESS_PENALTY) {
+        } else if constexpr (!KernelsType::IsPenalty) {
             rConditionalDofList.push_back(r_node.pGetDof(VECTOR_LAGRANGE_MULTIPLIER_X));
             rConditionalDofList.push_back(r_node.pGetDof(VECTOR_LAGRANGE_MULTIPLIER_Y));
             if constexpr (TDim == 3) rConditionalDofList.push_back(r_node.pGetDof(VECTOR_LAGRANGE_MULTIPLIER_Z));
@@ -318,7 +318,7 @@ int QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulati
         if constexpr (TFormulation == FrictionalCase::FRICTIONLESS) {
             KRATOS_CHECK_VARIABLE_IN_NODAL_DATA(LAGRANGE_MULTIPLIER_CONTACT_PRESSURE, r_node)
             KRATOS_CHECK_DOF_IN_NODE(LAGRANGE_MULTIPLIER_CONTACT_PRESSURE, r_node)
-        } else if constexpr (TFormulation != FrictionalCase::FRICTIONLESS_PENALTY) {
+        } else if constexpr (!KernelsType::IsPenalty) {
             KRATOS_CHECK_VARIABLE_IN_NODAL_DATA(VECTOR_LAGRANGE_MULTIPLIER, r_node)
             KRATOS_CHECK_DOF_IN_NODE(VECTOR_LAGRANGE_MULTIPLIER_X, r_node)
             KRATOS_CHECK_DOF_IN_NODE(VECTOR_LAGRANGE_MULTIPLIER_Y, r_node)
@@ -346,7 +346,7 @@ bool QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulat
     const auto slave_coordinates = MortarUtilities::GetCoordinates<TDim, TNumNodes>(r_slave_geometry);
     const auto master_coordinates = MortarUtilities::GetCoordinates<TDim, TNumNodesMaster>(this->GetPairedGeometry());
 
-    constexpr double condition_number_limit = KernelsType::MultiplierSize == 0 ? MortarDualBasisUtility<TNumNodes>::DefaultConditionNumberLimit : MortarDualBasisUtility<TNumNodes>::ContactConditionNumberLimit;
+    constexpr double condition_number_limit = KernelsType::IsPenalty ? MortarDualBasisUtility<TNumNodes>::DefaultConditionNumberLimit : MortarDualBasisUtility<TNumNodes>::ContactConditionNumberLimit;
     bool is_valid;
     typename IntegrationUtility::DualData dual_data;
     if constexpr (TDim == 2) {
@@ -370,7 +370,7 @@ bool QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulat
 
     // D is only lumped to condense the multipliers. Without them the same operator is used in the gap and in the forces, so these are
     // the derivative of an energy
-    if constexpr (KernelsType::MultiplierSize == 0) {
+    if constexpr (KernelsType::IsPenalty) {
         noalias(rOperators.D) = rOperators.GapD;
         rOperators.DeltaD = rOperators.DeltaGapD;
     }
@@ -404,7 +404,7 @@ void QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulat
 template<std::size_t TDim, std::size_t TNumNodes, std::size_t TNumNodesMaster, FrictionalCase TFormulation>
 void QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulation>::SetFrictionDirection(typename KernelsType::NodalData& rData) const
 {
-    if constexpr (KernelsType::IsFrictional) {
+    if constexpr (TFormulation == FrictionalCase::FRICTIONAL) {
         for (IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
             const Node& r_node = this->GetParentGeometry()[i_node];
             if (!rData.IsActive[i_node] || !rData.IsSlip[i_node] || !r_node.Has(NUMBER_CONTACT_PAIRS)) continue;
@@ -614,7 +614,7 @@ void QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulat
         data.IsActive[i_node] = r_node.Is(ACTIVE);
         if constexpr (TFormulation == FrictionalCase::FRICTIONLESS) {
             data.Multipliers(i_node, 0) = r_node.FastGetSolutionStepValue(LAGRANGE_MULTIPLIER_CONTACT_PRESSURE);
-        } else if constexpr (TFormulation != FrictionalCase::FRICTIONLESS_PENALTY) {
+        } else if constexpr (!KernelsType::IsPenalty) {
             const array_1d<double, 3>& r_multiplier = r_node.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER);
             for (IndexType i_dim = 0; i_dim < TDim; ++i_dim) data.Multipliers(i_node, i_dim) = r_multiplier[i_dim];
         }
@@ -679,5 +679,13 @@ template class QuadraticMortarContactCondition<3, 8, 8, FrictionalCase::FRICTION
 template class QuadraticMortarContactCondition<3, 8, 4, FrictionalCase::FRICTIONAL>;
 template class QuadraticMortarContactCondition<3, 9, 9, FrictionalCase::FRICTIONAL>;
 template class QuadraticMortarContactCondition<3, 9, 4, FrictionalCase::FRICTIONAL>;
+template class QuadraticMortarContactCondition<2, 3, 3, FrictionalCase::FRICTIONAL_PENALTY>;
+template class QuadraticMortarContactCondition<2, 3, 2, FrictionalCase::FRICTIONAL_PENALTY>;
+template class QuadraticMortarContactCondition<3, 6, 6, FrictionalCase::FRICTIONAL_PENALTY>;
+template class QuadraticMortarContactCondition<3, 6, 3, FrictionalCase::FRICTIONAL_PENALTY>;
+template class QuadraticMortarContactCondition<3, 8, 8, FrictionalCase::FRICTIONAL_PENALTY>;
+template class QuadraticMortarContactCondition<3, 8, 4, FrictionalCase::FRICTIONAL_PENALTY>;
+template class QuadraticMortarContactCondition<3, 9, 9, FrictionalCase::FRICTIONAL_PENALTY>;
+template class QuadraticMortarContactCondition<3, 9, 4, FrictionalCase::FRICTIONAL_PENALTY>;
 
 } // namespace Kratos

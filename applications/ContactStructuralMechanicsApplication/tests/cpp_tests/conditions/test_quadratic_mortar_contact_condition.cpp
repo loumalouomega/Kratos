@@ -644,4 +644,28 @@ KRATOS_TEST_CASE_IN_SUITE(QuadraticMortarContactConditionTangentALMFrictionalNon
     CheckTangent<3, 9, 4, FrictionalCase::FRICTIONAL>(false);
 }
 
+KRATOS_TEST_CASE_IN_SUITE(QuadraticMortarContactConditionTangentPenaltyFrictional, KratosContactStructuralMechanicsFastSuite)
+{
+    CheckTangent<2, 3, 3, FrictionalCase::FRICTIONAL_PENALTY>(true);
+    CheckTangent<2, 3, 2, FrictionalCase::FRICTIONAL_PENALTY>(true);
+    CheckTangent<3, 6, 6, FrictionalCase::FRICTIONAL_PENALTY>(true);
+    CheckTangent<3, 6, 3, FrictionalCase::FRICTIONAL_PENALTY>(true);
+    CheckTangent<3, 8, 8, FrictionalCase::FRICTIONAL_PENALTY>(true);
+    CheckTangent<3, 8, 4, FrictionalCase::FRICTIONAL_PENALTY>(true);
+    CheckTangent<3, 9, 9, FrictionalCase::FRICTIONAL_PENALTY>(true);
+    CheckTangent<3, 9, 4, FrictionalCase::FRICTIONAL_PENALTY>(true);
+}
+
+KRATOS_TEST_CASE_IN_SUITE(QuadraticMortarContactConditionTangentPenaltyFrictionalNonObjectiveSlip, KratosContactStructuralMechanicsFastSuite)
+{
+    CheckTangent<2, 3, 3, FrictionalCase::FRICTIONAL_PENALTY>(false);
+    CheckTangent<2, 3, 2, FrictionalCase::FRICTIONAL_PENALTY>(false);
+    CheckTangent<3, 6, 6, FrictionalCase::FRICTIONAL_PENALTY>(false);
+    CheckTangent<3, 6, 3, FrictionalCase::FRICTIONAL_PENALTY>(false);
+    CheckTangent<3, 8, 8, FrictionalCase::FRICTIONAL_PENALTY>(false);
+    CheckTangent<3, 8, 4, FrictionalCase::FRICTIONAL_PENALTY>(false);
+    CheckTangent<3, 9, 9, FrictionalCase::FRICTIONAL_PENALTY>(false);
+    CheckTangent<3, 9, 4, FrictionalCase::FRICTIONAL_PENALTY>(false);
+}
+
 } // namespace Kratos::Testing

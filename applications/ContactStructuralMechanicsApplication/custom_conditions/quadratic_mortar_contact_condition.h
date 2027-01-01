@@ -55,7 +55,7 @@ namespace Kratos
  * @tparam TDim The dimension of work
  * @tparam TNumNodes The number of nodes of the slave
  * @tparam TNumNodesMaster The number of nodes of the master
- * @tparam TFormulation The formulation: FRICTIONLESS, FRICTIONLESS_COMPONENTS, FRICTIONLESS_PENALTY or FRICTIONAL
+ * @tparam TFormulation The formulation: FRICTIONLESS, FRICTIONLESS_COMPONENTS, FRICTIONLESS_PENALTY, FRICTIONAL or FRICTIONAL_PENALTY
  */
 template<std::size_t TDim, std::size_t TNumNodes, std::size_t TNumNodesMaster, FrictionalCase TFormulation>
 class KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) QuadraticMortarContactCondition

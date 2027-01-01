@@ -193,7 +193,7 @@ class PenaltyContactProcess(alm_contact_process.ALMContactProcess):
 
         # The conditions for quadratic geometries always have the same name, with or without the derivatives of the normal
         if self.settings["consider_quadratic_geometry"].GetBool():
-            return "PenaltyFrictionlessMortarContact"
+            return "PenaltyFrictionalMortarContact" if self.is_frictional else "PenaltyFrictionlessMortarContact"
 
         # We define the condition name to be used
         if self.contact_settings["contact_type"].GetString() == "Frictionless":

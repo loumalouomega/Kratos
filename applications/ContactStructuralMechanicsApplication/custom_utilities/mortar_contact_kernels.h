@@ -14,6 +14,7 @@
 
 // System includes
 #include <array>
+#include <limits>
 #include <vector>
 
 // External includes
@@ -40,13 +41,17 @@ namespace Kratos
  * tangential multiplier is constrained to - mu p tau, where p is the augmented pressure and tau the direction. It is constant in the
  * generated conditions. Here it can also be tau = z / |z|, with z = ScaleFactor lambda_t + SlipStiffness s, where s is the weighted
  * slip of the node, the sum of the ones of its pairs. The solution is the same, because both terms are parallel.
+ * With the penalty formulation the tangential traction is TangentFactor PenaltyParameter s on a sticking node, and - mu p s / |s| on a
+ * sliding one, where s is the weighted slip of the pair. It is only the slip of the current step, as in the generated condition, so
+ * a body held by the friction creeps. But the tractions are multiplied by D and M, not by their variation in the step, which would be
+ * zero without movement.
  * The LHS is minus the derivative of the residual. The generated code grows with the number of nodes, this one does not.
  * D is not supposed to be diagonal, so it can be used with the basis transformation of the quadratic dual shape functions.
  * The order of the DoF of the system is master displacements, slave displacements and Lagrange multipliers.
  * @tparam TDim The dimension of work
  * @tparam TNumNodes The number of nodes of the slave
  * @tparam TNumNodesMaster The number of nodes of the master
- * @tparam TFormulation The formulation: FRICTIONLESS, FRICTIONLESS_COMPONENTS, FRICTIONLESS_PENALTY or FRICTIONAL
+ * @tparam TFormulation The formulation: FRICTIONLESS, FRICTIONLESS_COMPONENTS, FRICTIONLESS_PENALTY, FRICTIONAL or FRICTIONAL_PENALTY
  */
 template<std::size_t TDim, std::size_t TNumNodes, std::size_t TNumNodesMaster, FrictionalCase TFormulation>
 class MortarContactKernels
@@ -57,13 +62,16 @@ public:
 
     using IndexType = std::size_t;
 
-    static_assert(TFormulation == FrictionalCase::FRICTIONLESS || TFormulation == FrictionalCase::FRICTIONLESS_COMPONENTS || TFormulation == FrictionalCase::FRICTIONLESS_PENALTY || TFormulation == FrictionalCase::FRICTIONAL);
+    static_assert(TFormulation == FrictionalCase::FRICTIONLESS || TFormulation == FrictionalCase::FRICTIONLESS_COMPONENTS || TFormulation == FrictionalCase::FRICTIONLESS_PENALTY || TFormulation == FrictionalCase::FRICTIONAL || TFormulation == FrictionalCase::FRICTIONAL_PENALTY);
 
     /// If there is friction
-    static constexpr bool IsFrictional = TFormulation == FrictionalCase::FRICTIONAL;
+    static constexpr bool IsFrictional = TFormulation == FrictionalCase::FRICTIONAL || TFormulation == FrictionalCase::FRICTIONAL_PENALTY;
+
+    /// If there are not multipliers
+    static constexpr bool IsPenalty = TFormulation == FrictionalCase::FRICTIONLESS_PENALTY || TFormulation == FrictionalCase::FRICTIONAL_PENALTY;
 
     /// The number of components of the multiplier on each node
-    static constexpr std::size_t MultiplierSize = TFormulation == FrictionalCase::FRICTIONLESS ? 1 : (TFormulation == FrictionalCase::FRICTIONLESS_PENALTY ? 0 : TDim);
+    static constexpr std::size_t MultiplierSize = TFormulation == FrictionalCase::FRICTIONLESS ? 1 : (IsPenalty ? 0 : TDim);
 
     static constexpr std::size_t NumSlaveDofs = TDim * TNumNodes;
     static constexpr std::size_t NumMasterDofs = TDim * TNumNodesMaster;
@@ -375,7 +383,7 @@ private:
         if (!rData.IsActive[Node]) {
             noalias(rTraction) = ZeroVector(TDim);
             noalias(rConstraint) = - k * k / epsilon * rState.Multiplier;
-            if constexpr (IsFrictional) { // The tangential part has a different penalty
+            if constexpr (TFormulation == FrictionalCase::FRICTIONAL) { // The tangential part has a different penalty
                 noalias(rConstraint) -= k * k / epsilon * (1.0 / rData.TangentFactor - 1.0) * Project(rState.Multiplier, r_normal);
             }
             return;
@@ -388,7 +396,15 @@ private:
         } else if constexpr (TFormulation == FrictionalCase::FRICTIONLESS_COMPONENTS) {
             noalias(rTraction) += k * rState.Multiplier;
             noalias(rConstraint) = k * rState.Gap * r_normal - k * k / epsilon * Project(rState.Multiplier, r_normal);
-        } else if constexpr (IsFrictional) {
+        } else if constexpr (TFormulation == FrictionalCase::FRICTIONAL_PENALTY) {
+            const NodalVectorType slip = Project(rState.Slip, r_normal);
+            if (rData.IsSlip[Node]) {
+                const double norm_slip = norm_2(slip);
+                if (norm_slip > std::numeric_limits<double>::epsilon()) noalias(rTraction) -= rData.FrictionCoefficient[Node] * epsilon * rState.Gap / norm_slip * slip;
+            } else {
+                noalias(rTraction) += rData.TangentFactor * epsilon * slip;
+            }
+        } else if constexpr (TFormulation == FrictionalCase::FRICTIONAL) {
             noalias(rTraction) += k * rState.Multiplier;
             noalias(rConstraint) = k * rState.Gap * r_normal;
             if (rData.IsSlip[Node]) {
@@ -423,7 +439,7 @@ private:
         if (!rData.IsActive[Node]) {
             noalias(rDeltaTraction) = ZeroVector(TDim);
             noalias(rDeltaConstraint) = - k * k / epsilon * rVariation.Multiplier;
-            if constexpr (IsFrictional) {
+            if constexpr (TFormulation == FrictionalCase::FRICTIONAL) {
                 noalias(rDeltaConstraint) -= k * k / epsilon * (1.0 / rData.TangentFactor - 1.0) * ProjectVariation(rState.Multiplier, rVariation.Multiplier, r_normal, r_delta_normal);
             }
             return;
@@ -438,7 +454,19 @@ private:
             noalias(rDeltaTraction) += k * rVariation.Multiplier;
             noalias(rDeltaConstraint) = k * (delta_gap * r_normal + rState.Gap * r_delta_normal)
                 - k * k / epsilon * ProjectVariation(rState.Multiplier, rVariation.Multiplier, r_normal, r_delta_normal);
-        } else if constexpr (IsFrictional) {
+        } else if constexpr (TFormulation == FrictionalCase::FRICTIONAL_PENALTY) {
+            const NodalVectorType delta_slip = ProjectVariation(rState.Slip, rVariation.Slip, r_normal, r_delta_normal);
+            if (rData.IsSlip[Node]) {
+                const NodalVectorType slip = Project(rState.Slip, r_normal);
+                const double norm_slip = norm_2(slip);
+                if (norm_slip > std::numeric_limits<double>::epsilon()) {
+                    const NodalVectorType tangent = slip / norm_slip;
+                    noalias(rDeltaTraction) -= rData.FrictionCoefficient[Node] * epsilon * (delta_gap * tangent + rState.Gap / norm_slip * (delta_slip - inner_prod(delta_slip, tangent) * tangent));
+                }
+            } else {
+                noalias(rDeltaTraction) += rData.TangentFactor * epsilon * delta_slip;
+            }
+        } else if constexpr (TFormulation == FrictionalCase::FRICTIONAL) {
             noalias(rDeltaTraction) += k * rVariation.Multiplier;
             noalias(rDeltaConstraint) = k * (delta_gap * r_normal + rState.Gap * r_delta_normal);
             if (rData.IsSlip[Node]) {

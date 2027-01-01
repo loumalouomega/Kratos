@@ -257,6 +257,14 @@ private:
     const QuadraticMortarContactCondition<3, 8, 4, FrictionalCase::FRICTIONLESS_PENALTY> mPenaltyFrictionlessMortarContactCondition3D8N4N;
     const QuadraticMortarContactCondition<3, 9, 9, FrictionalCase::FRICTIONLESS_PENALTY> mPenaltyFrictionlessMortarContactCondition3D9N;
     const QuadraticMortarContactCondition<3, 9, 4, FrictionalCase::FRICTIONLESS_PENALTY> mPenaltyFrictionlessMortarContactCondition3D9N4N;
+    const QuadraticMortarContactCondition<2, 3, 3, FrictionalCase::FRICTIONAL_PENALTY> mPenaltyFrictionalMortarContactCondition2D3N;
+    const QuadraticMortarContactCondition<2, 3, 2, FrictionalCase::FRICTIONAL_PENALTY> mPenaltyFrictionalMortarContactCondition2D3N2N;
+    const QuadraticMortarContactCondition<3, 6, 6, FrictionalCase::FRICTIONAL_PENALTY> mPenaltyFrictionalMortarContactCondition3D6N;
+    const QuadraticMortarContactCondition<3, 6, 3, FrictionalCase::FRICTIONAL_PENALTY> mPenaltyFrictionalMortarContactCondition3D6N3N;
+    const QuadraticMortarContactCondition<3, 8, 8, FrictionalCase::FRICTIONAL_PENALTY> mPenaltyFrictionalMortarContactCondition3D8N;
+    const QuadraticMortarContactCondition<3, 8, 4, FrictionalCase::FRICTIONAL_PENALTY> mPenaltyFrictionalMortarContactCondition3D8N4N;
+    const QuadraticMortarContactCondition<3, 9, 9, FrictionalCase::FRICTIONAL_PENALTY> mPenaltyFrictionalMortarContactCondition3D9N;
+    const QuadraticMortarContactCondition<3, 9, 4, FrictionalCase::FRICTIONAL_PENALTY> mPenaltyFrictionalMortarContactCondition3D9N4N;
     const QuadraticMortarContactCondition<2, 3, 3, FrictionalCase::FRICTIONAL> mALMFrictionalMortarContactCondition2D3N;
     const QuadraticMortarContactCondition<2, 3, 2, FrictionalCase::FRICTIONAL> mALMFrictionalMortarContactCondition2D3N2N;
     const QuadraticMortarContactCondition<3, 6, 6, FrictionalCase::FRICTIONAL> mALMFrictionalMortarContactCondition3D6N;
