@@ -125,6 +125,7 @@ static inline void TestDerivatives(
 
     Vector error_vector_slave = ZeroVector(NumberIterations);
     Vector error_vector_master = ZeroVector(NumberIterations);
+    Vector error_vector_normal_0 = ZeroVector(NumberIterations);
     for (IndexType iter = 0; iter < NumberIterations; ++iter) {
         rModelPart.GetProcessInfo()[STEP] = iter + 1;
         for (IndexType i_per = 0; i_per < rNodesPerturbation.size(); ++i_per) {
@@ -253,7 +254,7 @@ static inline void TestDerivatives(
 
                             GeometryType::CoordinatesArrayType slave_gp_global;
                             r_slave_geometry_0.GlobalCoordinates( slave_gp_global, local_point_parent );
-                            GeometricalProjectionUtilities::FastProjectDirection( r_master_geometry_0, Point{slave_gp_global}, projected_gp_global, r_normal_master_0, -gp_normal ); // The opposite direction
+                            GeometricalProjectionUtilities::FastProjectDirection( r_master_geometry_0, Point{slave_gp_global}, projected_gp_global, r_normal_slave_0, r_normal_master_0 );
 
                             GeometryType::CoordinatesArrayType projected_gp_local;
 
@@ -279,7 +280,7 @@ static inline void TestDerivatives(
                             gp_normal = MortarUtilities::GaussPointUnitNormal(rVariables.NSlave, r_slave_geometry_1);
 
                             r_slave_geometry_1.GlobalCoordinates( slave_gp_global, local_point_parent );
-                            GeometricalProjectionUtilities::FastProjectDirection( r_master_geometry_1, Point{slave_gp_global}, projected_gp_global, r_normal_master_1, -gp_normal ); // The opposite direction
+                            GeometricalProjectionUtilities::FastProjectDirection( r_master_geometry_1, Point{slave_gp_global}, projected_gp_global, r_normal_slave_1, r_normal_master_1 );
 
                             r_master_geometry_1.PointLocalCoordinates( projected_gp_local, projected_gp_global.Coordinates( ) ) ;
 
@@ -377,7 +378,6 @@ static inline void TestDerivatives(
                     // Now we compute the error of the delta Normal
                     auto aux_Normal_dx_slave = rDerivativeData0.NormalSlave;
                     auto aux_Normal_dx_master = rDerivativeData0.NormalMaster;
-                    array_1d<double, 2> delta_normal_0_error = ZeroVector(2);
                     array_1d<double, 3> aux_normal_0 = r_normal_slave_0;
                     const array_1d<array_1d<double, 3>, TDim * TNumNodes>& r_delta_normal_0 = DerivativesUtilitiesType::DeltaNormalCenter(r_slave_geometry_1);
 
@@ -405,22 +405,7 @@ static inline void TestDerivatives(
                     error_vector_slave[iter] += norm_frobenius(rDerivativeData.NormalSlave - aux_Normal_dx_slave);
                     error_vector_master[iter] += norm_frobenius(rDerivativeData.NormalMaster - aux_Normal_dx_master);
 
-                    if (error_delta_n0 > 0.0) {
-                        if (Check == CheckLevel::LEVEL_DEBUG || Check == CheckLevel::LEVEL_FULL_DEBUG) KRATOS_WATCH(error_delta_n0)
-                        if (iter > 0) {
-                            delta_normal_0_error[0] = delta_normal_0_error[1];
-                            delta_normal_0_error[1] = error_delta_n0;
-                            const double log_coeff = std::log((static_cast<double>(iter) + 2.0)/(static_cast<double>(iter) + 1.0));
-                            const double slope = std::log(delta_normal_0_error[1]/delta_normal_0_error[0])/log_coeff;
-                            if (slope >= quadratic_threshold) {
-                                KRATOS_EXPECT_GE(slope, quadratic_threshold);
-                            } else {
-                                KRATOS_INFO("SLOPE NORMAL 0") << "SLOPE NORMAL 0: " << slope << "\tCurrent:" << delta_normal_0_error[1] << "\tPrevious" << delta_normal_0_error[0] << std::endl;
-                            }
-                        } else {
-                            delta_normal_0_error[1] = error_delta_n0;
-                        }
-                    }
+                    error_vector_normal_0[iter] = error_delta_n0;
                 }
             } else
                 KRATOS_ERROR << "YOUR INITIAL SPLITTING DOES NOT COINCIDE WITH THE CURRENT ONE" << std::endl;
@@ -442,11 +427,7 @@ static inline void TestDerivatives(
                     KRATOS_EXPECT_LE(error_vector_slave[iter + 1], tolerance);
                 } else {
                     const double slope_slave = std::log(error_vector_slave[iter + 1]/error_vector_slave[iter])/log_coeff;
-                    if (slope_slave >= quadratic_threshold) {
-                        KRATOS_EXPECT_GE(slope_slave, quadratic_threshold);
-                    } else {
-                        KRATOS_INFO("SLOPE SLAVE") << "SLOPE SLAVE: " << slope_slave << "\tCurrent: " << error_vector_slave[iter + 1] << "\tPrevious: " << error_vector_slave[iter] << std::endl;
-                    }
+                    KRATOS_EXPECT_GE(slope_slave, quadratic_threshold) << "Iteration: " << iter << "\tCurrent: " << error_vector_slave[iter + 1] << "\tPrevious: " << error_vector_slave[iter];
                 }
 
                 // First "exact" check
@@ -454,16 +435,21 @@ static inline void TestDerivatives(
                     KRATOS_EXPECT_LE(error_vector_master[iter + 1], tolerance);
                 } else {
                     const double slope_master = std::log(error_vector_master[iter + 1]/error_vector_master[iter])/log_coeff;
-                    if (slope_master >= quadratic_threshold) {
-                        KRATOS_EXPECT_GE(slope_master, quadratic_threshold);
-                    } else {
-                        KRATOS_INFO("SLOPE MASTER") << "SLOPE MASTER: " << slope_master << "\tCurrent: " << error_vector_master[iter + 1] << "\tPrevious: " << error_vector_master[iter] << std::endl;
-                    }
+                    KRATOS_EXPECT_GE(slope_master, quadratic_threshold) << "Iteration: " << iter << "\tCurrent: " << error_vector_master[iter + 1] << "\tPrevious: " << error_vector_master[iter];
+                }
+
+                // First "exact" check
+                if (error_vector_normal_0[iter + 1] < tolerance) {
+                    KRATOS_EXPECT_LE(error_vector_normal_0[iter + 1], tolerance);
+                } else {
+                    const double slope_normal_0 = std::log(error_vector_normal_0[iter + 1]/error_vector_normal_0[iter])/log_coeff;
+                    KRATOS_EXPECT_GE(slope_normal_0, quadratic_threshold) << "Iteration: " << iter << "\tCurrent: " << error_vector_normal_0[iter + 1] << "\tPrevious: " << error_vector_normal_0[iter];
                 }
             }
     } else { // CheckLevel::LEVEL_DEBUG
         KRATOS_WATCH(error_vector_slave);
         KRATOS_WATCH(error_vector_master);
+        KRATOS_WATCH(error_vector_normal_0);
     }
 }
 
@@ -1045,7 +1031,9 @@ KRATOS_TEST_CASE_IN_SUITE(ShapeFunctionDerivativesLine4, KratosContactStructural
     std::vector<IndexType> nodes_perturbed(1, 1);
     std::vector<double> coeff_perturbation(1, 5.0e-2);
 
-//     GenerateTest<2, 2>( r_model_part, nodes_perturbed, 1, coeff_perturbation, 6, DerivateToCheck::CHECK_SHAPE_FUNCTION, CheckLevel::LEVEL_QUADRATIC_CONVERGENCE); // FIXME: Not working properly
+    // FIXME: The error is linear, slope 1. The numerator and the denominator of LocalDeltaSegmentN1 and LocalDeltaSegmentN2 only have the term of one node
+    // instead of the sum over the nodes, so with inclined segments the derivative is wrong
+//     GenerateTest<2, 2>( r_model_part, nodes_perturbed, 1, coeff_perturbation, 6, DerivateToCheck::CHECK_SHAPE_FUNCTION, CheckLevel::LEVEL_QUADRATIC_CONVERGENCE);
 }
 
 /**
@@ -1308,7 +1296,9 @@ KRATOS_TEST_CASE_IN_SUITE(ShapeFunctionDerivativesTriangle5, KratosContactStruct
     std::vector<IndexType> nodes_perturbed(1, 1);
     std::vector<double> coeff_perturbation(1, 5.0e-2);
 
-//     GenerateTest<3, 3>( r_model_part, nodes_perturbed, 2, coeff_perturbation, 6, DerivateToCheck::CHECK_SHAPE_FUNCTION, CheckLevel::LEVEL_QUADRATIC_CONVERGENCE); // FIXME: Not working properly
+    // FIXME: The error is linear, slope 1, and proportional to the gap. In CalculateDeltaCellVertex the derivatives of the normal of the slave are not
+    // complete in the vertices which do not belong to the perturbed node
+//     GenerateTest<3, 3>( r_model_part, nodes_perturbed, 2, coeff_perturbation, 6, DerivateToCheck::CHECK_SHAPE_FUNCTION, CheckLevel::LEVEL_QUADRATIC_CONVERGENCE);
 }
 
 /**
