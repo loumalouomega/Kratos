@@ -112,8 +112,8 @@ void PenaltyMethodFrictionalMortarContactCondition<TDim,TNumNodes,TNormalVariati
 
     BaseType::FinalizeSolutionStep(rCurrentProcessInfo);
 
-    // Compute the previous mortar operators
-    ComputePreviousMortarOperators(rCurrentProcessInfo);
+    // Setting previous mortar operators flag. NOTE: They are computed at the beginning of the next step, as the frictional laws still need the ones of this step to update their state
+    mPreviousMortarOperatorsInitialized = false;
 
     KRATOS_CATCH( "" );
 }
