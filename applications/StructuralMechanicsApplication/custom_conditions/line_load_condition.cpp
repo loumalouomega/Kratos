@@ -311,12 +311,13 @@ void LineLoadCondition<TDim>::CalculateAndSubKp(
 
     // Getting geometry
     const SizeType number_of_nodes = r_geometry.size();
+    const SizeType block_size = this->GetBlockSize();
 
     for ( IndexType i = 0; i < number_of_nodes; i++ ) {
-        const IndexType row_index = i * TDim;
+        const IndexType row_index = i * block_size;
 
         for ( IndexType j = 0; j < number_of_nodes; j++ ) {
-            const IndexType col_index = j * TDim;
+            const IndexType col_index = j * block_size;
 
             const double coeff = Pressure * rN[i] * rDN_De( j, 0 ) * IntegrationWeight;
             noalias(Kij) = coeff * cross_tangent_xi;

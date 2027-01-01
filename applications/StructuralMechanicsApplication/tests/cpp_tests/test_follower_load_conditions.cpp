@@ -234,6 +234,38 @@ KRATOS_TEST_CASE_IN_SUITE(LineLoadCondition2D2NPressureStiffnessMatrix, KratosSt
     KRATOS_EXPECT_LT(norm_frobenius(lhs - reference), 1.0e-7 * norm_frobenius(reference));
 }
 
+// If the nodes have rotations the stiffness of the pressure must be in the rows and columns of the displacements
+KRATOS_TEST_CASE_IN_SUITE(LineLoadCondition2DPressureStiffnessMatrixWithRotations, KratosStructuralMechanicsFastSuite)
+{
+    for (const std::size_t number_of_nodes : {2, 3}) {
+        Model current_model;
+        auto& r_model_part = current_model.CreateModelPart("Main", 2);
+        r_model_part.AddNodalSolutionStepVariable(ROTATION);
+        const auto& r_process_info = r_model_part.GetProcessInfo();
+        auto p_condition = FollowerLoadTestUtilities::CreateLoadedCondition(r_model_part, "LineLoadCondition2D" + std::to_string(number_of_nodes) + "N", number_of_nodes, 1.0);
+        p_condition->SetValue(LINE_LOAD, ZeroVector(3));
+        const Matrix displacement_reference = FollowerLoadTestUtilities::CalculateNumericalStiffness(*p_condition, r_process_info);
+
+        for (auto& r_node : r_model_part.Nodes()) {
+            r_node.AddDof(ROTATION_X);
+        }
+        const std::size_t block_size = number_of_nodes == 2 ? 3 : 2; // Only the lines of two nodes have rotations
+        Matrix reference = ZeroMatrix(block_size * number_of_nodes, block_size * number_of_nodes);
+        for (std::size_t i = 0; i < 2 * number_of_nodes; ++i) {
+            for (std::size_t j = 0; j < 2 * number_of_nodes; ++j) {
+                reference(i / 2 * block_size + i % 2, j / 2 * block_size + j % 2) = displacement_reference(i, j);
+            }
+        }
+
+        Matrix lhs;
+        Vector rhs;
+        p_condition->CalculateLocalSystem(lhs, rhs, r_process_info);
+        KRATOS_EXPECT_GT(norm_frobenius(reference), 1.0);
+        KRATOS_EXPECT_EQ(lhs.size1(), reference.size1());
+        KRATOS_EXPECT_MATRIX_NEAR(lhs, reference, 1.0e-6);
+    }
+}
+
 // The stiffness of the pressure is the derivative of the pressure forces
 KRATOS_TEST_CASE_IN_SUITE(SurfaceLoadCondition3DPressureStiffnessMatrix, KratosStructuralMechanicsFastSuite)
 {
