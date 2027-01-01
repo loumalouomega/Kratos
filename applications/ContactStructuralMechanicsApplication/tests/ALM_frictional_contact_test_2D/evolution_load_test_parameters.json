@@ -21,7 +21,13 @@
         },
         "contact_settings":
         {
-            "mortar_type"                    : "ALMContactFrictional"
+            "mortar_type"                                          : "ALMContactFrictional",
+            "contact_residual_relative_tolerance"                  : 1.0e-8,
+            "contact_residual_absolute_tolerance"                  : 1.0e-15,
+            "frictional_stick_contact_residual_relative_tolerance" : 1.0e-8,
+            "frictional_stick_contact_residual_absolute_tolerance" : 1.0e-15,
+            "frictional_slip_contact_residual_relative_tolerance"  : 1.0e-8,
+            "frictional_slip_contact_residual_absolute_tolerance"  : 1.0e-15
         },
         "time_stepping"                      : {
             "time_step_table" : [
@@ -37,8 +43,8 @@
         "convergence_criterion"              : "contact_residual_criterion",
         "displacement_relative_tolerance"    : 0.0001,
         "displacement_absolute_tolerance"    : 1e-9,
-        "residual_relative_tolerance"        : 0.0001,
-        "residual_absolute_tolerance"        : 1e-9,
+        "residual_relative_tolerance"        : 1.0e-8,
+        "residual_absolute_tolerance"        : 1.0e-15,
         "max_iteration"                      : 10
     },
     "processes" : {
@@ -131,7 +137,8 @@
                 "assume_master_slave"         : {"0" : ["Parts_Parts_Auto1"]},
                 "contact_model_part"          : {"0" : ["GENERIC_Add_SubModelPart_Auto1"]},
                 "friction_coefficients"       : { "0" : 1.0},
-                "contact_type"                : "FrictionalWithNormalUpdate"
+                "contact_type"                : "FrictionalWithNormalUpdate",
+                "slip_step_reset_frequency"   : 0
             }
         }],
         "json_check_process" : [
