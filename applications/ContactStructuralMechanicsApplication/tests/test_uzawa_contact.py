@@ -299,7 +299,7 @@ class TestUzawaContactPatch(KratosUnittest.TestCase):
         penalty = '"mortar_type" : "PenaltyContactFrictionless"'
         for contact_settings, solver_settings, message in (
             ('{"mortar_type" : "ALMContactFrictionless", %s}' % uzawa, '{}', 'is only available for "mortar_type"'),
-            ('{"mortar_type" : "PenaltyContactFrictional", %s}' % uzawa, '{}', 'is only available for "mortar_type"'),
+            ('{"mortar_type" : "PenaltyContactFrictionalPureSlip", %s}' % uzawa, '{}', 'is only available for "mortar_type"'),
             ('{%s, %s}' % (penalty, uzawa), '{"analysis_type" : "linear"}', '"analysis_type": "non_linear"'),
             ('{%s, %s}' % (penalty, uzawa), '{"solving_strategy_settings" : {"type" : "line_search"}}', '"newton_raphson" solving strategy'),
             ('{%s, %s}' % (penalty, uzawa), '{"convergence_criterion" : "residual_criterion"}', '"contact_*" convergence criteria'),
@@ -310,11 +310,48 @@ class TestUzawaContactPatch(KratosUnittest.TestCase):
                     StructuralMechanicsAnalysis(KM.Model(), self._GetParameters(2, contact_settings, solver_settings))
                 self.assertIn(message, str(context.exception))
 
-    def test_not_implemented_settings(self):
-        for name, value in (("inexact_inner_solve", "true"), ("adaptive_penalty", "true"), ("acceleration", '"anderson"')):
+    def test_wrong_settings(self):
+        for name, value in (("acceleration", '"anderson"'), ("penalty_growth_factor", "1.0"), ("max_penalty_factor", "0.5"), ("max_outer_iterations", "0")):
             with self.subTest(name = name):
                 with self.assertRaisesRegex(Exception, name):
                     self._Run("SmallDisplacementElement2D4N", (3, 2), (3, 2), '{"mortar_type" : "PenaltyContactFrictionless", "uzawa_settings" : {"active" : true, "%s" : %s}}' % (name, value))
+
+    def test_adaptive_penalty(self):
+        """With a small penalty the convergence is slow. The penalty must be increased to reduce the outer iterations, and recovered after the solution"""
+        outer_iterations = []
+        for adaptive_penalty in (False, True):
+            analysis, main_model_part = self._Run("SmallDisplacementElement2D4N", (4, 2), (3, 2), """{
+                "mortar_type"    : "PenaltyContactFrictionless",
+                "uzawa_settings" : {"active" : true, "max_outer_iterations" : 200, "multiplier_relative_tolerance" : 1.0e-8, "penetration_relative_tolerance" : 1.0e-6, "adaptive_penalty" : %s}
+            }""" % str(adaptive_penalty).lower(), "{}", '{"advanced_ALM_parameters" : {"stiffness_factor" : 0.02}}')
+            self.assertEqual(analysis.converged, [True])
+            for pressure in GetSlavePressures(main_model_part).values():
+                self.assertAlmostEqual(pressure, self.pressure, delta = 1.0e-4 * self.pressure)
+            strategy = analysis._GetSolver()._GetSolutionStrategy()
+            outer_iterations.append(strategy.GetNumberOfOuterIterations())
+            if adaptive_penalty:
+                self.assertGreater(strategy.GetPenaltyFactor(), 1.0)
+                self.assertLessEqual(strategy.GetPenaltyFactor(), 1.0e3)
+                self.assertEqual(main_model_part.ProcessInfo[KM.INITIAL_PENALTY], initial_penalty)
+            else:
+                self.assertEqual(strategy.GetPenaltyFactor(), 1.0)
+                initial_penalty = main_model_part.ProcessInfo[KM.INITIAL_PENALTY]
+        self.assertLess(outer_iterations[1], outer_iterations[0])
+
+    def test_inexact_inner_solve(self):
+        """The first inner problems are solved with a larger tolerance, but the solution must be the same"""
+        inner_iterations = []
+        for inexact_inner_solve in (False, True):
+            analysis, main_model_part = self._Run("SmallDisplacementElement2D4N", (4, 2), (3, 2), """{
+                "mortar_type"    : "PenaltyContactFrictionless",
+                "uzawa_settings" : {"active" : true, "max_outer_iterations" : 50, "multiplier_relative_tolerance" : 1.0e-8, "penetration_relative_tolerance" : 1.0e-6, "inexact_inner_solve" : %s}
+            }""" % str(inexact_inner_solve).lower())
+            self.assertEqual(analysis.converged, [True])
+            self.assertEqual(main_model_part.ProcessInfo[CSMA.UZAWA_INNER_TOLERANCE_FACTOR], 1.0)
+            for pressure in GetSlavePressures(main_model_part).values():
+                self.assertAlmostEqual(pressure, self.pressure, delta = 1.0e-4 * self.pressure)
+            inner_iterations.append(analysis._GetSolver()._GetSolutionStrategy().GetNumberOfInnerIterations())
+        self.assertLessEqual(inner_iterations[1], inner_iterations[0])
 
 class TestUzawaContactHertz(KratosUnittest.TestCase):
     """Hertz problems of the ALM tests, compared with the ALM and with the analytical solution"""

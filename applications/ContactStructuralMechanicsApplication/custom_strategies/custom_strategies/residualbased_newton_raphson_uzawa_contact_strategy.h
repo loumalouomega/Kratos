@@ -11,6 +11,7 @@
 #pragma once
 
 // System includes
+#include <cmath>
 #include <limits>
 
 // External includes
@@ -29,8 +30,8 @@ namespace Kratos {
  * @class ResidualBasedNewtonRaphsonUzawaContactStrategy
  * @ingroup ContactStructuralMechanicsApplication
  * @brief Uzawa augmented Lagrangian outer loop around the contact Newton-Raphson strategy
- * @details It is meant to be used with the penalty frictionless mortar conditions. The problem is solved with a constant
- * multiplier (UZAWA_NORMAL_MULTIPLIER, which is stored in the nodes and is not a DoF), and the multiplier is updated once
+ * @details It is meant to be used with the penalty mortar conditions. The problem is solved with a constant
+ * multiplier (UZAWA_NORMAL_MULTIPLIER and, with friction, UZAWA_TANGENT_MULTIPLIER, which are stored in the nodes and are not DoFs), and the multiplier is updated once
  * each solve converges, until both the multiplier and the penetration converge. The multiplier is a historical variable, so
  * the first iteration of a step starts with the converged multiplier of the previous one
  */
@@ -108,9 +109,10 @@ public:
 
         UzawaParameters.ValidateAndAssignDefaults(GetDefaultUzawaParameters());
 
-        // Options without implementation must not be silently ignored
-        KRATOS_ERROR_IF(UzawaParameters["inexact_inner_solve"].GetBool()) << "\"inexact_inner_solve\" is not implemented yet" << std::endl;
-        KRATOS_ERROR_IF(UzawaParameters["adaptive_penalty"].GetBool()) << "\"adaptive_penalty\" is not implemented yet" << std::endl;
+        mInexactInnerSolve = UzawaParameters["inexact_inner_solve"].GetBool();
+        mAdaptivePenalty = UzawaParameters["adaptive_penalty"].GetBool();
+        mPenaltyGrowthFactor = UzawaParameters["penalty_growth_factor"].GetDouble();
+        mMaxPenaltyFactor = UzawaParameters["max_penalty_factor"].GetDouble();
         const std::string acceleration = UzawaParameters["acceleration"].GetString();
         KRATOS_ERROR_IF(acceleration != "none" && acceleration != "nesterov") << "\"acceleration\": \"" << acceleration << "\" is not available. The options are \"none\" and \"nesterov\"" << std::endl;
         mNesterovAcceleration = acceleration == "nesterov";
@@ -121,6 +123,8 @@ public:
         mUzawaEchoLevel = UzawaParameters["echo_level"].GetInt();
 
         KRATOS_ERROR_IF(mMaxOuterIterations < 1) << "\"max_outer_iterations\" must be at least 1" << std::endl;
+        KRATOS_ERROR_IF(mPenaltyGrowthFactor <= 1.0) << "\"penalty_growth_factor\" must be larger than 1" << std::endl;
+        KRATOS_ERROR_IF(mMaxPenaltyFactor < 1.0) << "\"max_penalty_factor\" must be at least 1" << std::endl;
 
         KRATOS_CATCH("")
     }
@@ -188,6 +192,14 @@ public:
     }
 
     /**
+     * @brief The final penalty of the last solve, relative to the initial one (different from one only with "adaptive_penalty")
+     */
+    double GetPenaltyFactor() const
+    {
+        return mPenaltyFactor;
+    }
+
+    /**
      * @brief The number of Newton iterations (one linear solve each) accumulated in all the outer iterations of the last solve
      */
     IndexType GetNumberOfInnerIterations() const
@@ -212,6 +224,12 @@ protected:
     ///@}
 
 private:
+    ///@name Static Member Variables
+    ///@{
+
+    static constexpr double InitialInnerToleranceFactor = 1.0e2; /// The factor of the inner tolerance in the first outer iteration, if "inexact_inner_solve"
+
+    ///@}
     ///@name Member Variables
     ///@{
 
@@ -219,9 +237,14 @@ private:
     double mMultiplierRelativeTolerance = 0.0;  /// The tolerance of the relative change of the multiplier
     double mPenetrationRelativeTolerance = 0.0; /// The tolerance of the penetration, relative to the size of the slave conditions
     bool mNesterovAcceleration = false;         /// If the multiplier is extrapolated between outer iterations
+    bool mInexactInnerSolve = false;            /// If the tolerance of the inner problem is larger in the first outer iterations
+    bool mAdaptivePenalty = false;              /// If the penalty is increased when the penetration decreases slowly
+    double mPenaltyGrowthFactor = 0.0;          /// The factor applied to the penalty each time that it is increased
+    double mMaxPenaltyFactor = 0.0;             /// The maximum penalty, relative to the initial one
     int mUzawaEchoLevel = 0;                    /// The echo level of the outer loop
     IndexType mNumberOfOuterIterations = 0;     /// The outer iterations of the last solve
     IndexType mNumberOfInnerIterations = 0;     /// The Newton iterations of the last solve
+    double mPenaltyFactor = 1.0;                /// The final penalty of the last solve, relative to the initial one
 
     ///@}
     ///@name Private Operations
@@ -245,22 +268,34 @@ private:
         // NOTE: INNER_LOOP_ITERATION is not the outer iteration, as it is used to reduce the time step ("inner_loop_adaptive")
         r_process_info[INNER_LOOP_ITERATION] = 1;
 
+        const bool is_frictional = r_model_part.HasNodalSolutionStepVariable(UZAWA_TANGENT_MULTIPLIER);
+
         mNumberOfOuterIterations = 0;
         mNumberOfInnerIterations = 0;
 
-        // Out of the loop the convergence criteria must work as usual, whatever the reason to leave it
-        struct OuterIterationGuard {
+        mPenaltyFactor = 1.0;
+
+        // Out of the loop the convergence criteria must work as usual and the penalty must be the initial one, whatever the reason to leave it
+        struct LoopGuard {
             ProcessInfo& mrProcessInfo;
-            ~OuterIterationGuard() {mrProcessInfo[UZAWA_OUTER_ITERATION] = 0;}
-        } outer_iteration_guard{r_process_info};
+            UzawaUtilities::PenaltyScaler PenaltyScaler;
+            ~LoopGuard() {
+                mrProcessInfo[UZAWA_OUTER_ITERATION] = 0;
+                mrProcessInfo[UZAWA_INNER_TOLERANCE_FACTOR] = 1.0;
+                mrProcessInfo[ACTIVE_SET_IS_FROZEN] = false;
+            }
+        } loop_guard{r_process_info, UzawaUtilities::PenaltyScaler(r_model_part)};
 
         UzawaUtilities::UpdateMeasures measures;
         double t = 1.0;                                                     // Nesterov sequence
         double previous_change = std::numeric_limits<double>::max();        // Dual residual of the previous outer iteration
+        double previous_penetration = std::numeric_limits<double>::max();   // Maximum penetration of the previous outer iteration
         double penetration_tolerance = 0.0;
+        double inner_tolerance_factor = mInexactInnerSolve ? InitialInnerToleranceFactor : 1.0; // Relative to the tolerance of the inner problem
         while (mNumberOfOuterIterations < static_cast<IndexType>(mMaxOuterIterations)) {
             ++mNumberOfOuterIterations;
             r_process_info[UZAWA_OUTER_ITERATION] = mNumberOfOuterIterations;
+            r_process_info[UZAWA_INNER_TOLERANCE_FACTOR] = inner_tolerance_factor;
 
             const bool inner_is_converged = BaseType::BaseSolveSolutionStep();
             mNumberOfInnerIterations += r_process_info[NL_ITERATION_NUMBER];
@@ -271,15 +306,36 @@ private:
                 return false;
             }
 
+            UzawaUtilities::TangentUpdateMeasures tangent_measures;
+            if (is_frictional) tangent_measures = UzawaUtilities::UpdateTangentMultiplier(r_model_part); // Uses the normal multiplier of the last solution
             measures = UzawaUtilities::UpdateNormalMultiplier(r_model_part);
+            if (is_frictional) { // The normal and tangent multipliers are considered together, as well as the penetration and the slip of the nodes that stick
+                measures.MultiplierChange = std::hypot(measures.MultiplierChange, tangent_measures.MultiplierChange);
+                measures.MultiplierRelativeChange = measures.MultiplierChange > 0.0 ? measures.MultiplierChange/std::max(measures.MultiplierNorm, std::numeric_limits<double>::min()) : 0.0;
+                measures.MaximumPenetration = std::max(measures.MaximumPenetration, tangent_measures.MaximumStickSlip);
+            }
             penetration_tolerance = mPenetrationRelativeTolerance * UzawaUtilities::CalculateMeanSlaveSize(r_model_part);
 
             KRATOS_INFO_IF("UzawaContactStrategy", mUzawaEchoLevel > 0) << "OUTER ITERATION: " << mNumberOfOuterIterations << "\tNEWTON ITERATIONS: " << r_process_info[NL_ITERATION_NUMBER] << "\tMULTIPLIER CHANGE: " << measures.MultiplierRelativeChange << " (" << mMultiplierRelativeTolerance << ")\tMAX PENETRATION: " << measures.MaximumPenetration << " (" << penetration_tolerance << ")" << std::endl;
+            KRATOS_INFO_IF("UzawaContactStrategy", mUzawaEchoLevel > 1 && is_frictional) << "\tMAX SLIP OF THE STICK NODES: " << tangent_measures.MaximumStickSlip << "\tSLIP NODES: " << tangent_measures.NumberOfSlipNodes << std::endl;
             KRATOS_INFO_IF("UzawaContactStrategy", mUzawaEchoLevel > 1) << "\tMEAN PENETRATION: " << measures.MeanPenetration << "\tMAX PRESSURE: " << measures.MaximumPressure << "\tACTIVE NODES: " << measures.NumberOfActiveNodes << std::endl;
 
-            if (measures.MultiplierRelativeChange <= mMultiplierRelativeTolerance && measures.MaximumPenetration <= penetration_tolerance) {
+            // The solution is only valid if the inner problem has been solved with its actual tolerance and active set
+            const bool outer_is_converged = measures.MultiplierRelativeChange <= mMultiplierRelativeTolerance && measures.MaximumPenetration <= penetration_tolerance;
+            if (outer_is_converged && inner_tolerance_factor <= 1.0 && !r_process_info[ACTIVE_SET_IS_FROZEN]) {
                 return true;
             }
+            inner_tolerance_factor = outer_is_converged ? 1.0 : std::max(1.0, 0.1 * inner_tolerance_factor);
+
+            // The penalty is increased if the penetration does not decrease fast enough. The multiplier is already a pressure, so it doesn't change
+            if (mAdaptivePenalty && measures.MaximumPenetration > 0.25 * previous_penetration && mPenaltyFactor < mMaxPenaltyFactor) {
+                mPenaltyFactor = std::min(mPenaltyGrowthFactor * mPenaltyFactor, mMaxPenaltyFactor);
+                loop_guard.PenaltyScaler.Scale(mPenaltyFactor);
+                t = 1.0; // The sequence of multipliers of the previous penalty converges with other rate
+                previous_change = std::numeric_limits<double>::max();
+                KRATOS_INFO_IF("UzawaContactStrategy", mUzawaEchoLevel > 0) << "\tPENALTY INCREASED. FACTOR: " << mPenaltyFactor << std::endl;
+            }
+            previous_penetration = measures.MaximumPenetration;
 
             // The last multiplier is not extrapolated, as it is not going to be used
             if (mNesterovAcceleration && mNumberOfOuterIterations < static_cast<IndexType>(mMaxOuterIterations)) {

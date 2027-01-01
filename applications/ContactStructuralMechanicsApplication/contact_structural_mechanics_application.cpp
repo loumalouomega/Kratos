@@ -156,16 +156,22 @@ void KratosContactStructuralMechanicsApplication::Register()
     /* For ALM mortar condition */
     KRATOS_REGISTER_VARIABLE( ACTIVE_SET_COMPUTED )                                   // To know if the active set has been computed
     KRATOS_REGISTER_VARIABLE( ACTIVE_SET_CONVERGED )                                  // To know if the active set has converged
+    KRATOS_REGISTER_VARIABLE( ACTIVE_SET_ANTI_CYCLING_WINDOW )                        // The number of previous active sets considered to detect cycling (zero or not defined if disabled)
+    KRATOS_REGISTER_VARIABLE( ACTIVE_SET_IS_FROZEN )                                  // If the active set is kept to avoid cycling, and it is not the one of the solution (only in the Uzawa outer loop)
     KRATOS_REGISTER_VARIABLE( SLIP_SET_CONVERGED )                                    // To know if the slip set has converged
     KRATOS_REGISTER_VARIABLE( OPERATOR_THRESHOLD )                                    // Consider objetive/non-objetive formulation threshold
     KRATOS_REGISTER_VARIABLE( SLIP_AUGMENTATION_COEFFICIENT )                         // Coefficient to improve the slip computation convergence (augmented part related)
     KRATOS_REGISTER_VARIABLE( DYNAMIC_FACTOR )                                        // The factor considered for dynamic problems (in order to take intro account the gap evolution)
     KRATOS_REGISTER_VARIABLE( LAGRANGE_MULTIPLIER_CONTACT_PRESSURE )                  // The lagrange multiplier for normal contact pressure
     KRATOS_REGISTER_VARIABLE( UZAWA_NORMAL_MULTIPLIER )                               // The stored (not a DoF) normal multiplier of the Uzawa augmented Lagrangian outer loop
+    KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS( UZAWA_TANGENT_MULTIPLIER )           // The stored (not a DoF) tangent multiplier of the Uzawa augmented Lagrangian outer loop
     KRATOS_REGISTER_VARIABLE( UZAWA_OUTER_ITERATION )                                 // The current outer iteration of the Uzawa loop (zero or not defined outside of it)
+    KRATOS_REGISTER_VARIABLE( UZAWA_INNER_TOLERANCE_FACTOR )                          // The factor applied to the relative tolerance of the inner problem of the Uzawa loop
     KRATOS_REGISTER_VARIABLE( PAIR_NODAL_AREA )                                       // The nodal area (lumped mortar operator D) that a slave/master pair contributes to each slave node
     KRATOS_REGISTER_VARIABLE( PAIR_WEIGHTED_GAP )                                     // The weighted gap that a slave/master pair contributes to each slave node
+    KRATOS_REGISTER_VARIABLE( PAIR_WEIGHTED_SLIP )                                    // The weighted slip that a slave/master pair contributes to each slave node
     KRATOS_REGISTER_VARIABLE( UZAWA_PAIR_GAP_OFFSET )                                 // The weighted gap of the pair that does not generate pressure, as it is compensated by the other pairs of the node
+    KRATOS_REGISTER_VARIABLE( UZAWA_PAIR_SLIP_OFFSET )                                // The weighted slip of the pair that does not generate traction, as it is compensated by the other pairs of the node
     KRATOS_REGISTER_VARIABLE( AUGMENTED_NORMAL_CONTACT_PRESSURE )                     // The resultant augmented pressure in the normal direction
     KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS( AUGMENTED_TANGENT_CONTACT_PRESSURE ) // The resultant augmented pressure in the tangent direction
     KRATOS_REGISTER_VARIABLE( CONSIDER_NORMAL_VARIATION )                             // A value used to check if consider normal variation or not

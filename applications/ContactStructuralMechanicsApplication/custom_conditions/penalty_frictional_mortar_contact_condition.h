@@ -328,6 +328,25 @@ public:
         const ProcessInfo& rCurrentProcessInfo
         );
 
+    /**
+     * @brief Adds the contribution of the Uzawa outer loop
+     * @details With the stored multipliers the normal pressure \f$ \epsilon g \f$ becomes \f$ \bar{\lambda} + \epsilon g \f$, and the tangent traction is the projection of \f$ \bar{t} + \epsilon_t s \f$ on the Coulomb circle of that pressure. The tangent traction of the penalty formulation is not considered. Does nothing if UZAWA_NORMAL_MULTIPLIER is not in the nodal database
+     * @param rLocalLHS The local LHS, only valid if ComputeLHS is true
+     * @param rLocalRHS The local RHS, only valid if ComputeRHS is true
+     * @param rMortarConditionMatrices The mortar operators to be considered (the derivatives are only available if ComputeLHS is true)
+     * @param rDerivativeData The class containing all the derivatives uses to compute the jacobian
+     * @param ComputeLHS If the LHS contribution must be added
+     * @param ComputeRHS If the RHS contribution must be added
+     */
+    void AddAdditionalLocalContributions(
+        Matrix& rLocalLHS,
+        Vector& rLocalRHS,
+        const MortarConditionMatrices& rMortarConditionMatrices,
+        const DerivativeDataType& rDerivativeData,
+        const bool ComputeLHS,
+        const bool ComputeRHS
+        ) const override;
+
     /******************************************************************/
     /********** AUXILIARY METHODS FOR GENERAL CALCULATIONS ************/
     /******************************************************************/
@@ -351,6 +370,34 @@ public:
         DofsVectorType& rConditionalDofList,
         const ProcessInfo& rCurrentProcessInfo
         ) const override;
+
+    using ConditionBaseType::Calculate;
+
+    /**
+     * @brief Calculates a Vector variable
+     * @details Only PAIR_NODAL_AREA and PAIR_WEIGHTED_GAP are available, the area and the weighted gap that this pair contributes to each slave node
+     * @param rVariable The variable to compute
+     * @param rOutput The values of the variable, one for each slave node
+     * @param rCurrentProcessInfo The current process information
+     */
+    void Calculate(
+        const Variable<Vector>& rVariable,
+        Vector& rOutput,
+        const ProcessInfo& rCurrentProcessInfo
+        ) override;
+
+    /**
+     * @brief Calculates a Matrix variable
+     * @details Only PAIR_WEIGHTED_SLIP is available, the weighted slip that this pair contributes to each slave node
+     * @param rVariable The variable to compute
+     * @param rOutput The values of the variable, one row for each slave node
+     * @param rCurrentProcessInfo The current process information
+     */
+    void Calculate(
+        const Variable<Matrix>& rVariable,
+        Matrix& rOutput,
+        const ProcessInfo& rCurrentProcessInfo
+        ) override;
 
     /**
      * @brief This function provides the place to perform checks on the completeness of the input.
@@ -470,10 +517,11 @@ protected:
      */
     IndexType GetActiveInactiveValue(const GeometryType& rCurrentGeometry) const override
     {
+        const bool is_uzawa = IsUzawa(); // Slip without friction coefficient, so the AD contribution is only the normal one
         IndexType value = 0;
         for (IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
             if (rCurrentGeometry[i_node].Is(ACTIVE) == true) {
-                if (rCurrentGeometry[i_node].Is(SLIP) == true)
+                if (is_uzawa || rCurrentGeometry[i_node].Is(SLIP) == true)
                     value += std::pow(3, i_node);
                 else
                     value += 2 * std::pow(3, i_node);
@@ -492,9 +540,10 @@ protected:
         // The friction coefficient
         array_1d<double, TNumNodes> friction_coeffient_vector;
         auto& r_geometry = this->GetParentGeometry();
+        const bool is_uzawa = IsUzawa(); // The friction is computed in AddAdditionalLocalContributions
 
         for (std::size_t i_node = 0; i_node < TNumNodes; ++i_node) {
-            friction_coeffient_vector[i_node] = r_geometry[i_node].GetValue(FRICTION_COEFFICIENT);
+            friction_coeffient_vector[i_node] = is_uzawa ? 0.0 : r_geometry[i_node].GetValue(FRICTION_COEFFICIENT);
         }
 
         // TODO: Define the "CL" or friction law to compute this
@@ -530,6 +579,14 @@ private:
     ///@}
     ///@name Private Operations
     ///@{
+
+    /**
+     * @brief If the condition is used inside of the Uzawa outer loop
+     */
+    bool IsUzawa() const
+    {
+        return this->GetParentGeometry()[0].SolutionStepsDataHas(UZAWA_NORMAL_MULTIPLIER);
+    }
 
     /**
      * @brief It computes the previous mortar operators

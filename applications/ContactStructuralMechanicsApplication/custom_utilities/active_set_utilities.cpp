@@ -16,6 +16,7 @@
 
 // Project includes
 #include "custom_utilities/active_set_utilities.h"
+#include "custom_utilities/uzawa_utilities.h"
 #include "utilities/parallel_utilities.h"
 #include "utilities/reduction_utilities.h"
 #include "contact_structural_mechanics_application_variables.h"
@@ -23,6 +24,25 @@
 
 namespace Kratos
 {
+namespace
+{
+
+/**
+ * @brief In the Uzawa outer loop the force of a node is the sum of the ones of its pairs, so the node is active if that force is in compression. This is the sign of the updated multiplier, and avoids a jump of the force when the state changes
+ * @param rNode The slave node, with the values computed by UzawaUtilities::CalculateNodalGap
+ * @param Epsilon The penalty of the node
+ */
+double UzawaAugmentedNormalPressure(
+    const Node& rNode,
+    const double Epsilon
+    )
+{
+    const double gap = rNode.Has(NODAL_AREA) && rNode.GetValue(NODAL_AREA) > 0.0 ? rNode.GetValue(NODAL_PAUX) : rNode.FastGetSolutionStepValue(WEIGHTED_GAP);
+    return rNode.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) + Epsilon * gap;
+}
+
+} // namespace
+
 namespace ActiveSetUtilities
 {
 std::size_t ComputePenaltyFrictionlessActiveSet(ModelPart& rModelPart)
@@ -37,11 +57,11 @@ std::size_t ComputePenaltyFrictionlessActiveSet(ModelPart& rModelPart)
     if (rModelPart.Is(INTERACTION) || r_process_info[NL_ITERATION_NUMBER] == 1) {
         const double common_epsilon = r_process_info[INITIAL_PENALTY];
         const bool consider_uzawa_multiplier = rModelPart.HasNodalSolutionStepVariable(UZAWA_NORMAL_MULTIPLIER);
+        if (consider_uzawa_multiplier && rModelPart.HasSubModelPart("ComputingContact")) UzawaUtilities::CalculateNodalGap(rModelPart);
         is_converged = block_for_each<SumReduction<IndexType>>(rModelPart.GetSubModelPart("Contact").Nodes(), [&](Node& rNode) {
             if (rNode.Is(SLAVE)) {
                 const double epsilon = rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_epsilon;
-                double augmented_normal_pressure = epsilon * rNode.FastGetSolutionStepValue(WEIGHTED_GAP);
-                if (consider_uzawa_multiplier) augmented_normal_pressure += rNode.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER);
+                const double augmented_normal_pressure = consider_uzawa_multiplier ? UzawaAugmentedNormalPressure(rNode, epsilon) : epsilon * rNode.FastGetSolutionStepValue(WEIGHTED_GAP);
 
                 rNode.SetValue(AUGMENTED_NORMAL_CONTACT_PRESSURE, augmented_normal_pressure); // NOTE: This value is purely for debugging interest (to see the "effective" pressure)
 
@@ -92,6 +112,8 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
     if (rModelPart.Is(INTERACTION) || r_process_info[NL_ITERATION_NUMBER] == 1) {
         const double common_epsilon = r_process_info[INITIAL_PENALTY];
         const double tangent_factor = r_process_info[TANGENT_FACTOR];
+        const bool consider_uzawa_multiplier = rModelPart.HasNodalSolutionStepVariable(UZAWA_NORMAL_MULTIPLIER);
+        if (consider_uzawa_multiplier && rModelPart.HasSubModelPart("ComputingContact")) UzawaUtilities::CalculateNodalGap(rModelPart);
 
         auto& r_nodes_array = rModelPart.GetSubModelPart("Contact").Nodes();
 
@@ -100,7 +122,18 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
                 const bool is_slip = rNode.Is(SLIP);
                 const double epsilon = rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_epsilon;
 
-                const double augmented_normal_pressure = epsilon * rNode.FastGetSolutionStepValue(WEIGHTED_GAP);
+                const double augmented_normal_pressure = consider_uzawa_multiplier ? UzawaAugmentedNormalPressure(rNode, epsilon) : epsilon * rNode.FastGetSolutionStepValue(WEIGHTED_GAP);
+
+                // In the Uzawa outer loop the slip/stick state is decided inside of the conditions, and the SLIP flag is assigned when the multiplier is updated
+                if (consider_uzawa_multiplier) {
+                    rNode.SetValue(AUGMENTED_NORMAL_CONTACT_PRESSURE, augmented_normal_pressure);
+                    const bool is_active = augmented_normal_pressure < 0.0;
+                    if (rNode.Is(ACTIVE) != is_active) {
+                        rNode.Set(ACTIVE, is_active);
+                        AtomicAdd(is_converged_0, aux_1_index);
+                    }
+                    return;
+                }
 
 //                 // BEGIN Adding debugging value of NORMAL_GAP
 //                 rNode.SetValue(NORMAL_GAP, rNode.FastGetSolutionStepValue(WEIGHTED_GAP)/rNode.GetValue(NODAL_AREA));

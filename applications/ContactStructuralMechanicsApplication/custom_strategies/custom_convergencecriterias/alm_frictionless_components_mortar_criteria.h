@@ -192,7 +192,7 @@ public:
 
         // Compute the active set
         if (!r_process_info[ACTIVE_SET_COMPUTED]) {
-            const IndexType is_converged = ActiveSetUtilities::ComputeALMFrictionlessComponentsActiveSet(rModelPart);
+            const IndexType is_converged = BaseType::ComputeActiveSetWithoutCycling(rModelPart, [&rModelPart]() {return ActiveSetUtilities::ComputeALMFrictionlessComponentsActiveSet(rModelPart);});
 
             // We save to the process info if the active set has converged
             r_process_info[ACTIVE_SET_CONVERGED] = is_converged == 0 ? true : false;

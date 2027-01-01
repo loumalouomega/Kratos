@@ -17,6 +17,7 @@
 // Project includes
 /* Mortar includes */
 #include "custom_utilities/mortar_explicit_contribution_utilities.h"
+#include "custom_utilities/uzawa_condition_utilities.h"
 #include "custom_conditions/penalty_frictional_mortar_contact_condition.h"
 #include "utilities/atomic_utilities.h"
 
@@ -99,6 +100,9 @@ void PenaltyMethodFrictionalMortarContactCondition<TDim,TNumNodes,TNormalVariati
         mPreviousMortarOperatorsInitialized = true;
     }
 
+    // There is not any slip at the beginning of the step, so the offset of the previous step is not valid
+    if (this->Has(UZAWA_PAIR_SLIP_OFFSET)) this->SetValue(UZAWA_PAIR_SLIP_OFFSET, ZeroMatrix(TNumNodes, 3));
+
     KRATOS_CATCH( "" );
 }
 
@@ -113,6 +117,7 @@ void PenaltyMethodFrictionalMortarContactCondition<TDim,TNumNodes,TNormalVariati
     BaseType::FinalizeSolutionStep(rCurrentProcessInfo);
 
     // Compute the previous mortar operators
+    if (IsUzawa()) mPreviousMortarOperators.Initialize(); // If the pair is not integrated the operators are zero, not the ones of an older step
     ComputePreviousMortarOperators(rCurrentProcessInfo);
 
     KRATOS_CATCH( "" );
@@ -204,6 +209,147 @@ void PenaltyMethodFrictionalMortarContactCondition<TDim,TNumNodes,TNormalVariati
 {
     const IndexType integration_order = this->GetProperties().Has(INTEGRATION_ORDER_CONTACT) ? this->GetProperties().GetValue(INTEGRATION_ORDER_CONTACT) : 2;
     MortarExplicitContributionUtilities<TDim, TNumNodes, FrictionalCase::FRICTIONAL_PENALTY, TNormalVariation, TNumNodesMaster>::ComputePreviousMortarOperators(this, rCurrentProcessInfo, mPreviousMortarOperators, integration_order, false);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template< SizeType TDim, SizeType TNumNodes, bool TNormalVariation, SizeType TNumNodesMaster >
+void PenaltyMethodFrictionalMortarContactCondition<TDim,TNumNodes,TNormalVariation,TNumNodesMaster>::Calculate(
+    const Variable<Vector>& rVariable,
+    Vector& rOutput,
+    const ProcessInfo& rCurrentProcessInfo
+    )
+{
+    KRATOS_TRY
+
+    if (!UzawaConditionUtilities<TDim, TNumNodes, FrictionalCase::FRICTIONAL_PENALTY, TNormalVariation, TNumNodesMaster>::CalculatePairVariable(rVariable, rOutput, this, this->IsAxisymmetric(), rCurrentProcessInfo)) {
+        BaseType::Calculate(rVariable, rOutput, rCurrentProcessInfo);
+    }
+
+    KRATOS_CATCH( "" );
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template< SizeType TDim, SizeType TNumNodes, bool TNormalVariation, SizeType TNumNodesMaster >
+void PenaltyMethodFrictionalMortarContactCondition<TDim,TNumNodes,TNormalVariation,TNumNodesMaster>::Calculate(
+    const Variable<Matrix>& rVariable,
+    Matrix& rOutput,
+    const ProcessInfo& rCurrentProcessInfo
+    )
+{
+    KRATOS_TRY
+
+    if (rVariable == PAIR_WEIGHTED_SLIP) {
+        UzawaConditionUtilities<TDim, TNumNodes, FrictionalCase::FRICTIONAL_PENALTY, TNormalVariation, TNumNodesMaster>::CalculatePairWeightedSlip(rOutput, this, mPreviousMortarOperators);
+    } else {
+        BaseType::Calculate(rVariable, rOutput, rCurrentProcessInfo);
+    }
+
+    KRATOS_CATCH( "" );
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template< SizeType TDim, SizeType TNumNodes, bool TNormalVariation, SizeType TNumNodesMaster >
+void PenaltyMethodFrictionalMortarContactCondition<TDim,TNumNodes,TNormalVariation,TNumNodesMaster>::AddAdditionalLocalContributions(
+    Matrix& rLocalLHS,
+    Vector& rLocalRHS,
+    const MortarConditionMatrices& rMortarConditionMatrices,
+    const DerivativeDataType& rDerivativeData,
+    const bool ComputeLHS,
+    const bool ComputeRHS
+    ) const
+{
+    KRATOS_TRY
+
+    // Only if the Uzawa outer loop is considered
+    if (!IsUzawa()) return;
+
+    KRATOS_ERROR_IF(this->IsAxisymmetric()) << "The Uzawa multiplier is not available for axisymmetric conditions" << std::endl;
+
+    const GeometryType& r_slave_geometry = this->GetParentGeometry();
+
+    // The part of the gap and the slip of this pair that is compensated by the other pairs of the node, it must not generate traction
+    const bool has_gap_offset = this->Has(UZAWA_PAIR_GAP_OFFSET);
+    const bool has_slip_offset = this->Has(UZAWA_PAIR_SLIP_OFFSET);
+
+    // The relative motion of both sides since the previous step (see UzawaConditionUtilities::CalculatePairWeightedSlip)
+    const BoundedMatrix<double, TNumNodes, TDim> x1 = rDerivativeData.X1 + rDerivativeData.u1;
+    const BoundedMatrix<double, TNumNodesMaster, TDim> x2 = rDerivativeData.X2 + rDerivativeData.u2;
+    const auto& r_previous_D = mPreviousMortarOperators.DOperator;
+    const auto& r_previous_M = mPreviousMortarOperators.MOperator;
+    const BoundedMatrix<double, TNumNodes, TDim> motion = prod(r_previous_M, x2) - prod(r_previous_D, x1);
+
+    for (IndexType i_lm = 0; i_lm < TNumNodes; ++i_lm) {
+        const Node& r_node = r_slave_geometry[i_lm];
+        if (r_node.IsNot(ACTIVE)) continue;
+
+        const double dynamic_factor = r_node.GetValue(DYNAMIC_FACTOR);
+        const double mu = r_node.GetValue(FRICTION_COEFFICIENT);
+        const double epsilon = rDerivativeData.PenaltyParameter[i_lm];
+        const double tangent_epsilon = rDerivativeData.TangentFactor * epsilon;
+        const array_1d<double, TDim> normal = row(rDerivativeData.NormalSlave, i_lm);
+        const array_1d<double, TDim> node_motion = row(motion, i_lm);
+
+        // The normal traction that is not already in the penalty condition
+        const double gap_offset = has_gap_offset ? this->GetValue(UZAWA_PAIR_GAP_OFFSET)[i_lm] : 0.0;
+        const double multiplier = r_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) - epsilon * gap_offset;
+
+        // The Coulomb limit. The stored multiplier is considered, so it is constant during the inner problem
+        const double limit = - mu * r_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER);
+
+        // The trial tangent traction
+        const array_1d<double, 3>& r_tangent_multiplier = r_node.FastGetSolutionStepValue(UZAWA_TANGENT_MULTIPLIER);
+        array_1d<double, TDim> predictor;
+        for (IndexType i_dim = 0; i_dim < TDim; ++i_dim) {
+            const double slip_offset = has_slip_offset ? this->GetValue(UZAWA_PAIR_SLIP_OFFSET)(i_lm, i_dim) : 0.0;
+            predictor[i_dim] = r_tangent_multiplier[i_dim] + tangent_epsilon * (node_motion[i_dim] - slip_offset);
+        }
+        const double normal_predictor = inner_prod(normal, predictor);
+        const array_1d<double, TDim> trial = predictor - normal_predictor * normal;
+        const double norm_trial = norm_2(trial);
+        const bool is_slip = norm_trial > limit;
+        const array_1d<double, TDim> direction = is_slip ? array_1d<double, TDim>(trial/norm_trial) : array_1d<double, TDim>(ZeroVector(TDim));
+
+        array_1d<double, TDim> traction = is_slip ? array_1d<double, TDim>(limit * direction) : trial;
+        noalias(traction) += multiplier * normal;
+        traction *= dynamic_factor;
+
+        const auto delta_traction = [&](const IndexType IndexDerivative) {
+            constexpr IndexType slave_size = TDim * TNumNodes;
+
+            // The derivatives of the relative motion and of the normal
+            array_1d<double, TDim> delta_motion = ZeroVector(TDim);
+            array_1d<double, TDim> delta_normal = ZeroVector(TDim);
+            if (IndexDerivative < slave_size) {
+                const IndexType node_index = IndexDerivative/TDim;
+                delta_motion[IndexDerivative%TDim] = - r_previous_D(i_lm, node_index);
+                if constexpr (TNormalVariation) noalias(delta_normal) = row(rDerivativeData.DeltaNormalSlave[IndexDerivative], i_lm);
+            } else {
+                const IndexType node_index = (IndexDerivative - slave_size)/TDim;
+                delta_motion[(IndexDerivative - slave_size)%TDim] = r_previous_M(i_lm, node_index);
+            }
+
+            const array_1d<double, TDim> delta_predictor = tangent_epsilon * delta_motion;
+            const double delta_normal_predictor = inner_prod(delta_normal, predictor) + inner_prod(normal, delta_predictor);
+            array_1d<double, TDim> result = delta_predictor - delta_normal_predictor * normal - normal_predictor * delta_normal; // The derivative of the trial traction
+            if (is_slip) {
+                const array_1d<double, TDim> delta_trial = result;
+                noalias(result) = limit/norm_trial * (delta_trial - inner_prod(direction, delta_trial) * direction);
+            }
+            noalias(result) += multiplier * delta_normal;
+            result *= dynamic_factor;
+            return result;
+        };
+
+        UzawaConditionUtilities<TDim, TNumNodes, FrictionalCase::FRICTIONAL_PENALTY, TNormalVariation, TNumNodesMaster>::AddTraction(rLocalLHS, rLocalRHS, rMortarConditionMatrices, i_lm, traction, delta_traction, ComputeLHS, ComputeRHS);
+    }
+
+    KRATOS_CATCH( "" );
 }
 
 /***************************** BEGIN AD REPLACEMENT ********************************/

@@ -77,12 +77,19 @@ void  AddCustomUtilitiesToPython(pybind11::module& m)
     auto uzawa_utilities = m.def_submodule("UzawaUtilities");
     py::class_<UzawaUtilities::UpdateMeasures>(uzawa_utilities, "UpdateMeasures")
     .def_readonly("MultiplierChange", &UzawaUtilities::UpdateMeasures::MultiplierChange)
+    .def_readonly("MultiplierNorm", &UzawaUtilities::UpdateMeasures::MultiplierNorm)
     .def_readonly("MultiplierRelativeChange", &UzawaUtilities::UpdateMeasures::MultiplierRelativeChange)
     .def_readonly("MaximumPenetration", &UzawaUtilities::UpdateMeasures::MaximumPenetration)
     .def_readonly("MeanPenetration", &UzawaUtilities::UpdateMeasures::MeanPenetration)
     .def_readonly("MaximumPressure", &UzawaUtilities::UpdateMeasures::MaximumPressure)
     .def_readonly("NumberOfActiveNodes", &UzawaUtilities::UpdateMeasures::NumberOfActiveNodes)
     ;
+    py::class_<UzawaUtilities::TangentUpdateMeasures>(uzawa_utilities, "TangentUpdateMeasures")
+    .def_readonly("MultiplierChange", &UzawaUtilities::TangentUpdateMeasures::MultiplierChange)
+    .def_readonly("MaximumStickSlip", &UzawaUtilities::TangentUpdateMeasures::MaximumStickSlip)
+    .def_readonly("NumberOfSlipNodes", &UzawaUtilities::TangentUpdateMeasures::NumberOfSlipNodes)
+    ;
+    uzawa_utilities.def("UpdateTangentMultiplier", &UzawaUtilities::UpdateTangentMultiplier, "Updates the stored tangent multiplier and returns the convergence measures. To be called before UpdateNormalMultiplier.");
     uzawa_utilities.def("UpdateNormalMultiplier", &UzawaUtilities::UpdateNormalMultiplier, "Updates the stored normal multiplier and returns the convergence measures.");
     uzawa_utilities.def("ExtrapolateNormalMultiplier", &UzawaUtilities::ExtrapolateNormalMultiplier, py::arg("model_part"), py::arg("momentum"), "Extrapolates the updated multiplier (Nesterov acceleration).");
     uzawa_utilities.def("CalculateMeanSlaveSize", &UzawaUtilities::CalculateMeanSlaveSize, "Returns the mean size of the slave conditions.");

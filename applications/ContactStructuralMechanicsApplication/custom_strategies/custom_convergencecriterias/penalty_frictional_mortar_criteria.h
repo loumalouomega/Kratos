@@ -189,10 +189,14 @@ public:
         BaseType::PostCriteria(rModelPart, rDofSet, rA, rDx, rb);
 
         // Compute the active set
-        const array_1d<std::size_t, 2> is_converged = ActiveSetUtilities::ComputePenaltyFrictionalActiveSet(rModelPart, BaseType::mOptions.Is(BaseType::PURE_SLIP), this->GetEchoLevel());
+        array_1d<std::size_t, 2> is_converged;
+        const std::size_t number_of_changes = BaseType::ComputeActiveSetWithoutCycling(rModelPart, [&]() {
+            is_converged = ActiveSetUtilities::ComputePenaltyFrictionalActiveSet(rModelPart, BaseType::mOptions.Is(BaseType::PURE_SLIP), this->GetEchoLevel());
+            return is_converged[0] + is_converged[1];
+        });
 
         // We save to the process info if the active set has converged
-        const bool active_set_converged = (is_converged[0] + is_converged[1]) == 0 ? true : false;
+        const bool active_set_converged = number_of_changes == 0;
 
         // We get the process info
         ProcessInfo& r_process_info = rModelPart.GetProcessInfo();

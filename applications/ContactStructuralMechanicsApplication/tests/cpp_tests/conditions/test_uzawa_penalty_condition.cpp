@@ -110,6 +110,19 @@ GeometryType::Pointer CreateUzawaTestGeometry(
     return p_geometry;
 }
 
+/// The data of the friction
+struct UzawaTestFriction
+{
+    double Coefficient = 0.0;                   /// The friction coefficient
+    double TangentFactor = 1.0;                 /// The tangent penalty relative to the normal one
+    array_1d<double, 3> SlaveMotion = ZeroVector(3); /// The displacement of the slave since the previous step
+    std::size_t PerturbedDof = 0;               /// The DoF perturbed, in the order of the local system
+    double Perturbation = 0.0;                  /// The value of the perturbation
+    Matrix SlipOffset;                          /// The slip offset of the pair. If empty, it is not defined
+    Matrix Slip;                                /// Output: PAIR_WEIGHTED_SLIP
+    Vector Area;                                /// Output: PAIR_NODAL_AREA
+};
+
 /**
  * @brief Computes the local system of a pair for a given condition
  * @param rPair The pair definition
@@ -117,6 +130,7 @@ GeometryType::Pointer CreateUzawaTestGeometry(
  * @param rMultipliers The normal multiplier of each slave node (negative in compression). If empty, UZAWA_NORMAL_MULTIPLIER is not added to the database
  * @param rActive The slave nodes that are active
  * @param rOffset The gap offset of the pair. If empty, it is not defined
+ * @param pFriction The data of the friction, only for the frictional conditions
  */
 void CalculateUzawaTestSystem(
     const UzawaTestPair& rPair,
@@ -125,7 +139,8 @@ void CalculateUzawaTestSystem(
     const std::vector<bool>& rActive,
     Matrix& rLHS,
     Vector& rRHS,
-    const Vector& rOffset = Vector()
+    const Vector& rOffset = Vector(),
+    UzawaTestFriction* pFriction = nullptr
     )
 {
     Model model;
@@ -135,6 +150,11 @@ void CalculateUzawaTestSystem(
     r_model_part.AddNodalSolutionStepVariable(WEIGHTED_GAP);
     r_model_part.AddNodalSolutionStepVariable(LAGRANGE_MULTIPLIER_CONTACT_PRESSURE);
     if (rMultipliers.size() > 0) r_model_part.AddNodalSolutionStepVariable(UZAWA_NORMAL_MULTIPLIER);
+    if (pFriction) {
+        r_model_part.AddNodalSolutionStepVariable(WEIGHTED_SLIP);
+        r_model_part.AddNodalSolutionStepVariable(UZAWA_TANGENT_MULTIPLIER);
+        r_model_part.GetProcessInfo()[TANGENT_FACTOR] = pFriction->TangentFactor;
+    }
 
     ProcessInfo& r_process_info = r_model_part.GetProcessInfo();
     const bool normal_variation = rConditionPrefix.find("NV") != std::string::npos;
@@ -159,6 +179,12 @@ void CalculateUzawaTestSystem(
             r_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) = rMultipliers[i];
             r_node.FastGetSolutionStepValue(LAGRANGE_MULTIPLIER_CONTACT_PRESSURE) = rMultipliers[i]/UzawaTestScaleFactor;
         }
+        if (pFriction) {
+            r_node.SetValue(FRICTION_COEFFICIENT, pFriction->Coefficient);
+            array_1d<double, 3>& r_tangent_multiplier = r_node.FastGetSolutionStepValue(UZAWA_TANGENT_MULTIPLIER);
+            r_tangent_multiplier[0] = 2.0 + i;
+            if (rPair.Dimension == 3) r_tangent_multiplier[1] = -1.0;
+        }
     }
 
     const auto& r_reference_condition = dynamic_cast<const PairedCondition&>(KratosComponents<Condition>::Get(rConditionPrefix + "MortarContactCondition" + rPair.Suffix));
@@ -172,8 +198,25 @@ void CalculateUzawaTestSystem(
     p_condition->Initialize(r_process_info);
     p_condition->InitializeSolutionStep(r_process_info);
 
+    if (pFriction) {
+        if (pFriction->SlipOffset.size1() > 0) p_condition->SetValue(UZAWA_PAIR_SLIP_OFFSET, pFriction->SlipOffset);
+        const auto move_node = [](Node& rNode, const array_1d<double, 3>& rMotion) {
+            noalias(rNode.FastGetSolutionStepValue(DISPLACEMENT)) += rMotion;
+            noalias(rNode.Coordinates()) += rMotion;
+        };
+        for (auto& r_node : *p_slave) move_node(r_node, pFriction->SlaveMotion);
+        array_1d<double, 3> perturbation = ZeroVector(3);
+        perturbation[pFriction->PerturbedDof%rPair.Dimension] = pFriction->Perturbation;
+        const std::size_t node_index = pFriction->PerturbedDof/rPair.Dimension;
+        move_node(node_index < p_master->size() ? (*p_master)[node_index] : (*p_slave)[node_index - p_master->size()], perturbation);
+    }
+
     p_condition->CalculateLocalSystem(rLHS, rRHS, r_process_info);
     KRATOS_EXPECT_FALSE(p_condition->Is(ISOLATED)); // The pair must be really integrated
+    if (pFriction) {
+        p_condition->Calculate(PAIR_WEIGHTED_SLIP, pFriction->Slip, r_process_info);
+        p_condition->Calculate(PAIR_NODAL_AREA, pFriction->Area, r_process_info);
+    }
 }
 
 /// Relative comparison (with respect to the largest entry)
@@ -280,6 +323,100 @@ KRATOS_TEST_CASE_IN_SUITE(UzawaPenaltyConditionGapOffset, KratosContactStructura
 }
 
 /**
+* Without friction coefficient the frictional condition is the frictionless one, as the tangent traction is zero
+*/
+KRATOS_TEST_CASE_IN_SUITE(UzawaPenaltyFrictionalConditionWithoutFriction, KratosContactStructuralMechanicsFastSuite)
+{
+    const std::vector<double> multipliers{-150.0, -40.0, -210.0, -75.0};
+
+    for (const auto& r_pair : UzawaTestPairs()) {
+        for (const std::string normal_variation : {"", "NV"}) {
+            for (const bool all_active : {true, false}) {
+                const std::vector<bool> active{true, all_active, true, true};
+                Matrix lhs, lhs_reference;
+                Vector rhs, rhs_reference;
+                UzawaTestFriction friction;
+                CalculateUzawaTestSystem(r_pair, "Penalty" + normal_variation + "Frictional", multipliers, active, lhs, rhs, Vector(), &friction);
+                CalculateUzawaTestSystem(r_pair, "Penalty" + normal_variation + "Frictionless", multipliers, active, lhs_reference, rhs_reference);
+
+                KRATOS_EXPECT_VECTOR_NEAR(rhs, rhs_reference, 1.0e-10 * MaximumAbsoluteValue(rhs_reference));
+                KRATOS_EXPECT_MATRIX_NEAR(lhs, lhs_reference, 1.0e-10 * MaximumAbsoluteValue(lhs_reference));
+            }
+        }
+    }
+}
+
+/**
+* The tangent traction: its resultant, the Coulomb limit and the consistency of the tangent matrix
+*/
+KRATOS_TEST_CASE_IN_SUITE(UzawaPenaltyFrictionalConditionTraction, KratosContactStructuralMechanicsFastSuite)
+{
+    const std::vector<double> multipliers{-150.0, -40.0, -210.0, -75.0};
+    const std::vector<bool> active(4, true);
+
+    for (const auto& r_pair : UzawaTestPairs()) {
+        const std::size_t dimension = r_pair.Dimension;
+        const std::size_t master_size = dimension * r_pair.Master.size();
+        const std::size_t size = master_size + dimension * r_pair.Slave.size();
+        for (const bool is_slip : {false, true}) {
+            UzawaTestFriction friction;
+            friction.Coefficient = is_slip ? 0.02 : 1.0e3;
+            friction.SlaveMotion[0] = 0.06;
+            if (dimension == 3) friction.SlaveMotion[1] = 0.02;
+            friction.SlipOffset = ZeroMatrix(r_pair.Slave.size(), 3);
+            friction.SlipOffset(0, 0) = 0.002;
+
+            Matrix lhs, lhs_frictionless, aux_lhs;
+            Vector rhs, rhs_frictionless;
+            CalculateUzawaTestSystem(r_pair, "PenaltyFrictional", multipliers, active, lhs, rhs, Vector(), &friction);
+            UzawaTestFriction without_friction = friction;
+            without_friction.Coefficient = 0.0;
+            CalculateUzawaTestSystem(r_pair, "PenaltyFrictional", multipliers, active, lhs_frictionless, rhs_frictionless, Vector(), &without_friction);
+
+            // The slip of the pair is opposite to the motion of the slave
+            for (std::size_t i = 0; i < r_pair.Slave.size(); ++i) KRATOS_EXPECT_LT(friction.Slip(i, 0), 0.0);
+
+            // The friction is opposite to the motion, and both sides are in equilibrium
+            const Vector friction_rhs = rhs - rhs_frictionless;
+            array_1d<double, 3> slave_force = ZeroVector(3), master_force = ZeroVector(3);
+            for (std::size_t i = 0; i < size; ++i) (i < master_size ? master_force : slave_force)[i%dimension] += friction_rhs[i];
+            KRATOS_EXPECT_LT(slave_force[0], 0.0);
+            const array_1d<double, 3> resultant = slave_force + master_force;
+            KRATOS_EXPECT_LT(norm_2(resultant), 1.0e-10 * norm_2(slave_force));
+
+            // The Coulomb limit, with the stored multiplier
+            if (is_slip) {
+                double limit = 0.0;
+                for (std::size_t i = 0; i < r_pair.Slave.size(); ++i) limit -= friction.Coefficient * friction.Area[i] * multipliers[i];
+                // The traction is not parallel in all the nodes, as the nodal normals are tilted up to 0.07 and the offset is only in one of them
+                KRATOS_EXPECT_NEAR(norm_2(slave_force), limit, 0.02 * limit);
+            }
+
+            // The tangent matrix, compared with central differences
+            const double perturbation = 1.0e-6;
+            Matrix numeric_lhs(size, size), numeric_lhs_frictionless(size, size);
+            for (std::size_t j = 0; j < size; ++j) {
+                for (auto* p_data : {&friction, &without_friction}) {
+                    Vector rhs_plus, rhs_minus;
+                    UzawaTestFriction perturbed = *p_data;
+                    perturbed.PerturbedDof = j;
+                    perturbed.Perturbation = perturbation;
+                    CalculateUzawaTestSystem(r_pair, "PenaltyFrictional", multipliers, active, aux_lhs, rhs_plus, Vector(), &perturbed);
+                    perturbed.Perturbation = - perturbation;
+                    CalculateUzawaTestSystem(r_pair, "PenaltyFrictional", multipliers, active, aux_lhs, rhs_minus, Vector(), &perturbed);
+                    column(p_data == &friction ? numeric_lhs : numeric_lhs_frictionless, j) = - (rhs_plus - rhs_minus)/(2.0 * perturbation);
+                }
+            }
+            // Only the friction terms, the ones of the normal traction are the same of the frictionless condition
+            const Matrix friction_lhs = lhs - lhs_frictionless;
+            const Matrix error = friction_lhs - (numeric_lhs - numeric_lhs_frictionless);
+            // NOTE: In 2D the derivatives of the operators are approximated (the error of the frictionless tangent is 59% in this pair)
+            KRATOS_EXPECT_LT(MaximumAbsoluteValue(error), (dimension == 3 ? 0.01 : 0.1) * MaximumAbsoluteValue(friction_lhs));
+        }
+    }
+}
+
+/**
 * The stored multiplier is not available for the axisymmetric conditions, it must not be silently ignored
 */
 KRATOS_TEST_CASE_IN_SUITE(UzawaPenaltyConditionAxisymmetricError, KratosContactStructuralMechanicsFastSuite)
@@ -289,6 +426,11 @@ KRATOS_TEST_CASE_IN_SUITE(UzawaPenaltyConditionAxisymmetricError, KratosContactS
     Vector rhs;
     KRATOS_EXPECT_EXCEPTION_IS_THROWN(
         CalculateUzawaTestSystem(pair, "PenaltyFrictionlessAxisym", {-1.0, -1.0}, {true, true}, lhs, rhs),
+        "The Uzawa multiplier is not available for axisymmetric conditions"
+    );
+    UzawaTestFriction friction;
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(
+        CalculateUzawaTestSystem(pair, "PenaltyFrictionalAxisym", {-1.0, -1.0}, {true, true}, lhs, rhs, Vector(), &friction),
         "The Uzawa multiplier is not available for axisymmetric conditions"
     );
 }

@@ -17,6 +17,7 @@
 // Project includes
 /* Mortar includes */
 #include "custom_utilities/mortar_explicit_contribution_utilities.h"
+#include "custom_utilities/uzawa_condition_utilities.h"
 #include "custom_conditions/penalty_frictionless_mortar_contact_condition.h"
 #include "utilities/atomic_utilities.h"
 
@@ -19873,31 +19874,7 @@ void PenaltyMethodFrictionlessMortarContactCondition<TDim,TNumNodes,TNormalVaria
 {
     KRATOS_TRY
 
-    if (rVariable == PAIR_NODAL_AREA || rVariable == PAIR_WEIGHTED_GAP) {
-        const IndexType integration_order = this->GetProperties().Has(INTEGRATION_ORDER_CONTACT) ? this->GetProperties().GetValue(INTEGRATION_ORDER_CONTACT) : 2;
-        MortarOperator<TNumNodes, TNumNodesMaster> mortar_operator;
-        mortar_operator.Initialize();
-        MortarExplicitContributionUtilities<TDim, TNumNodes, FrictionalCase::FRICTIONLESS_PENALTY, TNormalVariation, TNumNodesMaster>::ComputePreviousMortarOperators(this, rCurrentProcessInfo, mortar_operator, integration_order, this->IsAxisymmetric());
-
-        if (rOutput.size() != TNumNodes) rOutput.resize(TNumNodes, false);
-        if (rVariable == PAIR_NODAL_AREA) {
-            for (IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
-                rOutput[i_node] = 0.0;
-                for (IndexType j_node = 0; j_node < TNumNodes; ++j_node)
-                    rOutput[i_node] += mortar_operator.DOperator(i_node, j_node);
-            }
-        } else { // The same definition of the nodal WEIGHTED_GAP
-            const BoundedMatrix<double, TNumNodes, TDim> x1 = MortarUtilities::GetCoordinates<TDim, TNumNodes>(this->GetParentGeometry());
-            const BoundedMatrix<double, TNumNodesMaster, TDim> x2 = MortarUtilities::GetCoordinates<TDim, TNumNodesMaster>(this->GetPairedGeometry());
-            const BoundedMatrix<double, TNumNodes, TDim> D_x1_M_x2 = prod(mortar_operator.DOperator, x1) - prod(mortar_operator.MOperator, x2);
-            for (IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
-                const array_1d<double, 3>& r_normal = this->GetParentGeometry()[i_node].FastGetSolutionStepValue(NORMAL);
-                rOutput[i_node] = 0.0;
-                for (IndexType i_dim = 0; i_dim < TDim; ++i_dim)
-                    rOutput[i_node] -= r_normal[i_dim] * D_x1_M_x2(i_node, i_dim);
-            }
-        }
-    } else {
+    if (!UzawaConditionUtilities<TDim, TNumNodes, FrictionalCase::FRICTIONLESS_PENALTY, TNormalVariation, TNumNodesMaster>::CalculatePairVariable(rVariable, rOutput, this, this->IsAxisymmetric(), rCurrentProcessInfo)) {
         BaseType::Calculate(rVariable, rOutput, rCurrentProcessInfo);
     }
 
@@ -19926,13 +19903,7 @@ void PenaltyMethodFrictionlessMortarContactCondition<TDim,TNumNodes,TNormalVaria
 
     KRATOS_ERROR_IF(this->IsAxisymmetric()) << "The Uzawa multiplier is not available for axisymmetric conditions" << std::endl;
 
-    /* ORDER - [ MASTER, SLAVE ], while the derivatives are ordered [ SLAVE, MASTER ] */
-    constexpr IndexType master_size = TDim * TNumNodesMaster;
-    constexpr IndexType slave_size = TDim * TNumNodes;
-
     const auto& r_normal = rDerivativeData.NormalSlave;
-    const auto& r_D = rMortarConditionMatrices.DOperator;
-    const auto& r_M = rMortarConditionMatrices.MOperator;
 
     // The part of the gap of this pair that is compensated by the other pairs of the node, it must not generate pressure
     const bool has_offset = this->Has(UZAWA_PAIR_GAP_OFFSET);
@@ -19944,35 +19915,18 @@ void PenaltyMethodFrictionlessMortarContactCondition<TDim,TNumNodes,TNormalVaria
         const double offset_pressure = has_offset ? rDerivativeData.PenaltyParameter[i_lm] * this->GetValue(UZAWA_PAIR_GAP_OFFSET)[i_lm] : 0.0;
         const double multiplier = r_node.GetValue(DYNAMIC_FACTOR) * (r_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) - offset_pressure);
 
-        if (ComputeRHS) {
-            for (IndexType i_dim = 0; i_dim < TDim; ++i_dim) {
-                const double traction = multiplier * r_normal(i_lm, i_dim);
-                for (IndexType i_node = 0; i_node < TNumNodesMaster; ++i_node)
-                    rLocalRHS[i_node * TDim + i_dim] -= traction * r_M(i_lm, i_node);
-                for (IndexType i_node = 0; i_node < TNumNodes; ++i_node)
-                    rLocalRHS[master_size + i_node * TDim + i_dim] += traction * r_D(i_lm, i_node);
-            }
-        }
-
-        if (ComputeLHS) { // LHS = - d(RHS)/du
-            for (IndexType i_der = 0; i_der < slave_size + master_size; ++i_der) {
-                const IndexType column = i_der < slave_size ? master_size + i_der : i_der - slave_size;
-                const auto& r_delta_D = rMortarConditionMatrices.DeltaDOperator[i_der];
-                const auto& r_delta_M = rMortarConditionMatrices.DeltaMOperator[i_der];
-
-                for (IndexType i_dim = 0; i_dim < TDim; ++i_dim) {
-                    double delta_normal = 0.0;
-                    if constexpr (TNormalVariation) {
-                        if (i_der < slave_size) delta_normal = rDerivativeData.DeltaNormalSlave[i_der](i_lm, i_dim);
-                    }
-
-                    for (IndexType i_node = 0; i_node < TNumNodesMaster; ++i_node)
-                        rLocalLHS(i_node * TDim + i_dim, column) += multiplier * (r_delta_M(i_lm, i_node) * r_normal(i_lm, i_dim) + r_M(i_lm, i_node) * delta_normal);
-                    for (IndexType i_node = 0; i_node < TNumNodes; ++i_node)
-                        rLocalLHS(master_size + i_node * TDim + i_dim, column) -= multiplier * (r_delta_D(i_lm, i_node) * r_normal(i_lm, i_dim) + r_D(i_lm, i_node) * delta_normal);
+        array_1d<double, TDim> traction;
+        for (IndexType i_dim = 0; i_dim < TDim; ++i_dim) traction[i_dim] = multiplier * r_normal(i_lm, i_dim);
+        const auto delta_traction = [&](const IndexType IndexDerivative) {
+            array_1d<double, TDim> result = ZeroVector(TDim);
+            if constexpr (TNormalVariation) {
+                if (IndexDerivative < TDim * TNumNodes) {
+                    for (IndexType i_dim = 0; i_dim < TDim; ++i_dim) result[i_dim] = multiplier * rDerivativeData.DeltaNormalSlave[IndexDerivative](i_lm, i_dim);
                 }
             }
-        }
+            return result;
+        };
+        UzawaConditionUtilities<TDim, TNumNodes, FrictionalCase::FRICTIONLESS_PENALTY, TNormalVariation, TNumNodesMaster>::AddTraction(rLocalLHS, rLocalRHS, rMortarConditionMatrices, i_lm, traction, delta_traction, ComputeLHS, ComputeRHS);
     }
 
     KRATOS_CATCH( "" );

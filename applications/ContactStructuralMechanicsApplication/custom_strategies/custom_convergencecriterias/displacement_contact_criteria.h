@@ -279,8 +279,10 @@ public:
             }
 
             // We check if converged
-            const bool disp_converged = (disp_ratio <= mDispRatioTolerance || disp_abs <= mDispAbsTolerance);
-            const bool rot_converged = mOptions.Is(DisplacementContactCriteria::ROTATION_DOF_IS_CONSIDERED) ? (rot_ratio <= mRotRatioTolerance || rot_abs <= mRotAbsTolerance) : true;
+            // With the inexact Uzawa loop the relative tolerance is larger in the first outer iterations
+            const double tolerance_factor = r_process_info.Has(UZAWA_INNER_TOLERANCE_FACTOR) ? r_process_info[UZAWA_INNER_TOLERANCE_FACTOR] : 1.0;
+            const bool disp_converged = (disp_ratio <= tolerance_factor * mDispRatioTolerance || disp_abs <= mDispAbsTolerance);
+            const bool rot_converged = mOptions.Is(DisplacementContactCriteria::ROTATION_DOF_IS_CONSIDERED) ? (rot_ratio <= tolerance_factor * mRotRatioTolerance || rot_abs <= mRotAbsTolerance) : true;
 
             if (disp_converged && rot_converged) {
                 if (rModelPart.GetCommunicator().MyPID() == 0 && this->GetEchoLevel() > 0) {

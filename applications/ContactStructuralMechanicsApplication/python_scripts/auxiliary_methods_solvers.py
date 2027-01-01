@@ -46,6 +46,11 @@ def  AuxiliaryContactSettings():
             "rescale_linear_solver"                                   : false,
             "use_mixed_ulm_solver"                                    : true,
             "fallback_if_dual_lm_not_valid"                           : true,
+            "active_set_anti_cycling" :
+            {
+                "active"                         : false,
+                "window"                         : 3
+            },
             "uzawa_settings" :
             {
                 "active"                         : false,
@@ -119,8 +124,8 @@ def  AuxiliaryCheckUzawaSettings(settings, contact_settings):
         return
 
     mortar_type = contact_settings["mortar_type"].GetString()
-    if mortar_type != "PenaltyContactFrictionless":
-        raise ValueError(f'"uzawa_settings" is only available for "mortar_type": "PenaltyContactFrictionless". Current: "{mortar_type}"')
+    if mortar_type not in ("PenaltyContactFrictionless", "PenaltyContactFrictional"):
+        raise ValueError(f'"uzawa_settings" is only available for "mortar_type": "PenaltyContactFrictionless" or "PenaltyContactFrictional". Current: "{mortar_type}"')
     if settings["analysis_type"].GetString() != "non_linear":
         raise ValueError('"uzawa_settings" requires "analysis_type": "non_linear"')
     strategy_type = settings["solving_strategy_settings"]["type"].GetString()
@@ -131,6 +136,20 @@ def  AuxiliaryCheckUzawaSettings(settings, contact_settings):
         raise ValueError(f'"uzawa_settings" requires one of the "contact_*" convergence criteria. Current: "{convergence_criterion}"')
     if contact_settings["simplified_semi_smooth_newton"].GetBool():
         raise ValueError('"uzawa_settings" is not compatible with "simplified_semi_smooth_newton"')
+
+def  AuxiliaryCheckAntiCyclingSettings(contact_settings):
+    """Checks that the detection of the cycling of the active set, if active, is used with a compatible configuration"""
+    anti_cycling_settings = contact_settings["active_set_anti_cycling"]
+    if not anti_cycling_settings["active"].GetBool():
+        return
+
+    mortar_type = contact_settings["mortar_type"].GetString()
+    if not mortar_type.startswith(("ALMContact", "PenaltyContact")):
+        raise ValueError(f'"active_set_anti_cycling" is only available for the ALM and penalty formulations. Current "mortar_type": "{mortar_type}"')
+    if contact_settings["simplified_semi_smooth_newton"].GetBool(): # The active set is already constant
+        raise ValueError('"active_set_anti_cycling" is not compatible with "simplified_semi_smooth_newton"')
+    if anti_cycling_settings["window"].GetInt() < 2: # The last set is always different, so the shortest cycle has two sets
+        raise ValueError('The "window" of "active_set_anti_cycling" must be at least 2')
 
 def  AuxiliaryMPCSetSettings(settings, contact_settings):
     # Setting the parameters
@@ -157,6 +176,8 @@ def  AuxiliaryAddUzawaVariables(main_model_part, contact_settings):
     # The variable is only added if required, as its presence is what activates the additional terms of the conditions
     if contact_settings["uzawa_settings"]["active"].GetBool():
         main_model_part.AddNodalSolutionStepVariable(CSMA.UZAWA_NORMAL_MULTIPLIER) # Add stored normal multiplier
+        if contact_settings["mortar_type"].GetString() == "PenaltyContactFrictional":
+            main_model_part.AddNodalSolutionStepVariable(CSMA.UZAWA_TANGENT_MULTIPLIER) # Add stored tangent multiplier
 
 def  AuxiliaryAddVariables(main_model_part, mortar_type = ""):
     if mortar_type != "":

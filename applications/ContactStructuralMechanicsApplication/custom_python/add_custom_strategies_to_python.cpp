@@ -149,6 +149,7 @@ void  AddCustomStrategiesToPython(pybind11::module& m)
             "Uzawa augmented Lagrangian outer loop around the contact Newton-Raphson strategy, for the penalty frictionless mortar conditions.")
         .def_static("GetDefaultUzawaParameters", &ResidualBasedNewtonRaphsonUzawaContactStrategyType::GetDefaultUzawaParameters, "Returns the default settings of the outer loop.")
         .def("GetNumberOfOuterIterations", &ResidualBasedNewtonRaphsonUzawaContactStrategyType::GetNumberOfOuterIterations, "Returns the number of outer iterations of the last solve.")
+        .def("GetPenaltyFactor", &ResidualBasedNewtonRaphsonUzawaContactStrategyType::GetPenaltyFactor, "Returns the final penalty of the last solve, relative to the initial one.")
         .def("GetNumberOfInnerIterations", &ResidualBasedNewtonRaphsonUzawaContactStrategyType::GetNumberOfInnerIterations, "Returns the number of Newton iterations accumulated in all the outer iterations of the last solve.")
         ;
 

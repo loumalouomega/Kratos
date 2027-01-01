@@ -205,4 +205,137 @@ KRATOS_TEST_CASE_IN_SUITE(UzawaPairGapOffset, KratosContactStructuralMechanicsFa
     }
 }
 
+/**
+* Checks the update of the tangent multiplier of nodes that stick and slip, and the slip offsets of the pairs
+*/
+KRATOS_TEST_CASE_IN_SUITE(UzawaUpdateTangentMultiplier, KratosContactStructuralMechanicsFastSuite)
+{
+    Model model;
+    ModelPart& r_model_part = model.CreateModelPart("Main", 2);
+    r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+    r_model_part.AddNodalSolutionStepVariable(NORMAL);
+    r_model_part.AddNodalSolutionStepVariable(WEIGHTED_GAP);
+    r_model_part.AddNodalSolutionStepVariable(WEIGHTED_SLIP);
+    r_model_part.AddNodalSolutionStepVariable(UZAWA_NORMAL_MULTIPLIER);
+    r_model_part.AddNodalSolutionStepVariable(UZAWA_TANGENT_MULTIPLIER);
+    ModelPart& r_contact_model_part = r_model_part.CreateSubModelPart("Contact");
+    ModelPart& r_computing_model_part = r_model_part.CreateSubModelPart("ComputingContact");
+
+    ProcessInfo& r_process_info = r_model_part.GetProcessInfo();
+    r_process_info[STEP] = 1;
+    r_process_info[DELTA_TIME] = 1.0;
+    r_process_info[INITIAL_PENALTY] = 1.0e3;
+    r_process_info[TANGENT_FACTOR] = 0.5;
+    r_process_info[DISTANCE_THRESHOLD] = 1.0;
+
+    auto p_properties = r_model_part.CreateNewProperties(0);
+
+    // One slave line on two master lines of different length
+    r_contact_model_part.CreateNewNode(1, 0.0, 0.0, 0.0);
+    r_contact_model_part.CreateNewNode(2, 2.0, 0.0, 0.0);
+    r_contact_model_part.CreateNewNode(3, 1.5, 0.0, 0.0);
+    r_contact_model_part.CreateNewNode(4, -1.0, 0.0, 0.0);
+    r_contact_model_part.CreateNewNode(5, 3.0, 0.0, 0.0);
+    r_contact_model_part.CreateNewNode(6, 1.5, 0.0, 0.0);
+    auto p_slave_condition = r_contact_model_part.CreateNewCondition("LineCondition2D2N", 1, {{1, 2}}, p_properties);
+    std::vector<Condition::Pointer> master_conditions;
+    master_conditions.push_back(r_contact_model_part.CreateNewCondition("LineCondition2D2N", 2, {{3, 4}}, p_properties));
+    master_conditions.push_back(r_contact_model_part.CreateNewCondition("LineCondition2D2N", 3, {{5, 6}}, p_properties));
+    auto& r_slave_geometry = p_slave_condition->GetGeometry();
+    for (auto& r_node : r_slave_geometry) {
+        r_node.Set(SLAVE, true);
+        r_node.FastGetSolutionStepValue(NORMAL_Y) = -1.0;
+        r_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) = -10.0;
+        r_node.FastGetSolutionStepValue(UZAWA_TANGENT_MULTIPLIER_X) = 1.0;
+        r_node.FastGetSolutionStepValue(UZAWA_TANGENT_MULTIPLIER_Y) = 5.0; // The normal component must be removed
+    }
+    r_slave_geometry[0].SetValue(FRICTION_COEFFICIENT, 0.9); // Stick
+    r_slave_geometry[1].SetValue(FRICTION_COEFFICIENT, 0.1); // Slip
+
+    const auto& r_reference_condition = dynamic_cast<const PairedCondition&>(KratosComponents<Condition>::Get("PenaltyFrictionalMortarContactCondition2D2N"));
+    array_1d<double, 3> local_coordinates = ZeroVector(3);
+    for (std::size_t i = 0; i < 2; ++i) {
+        Condition::Pointer p_condition = r_reference_condition.Create(4 + i, p_slave_condition->pGetGeometry(), p_properties, master_conditions[i]->pGetGeometry());
+        p_condition->SetValue(NORMAL, r_slave_geometry.UnitNormal(local_coordinates));
+        p_condition->Set(ACTIVE, true);
+        p_condition->Initialize(r_process_info);
+        p_condition->InitializeSolutionStep(r_process_info);
+        r_computing_model_part.AddCondition(p_condition);
+    }
+
+    // The slave slides to the left
+    const double motion = 4.0e-3;
+    for (auto& r_node : r_slave_geometry) r_node.X() -= motion;
+    for (auto& r_condition : r_computing_model_part.Conditions()) r_condition.AddExplicitContribution(r_process_info); // The nodal WEIGHTED_GAP and WEIGHTED_SLIP
+
+    std::vector<Vector> area(2);
+    std::vector<Matrix> slip(2);
+    for (std::size_t i = 0; i < 2; ++i) {
+        r_computing_model_part.GetCondition(4 + i).Calculate(PAIR_NODAL_AREA, area[i], r_process_info);
+        r_computing_model_part.GetCondition(4 + i).Calculate(PAIR_WEIGHTED_SLIP, slip[i], r_process_info);
+    }
+
+    const auto measures = UzawaUtilities::UpdateTangentMultiplier(r_model_part);
+
+    const double tolerance = 1.0e-10;
+    const double tangent_penalty = 0.5e3;
+    for (std::size_t i_node = 0; i_node < 2; ++i_node) {
+        const Node& r_node = r_slave_geometry[i_node];
+        const double weighted_slip = r_node.GetValue(WEIGHTED_SLIP_X);
+        const double total_area = area[0][i_node] + area[1][i_node];
+        KRATOS_EXPECT_NEAR(slip[0](i_node, 0) + slip[1](i_node, 0), weighted_slip, tolerance);
+        KRATOS_EXPECT_NEAR(weighted_slip, motion * total_area, 1.0e-5); // The areas of both steps are not exactly the same
+        KRATOS_EXPECT_NEAR(weighted_slip, r_node.FastGetSolutionStepValue(WEIGHTED_SLIP_X), 1.0e-10); // The side is straight, so both definitions are equal
+
+        // The offsets
+        const double offset_1 = r_computing_model_part.GetCondition(4).GetValue(UZAWA_PAIR_SLIP_OFFSET)(i_node, 0);
+        const double offset_2 = r_computing_model_part.GetCondition(5).GetValue(UZAWA_PAIR_SLIP_OFFSET)(i_node, 0);
+        KRATOS_EXPECT_NEAR(offset_1 + offset_2, 0.0, tolerance);
+        KRATOS_EXPECT_NEAR(slip[0](i_node, 0) - offset_1, area[0][i_node]/total_area * weighted_slip, tolerance);
+
+        KRATOS_EXPECT_NEAR(r_node.FastGetSolutionStepValue(UZAWA_TANGENT_MULTIPLIER_Y), 0.0, tolerance);
+    }
+
+    // The node that sticks
+    const double total_area = area[0][0] + area[1][0];
+    const double multiplier = 1.0 + tangent_penalty * (area[0][0] * slip[0](0, 0) + area[1][0] * slip[1](0, 0))/total_area;
+    KRATOS_EXPECT_NEAR(r_slave_geometry[0].FastGetSolutionStepValue(UZAWA_TANGENT_MULTIPLIER_X), multiplier, tolerance);
+    KRATOS_EXPECT_TRUE(r_slave_geometry[0].IsNot(SLIP));
+
+    // The node that slips, all the pairs are in the Coulomb limit
+    KRATOS_EXPECT_NEAR(r_slave_geometry[1].FastGetSolutionStepValue(UZAWA_TANGENT_MULTIPLIER_X), 1.0, tolerance);
+    KRATOS_EXPECT_TRUE(r_slave_geometry[1].Is(SLIP));
+
+    KRATOS_EXPECT_EQ(measures.NumberOfSlipNodes, 1);
+    KRATOS_EXPECT_NEAR(measures.MaximumStickSlip, motion, 1.0e-5);
+    KRATOS_EXPECT_NEAR(measures.MultiplierChange, std::sqrt(std::pow(multiplier - 1.0, 2) + 2.0 * 25.0), 1.0e-8);
+}
+
+/**
+* Checks that the penalty is scaled, and that it is recovered
+*/
+KRATOS_TEST_CASE_IN_SUITE(UzawaPenaltyScaler, KratosContactStructuralMechanicsFastSuite)
+{
+    Model model;
+    ModelPart& r_model_part = model.CreateModelPart("Main", 2);
+    ModelPart& r_contact_model_part = r_model_part.CreateSubModelPart("Contact");
+    auto p_node_1 = r_contact_model_part.CreateNewNode(1, 0.0, 0.0, 0.0);
+    auto p_node_2 = r_contact_model_part.CreateNewNode(2, 1.0, 0.0, 0.0);
+    r_model_part.GetProcessInfo()[INITIAL_PENALTY] = 0.3;
+    p_node_1->SetValue(INITIAL_PENALTY, 0.7);
+
+    {
+        UzawaUtilities::PenaltyScaler penalty_scaler(r_model_part);
+        for (const double factor : {10.0, 30.0}) { // Not accumulated
+            penalty_scaler.Scale(factor);
+            KRATOS_EXPECT_DOUBLE_EQ(r_model_part.GetProcessInfo()[INITIAL_PENALTY], factor * 0.3);
+            KRATOS_EXPECT_DOUBLE_EQ(p_node_1->GetValue(INITIAL_PENALTY), factor * 0.7);
+            KRATOS_EXPECT_FALSE(p_node_2->Has(INITIAL_PENALTY));
+        }
+    }
+    KRATOS_EXPECT_EQ(r_model_part.GetProcessInfo()[INITIAL_PENALTY], 0.3);
+    KRATOS_EXPECT_EQ(p_node_1->GetValue(INITIAL_PENALTY), 0.7);
+    KRATOS_EXPECT_FALSE(p_node_2->Has(INITIAL_PENALTY));
+}
+
 } // namespace Kratos::Testing

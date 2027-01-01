@@ -45,6 +45,7 @@ class ContactImplicitMechanicalSolver(structural_mechanics_implicit_dynamic_solv
         # Setting default configurations true by default
         auxiliary_methods_solvers.AuxiliarySetSettings(self.settings, self.contact_settings)
         auxiliary_methods_solvers.AuxiliaryCheckUzawaSettings(self.settings, self.contact_settings)
+        auxiliary_methods_solvers.AuxiliaryCheckAntiCyclingSettings(self.contact_settings)
 
         # Setting echo level
         self.echo_level =  self.settings["echo_level"].GetInt()
@@ -95,6 +96,11 @@ class ContactImplicitMechanicalSolver(structural_mechanics_implicit_dynamic_solv
             computing_model_part.Set(KM.INTERACTION, False)
         else:
             computing_model_part.Set(KM.INTERACTION, True)
+
+        # The detection of the cycling of the active set
+        anti_cycling_settings = self.contact_settings["active_set_anti_cycling"]
+        if anti_cycling_settings["active"].GetBool():
+            computing_model_part.ProcessInfo[CSMA.ACTIVE_SET_ANTI_CYCLING_WINDOW] = anti_cycling_settings["window"].GetInt()
 
     def Solve(self):
         if self.settings["clear_storage"].GetBool():

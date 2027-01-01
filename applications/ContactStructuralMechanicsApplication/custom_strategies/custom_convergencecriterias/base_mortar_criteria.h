@@ -18,6 +18,7 @@
 
 // Project includes
 #include "contact_structural_mechanics_application_variables.h"
+#include "custom_utilities/active_set_anti_cycling.h"
 #include "custom_utilities/contact_utilities.h"
 #include "utilities/mortar_utilities.h"
 #include "utilities/variable_utils.h"
@@ -487,6 +488,22 @@ protected:
     }
 
     /**
+     * @brief Computes the active set, keeping it some iterations if it is cycling (only if ACTIVE_SET_ANTI_CYCLING_WINDOW is defined)
+     * @param rModelPart Reference to the ModelPart containing the contact problem.
+     * @param rComputeActiveSet The function that computes the active set, and returns the number of changes
+     * @return The number of changes
+     */
+    std::size_t ComputeActiveSetWithoutCycling(
+        ModelPart& rModelPart,
+        const std::function<std::size_t()>& rComputeActiveSet
+        )
+    {
+        const ProcessInfo& r_process_info = rModelPart.GetProcessInfo();
+        const int window = r_process_info.Has(ACTIVE_SET_ANTI_CYCLING_WINDOW) ? r_process_info[ACTIVE_SET_ANTI_CYCLING_WINDOW] : 0;
+        return mActiveSetAntiCycling.Compute(rModelPart, window, rComputeActiveSet);
+    }
+
+    /**
      * @brief This method resets the weighted gap in the nodes of the problem
      * @param rModelPart Reference to the ModelPart containing the contact problem.
      */
@@ -506,6 +523,8 @@ private:
     ///@{
 
     GidIOBaseType::Pointer mpIO; /// The pointer to the debugging IO
+
+    ActiveSetAntiCycling mActiveSetAntiCycling; /// To avoid the cycling of the active set
 
     ///@}
     ///@name Private Operators
