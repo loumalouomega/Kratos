@@ -39,9 +39,11 @@ namespace Kratos
  * with consistent linearization, is done by MortarLineIntegrationUtility and MortarSurfaceIntegrationUtility, always with order 5.
  *
  * The dual shape functions are defined on the overlap of each pair, as in the linear geometries. The basis transformation uses
- * MortarDualBasisUtility::ContactAlpha, so the integrals are positive also on partially covered facets, except with the quad9
- * which is not transformed. If the overlap is too small to compute the dual shape functions the transformed ones are used, see
- * MortarDualBasisUtility::CalculateSliverAe. The pairs without overlap have the flag ISOLATED.
+ * MortarDualBasisUtility::ContactAlpha, so the integrals are positive also on partially covered facets. The dual shape functions
+ * change of sign, so on a narrow overlap they extrapolate the gap to the rest of the facet and an open facet can have negative
+ * weighted gaps. There, see MortarDualBasisUtility::ContactConditionNumberLimit, the transformed shape functions are used instead,
+ * see MortarDualBasisUtility::CalculateSliverAe. D is then lumped in the forces, to condense the multipliers, except with the penalty
+ * formulation, which does not have them. The pairs without overlap have the flag ISOLATED.
  *
  * If CONSIDER_NORMAL_VARIATION is ELEMENTAL_DERIVATIVES or NODAL_ELEMENTAL_DERIVATIVES the derivatives of the nodal normals are considered. They are averaged
  * between the facets of each node, so they depend on the displacements of all of them. If the nodes have NEIGHBOUR_CONDITIONS
@@ -234,7 +236,7 @@ private:
     ///@name Member Variables
     ///@{
 
-    PreviousOperatorsType mPreviousOperators;   /// The mortar operators of the previous step, only with friction
+    PreviousOperatorsType mPreviousOperators;   /// The operators GapD and M of the previous step, only with friction
 
     bool mPreviousOperatorsInitialized = false; /// If the operators of the previous step have been computed in this step
 
@@ -271,8 +273,7 @@ private:
     void CalculateExteriorDerivatives(
         const DeltaNormalsType& rDeltaNormals,
         const OperatorData& rOperators,
-        std::vector<typename KernelsType::SlaveMatrixType>& rDeltaD,
-        std::vector<typename KernelsType::MasterMatrixType>& rDeltaM
+        typename KernelsType::OperatorDerivatives& rDerivatives
         ) const;
 
     /**

@@ -11,7 +11,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
     def setUp(self):
         KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)
 
-    def _create_analysis(self, dimension, formulation, normal_variation = "nodal_elemental_derivatives", solver_parameters = "{}", friction_coefficient = 0.0, penalty = 1.0e10, type_search = "in_radius_with_obb"):
+    def _create_analysis(self, dimension, formulation, normal_variation = "nodal_elemental_derivatives", solver_parameters = "{}", friction_coefficient = 0.0, penalty = 1.0e10):
         self.model = KM.Model()
         process_parameters = KM.Parameters("""{
             "model_part_name"             : "Structure",
@@ -23,8 +23,6 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         process_parameters.AddEmptyValue("contact_type").SetString({"Components" : "FrictionlessComponents", "Frictional" : "Frictional"}.get(formulation, "Frictionless"))
         process = "penalty_contact_process" if formulation == "Penalty" else "alm_contact_process"
         mortar_type = {"ALM" : "ALMContactFrictionless", "Components" : "ALMContactFrictionlessComponents", "Penalty" : "PenaltyContactFrictionless", "Frictional" : "ALMContactFrictional"}[formulation]
-        process_parameters.AddValue("search_parameters", KM.Parameters("""{"type_search" : ""}"""))
-        process_parameters["search_parameters"]["type_search"].SetString(type_search)
         if formulation == "Frictional":
             process_parameters.AddValue("friction_coefficients", KM.Parameters("""{"0" : 0.0}"""))
             process_parameters["friction_coefficients"]["0"].SetDouble(friction_coefficient)
@@ -195,17 +193,22 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             self.assertLess(max(abs(a - b) for a, b in zip(solutions[3], solutions[2])), 1.0e-9)
             self.assertLess(max(abs(a - b) for a, b in zip(solutions[4], solutions[3])), 1.0e-12)
 
-    def _newton_test(self, slave_element, master_element, slave_divisions, master_divisions, formulation, master_size = 1.0, type_search = "in_radius_with_obb"):
-        """ Two curved surfaces in contact with large displacements. The iterations must converge quadratically once the active set is fixed """
+    def _create_curved_blocks(self, slave_element, master_element, slave_divisions, master_divisions, master_size = 1.0):
+        """ Two blocks with curved surfaces, which touch at one point """
         dimension = len(slave_divisions)
         def mapping(xi, is_slave):
             x = [(2.0*v - 1.0)*(1.0 if is_slave else master_size) for v in xi[:-1]]
             slave_height = 0.25*x[0]**2 + (0.15*x[1]**2 + 0.1*x[0]*x[1] if dimension == 3 else 0.0)
             master_height = -0.1*x[0]**2 + 0.05*x[0] - (0.05*x[1]**2 if dimension == 3 else 0.0)
             return x + [slave_height + xi[-1]*(1.0 - slave_height) if is_slave else -1.0 + xi[-1]*(1.0 + master_height)]
-        analysis = self._create_analysis(dimension, formulation, solver_parameters = """{"max_iteration" : 1, "contact_settings" : {"inner_loop_iterations" : 1}}""", friction_coefficient = 0.1, type_search = type_search)
         self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: mapping(xi, True), lambda xi: mapping(xi, False),
             element_name = "TotalLagrangianElement", straight_sides = False)
+
+    def _newton_test(self, slave_element, master_element, slave_divisions, master_divisions, formulation):
+        """ Two curved surfaces in contact with large displacements. The iterations must converge quadratically once the active set is fixed """
+        dimension = len(slave_divisions)
+        analysis = self._create_analysis(dimension, formulation, solver_parameters = """{"max_iteration" : 1, "contact_settings" : {"inner_loop_iterations" : 1}}""", friction_coefficient = 0.1)
+        self._create_curved_blocks(slave_element, master_element, slave_divisions, master_divisions)
         def displacement(node):
             if node.Y < 0.0 and dimension == 2 or node.Z < 0.0 and dimension == 3:
                 return [0.0, 0.0, 0.0]
@@ -252,9 +255,23 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         self._newton_test("3D20N", "3D20N", (3,3,1), (2,2,1), "ALM")
 
     def test_newton_alm_quad9(self):
-        # The quad9 is not transformed, so its weighted gaps can have the wrong sign if a face is only partially covered. The master must
-        # be bigger than the slave, and the search must find all the faces of the master
-        self._newton_test("3D27N", "3D27N", (3,3,1), (3,3,1), "ALM", master_size = 1.5, type_search = "in_radius")
+        self._newton_test("3D27N", "3D27N", (3,3,1), (2,2,1), "ALM")
+
+    def test_narrow_overlaps_quad9(self):
+        """ The facets far from the contact area only have a pair in a narrow strip. Their nodes must remain open, also in the iterations """
+        analysis = self._create_analysis(3, "ALM", solver_parameters = """{"max_iteration" : 10}""")
+        self._create_curved_blocks("3D27N", "3D27N", (5,5,1), (4,4,1), master_size = 1.2)
+        self._impose_displacement(lambda node: [0.0, 0.0, 0.0])
+        analysis.Initialize()
+        solver = analysis._GetSolver()
+        for step in range(1, 3):
+            analysis.time = solver.AdvanceInTime(analysis.time)
+            for node in self.slave_exterior:
+                node.SetSolutionStepValue(KM.DISPLACEMENT, [0.01*step, 0.005*step, -0.04*step])
+            analysis.InitializeSolutionStep()
+            solver.Predict()
+            self.assertTrue(solver.SolveSolutionStep())
+            analysis.FinalizeSolutionStep()
 
     def test_hertz_line3(self):
         """ Cylinder over a block in plane stress, compared with the solution of Hertz """

@@ -31,10 +31,11 @@ namespace Kratos
  * @class MortarContactKernels
  * @ingroup ContactStructuralMechanicsApplication
  * @brief Local systems of the mortar contact conditions, written with loops for any number of nodes
- * @details The functionals are the ones of the generated conditions (see automatic_differentiation): with r = D x1 - M x2 on
+ * @details The functionals are the ones of the generated conditions (see automatic_differentiation): with r = GapD x1 - M x2 on
  * each slave node, n its normal and g = - n . r the weighted gap, the residual of an active node is the derivative respect to the
  * test functions of
  *   DynamicFactor (ScaleFactor lambda + PenaltyParameter g) n . (D w1 - M w2) + ScaleFactor g w_lambda
+ * The generated conditions have GapD = D. They are only different on very small overlaps, see MortarDualBasisUtility::CalculateSliverAe
  * With friction there is a tangential part too. On a sticking node the slip is constrained to zero, and on a sliding node the
  * tangential multiplier is constrained to - mu p tau, where p is the augmented pressure and tau the direction, which is constant.
  * The LHS is minus the derivative of the residual. The generated code grows with the number of nodes, this one does not.
@@ -93,8 +94,16 @@ public:
         bool IsObjectiveSlip;                    /// If the slip is computed with the variation of the operators, or of the positions
         SlaveNodalType PreviousSlaveCoordinates; /// The values of the previous step
         MasterNodalType PreviousMasterCoordinates;
-        SlaveMatrixType PreviousD;
+        SlaveMatrixType PreviousD;               /// GapD and M
         MasterMatrixType PreviousM;
+    };
+
+    /// Derivatives of the mortar operators
+    struct OperatorDerivatives
+    {
+        std::vector<SlaveMatrixType> DeltaD;
+        std::vector<MasterMatrixType> DeltaM;
+        std::vector<SlaveMatrixType> DeltaGapD;
     };
 
     ///@}
@@ -110,14 +119,13 @@ public:
     /**
      * @brief Computes the residual
      * @param rData The state of the slave nodes
-     * @param rD The mortar operator D
-     * @param rM The mortar operator M
+     * @param rOperators The mortar operators D, M and GapD
      * @param rRHS The resulting vector
      */
+    template<class TOperatorData>
     static void CalculateRHS(
         const NodalData& rData,
-        const SlaveMatrixType& rD,
-        const MasterMatrixType& rM,
+        const TOperatorData& rOperators,
         Vector& rRHS
         )
     {
@@ -125,14 +133,14 @@ public:
         noalias(rRHS) = ZeroVector(MatrixSize);
 
         for (IndexType i = 0; i < TNumNodes; ++i) {
-            const NodeState state(rData, rD, rM, i);
+            const NodeState state(rData, rOperators.GapD, rOperators.M, i);
             NodalVectorType traction;
             ConstraintType constraint;
             CalculateNode(rData, state, i, traction, constraint);
 
             for (IndexType d = 0; d < TDim; ++d) {
-                for (IndexType j = 0; j < TNumNodes; ++j) rRHS[SlaveIndex(j, d)] += traction[d] * rD(i, j);
-                for (IndexType j = 0; j < TNumNodesMaster; ++j) rRHS[MasterIndex(j, d)] -= traction[d] * rM(i, j);
+                for (IndexType j = 0; j < TNumNodes; ++j) rRHS[SlaveIndex(j, d)] += traction[d] * rOperators.D(i, j);
+                for (IndexType j = 0; j < TNumNodesMaster; ++j) rRHS[MasterIndex(j, d)] -= traction[d] * rOperators.M(i, j);
             }
             for (IndexType d = 0; d < MultiplierSize; ++d) rRHS[MultiplierIndex(i, d)] = constraint[d];
         }
@@ -143,12 +151,12 @@ public:
      */
     static double CalculateWeightedGap(
         const NodalData& rData,
-        const SlaveMatrixType& rD,
+        const SlaveMatrixType& rGapD,
         const MasterMatrixType& rM,
         const IndexType Node
         )
     {
-        return NodeState(rData, rD, rM, Node).Gap;
+        return NodeState(rData, rGapD, rM, Node).Gap;
     }
 
     /**
@@ -156,38 +164,30 @@ public:
      */
     static array_1d<double, TDim> CalculateWeightedSlip(
         const NodalData& rData,
-        const SlaveMatrixType& rD,
+        const SlaveMatrixType& rGapD,
         const MasterMatrixType& rM,
         const IndexType Node
         )
     {
-        const NodeState state(rData, rD, rM, Node);
+        const NodeState state(rData, rGapD, rM, Node);
         return Project(state.Slip, state.Normal);
     }
 
     /**
      * @brief Computes the tangent matrix
      * @param rData The state of the slave nodes
-     * @param rD The mortar operator D
-     * @param rM The mortar operator M
-     * @param rDeltaD The derivatives of D, first respect to the slave displacements and then to the master ones
-     * @param rDeltaM The derivatives of M, in the same order
+     * @param rOperators The mortar operators and their derivatives, first respect to the slave displacements and then to the master ones
      * @param rDeltaNormals The derivatives of the nodal normals. The first ones are respect to the slave displacements. The rest,
      * if any, are respect to other DoF, which are added as columns after the ones of the condition. It can be empty
-     * @param rExteriorDeltaD The derivatives of D respect to these other DoF. Empty if it does not depend on them
-     * @param rExteriorDeltaM The derivatives of M respect to these other DoF. Empty if it does not depend on them
+     * @param rExteriorDerivatives The derivatives of the operators respect to these other DoF. Empty if they do not depend on them
      * @param rLHS The resulting matrix. It has as many rows as columns
      */
-    template<class TDeltaDType, class TDeltaMType>
+    template<class TOperatorData>
     static void CalculateLHS(
         const NodalData& rData,
-        const SlaveMatrixType& rD,
-        const MasterMatrixType& rM,
-        const TDeltaDType& rDeltaD,
-        const TDeltaMType& rDeltaM,
+        const TOperatorData& rOperators,
         const std::vector<SlaveNodalType>& rDeltaNormals,
-        const std::vector<SlaveMatrixType>& rExteriorDeltaD,
-        const std::vector<MasterMatrixType>& rExteriorDeltaM,
+        const OperatorDerivatives& rExteriorDerivatives,
         Matrix& rLHS
         )
     {
@@ -198,7 +198,7 @@ public:
 
         const NodalVectorType zero_vector = ZeroVector(TDim);
         for (IndexType i = 0; i < TNumNodes; ++i) {
-            const NodeState state(rData, rD, rM, i);
+            const NodeState state(rData, rOperators.GapD, rOperators.M, i);
             NodalVectorType traction, delta_traction;
             ConstraintType constraint, delta_constraint;
             CalculateNode(rData, state, i, traction, constraint);
@@ -206,7 +206,7 @@ public:
             // Adds the column of a DoF, except the derivatives of the operators in the forces
             const auto add_column = [&](const IndexType Column, const NodeVariation& rVariation) {
                 CalculateNodeVariation(rData, state, rVariation, i, delta_traction, delta_constraint);
-                AddForces(i, Column, delta_traction, rD, rM, rLHS);
+                AddForces(i, Column, delta_traction, rOperators.D, rOperators.M, rLHS);
                 for (IndexType d = 0; d < MultiplierSize; ++d) rLHS(MultiplierIndex(i, d), Column) -= delta_constraint[d];
             };
             const auto delta_operators = [&](const auto& rDeltaDi, const auto& rDeltaMi) -> NodalVectorType {
@@ -221,24 +221,24 @@ public:
                 const IndexType direction = i_dof % TDim;
                 const IndexType column = is_slave ? SlaveIndex(node, direction) : MasterIndex(node, direction);
 
-                noalias(variation.RelativePosition) = delta_operators(rDeltaD[i_dof], rDeltaM[i_dof]);
+                noalias(variation.RelativePosition) = delta_operators(rOperators.DeltaGapD[i_dof], rOperators.DeltaM[i_dof]);
                 if constexpr (IsFrictional) {
                     if (rData.IsObjectiveSlip) {
                         noalias(variation.Slip) = variation.RelativePosition;
-                        variation.Slip[direction] += is_slave ? rD(i, node) - rData.PreviousD(i, node) : rData.PreviousM(i, node) - rM(i, node);
+                        variation.Slip[direction] += is_slave ? rOperators.GapD(i, node) - rData.PreviousD(i, node) : rData.PreviousM(i, node) - rOperators.M(i, node);
                     } else {
-                        noalias(variation.Slip) = prod(row(rDeltaM[i_dof], i), rData.MasterCoordinates - rData.PreviousMasterCoordinates) - prod(row(rDeltaD[i_dof], i), rData.SlaveCoordinates - rData.PreviousSlaveCoordinates);
-                        variation.Slip[direction] += is_slave ? - rD(i, node) : rM(i, node);
+                        noalias(variation.Slip) = prod(row(rOperators.DeltaM[i_dof], i), rData.MasterCoordinates - rData.PreviousMasterCoordinates) - prod(row(rOperators.DeltaGapD[i_dof], i), rData.SlaveCoordinates - rData.PreviousSlaveCoordinates);
+                        variation.Slip[direction] += is_slave ? - rOperators.GapD(i, node) : rOperators.M(i, node);
                     }
                 }
-                variation.RelativePosition[direction] += is_slave ? rD(i, node) : - rM(i, node);
+                variation.RelativePosition[direction] += is_slave ? rOperators.GapD(i, node) : - rOperators.M(i, node);
                 if (is_slave && !rDeltaNormals.empty()) {
                     noalias(variation.Normal) = row(rDeltaNormals[i_dof], i);
                 } else {
                     noalias(variation.Normal) = zero_vector;
                 }
                 add_column(column, variation);
-                AddForces(i, column, traction, rDeltaD[i_dof], rDeltaM[i_dof], rLHS);
+                AddForces(i, column, traction, rOperators.DeltaD[i_dof], rOperators.DeltaM[i_dof], rLHS);
             }
 
             // The other displacements which modify the normal
@@ -247,16 +247,16 @@ public:
                 noalias(variation.Normal) = row(rDeltaNormals[NumSlaveDofs + i_dof], i);
                 noalias(variation.RelativePosition) = zero_vector;
                 noalias(variation.Slip) = zero_vector;
-                if (!rExteriorDeltaD.empty()) {
-                    noalias(variation.RelativePosition) = delta_operators(rExteriorDeltaD[i_dof], rExteriorDeltaM[i_dof]);
+                if (!rExteriorDerivatives.DeltaD.empty()) {
+                    noalias(variation.RelativePosition) = delta_operators(rExteriorDerivatives.DeltaGapD[i_dof], rExteriorDerivatives.DeltaM[i_dof]);
                     if constexpr (IsFrictional) {
                         if (rData.IsObjectiveSlip) {
                             noalias(variation.Slip) = variation.RelativePosition;
                         } else {
-                            noalias(variation.Slip) = prod(row(rExteriorDeltaM[i_dof], i), rData.MasterCoordinates - rData.PreviousMasterCoordinates) - prod(row(rExteriorDeltaD[i_dof], i), rData.SlaveCoordinates - rData.PreviousSlaveCoordinates);
+                            noalias(variation.Slip) = prod(row(rExteriorDerivatives.DeltaM[i_dof], i), rData.MasterCoordinates - rData.PreviousMasterCoordinates) - prod(row(rExteriorDerivatives.DeltaGapD[i_dof], i), rData.SlaveCoordinates - rData.PreviousSlaveCoordinates);
                         }
                     }
-                    AddForces(i, column, traction, rExteriorDeltaD[i_dof], rExteriorDeltaM[i_dof], rLHS);
+                    AddForces(i, column, traction, rExteriorDerivatives.DeltaD[i_dof], rExteriorDerivatives.DeltaM[i_dof], rLHS);
                 }
                 add_column(column, variation);
             }
@@ -297,27 +297,27 @@ private:
     struct NodeState
     {
         NodalVectorType Normal;
-        NodalVectorType RelativePosition; /// D x1 - M x2
+        NodalVectorType RelativePosition; /// GapD x1 - M x2
         double Gap;                       /// The weighted gap
         NodalVectorType Slip;             /// The weighted slip, before the projection on the tangent plane. Only with friction
         ConstraintType Multiplier;
 
         NodeState(
             const NodalData& rData,
-            const SlaveMatrixType& rD,
+            const SlaveMatrixType& rGapD,
             const MasterMatrixType& rM,
             const IndexType Node
             )
         {
             noalias(Normal) = row(rData.Normals, Node);
-            noalias(RelativePosition) = prod(row(rD, Node), rData.SlaveCoordinates) - prod(row(rM, Node), rData.MasterCoordinates);
+            noalias(RelativePosition) = prod(row(rGapD, Node), rData.SlaveCoordinates) - prod(row(rM, Node), rData.MasterCoordinates);
             noalias(Multiplier) = row(rData.Multipliers, Node);
             Gap = - inner_prod(Normal, RelativePosition);
             if constexpr (IsFrictional) {
                 if (rData.IsObjectiveSlip) {
-                    noalias(Slip) = prod(row(rD, Node) - row(rData.PreviousD, Node), rData.SlaveCoordinates) - prod(row(rM, Node) - row(rData.PreviousM, Node), rData.MasterCoordinates);
+                    noalias(Slip) = prod(row(rGapD, Node) - row(rData.PreviousD, Node), rData.SlaveCoordinates) - prod(row(rM, Node) - row(rData.PreviousM, Node), rData.MasterCoordinates);
                 } else {
-                    noalias(Slip) = prod(row(rM, Node), rData.MasterCoordinates - rData.PreviousMasterCoordinates) - prod(row(rD, Node), rData.SlaveCoordinates - rData.PreviousSlaveCoordinates);
+                    noalias(Slip) = prod(row(rM, Node), rData.MasterCoordinates - rData.PreviousMasterCoordinates) - prod(row(rGapD, Node), rData.SlaveCoordinates - rData.PreviousSlaveCoordinates);
                 }
             }
         }

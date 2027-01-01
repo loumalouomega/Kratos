@@ -99,7 +99,7 @@ void QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulat
             mPreviousOperators.Initialize();
             OperatorData operators;
             if (CalculateOperators({}, false, operators)) {
-                noalias(mPreviousOperators.DOperator) = operators.D;
+                noalias(mPreviousOperators.DOperator) = operators.GapD;
                 noalias(mPreviousOperators.MOperator) = operators.M;
             }
             mPreviousOperatorsInitialized = true;
@@ -206,9 +206,9 @@ void QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulat
     noalias(data.Multipliers) = ZeroMatrix(data.Multipliers.size1(), data.Multipliers.size2());
     if constexpr (KernelsType::IsFrictional) SetPreviousState(data, operators, rCurrentProcessInfo);
     for (IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
-        AtomicAdd(r_slave_geometry[i_node].FastGetSolutionStepValue(WEIGHTED_GAP), KernelsType::CalculateWeightedGap(data, operators.D, operators.M, i_node));
+        AtomicAdd(r_slave_geometry[i_node].FastGetSolutionStepValue(WEIGHTED_GAP), KernelsType::CalculateWeightedGap(data, operators.GapD, operators.M, i_node));
         if constexpr (KernelsType::IsFrictional) {
-            const auto weighted_slip = KernelsType::CalculateWeightedSlip(data, operators.D, operators.M, i_node);
+            const auto weighted_slip = KernelsType::CalculateWeightedSlip(data, operators.GapD, operators.M, i_node);
             array_1d<double, 3>& r_weighted_slip = r_slave_geometry[i_node].FastGetSolutionStepValue(WEIGHTED_SLIP);
             for (IndexType i_dim = 0; i_dim < TDim; ++i_dim) AtomicAdd(r_weighted_slip[i_dim], weighted_slip[i_dim]);
         }
@@ -345,6 +345,8 @@ bool QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulat
     const auto slave_coordinates = MortarUtilities::GetCoordinates<TDim, TNumNodes>(r_slave_geometry);
     const auto master_coordinates = MortarUtilities::GetCoordinates<TDim, TNumNodesMaster>(this->GetPairedGeometry());
 
+    constexpr double condition_number_limit = KernelsType::MultiplierSize == 0 ? MortarDualBasisUtility<TNumNodes>::DefaultConditionNumberLimit : MortarDualBasisUtility<TNumNodes>::ContactConditionNumberLimit;
+    bool is_valid;
     typename IntegrationUtility::DualData dual_data;
     if constexpr (TDim == 2) {
         typename IntegrationUtility::NormalData normal_data;
@@ -356,13 +358,23 @@ bool QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulat
                 noalias(normal_data.DeltaNormals[i_dof]) = ZeroMatrix(TNumNodes, TDim);
             }
         }
-        return IntegrationUtility::CalculatePairOperators(slave_coordinates, normal_data, master_coordinates, dual_data, rOperators, MortarDualBasisUtility<TNumNodes>::DefaultConditionNumberLimit, MortarDualBasisUtility<TNumNodes>::ContactAlpha);
+        is_valid = IntegrationUtility::CalculatePairOperators(slave_coordinates, normal_data, master_coordinates, dual_data, rOperators, condition_number_limit, MortarDualBasisUtility<TNumNodes>::ContactAlpha);
     } else {
         typename IntegrationUtility::Settings settings;
         settings.ComputeDerivatives = ComputeDerivatives;
         settings.Alpha = MortarDualBasisUtility<TNumNodes>::ContactAlpha;
-        return IntegrationUtility::CalculatePairOperators(slave_coordinates, master_coordinates, settings, dual_data, rOperators);
+        settings.ConditionNumberLimit = condition_number_limit;
+        is_valid = IntegrationUtility::CalculatePairOperators(slave_coordinates, master_coordinates, settings, dual_data, rOperators);
     }
+
+    // D is only lumped to condense the multipliers. Without them the same operator is used in the gap and in the forces, so these are
+    // the derivative of an energy
+    if constexpr (KernelsType::MultiplierSize == 0) {
+        noalias(rOperators.D) = rOperators.GapD;
+        rOperators.DeltaD = rOperators.DeltaGapD;
+    }
+
+    return is_valid;
 }
 
 /***********************************************************************************/
@@ -381,7 +393,7 @@ void QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulat
         noalias(rData.PreviousD) = mPreviousOperators.DOperator;
         noalias(rData.PreviousM) = mPreviousOperators.MOperator;
         const double threshold = rCurrentProcessInfo[OPERATOR_THRESHOLD];
-        rData.IsObjectiveSlip = norm_frobenius(rOperators.D - rData.PreviousD) > threshold && norm_frobenius(rOperators.M - rData.PreviousM) > threshold;
+        rData.IsObjectiveSlip = norm_frobenius(rOperators.GapD - rData.PreviousD) > threshold && norm_frobenius(rOperators.M - rData.PreviousM) > threshold;
     }
 }
 
@@ -392,16 +404,16 @@ template<std::size_t TDim, std::size_t TNumNodes, std::size_t TNumNodesMaster, F
 void QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulation>::CalculateExteriorDerivatives(
     const DeltaNormalsType& rDeltaNormals,
     const OperatorData& rOperators,
-    std::vector<typename KernelsType::SlaveMatrixType>& rDeltaD,
-    std::vector<typename KernelsType::MasterMatrixType>& rDeltaM
+    typename KernelsType::OperatorDerivatives& rDerivatives
     ) const
 {
     if constexpr (TDim == 2) {
         constexpr IndexType num_dofs = KernelsType::NumDofs;
         constexpr IndexType num_slave_dofs = KernelsType::NumSlaveDofs;
         const IndexType number_exterior_dofs = rDeltaNormals.size() - num_slave_dofs;
-        rDeltaD.reserve(number_exterior_dofs);
-        rDeltaM.reserve(number_exterior_dofs);
+        rDerivatives.DeltaD.reserve(number_exterior_dofs);
+        rDerivatives.DeltaM.reserve(number_exterior_dofs);
+        rDerivatives.DeltaGapD.reserve(number_exterior_dofs);
 
         // The derivatives are linear in the ones of the normals. So the ones of the exterior DoF are added to the ones of the pair,
         // and the difference between both results is what we look for
@@ -414,8 +426,9 @@ void QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulat
             OperatorData operators;
             CalculateOperators(total_delta_normals, true, operators);
             for (IndexType i = 0; i < size; ++i) {
-                rDeltaD.push_back(operators.DeltaD[i] - rOperators.DeltaD[i]);
-                rDeltaM.push_back(operators.DeltaM[i] - rOperators.DeltaM[i]);
+                rDerivatives.DeltaD.push_back(operators.DeltaD[i] - rOperators.DeltaD[i]);
+                rDerivatives.DeltaM.push_back(operators.DeltaM[i] - rOperators.DeltaM[i]);
+                rDerivatives.DeltaGapD.push_back(operators.DeltaGapD[i] - rOperators.DeltaGapD[i]);
             }
         }
     }
@@ -589,13 +602,12 @@ void QuadraticMortarContactCondition<TDim, TNumNodes, TNumNodesMaster, TFormulat
     }
 
     if (pLeftHandSideMatrix != nullptr) {
-        std::vector<typename KernelsType::SlaveMatrixType> exterior_delta_D;
-        std::vector<typename KernelsType::MasterMatrixType> exterior_delta_M;
-        if (delta_normals.size() > KernelsType::NumSlaveDofs) CalculateExteriorDerivatives(delta_normals, operators, exterior_delta_D, exterior_delta_M);
-        KernelsType::CalculateLHS(data, operators.D, operators.M, operators.DeltaD, operators.DeltaM, delta_normals, exterior_delta_D, exterior_delta_M, *pLeftHandSideMatrix);
+        typename KernelsType::OperatorDerivatives exterior_derivatives;
+        if (delta_normals.size() > KernelsType::NumSlaveDofs) CalculateExteriorDerivatives(delta_normals, operators, exterior_derivatives);
+        KernelsType::CalculateLHS(data, operators, delta_normals, exterior_derivatives, *pLeftHandSideMatrix);
     }
     if (pRightHandSideVector != nullptr) {
-        KernelsType::CalculateRHS(data, operators.D, operators.M, *pRightHandSideVector);
+        KernelsType::CalculateRHS(data, operators, *pRightHandSideVector);
         pRightHandSideVector->resize(size, true);
         for (IndexType i = KernelsType::MatrixSize; i < size; ++i) (*pRightHandSideVector)[i] = 0.0;
     }

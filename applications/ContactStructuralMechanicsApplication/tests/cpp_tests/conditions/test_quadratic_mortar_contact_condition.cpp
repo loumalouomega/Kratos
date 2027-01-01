@@ -174,21 +174,27 @@ void CheckKernels()
         }
 
         typename KernelsType::NodalData data;
-        typename KernelsType::SlaveMatrixType D;
-        typename KernelsType::MasterMatrixType M;
-        std::vector<typename KernelsType::SlaveMatrixType> delta_D(KernelsType::NumDofs, ZeroMatrix(TNumNodes, TNumNodes));
-        std::vector<typename KernelsType::MasterMatrixType> delta_M(KernelsType::NumDofs, ZeroMatrix(TNumNodes, TNumNodesMaster));
+        struct KernelOperators : public KernelsType::OperatorDerivatives
+        {
+            typename KernelsType::SlaveMatrixType D, GapD;
+            typename KernelsType::MasterMatrixType M;
+        } kernel_operators;
+        kernel_operators.DeltaD.resize(KernelsType::NumDofs, ZeroMatrix(TNumNodes, TNumNodes));
+        kernel_operators.DeltaM.resize(KernelsType::NumDofs, ZeroMatrix(TNumNodes, TNumNodesMaster));
         std::vector<typename KernelsType::SlaveNodalType> delta_normals(KernelsType::NumSlaveDofs);
         fill(data.SlaveCoordinates);
         fill(data.MasterCoordinates);
         fill(data.Normals);
         for (std::size_t i = 0; i < TNumNodes; ++i) row(data.Normals, i) /= norm_2(row(data.Normals, i));
-        fill(D);
-        fill(M);
+        fill(kernel_operators.D);
+        fill(kernel_operators.M);
         for (std::size_t i = 0; i < number_operator_derivatives; ++i) {
-            fill(delta_D[i]);
-            fill(delta_M[i]);
+            fill(kernel_operators.DeltaD[i]);
+            fill(kernel_operators.DeltaM[i]);
         }
+        // The generated code has the same operators in the gap and in the forces
+        noalias(kernel_operators.GapD) = kernel_operators.D;
+        kernel_operators.DeltaGapD = kernel_operators.DeltaD;
         for (auto& r_delta_normal : delta_normals) { // The derivative of a unit vector is orthogonal to it
             fill(r_delta_normal);
             for (std::size_t i = 0; i < TNumNodes; ++i) {
@@ -219,11 +225,11 @@ void CheckKernels()
         noalias(derivative_data.PenaltyParameter) = data.PenaltyParameter;
         derivative_data.ScaleFactor = data.ScaleFactor;
         for (std::size_t i = 0; i < delta_normals.size(); ++i) noalias(derivative_data.DeltaNormalSlave[i]) = delta_normals[i];
-        noalias(operators.DOperator) = D;
-        noalias(operators.MOperator) = M;
+        noalias(operators.DOperator) = kernel_operators.D;
+        noalias(operators.MOperator) = kernel_operators.M;
         for (std::size_t i = 0; i < number_operator_derivatives; ++i) {
-            noalias(operators.DeltaDOperator[i]) = delta_D[i];
-            noalias(operators.DeltaMOperator[i]) = delta_M[i];
+            noalias(operators.DeltaDOperator[i]) = kernel_operators.DeltaD[i];
+            noalias(operators.DeltaMOperator[i]) = kernel_operators.DeltaM[i];
         }
 
         if constexpr (is_frictional) {
@@ -249,8 +255,8 @@ void CheckKernels()
 
         Matrix lhs, reference_lhs(KernelsType::MatrixSize, KernelsType::MatrixSize);
         Vector rhs, reference_rhs(KernelsType::MatrixSize);
-        KernelsType::CalculateLHS(data, D, M, delta_D, delta_M, delta_normals, {}, {}, lhs);
-        KernelsType::CalculateRHS(data, D, M, rhs);
+        KernelsType::CalculateLHS(data, kernel_operators, delta_normals, {}, lhs);
+        KernelsType::CalculateRHS(data, kernel_operators, rhs);
         condition.CalculateLocalLHS(reference_lhs, operators, derivative_data, active_set, r_model_part.GetProcessInfo());
         condition.CalculateLocalRHS(reference_rhs, operators, derivative_data, active_set, r_model_part.GetProcessInfo());
 
