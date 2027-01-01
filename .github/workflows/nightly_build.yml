@@ -288,30 +288,28 @@ jobs:
       KRATOS_BUILD_TYPE: Custom
 
     container:
-      image: kratosmultiphysics/kratos-image-ci-rockylinux-8:latest
+      image: kratosmultiphysics/kratos-image-ci-rocky8:latest
       options: --user 1001
 
     steps:
     - uses: actions/checkout@v6
 
-    - name: Installing dependencies
-      shell: bash
-      run: |
-        python3.8 -m pip install parameterized
-
     - name: Build
       run: |
+        if [ -f /etc/bashrc ]; then source /etc/bashrc; fi
         cp .github/workflows/rocky_configure.sh rocky_configure.sh
         bash rocky_configure.sh
 
     - name: Running C++ tests
       run: |
+        if [ -f /etc/bashrc ]; then source /etc/bashrc; fi
         export PYTHONPATH=${PYTHONPATH}:${GITHUB_WORKSPACE}/bin/Custom
         export LD_LIBRARY_PATH=${LD_LIBRARY_PATH}:${GITHUB_WORKSPACE}/bin/Custom/libs
-        python3.8 kratos/python_scripts/testing/run_cpp_tests.py
+        /usr/local/bin/python3.10 kratos/python_scripts/testing/run_cpp_tests.py
 
     - name: Running nightly tests
       run: |
+        if [ -f /etc/bashrc ]; then source /etc/bashrc; fi
         export PYTHONPATH=${PYTHONPATH}:${GITHUB_WORKSPACE}/bin/Custom
         export LD_LIBRARY_PATH=${LD_LIBRARY_PATH}:${GITHUB_WORKSPACE}/bin/Custom/libs
-        python3.8 kratos/python_scripts/testing/run_python_tests.py -l nightly -c python3.8
+        /usr/local/bin/python3.10 kratos/python_scripts/testing/run_python_tests.py -l nightly -c /usr/local/bin/python3.10
