@@ -866,6 +866,8 @@ bool MortarSurfaceIntegrationUtility<TNumNodes, TNumNodesMaster>::CalculatePairO
 
 template class MortarSurfaceIntegrationUtility<3, 3>;
 template class MortarSurfaceIntegrationUtility<4, 4>;
+template class MortarSurfaceIntegrationUtility<3, 4>;
+template class MortarSurfaceIntegrationUtility<4, 3>;
 template class MortarSurfaceIntegrationUtility<6, 3>;
 template class MortarSurfaceIntegrationUtility<6, 6>;
 template class MortarSurfaceIntegrationUtility<8, 4>;

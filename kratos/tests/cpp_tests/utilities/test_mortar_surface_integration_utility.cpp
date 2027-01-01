@@ -609,15 +609,19 @@ KRATOS_TEST_CASE_IN_SUITE(MortarSurfaceIntegrationSliver, KratosCoreFastSuite)
 
 KRATOS_TEST_CASE_IN_SUITE(MortarSurfaceIntegrationDerivatives, KratosCoreFastSuite)
 {
-    ForEachQuadraticPair([](auto Slave, auto Master) {
+    const auto check = [](auto Slave, auto Master) {
         constexpr std::size_t num_nodes = decltype(Slave)::value, num_nodes_master = decltype(Master)::value;
-        const auto corners = CreatePairCorners<NumSurfaceCorners<num_nodes>>();
+        const auto slave_corners = CreatePairCorners<NumSurfaceCorners<num_nodes>>().first;
+        const auto master_corners = CreatePairCorners<NumSurfaceCorners<num_nodes_master>>().second;
         for (const double curvature : {0.0, 1.0}) {
-            const auto slave = CurveSurface(CreateSurface<num_nodes>(corners.first), 0.0, curvature);
-            const auto master = CurveSurface(CreateSurface<num_nodes_master>(corners.second), 0.05, 0.8 * curvature);
-            CheckSurfaceDerivatives<num_nodes, num_nodes_master>(slave, master, MortarDualBasisUtility<num_nodes>::ContactAlpha);
+            const auto slave = CurveSurface(CreateSurface<num_nodes>(slave_corners), 0.0, curvature);
+            const auto master = CurveSurface(CreateSurface<num_nodes_master>(master_corners), 0.05, 0.8 * curvature);
+            CheckSurfaceDerivatives<num_nodes, num_nodes_master>(slave, master, num_nodes <= 4 ? 0.0 : MortarDualBasisUtility<num_nodes>::ContactAlpha);
         }
-    });
+    };
+    ForEachQuadraticPair(check);
+    check(std::integral_constant<std::size_t, 3>(), std::integral_constant<std::size_t, 4>());
+    check(std::integral_constant<std::size_t, 4>(), std::integral_constant<std::size_t, 3>());
 }
 
 /// On flat linear surfaces the integration cells are the ones of ExactMortarIntegrationUtility

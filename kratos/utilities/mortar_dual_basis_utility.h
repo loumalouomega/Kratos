@@ -75,7 +75,8 @@ public:
 
     /// Parameter for contact, where the elements can be partially integrated: N~ >= 0 in any point. These are the smallest values
     /// for the line3, the quad8 and the quad9. The tri6 only needs 1/4, but meshes with both tri6 and quad8 require a common value.
-    /// With 1/4 the transformed shape functions of the line3 and the quad9 are the Bernstein polynomials
+    /// With 1/4 the transformed shape functions of the line3 and the quad9 are the Bernstein polynomials.
+    /// With 3 nodes it is the value of the line3. The tri3 does not have transformation, as the other linear geometries
     static constexpr double ContactAlpha = (TNumNodes == 3 || TNumNodes == 9) ? 1.0 / 4.0 : ((TNumNodes == 6 || TNumNodes == 8) ? 3.0 / 8.0 : 0.0);
 
     /// Default limit for the (Frobenius) condition number of Me, scaled to have a unit diagonal. On straight elements it is reached
