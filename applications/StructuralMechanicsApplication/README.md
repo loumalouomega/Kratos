@@ -109,6 +109,18 @@ The application includes tests to check the proper functioning of the applicatio
     * *Homogenisation of periodic cells*: `PeriodicCellHomogenization` gives the equivalent stiffness, thermal expansion, conductivity and density of a 2D or 3D cell, with voids (and the pressure in them) or several materials, and the 8x8 stiffness of a plate with a periodic cell, with its transverse shear. The opposite faces need the same mesh, and it can use one eighth of a symmetric cell. `WriteMaterials` makes the JSON of the materials of the coarse model, with tables in temperature, for the laws `HomogenizedElastic2DLaw`, `HomogenizedElastic3DLaw` and `HomogenizedElasticShellLaw` (the last one for the `MITCThickShellElement3D4N` and `CSDSG3ThickShellElement3D3N` elements; its axes are the local ones of the element). `local_field_recovery_process` gives the displacements and stresses of the cell in a point of the coarse model. They are not valid at less than one cell from edges, supports and point loads
     * *Stability of the equilibrium*: `stability_check_process` counts the unstable modes of the converged steps with one factorisation, and gives the buckling factors with the current tangent (also plastic) and the mode. It can stop the analysis, cut the steps until the critical point (`StructuralMechanicsLoadSteppingAnalysis` with `"step_controller_settings" : {"type" : "event_step_controller"}`) or add the mode to the next step to follow the other branch. The formulation is `"small_displacements"` for the elements with linear kinematics, which adds the geometric stiffness of solids, bars, beams and shells, or `"large_displacements"`. It needs a symmetric stiffness, and it warns otherwise
     * *Cracks*: `compute_energy_release_rate_process` gives the energy release rate (or the `J` integral), the stress intensity factors and the T-stress along a crack front in 2D, axisymmetric and 3D models, from the results of any solid element. It has body forces, inertia, temperature and loads in the lips. See `CrackFrontUtility`, which also gives the intensity factors of vibration modes, and moves the nodes of quadratic elements to the quarter points
+    * *Fracture with a phase field*: the solver `"solver_type" : "phase_field_fracture"` starts, grows, divides and joins cracks without following their surface, in 2D and 3D, static or dynamic (`"mechanical_solver_type" : "implicit_dynamic"` or `"explicit_dynamic"`). The models are `PF_CZM` (by default: the strength and the softening are parameters of the material, and they do not depend on the length scale), `AT1` and `AT2`. The material is one of the `SmallStrainPhaseField...Law` of the `ConstitutiveLawsApplication`. The elements must be smaller than half of the length scale in the cracks: `PhaseFieldFractureAnalysis` refines the meshes of triangles and tetrahedra where the crack grows, during the analysis. With `PF_CZM` there is a maximum for the length scale, which is checked
+
+        ```json
+        "solver_type"          : "phase_field_fracture",
+        "phase_field_settings" : {
+            "model"            : "PF_CZM",
+            "length_scale"     : 0.02,
+            "irreversibility"  : "history_field",
+            "mesh_refinement"  : {"target_size" : 0.01}
+        }
+        ```
+
     * *Growth of cracks with fatigue*: `FatigueCrackGrowth`, in `fatigue_crack_growth.py`, extends cracks with any path in 2D and 3D, with the laws of Paris, Walker or Forman. The crack has its own mesh, and in each step it is inserted in the mesh without crack of a usual static analysis, which is refined near the front. It can be stopped and continued. `CrackInsertionUtility` inserts the crack, and can also be used alone:
 
         ```python

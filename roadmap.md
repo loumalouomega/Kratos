@@ -230,7 +230,7 @@ Smaller observations:
 | [FR-02](#fr-02) | Fatigue crack growth with remeshing | SMA, Meshing | High | L | 2 | [FR-01](#fr-01) | DONE |
 | [FR-03](#fr-03) | Interface elements in SMA and a shared cohesive library | SMA, CLA | High | M | 2 | [FND-01](#fnd-01) | DONE |
 | [FR-04](#fr-04) | Mixed interface element with exact initial rigidity | SMA | Medium | L | 3 | [FR-03](#fr-03), [FR-07](#fr-07) | TODO |
-| [FR-05](#fr-05) | Phase-field fracture (AT1, AT2, PF-CZM) | SMA, CLA | High | L | 2 | [FND-07](#fnd-07) | TODO |
+| [FR-05](#fr-05) | Phase-field fracture (AT1, AT2, PF-CZM) | SMA, CLA | High | L | 2 | [FND-07](#fnd-07) | DONE |
 | [FR-06](#fr-06) | Gradient damage | SMA, CLA | Medium | L | 3 | [FND-08](#fnd-08), [FR-05](#fr-05) | TODO |
 | [FR-07](#fr-07) | Path-following framework and IMPL-EX | Core | High | M | 2 | [FND-02](#fnd-02) | DONE |
 | [FR-08](#fr-08) | Local approach to fracture: Beremin, Rice-Tracey, Bordet | SMA | High | S | 1 | none | DONE |
@@ -3285,7 +3285,7 @@ symmetry planes. Offer the full and the reduced rule.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA, CLA | High | L | 2 | [FND-07](#fnd-07) | [FR-07](#fr-07) | [FR-06](#fr-06) |
+| DONE | SMA, CLA | High | L | 2 | [FND-07](#fnd-07) | [FR-07](#fr-07) | [FR-06](#fr-06) |
 
 **Why.** Crack initiation, branching and merging without tracking a surface. The method is now widely used in the
 literature, and Kratos does not have it.
@@ -3353,6 +3353,16 @@ its strength does not depend on `l`.
 
 **Risks.** Slow staggered convergence near unstable growth, and cost: `h <= l/2` is needed around the crack. Crack
 widths come from [FR-14](#fr-14), not from the field itself.
+
+**Implementation.** `PhaseFieldDamageElement` (any linear or quadratic solid geometry), `PhaseFieldModel` (AT1, AT2, PF_CZM with linear, exponential or Cornelissen softening) and `PhaseFieldUtility` in `StructuralMechanicsApplication`; the laws `SmallStrainPhaseField{3D,PlaneStrain2D,Axisymmetric2D}Law` in `ConstitutiveLawsApplication`; the solver `phase_field_fracture_solver.py` (static, implicit and explicit dynamics) and `PhaseFieldFractureAnalysis` for the adaptive mesh. Tests: `test_phase_field_fracture.py` (the long ones in the validation suite) and `test_phase_field_laws.py`.
+
+- **Law.** One elastic law with five splits (none, volumetric-deviatoric, spectral, no-tension and Rankine, which is the default of PF_CZM), in place of a wrapper over any elastic law. Plane stress is `PlaneStressReduction2DLaw` over the 3D one.
+- **Results.** Profiles and crack energy within 0.6 % of theory; homogeneous strengths within 1 % of the three formulas; `d = 2W/(2W + G_c/l)` within 1e-6; with the bound and without acceleration each pass reduces the energy; tension and shear paths of the notched plate like the published ones. The comparison with the published load curves was only by eye.
+- **Length scale of PF_CZM.** With the history field there is a limit that is stricter than the usual convexity one: `a1 >= p + a2 + 1/2` (2 for linear softening, so `l <= 0.64 E G_c / f_t^2`). Below it the phase field grows without load where the energy is the one of the threshold, and a plate broke at 70 % of its load. It is checked. With lengths over a factor 4 the maximum load of the notched plate changes less than 12 % (6.6 % for 0.03, 0.015 and 0.0075).
+- **Acceleration.** Aitken needs up to three times fewer passes before the rupture, and there is no clear gain in the step where the plate breaks (50 to 200 passes). If they are not enough, the step is returned as not converged.
+- **Adaptive mesh.** With bisection of the longest edges (`SimplexMeshEditor`, taken from `CrackInsertionUtility`) and not MMG, because it keeps the state of the elements that do not change. Linear triangles and tetrahedra only; only the triangles are tested. The criterion needs the driving energy and not only the phase field, or a coarse mesh gives a load that is too high. `LocalRefineTriangleMesh` of `MeshingApplication` was not used: it does not update the conditions of the sub model parts, nor the elements in them that are divided to close the mesh.
+- **Branching.** The crack of the plate with 1 MPa divides in two symmetric branches with Bossak and with central differences. The velocity of the tip is below 0.6 times the one of the Rayleigh waves.
+- **Not done.** Monolithic solution; axisymmetric element of the phase field (the law exists); thermal strains; MPI. With the hybrid form or the Rankine split, a closed crack does not resist compression, and with "none" cracks also open in compression.
 
 <a id="fr-06"></a>
 ### FR-06 · Gradient damage

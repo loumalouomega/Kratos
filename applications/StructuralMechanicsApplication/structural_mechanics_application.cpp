@@ -144,6 +144,17 @@ KratosStructuralMechanicsApplication::KratosStructuralMechanicsApplication()
 
       mSmallDisplacementBbar2D4N(0, Element::GeometryType::Pointer(new Quadrilateral2D4<NodeType>(Element::GeometryType::PointsArrayType(4)))),
       mSmallDisplacementBbar3D8N(0, Element::GeometryType::Pointer(new Hexahedra3D8<NodeType>(Element::GeometryType::PointsArrayType(8)))),
+      mPhaseFieldDamageElement2D3N(0, Element::GeometryType::Pointer(new Triangle2D3<NodeType>(Element::GeometryType::PointsArrayType(3)))),
+      mPhaseFieldDamageElement2D4N(0, Element::GeometryType::Pointer(new Quadrilateral2D4<NodeType>(Element::GeometryType::PointsArrayType(4)))),
+      mPhaseFieldDamageElement2D6N(0, Element::GeometryType::Pointer(new Triangle2D6<NodeType>(Element::GeometryType::PointsArrayType(6)))),
+      mPhaseFieldDamageElement2D8N(0, Element::GeometryType::Pointer(new Quadrilateral2D8<NodeType>(Element::GeometryType::PointsArrayType(8)))),
+      mPhaseFieldDamageElement2D9N(0, Element::GeometryType::Pointer(new Quadrilateral2D9<NodeType>(Element::GeometryType::PointsArrayType(9)))),
+      mPhaseFieldDamageElement3D4N(0, Element::GeometryType::Pointer(new Tetrahedra3D4<NodeType>(Element::GeometryType::PointsArrayType(4)))),
+      mPhaseFieldDamageElement3D6N(0, Element::GeometryType::Pointer(new Prism3D6<NodeType>(Element::GeometryType::PointsArrayType(6)))),
+      mPhaseFieldDamageElement3D8N(0, Element::GeometryType::Pointer(new Hexahedra3D8<NodeType>(Element::GeometryType::PointsArrayType(8)))),
+      mPhaseFieldDamageElement3D10N(0, Element::GeometryType::Pointer(new Tetrahedra3D10<NodeType>(Element::GeometryType::PointsArrayType(10)))),
+      mPhaseFieldDamageElement3D20N(0, Element::GeometryType::Pointer(new Hexahedra3D20<NodeType>(Element::GeometryType::PointsArrayType(20)))),
+      mPhaseFieldDamageElement3D27N(0, Element::GeometryType::Pointer(new Hexahedra3D27<NodeType>(Element::GeometryType::PointsArrayType(27)))),
 
       mSmallDisplacementShiftedBoundaryElement2D3N(0, Element::GeometryType::Pointer(new Triangle2D3<NodeType >(Element::GeometryType::PointsArrayType(3)))),
       mSmallDisplacementShiftedBoundaryElement3D4N(0, Element::GeometryType::Pointer(new Tetrahedra3D4<NodeType>(Element::GeometryType::PointsArrayType(4)))),
@@ -626,6 +637,21 @@ void KratosStructuralMechanicsApplication::Register() {
     KRATOS_REGISTER_VARIABLE(TENDON_SHEATH_STIFFNESS)
     KRATOS_REGISTER_VARIABLE(TENDON_END_FORCES)
 
+    // Phase field of fracture
+    KRATOS_REGISTER_VARIABLE( CRACK_PHASE_FIELD )
+    KRATOS_REGISTER_VARIABLE( REACTION_CRACK_PHASE_FIELD )
+    KRATOS_REGISTER_VARIABLE( CRACK_DRIVING_ENERGY )
+    KRATOS_REGISTER_VARIABLE( CRACK_DRIVING_ENERGY_HISTORY )
+    KRATOS_REGISTER_VARIABLE( CRACK_SURFACE_ENERGY )
+    KRATOS_REGISTER_VARIABLE( PHASE_FIELD_MODEL )
+    KRATOS_REGISTER_VARIABLE( PHASE_FIELD_SOFTENING )
+    KRATOS_REGISTER_VARIABLE( PHASE_FIELD_ENERGY_SPLIT )
+    KRATOS_REGISTER_VARIABLE( PHASE_FIELD_HYBRID_FORMULATION )
+    KRATOS_REGISTER_VARIABLE( PHASE_FIELD_LENGTH_SCALE )
+    KRATOS_REGISTER_VARIABLE( PHASE_FIELD_TENSILE_STRENGTH )
+    KRATOS_REGISTER_VARIABLE( PHASE_FIELD_RESIDUAL_STIFFNESS )
+    KRATOS_REGISTER_VARIABLE( PHASE_FIELD_VISCOSITY )
+
     //Register the truss element
     KRATOS_REGISTER_ELEMENT("TrussElement3D2N", mTrussElement3D2N)
     KRATOS_REGISTER_ELEMENT("TrussLinearElement3D2N", mTrussLinearElement3D2N)
@@ -752,6 +778,19 @@ void KratosStructuralMechanicsApplication::Register() {
 
     KRATOS_REGISTER_ELEMENT("SmallDisplacementBbarElement2D4N", mSmallDisplacementBbar2D4N)
     KRATOS_REGISTER_ELEMENT("SmallDisplacementBbarElement3D8N", mSmallDisplacementBbar3D8N)
+
+    // Phase field of fracture
+    KRATOS_REGISTER_ELEMENT("PhaseFieldDamageElement2D3N", mPhaseFieldDamageElement2D3N)
+    KRATOS_REGISTER_ELEMENT("PhaseFieldDamageElement2D4N", mPhaseFieldDamageElement2D4N)
+    KRATOS_REGISTER_ELEMENT("PhaseFieldDamageElement2D6N", mPhaseFieldDamageElement2D6N)
+    KRATOS_REGISTER_ELEMENT("PhaseFieldDamageElement2D8N", mPhaseFieldDamageElement2D8N)
+    KRATOS_REGISTER_ELEMENT("PhaseFieldDamageElement2D9N", mPhaseFieldDamageElement2D9N)
+    KRATOS_REGISTER_ELEMENT("PhaseFieldDamageElement3D4N", mPhaseFieldDamageElement3D4N)
+    KRATOS_REGISTER_ELEMENT("PhaseFieldDamageElement3D6N", mPhaseFieldDamageElement3D6N)
+    KRATOS_REGISTER_ELEMENT("PhaseFieldDamageElement3D8N", mPhaseFieldDamageElement3D8N)
+    KRATOS_REGISTER_ELEMENT("PhaseFieldDamageElement3D10N", mPhaseFieldDamageElement3D10N)
+    KRATOS_REGISTER_ELEMENT("PhaseFieldDamageElement3D20N", mPhaseFieldDamageElement3D20N)
+    KRATOS_REGISTER_ELEMENT("PhaseFieldDamageElement3D27N", mPhaseFieldDamageElement3D27N)
 
     KRATOS_REGISTER_ELEMENT("AxisymSmallDisplacementElement2D3N", mAxisymSmallDisplacement2D3N)
     KRATOS_REGISTER_ELEMENT("AxisymSmallDisplacementElement2D4N", mAxisymSmallDisplacement2D4N)

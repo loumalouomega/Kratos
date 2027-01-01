@@ -44,6 +44,8 @@ namespace Kratos
  * If the first component of the state is the damage and there is MaximumDamage, the law can use the IMPL-EX integration (IMPLEX_INTEGRATION in the properties).
  * For the elastic predictor of the path-following strategy it needs
  *     double CalculateElasticPredictorFunction(const std::array<double, 6>& rStrain, const StateType& rPreviousState, double StepSize) const;
+ * If it has results that depend on the strain and that are not in the state,
+ *     bool CalculateResponseValue(const std::array<double, 6>& rStrain, const Variable<double>& rVariable, double& rValue) const;      Returns false if the variable is not one of them
  * @tparam TVoigtSize The size of the strain vector of the element
  */
 template<class TModel, std::size_t TVoigtSize>
@@ -129,6 +131,20 @@ private:
     StrainType CalculateStrain(
         ConstitutiveLaw::Parameters& rValues,
         const TModel& rModel);
+
+    /// The results of CalculateResponseValue
+    bool HasResponseValue(
+        ConstitutiveLaw::Parameters& rValues,
+        const Variable<double>& rVariable,
+        double& rValue)
+    {
+        if constexpr (requires(const TModel& rModel) { rModel.CalculateResponseValue(StrainType{}, rVariable, rValue); }) {
+            const TModel model = CreateModel(rValues);
+            return model.CalculateResponseValue(CalculateStrain(rValues, model), rVariable, rValue);
+        } else {
+            return false;
+        }
+    }
 
     friend class Serializer;
 

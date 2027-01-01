@@ -45,6 +45,7 @@
 #include "custom_constitutive/small_strains/explicit/models/mazars_damage_model.h"
 #include "custom_constitutive/small_strains/explicit/models/concrete_creep_model.h"
 #include "custom_constitutive/small_strains/explicit/models/mu_damage_model.h"
+#include "custom_constitutive/small_strains/explicit/models/phase_field_elastic_model.h"
 #include "custom_constitutive/small_strains/explicit/models/swelling_clay_model.h"
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
 #include "custom_constitutive/interface/cohesive_law.h"
@@ -404,6 +405,9 @@ private:
     const SmallStrainExplicitLaw<MuDamageModel, 6> mSmallStrainMuDamage3D;
     const SmallStrainExplicitLaw<MuDamageModel, 4> mSmallStrainMuDamageAxisymmetric2D;
     const SmallStrainExplicitLaw<MuDamageModel, 3> mSmallStrainMuDamagePlaneStrain2D;
+    const SmallStrainExplicitLaw<PhaseFieldElasticModel, 6> mSmallStrainPhaseField3D;
+    const SmallStrainExplicitLaw<PhaseFieldElasticModel, 4> mSmallStrainPhaseFieldAxisymmetric2D;
+    const SmallStrainExplicitLaw<PhaseFieldElasticModel, 3> mSmallStrainPhaseFieldPlaneStrain2D;
     const UniaxialLaw<UniaxialDamageModel<MuDamageModel>> mUniaxialMuDamage;
     const UniaxialLaw<UniaxialChabocheModel> mUniaxialChaboche;
     const UniaxialLaw<KentParkConcreteModel> mUniaxialKentParkConcrete;

@@ -30,6 +30,8 @@
 #include "custom_utilities/rotating_body_load_utility.h"
 #include "custom_utilities/crack_front_utility.h"
 #include "custom_utilities/crack_insertion_utility.h"
+#include "custom_utilities/simplex_mesh_editor.h"
+#include "custom_utilities/phase_field_utility.h"
 #include "custom_utilities/interface_insertion_utility.h"
 #include "custom_utilities/local_approach_fracture_utility.h"
 #include "custom_utilities/modal_basis_utility.h"
@@ -114,7 +116,12 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def("GetNonProportionality", &CrackFrontUtility::GetNonProportionality)
         .def_static("MoveMidNodesToQuarterPoints", &CrackFrontUtility::MoveMidNodesToQuarterPoints);
 
-    py::class_<CrackInsertionUtility>(m, "CrackInsertionUtility")
+    py::class_<SimplexMeshEditor>(m, "SimplexMeshEditor")
+        .def(py::init<ModelPart&>(), py::arg("model_part"))
+        .def("RefineMesh", &SimplexMeshEditor::RefineMesh, py::arg("nodal_sizes"))
+        .def("GetMinimumQuality", &SimplexMeshEditor::GetMinimumQuality);
+
+    py::class_<CrackInsertionUtility, SimplexMeshEditor>(m, "CrackInsertionUtility")
         .def(py::init<ModelPart&, const Matrix&, const CrackInsertionUtility::ConnectivitiesType&, const CrackInsertionUtility::ConnectivitiesType&, Parameters>(),
             py::arg("model_part"), py::arg("points"), py::arg("cells"), py::arg("fronts"), py::arg("settings"))
         .def_static("GetDefaultParameters", &CrackInsertionUtility::GetDefaultParameters)
@@ -122,8 +129,21 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
             const auto location = rSelf.Locate(rPoint);
             return std::make_tuple(location.Phi, location.Psi, location.Front);
         })
-        .def("Insert", &CrackInsertionUtility::Insert)
-        .def("GetMinimumQuality", &CrackInsertionUtility::GetMinimumQuality);
+        .def("Insert", &CrackInsertionUtility::Insert);
+
+    // Phase field of fracture
+    py::class_<PhaseFieldUtility, PhaseFieldUtility::Pointer>(m, "PhaseFieldUtility")
+        .def(py::init<ModelPart&, ModelPart&>(), py::arg("solid_model_part"), py::arg("phase_field_model_part"))
+        .def_static("CreateElements", &PhaseFieldUtility::CreateElements)
+        .def("TransferDrivingEnergy", &PhaseFieldUtility::TransferDrivingEnergy, py::arg("use_history"))
+        .def("ApplyActiveSet", &PhaseFieldUtility::ApplyActiveSet)
+        .def("CalculateReactions", &PhaseFieldUtility::CalculateReactions)
+        .def("UpdateActiveSet", &PhaseFieldUtility::UpdateActiveSet)
+        .def("GetActiveSetSize", &PhaseFieldUtility::GetActiveSetSize)
+        .def("ReleaseActiveSet", &PhaseFieldUtility::ReleaseActiveSet)
+        .def("CalculateNodalSizes", &PhaseFieldUtility::CalculateNodalSizes, py::arg("target_size"), py::arg("phase_field_threshold"), py::arg("driving_energy_ratio"))
+        .def("LimitPhaseField", &PhaseFieldUtility::LimitPhaseField)
+        .def("CalculateEnergies", &PhaseFieldUtility::CalculateEnergies);
 
     // Local approach to fracture
     py::class_<LocalApproachFractureUtility, LocalApproachFractureUtility::Pointer>(m, "LocalApproachFractureUtility")

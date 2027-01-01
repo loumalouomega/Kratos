@@ -194,6 +194,9 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainMuDamage3DLaw", mSmallStrainMuDamage3D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainMuDamageAxisymmetric2DLaw", mSmallStrainMuDamageAxisymmetric2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainMuDamagePlaneStrain2DLaw", mSmallStrainMuDamagePlaneStrain2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainPhaseField3DLaw", mSmallStrainPhaseField3D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainPhaseFieldAxisymmetric2DLaw", mSmallStrainPhaseFieldAxisymmetric2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainPhaseFieldPlaneStrain2DLaw", mSmallStrainPhaseFieldPlaneStrain2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("UniaxialMuDamageLaw", mUniaxialMuDamage);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("UniaxialChabocheLaw", mUniaxialChaboche);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("UniaxialKentParkConcreteLaw", mUniaxialKentParkConcrete);

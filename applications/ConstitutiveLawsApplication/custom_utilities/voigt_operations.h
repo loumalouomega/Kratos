@@ -10,12 +10,13 @@
 //
 
 #pragma once
-#pragma once
 
 // System includes
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <type_traits>
 
 // Application includes
 #include "custom_utilities/dual_number.h"
@@ -163,6 +164,62 @@ std::array<T, 3> PrincipalValues(const VoigtVector<T>& rVector, const bool IsStr
             + 2.0 * shear_factor * (x * y * rVector[3] + y * z * rVector[4] + x * z * rVector[5]);
     }
     return values;
+}
+
+/// Symmetric part of the product of two principal directions, with the components of a stress. It is also the derivative of a principal value with respect to the strain, if both are the same
+inline VoigtVector<double> DirectionsProduct(const std::array<std::array<double, 3>, 3>& rDirections, const std::size_t I, const std::size_t J)
+{
+    const std::array<double, 3> a{rDirections[0][I], rDirections[1][I], rDirections[2][I]}, b{rDirections[0][J], rDirections[1][J], rDirections[2][J]};
+    return {a[0] * b[0], a[1] * b[1], a[2] * b[2], 0.5 * (a[0] * b[1] + a[1] * b[0]), 0.5 * (a[1] * b[2] + a[2] * b[1]), 0.5 * (a[0] * b[2] + a[2] * b[0])};
+}
+
+/**
+ * @brief Stress that has the principal directions of the strain, sum s_i(e_1, e_2, e_3) n_i n_i
+ * @details With dual numbers the derivatives include the rotation of the directions, also with repeated principal strains
+ * @param rFunction Gives the three principal stresses for the three principal strains, std::array<DualNumber<3>, 3>. It must be symmetric with respect to their order
+ */
+template<class T, class TFunction>
+VoigtVector<T> IsotropicStress(const VoigtVector<T>& rStrain, const TFunction& rFunction)
+{
+    using DualType = DualNumber<3>;
+    std::array<std::array<double, 3>, 3> directions;
+    PrincipalDirections(rStrain, true, directions);
+    std::array<VoigtVector<double>, 3> projections;
+    std::array<DualType, 3> values;
+    for (std::size_t i = 0; i < 3; ++i) {
+        projections[i] = DirectionsProduct(directions, i, i);
+        double value = 0.0;
+        for (std::size_t k = 0; k < 6; ++k) value += projections[i][k] * GetScalarValue(rStrain[k]);
+        values[i] = DualType::Variable(value, i);
+    }
+    const std::array<DualType, 3> stresses = rFunction(values);
+
+    VoigtVector<T> result;
+    for (std::size_t k = 0; k < 6; ++k) result[k] = T(stresses[0].Value * projections[0][k] + stresses[1].Value * projections[1][k] + stresses[2].Value * projections[2][k]);
+    if constexpr (!std::is_same_v<T, double>) {
+        std::array<VoigtVector<double>, 6> tangent{};
+        for (std::size_t i = 0; i < 3; ++i) {
+            for (std::size_t j = 0; j < 3; ++j) {
+                for (std::size_t k = 0; k < 6; ++k) for (std::size_t l = 0; l < 6; ++l) tangent[k][l] += stresses[i].Derivatives[j] * projections[i][k] * projections[j][l];
+            }
+        }
+        const double size = std::max({std::abs(values[0].Value), std::abs(values[1].Value), std::abs(values[2].Value)});
+        for (std::size_t i = 0; i < 2; ++i) {
+            for (std::size_t j = i + 1; j < 3; ++j) {
+                const double difference = values[i].Value - values[j].Value;
+                const double ratio = std::abs(difference) > 1.0e-8 * size ? (stresses[i].Value - stresses[j].Value) / difference
+                    : 0.5 * (stresses[i].Derivatives[i] - stresses[i].Derivatives[j] + stresses[j].Derivatives[j] - stresses[j].Derivatives[i]);
+                const auto projection = DirectionsProduct(directions, i, j);
+                for (std::size_t k = 0; k < 6; ++k) for (std::size_t l = 0; l < 6; ++l) tangent[k][l] += 2.0 * ratio * projection[k] * projection[l];
+            }
+        }
+        for (std::size_t k = 0; k < 6; ++k) {
+            for (std::size_t l = 0; l < 6; ++l) {
+                for (std::size_t m = 0; m < result[k].Derivatives.size(); ++m) result[k].Derivatives[m] += tangent[k][l] * rStrain[l].Derivatives[m];
+            }
+        }
+    }
+    return result;
 }
 
 } // namespace VoigtOperations

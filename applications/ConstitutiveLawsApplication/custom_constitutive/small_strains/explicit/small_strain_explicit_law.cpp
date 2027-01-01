@@ -14,6 +14,7 @@
 #include "custom_constitutive/small_strains/explicit/models/mazars_damage_model.h"
 #include "custom_constitutive/small_strains/explicit/models/concrete_creep_model.h"
 #include "custom_constitutive/small_strains/explicit/models/mu_damage_model.h"
+#include "custom_constitutive/small_strains/explicit/models/phase_field_elastic_model.h"
 #include "custom_constitutive/small_strains/explicit/models/swelling_clay_model.h"
 #include "custom_constitutive/small_strains/implicit/implicit_model_utilities.h"
 #include "custom_utilities/dual_number.h"
@@ -245,6 +246,8 @@ double& SmallStrainExplicitLaw<TModel, TVoigtSize>::CalculateValue(
         StateType state;
         model.CalculateStress(CalculateStrain(rValues, model), mState, this->mStepTime.GetDeltaTime(r_process_info), stress, state);
         TModel::GetInternalVariable(state, rThisVariable, rValue);
+    } else if (HasResponseValue(rValues, rThisVariable, rValue)) {
+        return rValue;
     } else if (rThisVariable == STRAIN_ENERGY) {
         // The unloading goes to the origin
         const TModel model = CreateModel(rValues);
@@ -330,5 +333,8 @@ template class SmallStrainExplicitLaw<SwellingClayModel, 6>;
 template class SmallStrainExplicitLaw<MuDamageModel, 3>;
 template class SmallStrainExplicitLaw<MuDamageModel, 4>;
 template class SmallStrainExplicitLaw<MuDamageModel, 6>;
+template class SmallStrainExplicitLaw<PhaseFieldElasticModel, 3>;
+template class SmallStrainExplicitLaw<PhaseFieldElasticModel, 4>;
+template class SmallStrainExplicitLaw<PhaseFieldElasticModel, 6>;
 
 } // namespace Kratos

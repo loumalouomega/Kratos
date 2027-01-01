@@ -83,6 +83,7 @@
 #include "custom_elements/solid_elements/updated_lagrangian.h"
 #include "custom_elements/solid_elements/axisym_updated_lagrangian.h"
 #include "custom_elements/solid_elements/small_displacement_bbar.h"
+#include "custom_elements/fracture_elements/phase_field_damage_element.h"
 #include "custom_elements/solid_elements/small_displacement_shifted_boundary_element.h"
 
 /* Adding the mixed solid elements */
@@ -400,6 +401,19 @@ private:
 
     const SmallDisplacementBbar mSmallDisplacementBbar2D4N;
     const SmallDisplacementBbar mSmallDisplacementBbar3D8N;
+
+    // Phase field of fracture
+    const PhaseFieldDamageElement mPhaseFieldDamageElement2D3N;
+    const PhaseFieldDamageElement mPhaseFieldDamageElement2D4N;
+    const PhaseFieldDamageElement mPhaseFieldDamageElement2D6N;
+    const PhaseFieldDamageElement mPhaseFieldDamageElement2D8N;
+    const PhaseFieldDamageElement mPhaseFieldDamageElement2D9N;
+    const PhaseFieldDamageElement mPhaseFieldDamageElement3D4N;
+    const PhaseFieldDamageElement mPhaseFieldDamageElement3D6N;
+    const PhaseFieldDamageElement mPhaseFieldDamageElement3D8N;
+    const PhaseFieldDamageElement mPhaseFieldDamageElement3D10N;
+    const PhaseFieldDamageElement mPhaseFieldDamageElement3D20N;
+    const PhaseFieldDamageElement mPhaseFieldDamageElement3D27N;
 
     const SmallDisplacementShiftedBoundaryElement<2> mSmallDisplacementShiftedBoundaryElement2D3N;
     const SmallDisplacementShiftedBoundaryElement<3> mSmallDisplacementShiftedBoundaryElement3D4N;

@@ -21,6 +21,9 @@
 #include "includes/kratos_parameters.h"
 #include "includes/model_part.h"
 
+// Application includes
+#include "custom_utilities/simplex_mesh_editor.h"
+
 namespace Kratos
 {
 
@@ -50,10 +53,9 @@ namespace Kratos
  * - "snapping_ratio": the nodes are moved if the distance is less than this part of the edge
  */
 class KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) CrackInsertionUtility
+    : public SimplexMeshEditor
 {
 public:
-    using Array3 = array_1d<double, 3>;
-    using IndexType = std::size_t;
     using ConnectivitiesType = std::vector<std::vector<IndexType>>;
 
     /// Position with respect to the crack
@@ -84,25 +86,7 @@ public:
     /// Returns the front of the crack that each front of the mesh comes from. It is empty if the crack divides the body, or if it is out of it
     std::vector<IndexType> Insert();
 
-    /// Smallest quality of the elements after the insertion: 1 in the regular ones, and 0 in the ones without volume
-    double GetMinimumQuality() const;
-
 private:
-    struct Entity
-    {
-        std::vector<int> Nodes;
-        int Origin = -1;            /// Position in the original container
-        bool IsModified = false;
-    };
-
-    /// The elements, the conditions, the elements of a lower dimension and the boundaries
-    enum EntityType {BODY = 0, CONDITION = 1, LOWER = 2, SKIN = 3, NUMBER_OF_TYPES = 4};
-
-    using EdgeType = std::pair<int, int>;
-
-    ModelPart& mrModelPart;
-    int mDimension;
-
     // Crack
     std::vector<Array3> mPoints, mCellNormals, mPointNormals, mPointDirections;
     ConnectivitiesType mCells, mFronts;
@@ -114,29 +98,12 @@ private:
 
     // Settings
     double mFrontSize, mRefinementRadius, mGrowth, mSnappingRatio;
-    bool mIsQuadratic;
-    std::string mFrontPart, mLipsPart, mLipsCondition;
+    std::string mFrontPart, mLipsPart;
 
-    // Mesh
-    std::vector<Array3> mNodes;
-    std::vector<Node*> mOldNodes;
-    std::vector<std::vector<std::pair<int, double>>> mNodeWeights;      /// The old nodes that give the values of the new ones
-    std::vector<std::vector<int>> mFreeParts;                           /// The sub model parts of a node that do not come from its entities
-    std::vector<double> mPhi, mPsi;
-    std::vector<Entity> mEntities[NUMBER_OF_TYPES];
-    std::vector<std::vector<int>> mNodeEntities[NUMBER_OF_TYPES];
-    std::vector<Array3> mSkinNormals;
-    std::vector<ModelPart*> mParts;
-    std::vector<std::vector<int>> mEntityParts[NUMBER_OF_TYPES];        /// Of each original entity
-    std::vector<Element*> mOldElements, mOldLowerElements;
-    std::vector<Condition*> mOldConditions;
-    std::vector<Properties::Pointer> mLipProperties;                    /// Of the new conditions, which do not have an old one
+    std::vector<double> mPhi, mPsi;                                                 /// Of the nodes of the mesh
     std::vector<std::vector<int>> mLipFaces;
-    double mMinimumQuality = 0.0;
 
-    void ReadMesh();
-
-    void Refine();
+    void RefineFront();
 
     void Cut();
 
@@ -148,28 +115,7 @@ private:
         std::vector<std::vector<int>>& rFronts,
         std::unordered_set<int>& rLips);
 
-    void WriteMesh(
-        const std::vector<std::vector<int>>& rFronts,
-        const std::unordered_set<int>& rLips,
-        const std::vector<int>& rOldCrackNodes);
-
     double CalculateFrontDistance(const Array3& rPoint) const;
-
-    double CalculateLength(const int First, const int Second) const { return norm_2(mNodes[First] - mNodes[Second]); }
-
-    double CalculateQuality(const Entity& rEntity) const;
-
-    std::vector<int> GetEntities(const EntityType Type, const int First, const int Second) const;
-
-    std::vector<EdgeType> GetEdges(const std::vector<int>& rNodes) const;
-
-    bool HasPart(const int NodeIndex, const int Part) const;
-
-    /// Adds a node in an edge, without changes in the entities
-    int AddNode(const int First, const int Second, const double Ratio);
-
-    /// Adds a node in an edge and divides its entities
-    int Bisect(const int First, const int Second, const double Ratio);
 
     /// Moves a node along an edge if it is possible
     bool Move(const int Moved, const int Other, const double Ratio);
