@@ -11,6 +11,7 @@
 //
 
 // System includes
+#include <limits>
 
 // External includes
 
@@ -19,6 +20,7 @@
 #include "custom_utilities/uzawa_utilities.h"
 #include "utilities/parallel_utilities.h"
 #include "utilities/reduction_utilities.h"
+#include "utilities/variable_utils.h"
 #include "contact_structural_mechanics_application_variables.h"
 #include "utilities/atomic_utilities.h"
 
@@ -39,6 +41,37 @@ double UzawaAugmentedNormalPressure(
 {
     const double gap = rNode.Has(NODAL_AREA) && rNode.GetValue(NODAL_AREA) > 0.0 ? rNode.GetValue(NODAL_PAUX) : rNode.FastGetSolutionStepValue(WEIGHTED_GAP);
     return rNode.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) + Epsilon * gap;
+}
+
+/**
+ * @brief Computes the resultants of the pairs of each slave node, divided by the area of the node. The weighted gap is stored in NODAL_PAUX and the tangent component of the weighted slip in NODAL_VAUX
+ * @details The force of a node is the sum of the forces of its pairs, so with these values the force is continuous when the stick/slip state of the node changes. That is not true with WEIGHTED_GAP and WEIGHTED_SLIP, which are the sum of the pairs without their areas
+ * @param rModelPart The model part of the problem
+ */
+void CalculateNodalGapAndSlip(ModelPart& rModelPart)
+{
+    ModelPart& r_contact_model_part = rModelPart.GetSubModelPart("Contact");
+    const ProcessInfo& r_process_info = rModelPart.GetProcessInfo();
+
+    UzawaUtilities::CalculateNodalGap(rModelPart); // It also computes NODAL_AREA, and PAIR_NODAL_AREA in the conditions
+
+    auto& r_nodes = r_contact_model_part.Nodes();
+    VariableUtils().SetNonHistoricalVariableToZero(NODAL_VAUX, r_nodes);
+    block_for_each(rModelPart.GetSubModelPart("ComputingContact").Conditions(), [&](Condition& rCondition) {
+        Matrix pair_slip;
+        rCondition.Calculate(PAIR_WEIGHTED_SLIP, pair_slip, r_process_info);
+        const Vector& r_pair_area = rCondition.GetValue(PAIR_NODAL_AREA);
+        auto& r_slave_geometry = rCondition.GetGeometry().GetGeometryPart(0);
+        for (std::size_t i_node = 0; i_node < r_slave_geometry.size(); ++i_node) {
+            const array_1d<double, 3> slip = r_pair_area[i_node] * row(pair_slip, i_node);
+            AtomicAdd(r_slave_geometry[i_node].GetValue(NODAL_VAUX), slip);
+        }
+    });
+    r_contact_model_part.GetCommunicator().AssembleNonHistoricalData(NODAL_VAUX);
+    block_for_each(r_nodes, [](Node& rNode) {
+        const double nodal_area = rNode.GetValue(NODAL_AREA);
+        if (nodal_area > 0.0) rNode.GetValue(NODAL_VAUX) /= nodal_area;
+    });
 }
 
 } // namespace
@@ -113,16 +146,33 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
         const double common_epsilon = r_process_info[INITIAL_PENALTY];
         const double tangent_factor = r_process_info[TANGENT_FACTOR];
         const bool consider_uzawa_multiplier = rModelPart.HasNodalSolutionStepVariable(UZAWA_NORMAL_MULTIPLIER);
-        if (consider_uzawa_multiplier && rModelPart.HasSubModelPart("ComputingContact")) UzawaUtilities::CalculateNodalGap(rModelPart);
+        const bool has_pairs = rModelPart.HasSubModelPart("ComputingContact");
+        if (has_pairs) {
+            if (consider_uzawa_multiplier) UzawaUtilities::CalculateNodalGap(rModelPart);
+            else CalculateNodalGapAndSlip(rModelPart);
+        }
 
         auto& r_nodes_array = rModelPart.GetSubModelPart("Contact").Nodes();
+
+        // The maximum pressure of the nodes that were already active. The penetration of a node that was not active, and then its Coulomb limit, can be several orders of magnitude larger than the converged one, so the limit of these nodes is computed with this pressure. This does not change the solution, as another iteration is always computed if the active set changes
+        double maximum_pressure = std::numeric_limits<double>::max();
+        if (has_pairs && !consider_uzawa_multiplier) {
+            maximum_pressure = block_for_each<MaxReduction<double>>(rModelPart.GetSubModelPart("Contact").GetCommunicator().LocalMesh().Nodes(), [&](Node& rNode) {
+                if (rNode.IsNot(SLAVE) || rNode.IsNot(ACTIVE) || rNode.GetValue(NODAL_AREA) <= 0.0) return 0.0;
+                const double epsilon = rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_epsilon;
+                return - epsilon * rNode.GetValue(NODAL_PAUX);
+            });
+            maximum_pressure = std::max(0.0, rModelPart.GetCommunicator().GetDataCommunicator().MaxAll(maximum_pressure));
+        }
 
         block_for_each(r_nodes_array, [&](Node& rNode) {
             if (rNode.Is(SLAVE)) {
                 const bool is_slip = rNode.Is(SLIP);
                 const double epsilon = rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_epsilon;
 
-                const double augmented_normal_pressure = consider_uzawa_multiplier ? UzawaAugmentedNormalPressure(rNode, epsilon) : epsilon * rNode.FastGetSolutionStepValue(WEIGHTED_GAP);
+                // The node is active if its force is in compression, which is not always the sign of the weighted gap. Otherwise the force jumps when the state changes, and the active set can cycle
+                const bool has_resultants = has_pairs && rNode.GetValue(NODAL_AREA) > 0.0;
+                const double augmented_normal_pressure = consider_uzawa_multiplier ? UzawaAugmentedNormalPressure(rNode, epsilon) : epsilon * (has_resultants ? rNode.GetValue(NODAL_PAUX) : rNode.FastGetSolutionStepValue(WEIGHTED_GAP));
 
                 // In the Uzawa outer loop the slip/stick state is decided inside of the conditions, and the SLIP flag is assigned when the multiplier is updated
                 if (consider_uzawa_multiplier) {
@@ -145,17 +195,16 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
                     // The friction coefficient
                     const double mu = rNode.GetValue(FRICTION_COEFFICIENT);
 
-                    // The weighted slip
-                    const array_1d<double, 3>& r_gt = rNode.FastGetSolutionStepValue(WEIGHTED_SLIP);
-
-//                     // BEGIN Adding debugging value of TANGENT_SLIP
-//                     rNode.SetValue(TANGENT_SLIP, r_gt/rNode.GetValue(NODAL_AREA));
-//                     // END Adding debugging value of TANGENT_SLIP
+                    // The weighted slip and the Coulomb limit
+                    const array_1d<double, 3> gt = has_resultants ? rNode.GetValue(NODAL_VAUX) : rNode.FastGetSolutionStepValue(WEIGHTED_SLIP);
+                    const double limit = mu * (rNode.Is(ACTIVE) ? - augmented_normal_pressure : std::min(- augmented_normal_pressure, maximum_pressure));
 
                     // Computing the augmented tangent pressure
-                    const array_1d<double,3> augmented_tangent_pressure_components = tangent_factor * epsilon * r_gt;
+                    const array_1d<double,3> augmented_tangent_pressure_components = tangent_factor * epsilon * gt;
 
-                    // Finally we assign and compute the norm
+                    // Finally we assign and compute the norm. NOTE: TANGENT_SLIP and AUGMENTED_TANGENT_CONTACT_PRESSURE are considered by the conditions
+                    const array_1d<double, 3> previous_tangent_pressure_components = rNode.GetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE);
+                    rNode.SetValue(TANGENT_SLIP, gt);
                     rNode.SetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, augmented_tangent_pressure_components);
                     const double augmented_tangent_pressure = norm_2(augmented_tangent_pressure_components);
 
@@ -169,19 +218,38 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
 //                     rNode.SetValue(TANGENTIAL_CONTACT_STRESS, augmented_tangent_pressure);
 //                     // END Adding debugging value of TANGENTIAL_CONTACT_STRESS
 
+                    // If the slip changes repeatedly to the opposite direction in the same step the solution is between both directions, so the node is considered in stick. Otherwise the iterations cycle
+                    bool is_reversed = false;
+                    if (has_pairs) {
+                        const int maximum_reversals = 4; // NOTE: The first changes are usually due to the changes of the active set
+                        int reversals = r_process_info[NL_ITERATION_NUMBER] <= 1 ? 0 : rNode.GetValue(SLIP_REVERSALS);
+                        if (r_process_info[NL_ITERATION_NUMBER] > 1 && (is_slip || PureSlip) && augmented_tangent_pressure > limit && inner_prod(augmented_tangent_pressure_components, previous_tangent_pressure_components) < 0.0) {
+                            ++reversals;
+                            is_reversed = reversals >= maximum_reversals;
+                        }
+                        rNode.SetValue(SLIP_REVERSALS, reversals);
+                    }
+                    if (is_reversed && PureSlip) AtomicAdd(is_converged_1, aux_1_index); // The SLIP flag does not change
+
                     // Check for the slip/stick state
-                    if (augmented_tangent_pressure <= - mu * augmented_normal_pressure) { // STICK CASE // TODO: Check the <=
+                    if (augmented_tangent_pressure <= limit || is_reversed) { // STICK CASE // TODO: Check the <=
 //                         KRATOS_WARNING_IF("ComputePenaltyFrictionalActiveSet", norm_2(r_gt) > Tolerance) << "In case of stick should be zero, if not this means that is not properly working. Node ID: " << rNode.Id() << std::endl;
 //                         noalias(rNode.FastGetSolutionStepValue(WEIGHTED_SLIP)) = zero_array; // NOTE: In case of stick should be zero, if not this means that is not properly working
-                        KRATOS_WARNING_IF("ComputePenaltyFrictionalActiveSet", PureSlip && EchoLevel > 0) << "This node is supposed to be on STICK state. Currently working on pure slip. Node ID: " << rNode.Id() << "\tTangent pressure: " << augmented_tangent_pressure << "\tNormal x friction coeff.: " << mu * std::abs(augmented_normal_pressure)  << std::endl;
+                        KRATOS_WARNING_IF("ComputePenaltyFrictionalActiveSet", PureSlip && EchoLevel > 0) << "This node is supposed to be on STICK state. Currently working on pure slip. Node ID: " << rNode.Id() << "\tTangent pressure: " << augmented_tangent_pressure << "\tNormal x friction coeff.: " << limit << std::endl;
                         if (is_slip && !PureSlip) {
                             rNode.Set(SLIP, false);
                             AtomicAdd(is_converged_1, aux_1_index);
                         }
                     } else { // SLIP CASE
-                        const double norm_slip = norm_2(r_gt);
-                        const array_1d<double,3> tangent_direction = r_gt/norm_slip;
-                        rNode.SetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, mu * augmented_normal_pressure * tangent_direction);
+                        const array_1d<double,3> tangent_direction = augmented_tangent_pressure_components/augmented_tangent_pressure;
+                        rNode.SetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, limit * tangent_direction);
+
+                        // The system has been solved with the traction of the previous iteration, so it must not change
+                        if (has_pairs && (is_slip || PureSlip)) {
+                            const double tolerance = 1.0e-4;
+                            const array_1d<double, 3> difference = limit * tangent_direction - previous_tangent_pressure_components;
+                            if (norm_2(difference) > tolerance * limit) AtomicAdd(is_converged_1, aux_1_index);
+                        }
                         if (!is_slip && !PureSlip) {
                             rNode.Set(SLIP, true);
                             AtomicAdd(is_converged_1, aux_1_index);
@@ -191,6 +259,8 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
                     }
                 } else {
                     noalias(rNode.FastGetSolutionStepValue(WEIGHTED_SLIP)) = zero_array;
+                    rNode.SetValue(TANGENT_SLIP, zero_array);
+                    rNode.SetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, zero_array);
                     if (rNode.Is(ACTIVE)) {
                         rNode.Set(ACTIVE, false);
                         rNode.Reset(SLIP);

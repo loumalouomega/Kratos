@@ -119,7 +119,9 @@ The reference results of `ALMHyperSimplePatchFrictionalTestContact` were obtaine
 
 - `test_slip_2D`, `test_slip_3D` ($$\mu = 0.1$$ and $$0.3$$): the resultant must be $$\mu N$$ in the direction of the motion, with a tolerance of $$10^{-3}$$.
 - `test_stick_2D` ($$\mu = 10$$ and a small motion): the forces must be the ones of the ALM within 0.5%.
-- `test_penalty_friction_warning`: the frictional penalty formulation without the loop prints the `PENALTY FRICTION` warning.
+- `test_penalty_slip_2D`, `test_penalty_slip_3D`: the same resultants without the loop, also when the motion is reversed (within 0.5% in the last case).
+- `test_penalty_small_reversal`: a reversed motion that is too small to slide converges, with a force between both Coulomb limits.
+- `test_penalty_stick`: the force of the first step with motion is the one of the ALM within 5%, with `tangent_factor` `0.1`.
 
 `TestUzawaContactPressFit` pushes a tapered block in a channel with the same material, with large sliding, $$10\,E/h$$ with friction and `active_set_anti_cycling`. The force of each step must be the one of the ALM within 0.1% of the maximum. See [Large sliding](#large-sliding).
 
@@ -216,7 +218,7 @@ These cases have been used to compare the robustness with the ALM: the press fit
 | `utilities/test_active_set_utilities.cpp` | 7 | `ComputePenaltyFrictionlessActiveSet`, `ComputePenaltyFrictionlessActiveSetUzawa`, `ComputePenaltyFrictionalActiveSet`, `ComputeALMFrictionlessActiveSet`, `ComputeALMFrictionlessComponentsActiveSet`, `ComputeALMFrictionalActiveSet`, `CheckFrictionDirection` |
 | `utilities/test_uzawa_utilities.cpp` | 4 | `UzawaUpdateNormalMultiplier`, `UzawaPairGapOffset`, `UzawaUpdateTangentMultiplier`, `UzawaPenaltyScaler`: update and extrapolation of the stored multipliers, convergence measures and offsets of a node shared by two pairs, temporary change of the penalty |
 | `utilities/test_active_set_anti_cycling.cpp` | 1 | `ActiveSetAntiCycling`: detection of a cycle, and release of the set |
-| `conditions/test_uzawa_penalty_condition.cpp` | 7 | `UzawaPenaltyConditionMatchesALM` (with the same penalty and multiplier, same displacement residual and tangent as the ALM condition), `UzawaPenaltyConditionZeroMultiplier`, `UzawaPenaltyConditionGapOffset`, `UzawaPenaltyConditionAxisymmetricError`, `UzawaPenaltyFrictionalConditionWithoutFriction` (same as the frictionless one), `UzawaPenaltyFrictionalConditionSlipFlag` (the same system with and without the `SLIP` flag), `UzawaPenaltyFrictionalConditionTraction` (Coulomb limit, and tangent compared with finite differences) |
+| `conditions/test_uzawa_penalty_condition.cpp` | 8 | `UzawaPenaltyConditionMatchesALM` (with the same penalty and multiplier, same displacement residual and tangent as the ALM condition), `UzawaPenaltyConditionZeroMultiplier`, `UzawaPenaltyConditionGapOffset`, `UzawaPenaltyConditionAxisymmetricError`, `UzawaPenaltyFrictionalConditionWithoutFriction` (same as the frictionless one), `UzawaPenaltyFrictionalConditionSlipFlag` (the same system with and without the `SLIP` flag), `PenaltyFrictionalConditionTraction` (the same checks without the loop), `UzawaPenaltyFrictionalConditionTraction` (Coulomb limit, and tangent compared with finite differences) |
 | `utilities/test_integration_utilities.cpp` | 4 | `MassMatrixIntegrationTriangle`, `MassMatrixIntegrationQuadrilateral`, `MassMatrixIntegrationQuadrilateralDeformed`, `TestCheckRotation` |
 | `processes/test_search_process.cpp` | 3 | `SearchProcessKDTree`, `SearchProcessKDTreeWithOBB`, `SearchProcessOctree` |
 | `utilities/test_selfcontact_utilities.cpp` | 3 | `SelfContactUtilities1-3` (planes and tubular cases of thesis Figs. 4.37–4.39) |

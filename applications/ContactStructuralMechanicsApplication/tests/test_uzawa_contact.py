@@ -412,14 +412,15 @@ class TestUzawaContactPatch(TestUzawaContactBlocks):
 class TestUzawaContactFriction(TestUzawaContactBlocks):
     """The upper block is pressed in the first step, and its top is moved in the next ones. The lower block is fixed in its bottom"""
 
-    def _RunFriction(self, mesh, mortar_type, friction_coefficient, displacement, tangent_factor = None):
+    def _RunFriction(self, mesh, mortar_type, friction_coefficient, displacement, tangent_factor = None, uzawa = True, factors = (0, 1, 2)):
+        # The displacement is multiplied by the factor of each step
         dim = len(mesh[1])
         is_alm = mortar_type.startswith("ALM")
-        uzawa_settings = "" if is_alm else ', "uzawa_settings" : {"active" : true, "max_outer_iterations" : 60, "acceleration" : "nesterov"}'
+        uzawa_settings = "" if is_alm or not uzawa else ', "uzawa_settings" : {"active" : true, "max_outer_iterations" : 60, "acceleration" : "nesterov"}'
         parameters = self._GetParameters(dim, '{"mortar_type" : "%s"%s}' % (mortar_type, uzawa_settings),
             '{"residual_relative_tolerance" : 1.0e-10, "residual_absolute_tolerance" : 1.0e-16, "max_iteration" : 30, "time_stepping" : {"time_step" : 1.0}}',
             '{"friction_coefficients" : {"0" : %f}}' % friction_coefficient)
-        parameters["problem_data"]["end_time"].SetDouble(2.5)
+        parameters["problem_data"]["end_time"].SetDouble(len(factors) - 0.5)
         contact_process = parameters["processes"]["contact_process_list"][0]
         contact_process["python_module"].SetString("alm_contact_process" if is_alm else "penalty_contact_process")
         contact_process["Parameters"]["contact_type"].SetString("Frictional")
@@ -438,7 +439,7 @@ class TestUzawaContactFriction(TestUzawaContactBlocks):
             for node in main_model_part.GetSubModelPart("upper_top").Nodes:
                 for direction, value in zip(directions, displacement):
                     node.Fix(direction)
-                    node.SetSolutionStepValue(direction, value * (main_model_part.ProcessInfo[KM.STEP] - 1))
+                    node.SetSolutionStepValue(direction, value * factors[main_model_part.ProcessInfo[KM.STEP] - 1])
         analysis.ApplyBoundaryConditions = ApplyBoundaryConditions
         forces = [] # The force over the lower block in each step
         finalize_solution_step = analysis.FinalizeSolutionStep
@@ -448,7 +449,7 @@ class TestUzawaContactFriction(TestUzawaContactBlocks):
             forces.append([- sum(node.GetSolutionStepValue(reaction) for node in nodes) for reaction in (KM.REACTION_X, KM.REACTION_Y, KM.REACTION_Z)[:dim]])
         analysis.FinalizeSolutionStep = FinalizeSolutionStep
         analysis.Run()
-        self.assertEqual(analysis.converged, [True] * 3)
+        self.assertEqual(analysis.converged, [True] * len(factors))
         return forces, main_model_part
 
     def _CheckSlip(self, mesh, friction_coefficient, displacement, tangent_factor):
@@ -487,31 +488,51 @@ class TestUzawaContactFriction(TestUzawaContactBlocks):
     def test_stick_2D(self):
         self._CheckStick(("SmallDisplacementElement2D4N", (6, 2), (3, 2)), (1.0e-4,), 1.0e-2)
 
-    def test_penalty_friction_warning(self):
-        """Without the loop the friction of the penalty formulation is almost zero, so there must be a warning"""
-        uzawa = ', "uzawa_settings" : {"active" : true}'
-        for solver_type, mortar_type, settings, expected in (
-            ("Static", "PenaltyContactFrictional", "", True),
-            ("Static", "PenaltyContactFrictionalPureSlip", "", True),
-            ("Static", "PenaltyContactFrictional", uzawa, False),
-            ("Static", "PenaltyContactFrictionless", "", False),
-            ("Static", "ALMContactFrictional", "", False),
-            ("Dynamic", "PenaltyContactFrictional", "", True),
-            ("Dynamic", "PenaltyContactFrictional", uzawa, False)):
-            with self.subTest(solver_type = solver_type, mortar_type = mortar_type, settings = settings), tempfile.TemporaryDirectory() as log_folder:
-                parameters = self._GetParameters(2, '{"mortar_type" : "%s"%s}' % (mortar_type, settings))
-                parameters["solver_settings"]["solver_type"].SetString(solver_type)
-                log_file_name = os.path.join(log_folder, "warnings.log")
-                output = KM.FileLoggerOutput(log_file_name)
-                output.SetSeverity(KM.Logger.Severity.WARNING)
-                KM.Logger.AddOutput(output)
-                try:
-                    StructuralMechanicsAnalysis(KM.Model(), parameters)
-                finally:
-                    KM.Logger.Flush()
-                    KM.Logger.RemoveOutput(output)
-                with open(log_file_name, "r") as log_file:
-                    self.assertEqual("PENALTY FRICTION" in log_file.read(), expected)
+    def _CheckPenaltySlip(self, mesh, displacement):
+        """Without the loop the friction force must be also the one of the Coulomb law"""
+        modulus = math.hypot(*displacement)
+        is_3d = len(displacement) == 2
+        for friction_coefficient, tangent_factor in ((0.1, None), (0.3, None), (0.1, 1.0e-1)): # None is the default one of the process
+            # In the last step the motion is the opposite one. NOTE: In 2D with the largest coefficient that step does not converge (with ALM neither)
+            factors = (0, 1, 2, 1) if is_3d else (0, 1, 2, 1.5) if friction_coefficient == 0.1 else (0, 1, 2)
+            with self.subTest(friction_coefficient = friction_coefficient, tangent_factor = tangent_factor):
+                forces, main_model_part = self._RunFriction(mesh, "PenaltyContactFrictional", friction_coefficient, displacement, tangent_factor, uzawa = False, factors = factors)
+                for force, sign in zip(forces[1:], (1.0, 1.0, -1.0)):
+                    self.assertAlmostEqual(force[-1], - self.pressure, delta = 1.0e-6 * self.pressure)
+                    tolerance = 1.0e-3 if sign > 0.0 else 5.0e-3 # The direction in 3D is not exactly the opposite one, as the blocks are already deformed
+                    for component, value in zip(force, displacement):
+                        self.assertAlmostEqual(component, sign * friction_coefficient * self.pressure * value/modulus, delta = tolerance * friction_coefficient * self.pressure)
+                for node in main_model_part.GetSubModelPart("upper_bottom").Nodes:
+                    self.assertTrue(node.Is(KM.SLIP) or node.IsNot(KM.ACTIVE))
+
+    def test_penalty_slip_2D(self):
+        for mesh in ((6, 2), (3, 2)), ((4, 2), (4, 2)):
+            with self.subTest(mesh = mesh):
+                self._CheckPenaltySlip(("SmallDisplacementElement2D4N", *mesh), (1.0e-3,))
+
+    def test_penalty_slip_3D(self):
+        self._CheckPenaltySlip(("SmallDisplacementElement3D4N", (4, 4, 1), (3, 3, 1)), (1.0e-3, 5.0e-4))
+
+    def test_penalty_small_reversal(self):
+        """If the motion is smaller than the one required to slide in the opposite direction the force is between both Coulomb limits, and the iterations must not cycle"""
+        limit = 0.1 * self.pressure
+        for mesh in ((6, 2), (3, 2)), ((4, 2), (4, 2)):
+            with self.subTest(mesh = mesh):
+                forces, _ = self._RunFriction(("SmallDisplacementElement2D4N", *mesh), "PenaltyContactFrictional", 0.1, (1.0e-3,), uzawa = False, factors = (0, 1, 2, 1.95))
+                self.assertAlmostEqual(forces[2][0], limit, delta = 1.0e-3 * limit)
+                self.assertLess(abs(forces[3][0]), 0.9 * limit)
+
+    def test_penalty_stick(self):
+        """The stick is not exact without the loop, so only the first step with motion is compared with ALM"""
+        for mesh, displacement, friction_coefficient in (
+            (("SmallDisplacementElement2D4N", (6, 2), (3, 2)), (1.0e-4,), 10.0),
+            (("SmallDisplacementElement3D4N", (4, 4, 1), (3, 3, 1)), (1.0e-4, 5.0e-5), 1.0)):
+            with self.subTest(displacement = displacement):
+                alm_forces, _ = self._RunFriction(mesh, "ALMContactFrictional", friction_coefficient, displacement, factors = (0, 1))
+                forces, _ = self._RunFriction(mesh, "PenaltyContactFrictional", friction_coefficient, displacement, 1.0e-1, uzawa = False, factors = (0, 1))
+                modulus = math.hypot(*alm_forces[1][:-1])
+                for component, alm_component in zip(forces[1], alm_forces[1]):
+                    self.assertAlmostEqual(component, alm_component, delta = 5.0e-2 * modulus)
 
 class TestUzawaContactPressFit(KratosUnittest.TestCase):
     """A tapered block is pushed with large displacements in a channel with the same material. Only one half is modelled.

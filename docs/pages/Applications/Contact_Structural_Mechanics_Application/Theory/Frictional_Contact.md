@@ -369,7 +369,7 @@ with $$\alpha$$ = `SLIP_AUGMENTATION_COEFFICIENT` (JSON `slip_augmentation_coeff
 2. **Slip/stick set (4.75–4.77)** for active nodes: the ratio $$\Vert \bar{\boldsymbol{\lambda}}_\tau \Vert / (-\mu \bar{\lambda}_n)$$ is compared with `1.0` for a stick node and with `1.0 - SLIP_THRESHOLD` for a node already slipping (JSON `slip_threshold`, default `2.0e-2`): this **hysteresis** avoids oscillations between the two states near the Coulomb limit. A node classified as slip gets `AUGMENTED_TANGENT_CONTACT_PRESSURE` overwritten with the Coulomb limit $$-\mu \bar{\lambda}_n \, \boldsymbol{\lambda}_\tau / \Vert \boldsymbol{\lambda}_\tau \Vert$$ (i.e. $$\mathscr{F}_{ALM}$$ in the direction of the current tangential multiplier).
 3. The function returns `array_1d<std::size_t,2>` = (number of active-set changes, number of slip/stick changes); `ALMFrictionalMortarConvergenceCriteria::PostCriteria` stores them as `ACTIVE_SET_CONVERGED` and `SLIP_SET_CONVERGED` in the process info and prints the two extra columns of Fig. 4.23 (`ACTIVE SET CONV`, `SLIP/STICK CONV`; the second one is omitted in pure slip).
 
-`ComputePenaltyFrictionalActiveSet` is the counterpart of (4.71a): $$\bar{\lambda}_n = \varepsilon \tilde{g}_n$$, $$\bar{\boldsymbol{\lambda}}_\tau = \kappa \varepsilon \tilde{\mathbf{u}}_\tau$$, and for a slipping node the tangent direction is $$\tilde{\mathbf{u}}_\tau / \Vert \tilde{\mathbf{u}}_\tau \Vert$$ as stated after (4.71a). Both functions are exposed to Python in the `ActiveSetUtilities` submodule.
+`ComputePenaltyFrictionalActiveSet` is the counterpart of (4.71a): $$\bar{\lambda}_n = \varepsilon \tilde{g}_n$$, $$\bar{\boldsymbol{\lambda}}_\tau = \kappa \varepsilon \tilde{\mathbf{u}}_\tau$$, and for a slipping node the tangent direction is $$\tilde{\mathbf{u}}_\tau / \Vert \tilde{\mathbf{u}}_\tau \Vert$$ as stated after (4.71a). In the solution process the gap and the slip are the mean ones of the pairs of the node instead of the weighted ones (see [the penalty condition](#penalty-frictional-counterpart)). Both functions are exposed to Python in the `ActiveSetUtilities` submodule.
 
 ### The tangent direction $$\boldsymbol{\tau}_j$$
 
@@ -393,19 +393,28 @@ The `custom_frictional_laws/` folder contains the object-oriented formulation of
 
 ### Penalty frictional counterpart
 
-`PenaltyMethodFrictionalMortarContactCondition` (`custom_conditions/penalty_frictional_mortar_contact_condition.{h,cpp}`, generator `automatic_differentiation/penalty_frictional_mortar_condition/generate_penalty_frictional_mortar_condition.py`) has `MatrixSize = TDim*(TNumNodes+TNumNodesMaster)` (no multipliers) and generates **three** branches per node, the discrete form of (4.58) with the objective slip only:
+`PenaltyMethodFrictionalMortarContactCondition` (`custom_conditions/penalty_frictional_mortar_contact_condition.{h,cpp}`, generator `automatic_differentiation/penalty_frictional_mortar_condition/generate_penalty_frictional_mortar_condition.py`) has `MatrixSize = TDim*(TNumNodes+TNumNodesMaster)` (no multipliers). Only the normal part is generated, with two branches per node (inactive and active), and it is the one of the frictionless penalty condition. The friction is written by hand, in `AddAdditionalLocalContributions`.
 
-<p align="center">$$ \delta \mathcal{W}_j = \begin{cases} 0 & \text{inactive} \\ \mathcal{D}_j \left[ \varepsilon_j \tilde{g}_{n,j} \, \delta \tilde{g}_{n,j} - \mu_j \varepsilon_j \tilde{g}_{n,j} \, \boldsymbol{\tau}_j \cdot \delta \tilde{\mathbf{u}}^{obj}_{\tau,j} \right] & \text{active slip} \\ \mathcal{D}_j \left[ \varepsilon_j \tilde{g}_{n,j} \, \delta \tilde{g}_{n,j} + \kappa \varepsilon_j \, \tilde{\mathbf{u}}^{obj}_{\tau,j} \cdot \delta \tilde{\mathbf{u}}^{obj}_{\tau,j} \right] & \text{active stick} \end{cases} $$</p>
+**The traction of the node.** A slave node can belong to several pairs, and in some of them the gap can be open even if the node is in contact. Therefore the Coulomb law is applied to the total force of the node. In each iteration `ComputePenaltyFrictionalActiveSet` computes the mean gap $$\bar{g}_j$$ and the mean slip $$\bar{\mathbf{s}}_j$$ of the pairs of the node, weighted with their areas, and the return mapping:
 
-It keeps its own `mPreviousMortarOperators`, uses `ComputeTangentMatrixSlip` for $$\boldsymbol{\tau}_j$$ and the same `OPERATOR_THRESHOLD` / `MODIFIED` logic for the explicit `WEIGHTED_SLIP`. The default `tangent_factor` of `penalty_contact_process` is `1.0e-3` (versus `2.5e-2` for the ALM process).
+<p align="center">$$ \mathbf{t}^{tr}_j = \kappa \varepsilon_j \bar{\mathbf{s}}_j, \qquad \mathbf{t}_j = \begin{cases} \mathbf{t}^{tr}_j & \Vert \mathbf{t}^{tr}_j \Vert \le - \mu_j \varepsilon_j \bar{g}_j \quad \text{(stick)} \\ - \mu_j \varepsilon_j \bar{g}_j \dfrac{\mathbf{t}^{tr}_j}{\Vert \mathbf{t}^{tr}_j \Vert} & \text{otherwise (slip)} \end{cases} $$</p>
 
-**Limitation: the friction force is almost zero.** The variation considered in the generated code is $$\delta \tilde{\mathbf{u}}^{obj}_\tau = - \left( \mathbf{I} - \mathbf{n} \otimes \mathbf{n} \right) \left[ \left( \mathbf{D} - \mathbf{D}^t \right) \delta \mathbf{u}^1 - \left( \mathbf{M} - \mathbf{M}^t \right) \delta \mathbf{u}^2 \right]$$, which does not include the derivatives of the operators. The ALM condition multiplies the traction by $$\mathbf{D} \delta \mathbf{u}^1 - \mathbf{M} \delta \mathbf{u}^2$$ instead. Therefore the friction force of the penalty condition is the correct one multiplied by the relative change of the contact area in the step:
+`TANGENT_SLIP` stores $$\bar{\mathbf{s}}_j$$ and `AUGMENTED_TANGENT_CONTACT_PRESSURE` stores $$\mathbf{t}_j$$. The node is active if $$\bar{g}_j \lt 0$$.
 
-- It tends to zero with the time step. Between two pressed blocks that slide 0.1% of their length in each step it is about 0.1% of $$\mu N$$ or less, and the nodes that stick are not retained.
-- It has the direction of the motion if the contact area increases.
-- The steps converge, so the solvers print a `PENALTY FRICTION` warning at the beginning.
+**The contribution of the pair.** Each pair $$p$$ applies the traction $$\beta_j \, \kappa \varepsilon_j \mathbf{s}_{p,j}$$, with its own slip and $$\beta_j = \Vert \mathbf{t}_j \Vert / \Vert \mathbf{t}^{tr}_j \Vert$$, so the sum of the pairs is the force of the node. It is applied with the operators of the previous step, $$\mathbf{D}^t$$ and $$\mathbf{M}^t$$, the same ones that measure the slip, and both sides are in equilibrium. The tangent matrix contains the derivatives of the slip and, for the nodes in slip, the ones of the Coulomb limit with respect to the normal pressure.
 
-The [Uzawa loop](../Usage/Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop) computes the tangent traction in its own term, with the operators of the previous step (see [its formulation](Constrained_Optimisation_Methods.html)), and it is not affected: the friction terms of the generated code are disabled.
+**The iterations.** Three rules avoid that the active set or the direction of the friction change indefinitely. They do not modify the converged solution of a node in slip:
+- The Coulomb limit of a node that was not active is bounded with the maximum pressure of the nodes that were, because its first penetration can be several orders of magnitude larger than the converged one.
+- The step is not converged while the traction of a node in slip changes more than $$10^{-4}$$ times the limit.
+- If the slip changes four times to the opposite direction in the same step (`SLIP_REVERSALS`) the node is considered in stick. This happens when the motion is reversed and it is too small to slide in the new direction, so the force is between both limits.
+
+**Limitations:**
+- The slip of a node that sticks is not zero, but the one required to generate the traction. It decreases with the `tangent_factor` of `penalty_contact_process`. The default is `1.0e-3` (versus `2.5e-2` for the ALM process), and values between `1.0e-2` and `1.0e-1` are closer to the ALM solution.
+- The traction is not stored between steps, so the slip starts from zero in each one. The nodes that stick move a small distance in each step, and the friction force also decreases if the motion of a step is too small to reach the Coulomb limit. Use the Uzawa loop or the ALM formulation if the steps are very small.
+- If the motion is reversed abruptly the nodes can lose the contact in the first iterations, and the step does not converge. Use smaller steps in this case.
+- It is not available in the explicit solver, which prints a `PENALTY FRICTION` warning.
+
+The [Uzawa loop](../Usage/Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop) stores the traction, which removes the first two limitations. In this case the return mapping is done in each pair (see [its formulation](Constrained_Optimisation_Methods.html)).
 
 ### MPC frictional contact (`SLIP` flag)
 
@@ -413,7 +422,7 @@ The multipoint-constraint variant (`MPCMortarContactCondition`, `mpc_contact_pro
 
 ### Pure slip
 
-`contact_type: "FrictionalPureSlip"` (or `mortar_type: "ALMContactFrictionalPureSlip"` / `"PenaltyContactFrictionalPureSlip"`) forces every active node to the slip branch: the active-set utilities never switch a node back to stick, the `SLIP/STICK CONV` column is dropped and the tangent is always taken from `WEIGHTED_SLIP`. In addition, `ALMContactProcess::ExecuteInitialize` and `ContactConvergenceCriteriaFactory` call `AuxiliaryPureSlipCheck(model_part)` (`auxiliary_methods_solvers.py`), which returns `True` when the sum of all `FRICTION_COEFFICIENT` values found in the properties is below machine precision: a "frictional" case with $$\mu = 0$$ everywhere is automatically run in pure slip, which is then equivalent to the frictionless components formulation.
+`contact_type: "FrictionalPureSlip"` (or `mortar_type: "ALMContactFrictionalPureSlip"` / `"PenaltyContactFrictionalPureSlip"`) forces every active node to the slip branch: the active-set utilities never switch a node back to stick, the `SLIP/STICK CONV` column is dropped and the tangent is always taken from `WEIGHTED_SLIP`. In the penalty formulation the return mapping is the same one, because a fixed force without regularisation does not have a defined direction when the slip is zero, and only the `SLIP` flag is fixed. In addition, `ALMContactProcess::ExecuteInitialize` and `ContactConvergenceCriteriaFactory` call `AuxiliaryPureSlipCheck(model_part)` (`auxiliary_methods_solvers.py`), which returns `True` when the sum of all `FRICTION_COEFFICIENT` values found in the properties is below machine precision: a "frictional" case with $$\mu = 0$$ everywhere is automatically run in pure slip, which is then equivalent to the frictionless components formulation.
 
 ### Resetting the slip state: `slip_step_reset_frequency`
 
@@ -501,7 +510,8 @@ The corresponding solver-side settings are `mortar_type` (`ALMContactFrictional`
 | `WEIGHTED_GAP`, `WEIGHTED_SLIP` (historical) | explicit contribution (`AddExplicitContribution`), `Predict`, `PostCriteria` | active set, tangent update, criteria |
 | `AUGMENTED_NORMAL_CONTACT_PRESSURE`, `AUGMENTED_TANGENT_CONTACT_PRESSURE` (non-historical) | `ComputeALMFrictionalActiveSet` / `ComputePenaltyFrictionalActiveSet` | Coulomb law threshold, post-processing |
 | `TANGENT_XI`, `TANGENT_ETA` (non-historical) | `ComputeNodesTangentModelPart` | `TangentSlave` in the conditions |
-| `TANGENT_SLIP` (non-historical) | debug output only | — |
+| `TANGENT_SLIP` (non-historical) | `ComputePenaltyFrictionalActiveSet` | The penalty frictional condition |
+| `SLIP_REVERSALS` (non-historical) | `ComputePenaltyFrictionalActiveSet` | The same function, to detect cycles |
 | `FRICTION_COEFFICIENT` | `ALMContactProcess` | `GetFrictionCoefficient`, active set |
 | flags `ACTIVE`, `SLIP` on nodes | active set (`SLIP` reset by `_reset_slip_flag`) | branch selection in the generated code, DoF split in the criteria |
 | flag `MODIFIED` on conditions | generated `CalculateLocalLHS/RHS` | explicit slip computation |

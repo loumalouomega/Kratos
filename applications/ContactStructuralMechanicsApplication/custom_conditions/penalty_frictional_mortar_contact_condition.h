@@ -310,8 +310,6 @@ public:
     /**
      * @brief Calculates the local contibution of the RHS
      * @param pCondition The condition pointer
-     * @param rPreviousMortarOperators The previous mortar operators
-     * @param mu The friction coefficients
      * @param rLocalRHS The local RHS to compute
      * @param rMortarConditionMatrices The mortar operators to be considered
      * @param rDerivativeData The class containing all the derivatives uses to compute the jacobian
@@ -319,8 +317,6 @@ public:
      */
     static void StaticCalculateLocalRHS(
         PairedCondition* pCondition,
-        const MortarBaseConditionMatrices& rPreviousMortarOperators,
-        const array_1d<double, TNumNodes>& mu,
         Vector& rLocalRHS,
         const MortarConditionMatrices& rMortarConditionMatrices,
         const DerivativeDataType& rDerivativeData,
@@ -329,8 +325,8 @@ public:
         );
 
     /**
-     * @brief Adds the contribution of the Uzawa outer loop
-     * @details With the stored multipliers the normal pressure \f$ \epsilon g \f$ becomes \f$ \bar{\lambda} + \epsilon g \f$, and the tangent traction is the projection of \f$ \bar{t} + \epsilon_t s \f$ on the Coulomb circle of that pressure. The tangent traction of the penalty formulation is not considered. Does nothing if UZAWA_NORMAL_MULTIPLIER is not in the nodal database
+     * @brief Adds the friction, and the contribution of the Uzawa outer loop
+     * @details The tangent traction is the projection of \f$ \epsilon_t s \f$ on the Coulomb circle of the normal pressure \f$ \epsilon g \f$, with the stick/slip state of the node (TANGENT_SLIP and AUGMENTED_TANGENT_CONTACT_PRESSURE, which are computed by ActiveSetUtilities::ComputePenaltyFrictionalActiveSet). With the stored multipliers of the Uzawa loop (if UZAWA_NORMAL_MULTIPLIER is in the nodal database) the normal pressure becomes \f$ \bar{\lambda} + \epsilon g \f$, and the tangent traction is the projection of \f$ \bar{t} + \epsilon_t s \f$ on the circle of \f$ \bar{\lambda} \f$
      * @param rLocalLHS The local LHS, only valid if ComputeLHS is true
      * @param rLocalRHS The local RHS, only valid if ComputeRHS is true
      * @param rMortarConditionMatrices The mortar operators to be considered (the derivatives are only available if ComputeLHS is true)
@@ -530,26 +526,6 @@ protected:
         return value;
     }
 
-    /**
-     * @brief This method returns a vector containing the friction coefficients
-     * @return The friction coefficient corresponding to each node
-     */
-    array_1d<double, TNumNodes> GetFrictionCoefficient()
-    {
-        // The friction coefficient
-        array_1d<double, TNumNodes> friction_coeffient_vector;
-        auto& r_geometry = this->GetParentGeometry();
-        const bool is_uzawa = IsUzawa(); // The friction is computed in AddAdditionalLocalContributions
-
-        for (std::size_t i_node = 0; i_node < TNumNodes; ++i_node) {
-            friction_coeffient_vector[i_node] = is_uzawa ? 0.0 : r_geometry[i_node].GetValue(FRICTION_COEFFICIENT);
-        }
-
-        // TODO: Define the "CL" or friction law to compute this
-
-        return friction_coeffient_vector;
-    }
-
     ///@}
     ///@name Protected  Access
     ///@{
@@ -592,17 +568,6 @@ private:
      * @param rCurrentProcessInfo The current process information
      */
     void ComputePreviousMortarOperators(const ProcessInfo& rCurrentProcessInfo);
-
-    /**
-     * @brief It calculates the matrix containing the tangent vector of the r_gt (for frictional contact)
-     * @param rGeometry The geometry to calculate
-     * @return tangent_matrix The matrix containing the tangent vectors of the r_gt
-     */
-    static inline BoundedMatrix<double, TNumNodes, TDim> ComputeTangentMatrixSlip(const GeometryType& rGeometry)
-    {
-        return MortarUtilities::ComputeTangentMatrix<TNumNodes, TDim>(rGeometry);
-//         return ContactUtilities::ComputeTangentMatrixSlip<TDim, TNumNodes>(rGeometry, StepSlip);
-    }
 
     ///@}
     ///@name Private  Access

@@ -66,14 +66,6 @@ BRANCH_LAYOUTS = {
         ),
         "closing": "    }\n",
     },
-    "slip_stick": {
-        "branches": (
-            ("inactive", "    if (r_geometry[{node}].IsNot(ACTIVE)) {{ // INACTIVE\n", "    "),
-            ("slip", "    }} else if (r_geometry[{node}].Is(SLIP)) {{ // ACTIVE-SLIP\n", "    "),
-            ("stick", "    }} else {{ // ACTIVE-STICK\n", "    "),
-        ),
-        "closing": "    }\n",
-    },
     "slip_stick_objective": {
         "branches": (
             ("inactive", "    if (r_geometry[{node}].IsNot(ACTIVE)) {{ // INACTIVE\n", "    "),
@@ -626,51 +618,6 @@ ALM_FRICTIONAL = FamilySpec(
     preamble_common_tail=_OBJECTIVE_SWITCH,
 )
 
-_PENALTY_FRICTIONAL_VALUES = (
-    "    // Initialize values\n"
-    "    const BoundedMatrix<double, TNumNodes, TDim>& u1 = rDerivativeData.u1;\n"
-    "//    const BoundedMatrix<double, TNumNodes, TDim>& u1old = rDerivativeData.u1old;\n"
-    "    const BoundedMatrix<double, TNumNodesMaster, TDim>& u2 = rDerivativeData.u2;\n"
-    "//    const BoundedMatrix<double, TNumNodesMaster, TDim>& u2old = rDerivativeData.u2old;\n"
-    "    const BoundedMatrix<double, TNumNodes, TDim>& X1 = rDerivativeData.X1;\n"
-    "    const BoundedMatrix<double, TNumNodesMaster, TDim>& X2 = rDerivativeData.X2;\n"
-    "\n"
-    "    // The normal and tangent vectors\n"
-    "    const BoundedMatrix<double, TNumNodes, TDim>& NormalSlave = rDerivativeData.NormalSlave;\n"
-    "    const BoundedMatrix<double, TNumNodes, TDim> TangentSlave = ComputeTangentMatrixSlip(r_geometry);\n"
-    "\n"
-    "    // The penalty parameters\n"
-    "    const array_1d<double, TNumNodes> DynamicFactor = MortarUtilities::GetVariableVector<TNumNodes>(r_geometry, DYNAMIC_FACTOR);\n"
-    "    const array_1d<double, TNumNodes>& PenaltyParameter = rDerivativeData.PenaltyParameter;\n"
-    "    const double TangentFactor = r_geometry[0].SolutionStepsDataHas(UZAWA_NORMAL_MULTIPLIER) ? 0.0 : rDerivativeData.TangentFactor; // The friction of the Uzawa loop is computed in AddAdditionalLocalContributions\n"
-    "\n"
-    "    // Mortar operators\n"
-    "    const BoundedMatrix<double, TNumNodes, TNumNodesMaster>& MOperator = rMortarConditionMatrices.MOperator;\n"
-    "    const BoundedMatrix<double, TNumNodes, TNumNodes>& DOperator = rMortarConditionMatrices.DOperator;\n"
-    "    const BoundedMatrix<double, TNumNodes, TNumNodesMaster>& MOperatorold = {previous_operators}.MOperator;\n"
-    "    const BoundedMatrix<double, TNumNodes, TNumNodes>& DOperatorold = {previous_operators}.DOperator;\n"
-    "\n"
-)
-
-_PENALTY_FRICTIONAL_TAIL = (
-    "//    // The delta time\n"
-    "//    const double delta_time = rCurrentProcessInfo[DELTA_TIME];\n"
-    "\n"
-)
-
-PENALTY_FRICTIONAL = FamilySpec(
-    name="penalty_frictional_mortar_condition",
-    class_name="PenaltyMethodFrictionalMortarContactCondition",
-    template_file="penalty_frictional_mortar_contact_condition_template.cpp",
-    output_file="penalty_frictional_mortar_contact_condition.cpp",
-    lm_kind="none",
-    frictional=True,
-    branch_layout="slip_stick",
-    preamble_values=_PENALTY_FRICTIONAL_VALUES,
-    preamble_lhs_only=_ALM_FRICTIONAL_LHS_ONLY,
-    preamble_common_tail=_PENALTY_FRICTIONAL_TAIL,
-)
-
 _FRICTIONLESS_LHS_ONLY = (
     "    // Mortar operators derivatives\n"
     "    const array_1d<BoundedMatrix<double, TNumNodes, TNumNodesMaster>, SIZEDERIVATIVES2>& DeltaMOperator = rMortarConditionMatrices.DeltaMOperator;\n"
@@ -770,6 +717,19 @@ PENALTY_FRICTIONLESS = FamilySpec(
     class_name="PenaltyMethodFrictionlessMortarContactCondition",
     template_file="penalty_frictionless_mortar_contact_condition_template.cpp",
     output_file="penalty_frictionless_mortar_contact_condition.cpp",
+    lm_kind="none",
+    frictional=False,
+    branch_layout="active_inactive",
+    preamble_values=_PENALTY_FRICTIONLESS_VALUES,
+    preamble_lhs_only=_FRICTIONLESS_LHS_ONLY,
+)
+
+# NOTE: Only the normal traction is generated, so it is the same as the frictionless one. The friction is in PenaltyMethodFrictionalMortarContactCondition::AddAdditionalLocalContributions
+PENALTY_FRICTIONAL = FamilySpec(
+    name="penalty_frictional_mortar_condition",
+    class_name="PenaltyMethodFrictionalMortarContactCondition",
+    template_file="penalty_frictional_mortar_contact_condition_template.cpp",
+    output_file="penalty_frictional_mortar_contact_condition.cpp",
     lm_kind="none",
     frictional=False,
     branch_layout="active_inactive",

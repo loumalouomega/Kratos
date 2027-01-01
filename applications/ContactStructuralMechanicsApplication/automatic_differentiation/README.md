@@ -22,7 +22,7 @@ The `CalculateLocalLHS` / `StaticCalculateLocalRHS` methods of the ALM and penal
 | `ALM_frictionless_components_mortar_condition/` | `AugmentedLagrangianMethodFrictionlessComponentsMortarContactCondition` (vector multiplier, tangential part penalised) | `ALM_frictionless_components_mortar_contact_condition.cpp` | inactive / active |
 | `ALM_frictional_mortar_condition/` | `AugmentedLagrangianMethodFrictionalMortarContactCondition` | `ALM_frictional_mortar_contact_condition.cpp` (~119 k lines) | inactive / slip / stick × objective / non-objective |
 | `penalty_frictionless_mortar_condition/` | `PenaltyMethodFrictionlessMortarContactCondition` | `penalty_frictionless_mortar_contact_condition.cpp` | inactive / active |
-| `penalty_frictional_mortar_condition/` | `PenaltyMethodFrictionalMortarContactCondition` | `penalty_frictional_mortar_contact_condition.cpp` | inactive / slip / stick |
+| `penalty_frictional_mortar_condition/` | `PenaltyMethodFrictionalMortarContactCondition` | `penalty_frictional_mortar_contact_condition.cpp` | inactive / active. Only the normal part, the friction is hand-written in the template |
 | `mesh_tying_mortar_condition/` | – | – | **legacy**: mesh tying is hand-written now; only the old generator and the theory note `mesh_tying_mortar_condition.tex` are kept |
 
 ## How the generation works
