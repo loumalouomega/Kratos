@@ -169,7 +169,7 @@ The values used are printed at start-up (`SCALE_FACTOR: …`, `INITIAL_PENALTY: 
 
 | Key | Default | Meaning |
 |---|---|---|
-| `tangent_factor` | `1.0` | Ratio between the tangential and the normal penalty: $$\varepsilon_\tau = $$ `tangent_factor` $$\cdot\,\varepsilon$$ (`TANGENT_FACTOR`, thesis §4.3.4.2.3). Penalty processes default to `1.0e-3`, explicit to `1.0e-4`. |
+| `tangent_factor` | `1.0` | Ratio between the tangential and the normal penalty: $$\varepsilon_\tau = $$ `tangent_factor` $$\cdot\,\varepsilon$$ (`TANGENT_FACTOR`, thesis §4.3.4.2.3). Penalty processes default to `1.0e-3`, explicit to `1.0e2`, as its force depends on the slip of only one step. |
 | `slip_threshold` | `2.0e-2` | Hysteresis of the stick/slip decision: a slip node returns to stick only when $$\Vert\bar\lambda_\tau\Vert / (\mu \vert\bar\lambda_n\vert)$$ falls below $$1 - $$ `slip_threshold` (`SLIP_THRESHOLD`, `ActiveSetUtilities::ComputeALMFrictionalActiveSet`). |
 | `operator_threshold` | `1.0e-3` | Threshold on $$\Vert\mathbf{D}-\mathbf{D}_{old}\Vert$$ and $$\Vert\mathbf{M}-\mathbf{M}_{old}\Vert$$ that switches the slip increment between the objective and the non-objective measures (`OPERATOR_THRESHOLD`, thesis eqs. 4.65–4.69). |
 | `slip_augmentation_coefficient` | `1.0` | Scales the penalty part of the tangential augmented pressure on slip nodes (`SLIP_AUGMENTATION_COEFFICIENT`). The default was `0.0` in previous versions, with which the stick/slip state may cycle in 3D. |
@@ -234,7 +234,7 @@ Same keys as the ALM process (the class derives from `ALMContactProcess`) with t
 
 | Key | ALM | Penalty | Explicit penalty |
 |---|---|---|---|
-| `tangent_factor` | `1.0` | `1.0e-3` | `1.0e-4` |
+| `tangent_factor` | `1.0` | `1.0e-3` | `1.0e2` |
 | `advanced_ALM_parameters.penalty` (manual) | `1.0e-12` | `1.0e16` | `1.0e16` |
 | `advanced_ALM_parameters.max_gap_factor` | `1.0e-3` | `5.0e-4` | `1.0e-3` |
 | `search_parameters.type_search` | `in_radius_with_obb` | `in_radius_with_obb` | `octree_with_obb` |

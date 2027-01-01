@@ -383,7 +383,7 @@ Same settings as `ALMContactProcess` except `tangent_factor: 1.0e-3` and, in `ad
 
 ### `ExplicitPenaltyContactProcess`
 
-Designed for `contact_explicit_dynamic_solver`. Defaults differ from the penalty block in `tangent_factor: 1.0e-4`, `search_parameters.type_search: "octree_with_obb"` and `advanced_ALM_parameters.max_gap_factor: 1.0e-3`.
+Designed for `contact_explicit_dynamic_solver`. Defaults differ from the penalty block in `tangent_factor: 1.0e2`, `search_parameters.type_search: "octree_with_obb"` and `advanced_ALM_parameters.max_gap_factor: 1.0e-3`.
 
 | Stage | Additional work |
 |---|---|

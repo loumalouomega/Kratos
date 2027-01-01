@@ -55,7 +55,7 @@ class ExplicitPenaltyContactProcess(penalty_contact_process.PenaltyContactProces
             "frictional_law"                : "Coulomb",
             "frictional_law_parameters"     : {},
             "tribology"                     : {"filename" : "", "materials_filename" : "StructuralMaterials.json"},
-            "tangent_factor"                : 1.0e-4,
+            "tangent_factor"                : 1.0e2,
             "operator_threshold"            : 1.0e-3,
             "slip_augmentation_coefficient" : 0.0,
             "slip_threshold"                : 2.0e-2,

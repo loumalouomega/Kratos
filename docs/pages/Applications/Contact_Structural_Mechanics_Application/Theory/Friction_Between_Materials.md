@@ -120,7 +120,7 @@ It is available in `alm_contact_process`, `penalty_contact_process`, `explicit_p
 - **History.** It is stored in the slave nodes, also if they slide to other material. The wear of the master surface is not stored.
 - **Ids of the properties.** The contact process creates the properties of the contact pairs with the next Id after the number of properties, so the Ids of the materials must be consecutive.
 - **Restart.** It has not been checked.
-- **Explicit contact.** The friction force of `explicit_penalty_contact_process` is `tangent_factor` $$\cdot\,\varepsilon$$ times the slip of one step, until it reaches the threshold of the law. With Coulomb, this is only when `tangent_factor` times the slip of the step is greater than $$\mu$$ times the penetration. The slip of one explicit step is small, so with the default value (`1.0e-4`) the friction force is usually much smaller than the real one, and `tangent_factor` must be increased. In the first step in contact there is no friction force.
+- **Explicit contact.** The friction force of `explicit_penalty_contact_process` is `tangent_factor` $$\cdot\,\varepsilon$$ times the slip of one step, until it reaches the threshold of the law. With Coulomb, this is only when `tangent_factor` times the slip of the step is greater than $$\mu$$ times the penetration. With a smaller slip the friction force is smaller than the real one, so a very small time step or sliding velocity can require to increase the default value (`1.0e2`). Too large values (from `1.0e3`, with time steps close to the critical one) add noise to the velocity of the nodes in stick. In the first step in contact there is no friction force.
 
 ## Verification
 

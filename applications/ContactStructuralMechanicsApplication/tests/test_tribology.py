@@ -223,7 +223,6 @@ class _ExplicitSlidingAnalysis(_FileAnalysis):
             parameters["processes"]["constraints_process_list"].pop(1)
             settings = parameters["processes"]["contact_process_list"][0]["Parameters"]
             settings["assume_master_slave"] = {"0" : ["Parts_Parts_Auto1"]}
-            settings["tangent_factor"] = 100.0 # The slip of one step is small, with a smaller factor the nodes do not reach the slip state
         super().__init__(file_name, tribology, modify_sliding)
         self.steps = [] # The forces over the slave and the master, and the accumulated slips
 
