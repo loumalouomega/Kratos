@@ -271,6 +271,7 @@ def AssembleTestSuites():
         smallSuite.addTest(TTestTribology('test_mpc_wrong_law'))
         smallSuite.addTest(TTestTribology('test_explicit_penalty_3D'))
         smallSuite.addTest(TTestTribology('test_explicit_penalty_without_friction_3D'))
+        smallSuite.addTest(TTestTribology('test_explicit_sliding_3D'))
         smallSuite.addTest(TTestTribology('test_friction_defined_twice'))
         smallSuite.addTest(TTestTribology('test_missing_pair'))
         smallSuite.addTest(TTestContactThermoMechanical('test_heat_alm_2D'))

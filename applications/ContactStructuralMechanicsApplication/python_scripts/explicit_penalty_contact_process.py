@@ -173,9 +173,11 @@ class ExplicitPenaltyContactProcess(penalty_contact_process.PenaltyContactProces
 
         # Specific operations for explicit contact
         if self._get_if_is_interval() and active_contact:
-            # Updating value of weighted gap
+            # Updating value of weighted gap and slip
             KM.VariableUtils().SetNonHistoricalVariable(KM.NODAL_AREA, 0.0, self.main_model_part.Nodes)
             KM.VariableUtils().SetVariable(CSMA.WEIGHTED_GAP, 0.0, self.main_model_part.Nodes)
+            if self.is_frictional:
+                KM.VariableUtils().SetVariable(CSMA.WEIGHTED_SLIP, KM.Vector([0.0, 0.0, 0.0]), self.main_model_part.Nodes)
             CSMA.ContactUtilities.ComputeExplicitContributionConditions(self.main_model_part)
 
             # Calling for the active set utilities (to activate deactivate nodes)
@@ -261,6 +263,9 @@ class ExplicitPenaltyContactProcess(penalty_contact_process.PenaltyContactProces
 
         # We call the process info
         process_info = self.main_model_part.ProcessInfo
+
+        # The mesh is moved at the end of the step, it is considered by the frictional conditions
+        process_info[CSMA.EXPLICIT_CONTACT] = True
 
         if not self.contact_settings["advanced_ALM_parameters"]["manual_ALM"].GetBool():
             # We compute NODAL_H that can be used in the search and some values computation

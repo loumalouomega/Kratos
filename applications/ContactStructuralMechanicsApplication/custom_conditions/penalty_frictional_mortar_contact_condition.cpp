@@ -112,8 +112,13 @@ void PenaltyMethodFrictionalMortarContactCondition<TDim,TNumNodes,TNormalVariati
 
     BaseType::FinalizeSolutionStep(rCurrentProcessInfo);
 
-    // Setting previous mortar operators flag. NOTE: They are computed at the beginning of the next step, as the frictional laws still need the ones of this step to update their state
-    mPreviousMortarOperatorsInitialized = false;
+    if (rCurrentProcessInfo[EXPLICIT_CONTACT]) {
+        // The mesh is moved after this method, so these are the operators of the position where the forces of this step have been computed
+        ComputePreviousMortarOperators(rCurrentProcessInfo);
+    } else {
+        // Setting previous mortar operators flag. NOTE: They are computed at the beginning of the next step, as the frictional laws still need the ones of this step to update their state
+        mPreviousMortarOperatorsInitialized = false;
+    }
 
     KRATOS_CATCH( "" );
 }
@@ -127,7 +132,8 @@ void PenaltyMethodFrictionalMortarContactCondition<TDim,TNumNodes,TNormalVariati
     KRATOS_TRY;
 
     const IndexType integration_order = this->GetProperties().Has(INTEGRATION_ORDER_CONTACT) ? this->GetProperties().GetValue(INTEGRATION_ORDER_CONTACT) : 2;
-    MortarExplicitContributionUtilities<TDim, TNumNodes, FrictionalCase::FRICTIONAL_PENALTY, TNormalVariation, TNumNodesMaster>::AddExplicitContributionOfMortarFrictionalCondition(this, rCurrentProcessInfo, mPreviousMortarOperators, integration_order, false, false);
+    const bool compute_nodal_area = rCurrentProcessInfo[EXPLICIT_CONTACT]; // NOTE: Required by the dynamic factor
+    MortarExplicitContributionUtilities<TDim, TNumNodes, FrictionalCase::FRICTIONAL_PENALTY, TNormalVariation, TNumNodesMaster>::AddExplicitContributionOfMortarFrictionalCondition(this, rCurrentProcessInfo, mPreviousMortarOperators, integration_order, false, compute_nodal_area);
 
     KRATOS_CATCH( "" );
 }

@@ -388,9 +388,9 @@ Designed for `contact_explicit_dynamic_solver`. Defaults differ from the penalty
 | Stage | Additional work |
 |---|---|
 | `ExecuteInitialize` | Base; then `NL_ITERATION_NUMBER = 1` (the active-set utilities test it), `MAX_GAP_THRESHOLD` = `max_gap_threshold` (when `manual_max_gap_theshold`) or the mean `NODAL_H` (`ContactUtilities.CalculateMeanNodalH`), and creates `ComputeDynamicFactorProcess` |
-| `ExecuteInitializeSolutionStep` | Base search; `ContactUtilities.CheckActivity(main, False)` sets the `CONTACT` flag of the main model part (the explicit solver reduces the time step by `delta_time_factor_for_contact` when it is set). If active and inside the interval: zeroes `NODAL_AREA` and `WEIGHTED_GAP`, `ContactUtilities.ComputeExplicitContributionConditions`, `ActiveSetUtilities.ComputePenaltyFrictionlessActiveSet` or `ComputePenaltyFrictionalActiveSet`, `ContactUtilities.ActivateConditionWithActiveNodes` and `ComputeDynamicFactorProcess.Execute()` |
+| `ExecuteInitializeSolutionStep` | Base search; `ContactUtilities.CheckActivity(main, False)` sets the `CONTACT` flag of the main model part (the explicit solver reduces the time step by `delta_time_factor_for_contact` when it is set). If active and inside the interval: zeroes `NODAL_AREA`, `WEIGHTED_GAP` and `WEIGHTED_SLIP` (frictional), `ContactUtilities.ComputeExplicitContributionConditions`, `ActiveSetUtilities.ComputePenaltyFrictionlessActiveSet` or `ComputePenaltyFrictionalActiveSet`, `ContactUtilities.ActivateConditionWithActiveNodes` and `ComputeDynamicFactorProcess.Execute()` |
 | `_compute_search` | Same counter logic as the base (a comment in the source anticipates an explicit-specific criterion) |
-| `_initialize_problem_parameters` | As the penalty process (its own copy, to avoid computing the values twice) |
+| `_initialize_problem_parameters` | As the penalty process (its own copy, to avoid computing the values twice), and sets `EXPLICIT_CONTACT` |
 
 Since there is no Newton loop in explicit dynamics, this process performs itself what the convergence criteria do in the implicit solvers (explicit contribution, active set, dynamic factor).
 

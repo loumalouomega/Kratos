@@ -20,11 +20,10 @@ def _Tribology(pairs, **other_settings):
 def _Pair(materials, parameters, law="Coulomb", **other_settings):
     return {"materials" : materials, "frictional_law" : law, "parameters" : parameters, **other_settings}
 
-def _ExplicitSettings(friction_coefficient, drag=0.0):
-    """Changes the explicit patch test, which is frictionless, to add friction and drag the block. It is shorter (20 steps)"""
+def _ExplicitSettings(friction_coefficient):
+    """Changes the explicit patch test, which is frictionless, to add friction. It is shorter (40 steps)"""
     def modify(parameters):
         parameters["problem_data"]["end_time"] = 4.0e-6
-        parameters["processes"]["constraints_process_list"][1]["Parameters"]["value"] = [drag, 0.0, "-1.0e0*t"]
         settings = parameters["processes"]["contact_process_list"][0]["Parameters"]
         settings["search_parameters"]["database_step_update"] = 1
         if friction_coefficient is not None:
@@ -208,6 +207,39 @@ class _FileAnalysis(structural_mechanics_analysis.StructuralMechanicsAnalysis):
             if self.tribology_file is not None:
                 os.remove(self.tribology_file)
 
+class _ExplicitSlidingAnalysis(_FileAnalysis):
+    """The upper block of the explicit patch test is released with an initial velocity, it touches the lower one and slides over it
+
+    The internal forces are negligible in so few steps, so the residual of the nodes of the interface is the contact force
+    """
+
+    GAP = 4.5e-6
+    VELOCITY = [8.0, 6.0, -10.0]
+
+    def __init__(self, file_name, tribology, modify):
+        def modify_sliding(parameters):
+            modify(parameters)
+            parameters["problem_data"]["end_time"] = 1.45e-6
+            parameters["processes"]["constraints_process_list"].pop(1)
+            settings = parameters["processes"]["contact_process_list"][0]["Parameters"]
+            settings["assume_master_slave"] = {"0" : ["Parts_Parts_Auto1"]}
+            settings["tangent_factor"] = 100.0 # The slip of one step is small, with a smaller factor the nodes do not reach the slip state
+        super().__init__(file_name, tribology, modify_sliding)
+        self.steps = [] # The forces over the slave and the master, and the accumulated slips
+
+    def ModifyInitialGeometry(self):
+        super().ModifyInitialGeometry()
+        for node in self.model["Structure.Parts_Parts_Auto1"].Nodes:
+            node.Z0 += self.GAP + 1.0e-5 # The bodies of the mesh overlap
+            node.Z = node.Z0
+            node.SetSolutionStepValue(KM.VELOCITY, self.VELOCITY)
+
+    def FinalizeSolutionStep(self):
+        super().FinalizeSolutionStep()
+        nodes = self.model["Structure.Contact"].Nodes
+        forces = [[sum(node.GetSolutionStepValue(KM.FORCE_RESIDUAL)[i] for node in nodes if node.Is(flag)) for i in range(3)] for flag in (KM.SLAVE, KM.MASTER)]
+        self.steps.append((forces, [node.GetValue(CSMA.ACCUMULATED_SLIP) for node in nodes if node.Is(KM.SLAVE)]))
+
 class TestTribology(KratosUnittest.TestCase):
     """Checks the friction defined between materials"""
 
@@ -251,11 +283,11 @@ class TestTribology(KratosUnittest.TestCase):
                 delta = 0.01 if is_strip_slave else 0.002
             self.assertAlmostEqual(analysis.ratios[i], 0.3 * steel + 0.05 * (1.0 - steel), delta=delta)
 
-    def _CheckFile(self, file_name, mu, modify=None):
+    def _CheckFile(self, file_name, mu, modify=None, analysis_type=_FileAnalysis):
         """A test of the suite gives the same with one pair of materials and with one contact pair"""
         displacements = []
         for tribology in (None, _Tribology([_Pair(["Material", "Material"], {"FRICTION_COEFFICIENT" : mu})])):
-            structure = self._Run(_FileAnalysis, file_name, tribology, modify).model["Structure"]
+            structure = self._Run(analysis_type, file_name, tribology, modify).model["Structure"]
             displacements.append([value for node in structure.Nodes for value in node.GetSolutionStepValue(KM.DISPLACEMENT)])
             coefficients = [node.GetValue(KM.FRICTION_COEFFICIENT) for node in structure.GetSubModelPart("Contact").Nodes if node.Is(KM.SLAVE)]
             self.assertVectorAlmostEqual(coefficients, [mu] * len(coefficients), 14)
@@ -385,7 +417,7 @@ class TestTribology(KratosUnittest.TestCase):
             self._Run(_FileAnalysis, _MPC_FILE.format(2), {"default_pair" : {"frictional_law" : "Tresca", "parameters" : {"TRESCA_FRICTION_THRESHOLD" : 1.0e6}}})
 
     def test_explicit_penalty_3D(self):
-        self._CheckFile(_EXPLICIT_FILE, 0.2, _ExplicitSettings(0.2, "20.0*t"))
+        self._CheckFile(_EXPLICIT_FILE, 0.2, _ExplicitSettings(0.2), _ExplicitSlidingAnalysis)
 
     def test_explicit_penalty_without_friction_3D(self):
         """With an almost null friction the forces of both bodies are the ones of the frictionless contact"""
@@ -394,6 +426,17 @@ class TestTribology(KratosUnittest.TestCase):
             structure = self._Run(_FileAnalysis, _EXPLICIT_FILE, None, _ExplicitSettings(friction_coefficient)).model["Structure"]
             displacements.append([value for node in structure.GetSubModelPart("Contact").Nodes for value in node.GetSolutionStepValue(KM.DISPLACEMENT)])
         self.assertVectorAlmostEqual(displacements[0], displacements[1], delta=1.0e-3 * max(map(abs, displacements[0])))
+
+    def test_explicit_sliding_3D(self):
+        """A block touches other one and slides over it. The friction is opposite to the sliding, and the same in both bodies"""
+        analysis = self._Run(_ExplicitSlidingAnalysis, _EXPLICIT_FILE, None, _ExplicitSettings(0.2))
+        steps = [(forces, slips) for forces, slips in analysis.steps if forces[0][2] > 1.0]
+        self.assertEqual(len(steps), 10)
+        for i, ((slave_force, master_force), slips) in enumerate(steps):
+            friction = 0.2 * slave_force[2] if i > 0 else 0.0 # The slip is not known in the first step in contact
+            self.assertVectorAlmostEqual(slave_force[:2], [- 0.8 * friction, - 0.6 * friction], delta=1.0e-5 * slave_force[2])
+            self.assertVectorAlmostEqual(slave_force, [- component for component in master_force], delta=1.0e-5 * slave_force[2])
+            self.assertVectorAlmostEqual(slips, [1.0e-6 * i] * 4, 10) # The sliding velocity is 10, and the time step 1.0e-7
 
     def test_friction_defined_twice(self):
         tribology = _Tribology([_Pair(["Steel", "Rubber"], {"FRICTION_COEFFICIENT" : 0.1})])
