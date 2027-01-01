@@ -16,7 +16,6 @@
 
 // Project includes
 #include "utilities/geometrical_projection_utilities.h"
-#include "utilities/mortar_dual_basis_utility.h"
 #include "utilities/mortar_line_integration_utility.h"
 #include "utilities/mortar_surface_integration_utility.h"
 #include "custom_conditions/mesh_tying_mortar_condition.h"
@@ -280,7 +279,7 @@ void MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::CalculateLocalSy
     KRATOS_TRY;
 
     // Compute the matrix size
-    const SizeType matrix_size = mpDoFVariables.size() * (2 * TNumNodes + TNumNodesMaster);
+    const SizeType matrix_size = mpDoFVariables.size() * (TNumNodesMaster + TNumNodes + NumMultipliers);
 
     // Resizing as needed the LHS
     if ( rLeftHandSideMatrix.size1() != matrix_size || rLeftHandSideMatrix.size2() != matrix_size ) {
@@ -308,7 +307,7 @@ void MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::CalculateLeftHan
     )
 {
     // Compute the matrix size
-    const SizeType matrix_size = mpDoFVariables.size() * (2 * TNumNodes + TNumNodesMaster);
+    const SizeType matrix_size = mpDoFVariables.size() * (TNumNodesMaster + TNumNodes + NumMultipliers);
 
     // Resizing as needed the LHS
     if ( rLeftHandSideMatrix.size1() != matrix_size || rLeftHandSideMatrix.size2() != matrix_size ) {
@@ -335,7 +334,7 @@ void MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::CalculateRightHa
     MatrixType aux_left_hand_side_matrix = Matrix();
 
     // Compute the matrix size
-    const SizeType matrix_size = mpDoFVariables.size() * (2 * TNumNodes + TNumNodesMaster);
+    const SizeType matrix_size = mpDoFVariables.size() * (TNumNodesMaster + TNumNodes + NumMultipliers);
 
     // Resizing as needed the RHS
     if ( rRightHandSideVector.size() != matrix_size ) {
@@ -528,19 +527,10 @@ void MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::CalculateMortarO
     if constexpr (IsQuadratic) {
         using DualBasisUtility = MortarDualBasisUtility<TNumNodes>;
 
-        // The shape functions are a partition of unity, their integrals are the sum of the rows
         const Matrix& r_mass_matrix = std::as_const(*this).GetParentGeometry().GetValue(SLAVE_OVERLAP_MASS_MATRIX);
         const MatrixDualLM Me = r_mass_matrix;
-        array_1d<double, TNumNodes> shape_function_integrals = ZeroVector(TNumNodes);
-        for (IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
-            for (IndexType j_node = 0; j_node < TNumNodes; ++j_node) {
-                shape_function_integrals[i_node] += Me(i_node, j_node);
-            }
-        }
-
-        MatrixDualLM De, Ae, inverse_Me;
-        DualBasisUtility::CalculateDe(shape_function_integrals, DualBasisUtility::MeshTyingAlpha, De);
-        if (DualBasisUtility::CalculateAe(De, Me, Ae, inverse_Me, DualBasisUtility::DefaultConditionNumberLimit)) {
+        MatrixDualLM Ae;
+        if (DualBasisUtility::CalculateMeshTyingAe(Me, Ae)) {
             noalias(mMortarConditionMatrices.DOperator) = prod(Ae, mPairIntegrals.DOperator);
             noalias(mMortarConditionMatrices.MOperator) = prod(Ae, mPairIntegrals.MOperator);
 
@@ -722,7 +712,7 @@ void MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::CalculateLocalLH
 
     // Iterate over the number of dofs on master side
     for (IndexType j = 0; j < TNumNodesMaster; ++j) {
-        for (IndexType k = 0; k < TNumNodes; ++k) {
+        for (IndexType k = 0; k < NumMultipliers; ++k) {
             const double value = - scale_factor * r_MOperator(k, j);
             for (IndexType i = 0; i < dof_size; ++i) {
                 rLocalLHS(initial_row_index + j * dof_size + i, initial_column_index + k * dof_size + i) = value;
@@ -736,7 +726,7 @@ void MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::CalculateLocalLH
 
     // Iterate over the number of dofs on slave side
     for (IndexType j = 0; j < TNumNodes; ++j) {
-        for (IndexType k = 0; k < TNumNodes; ++k) {
+        for (IndexType k = 0; k < NumMultipliers; ++k) {
             const double value = scale_factor * r_DOperator(k, j);
             for (IndexType i = 0; i < dof_size; ++i) {
                 rLocalLHS(initial_row_index + j * dof_size + i, initial_column_index + k * dof_size + i) = value;
@@ -798,7 +788,7 @@ void MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::CalculateLocalRH
     // LM slave side
     initial_index = (TNumNodes + TNumNodesMaster) * dof_size;
     const Matrix Du1Mu2 = scale_factor * (prod(r_DOperator, r_u1) - prod(r_MOperator, r_u2));
-    for (IndexType i = 0; i < TNumNodes; ++i) {
+    for (IndexType i = 0; i < NumMultipliers; ++i) {
         for (IndexType j = 0; j < dof_size; ++j) {
             rLocalRHS[initial_index + i * dof_size + j] = - Du1Mu2(i, j);
         }
@@ -820,7 +810,7 @@ void MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::EquationIdVector
     KRATOS_TRY;
 
     // Compute the matrix size
-    const SizeType matrix_size = mpDoFVariables.size() * (2 * TNumNodes + TNumNodesMaster);
+    const SizeType matrix_size = mpDoFVariables.size() * (TNumNodesMaster + TNumNodes + NumMultipliers);
 
     if (rResult.size() != matrix_size) {
         rResult.resize( matrix_size, false );
@@ -849,7 +839,7 @@ void MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::EquationIdVector
     }
 
     // Slave Nodes LM Equation IDs
-    for ( IndexType i_slave = 0; i_slave < TNumNodes; ++i_slave ) {
+    for ( IndexType i_slave = 0; i_slave < NumMultipliers; ++i_slave ) {
         const Node& r_slave_node = r_current_slave[i_slave];
         for (auto& p_var : mpLMVariables) {
             rResult[index++] = r_slave_node.GetDof(*p_var).EquationId( );
@@ -871,7 +861,7 @@ void MeshTyingMortarCondition<TDim, TNumNodes, TNumNodesMaster>::GetDofList(
     KRATOS_TRY;
 
     // Compute the matrix size
-    const SizeType matrix_size = mpDoFVariables.size() * (2 * TNumNodes + TNumNodesMaster);
+    const SizeType matrix_size = mpDoFVariables.size() * (TNumNodesMaster + TNumNodes + NumMultipliers);
 
     if (rConditionalDofList.size() != matrix_size) {
         rConditionalDofList.resize( matrix_size );
@@ -900,7 +890,7 @@ void MeshTyingMortarCondition<TDim, TNumNodes, TNumNodesMaster>::GetDofList(
     }
 
     // Slave Nodes LM Equation IDs
-    for ( IndexType i_slave = 0; i_slave < TNumNodes; ++i_slave ) {
+    for ( IndexType i_slave = 0; i_slave < NumMultipliers; ++i_slave ) {
         const Node& r_slave_node = r_current_slave[i_slave];
         for (auto& p_var : mpLMVariables) {
             rConditionalDofList[index++] = r_slave_node.pGetDof(*p_var);

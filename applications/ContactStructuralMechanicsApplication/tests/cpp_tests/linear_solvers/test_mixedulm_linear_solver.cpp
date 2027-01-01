@@ -19,6 +19,10 @@
 #include "includes/model_part.h"
 #include "includes/matrix_market_interface.h"
 #include "includes/kratos_filesystem.h"
+#include "geometries/triangle_3d_3.h"
+#include "geometries/triangle_3d_6.h"
+#include "geometries/quadrilateral_3d_4.h"
+#include "geometries/quadrilateral_3d_8.h"
 #include "spaces/default_spaces.h"
 #include "containers/model.h"
 
@@ -34,6 +38,9 @@
 #include "linear_solvers/amgcl_solver.h"
 #include "linear_solvers/fallback_linear_solver.h"
 #include "custom_linear_solvers/mixedulm_linear_solver.h"
+
+// Conditions
+#include "custom_conditions/paired_condition.h"
 
 namespace Kratos::Testing
 {
@@ -1491,6 +1498,124 @@ KRATOS_TEST_CASE_IN_SUITE(MixedULMLinearSolverQuadraticDualLM, KratosContactStru
             KRATOS_EXPECT_TRUE(mixed_solver.Solve(A, Dx, b));
             KRATOS_EXPECT_VECTOR_NEAR(Dx, ref_Dx, 1.0e-12);
         }
+    }
+}
+
+/**
+* Checks the condensation of the mesh tying of tri6 and quad8 slaves, which only have multipliers on the corners. It is valid for any of them,
+* but not if they share an edge, because each geometry needs a different transformation of the displacements
+*/
+KRATOS_TEST_CASE_IN_SUITE(MixedULMLinearSolverMeshTyingCorners, KratosContactStructuralMechanicsFastSuite)
+{
+    for (const auto& [has_quadrilateral, has_triangle] : std::vector<std::pair<bool, bool>>{{true, false}, {false, true}, {true, true}}) {
+        Model this_model;
+        ModelPart& r_model_part = this_model.CreateModelPart("Main", 3);
+        r_model_part.AddNodalSolutionStepVariable(NORMAL);
+        r_model_part.AddNodalSolutionStepVariable(TEMPERATURE);
+        r_model_part.AddNodalSolutionStepVariable(SCALAR_LAGRANGE_MULTIPLIER);
+        const auto& r_process_info = r_model_part.GetProcessInfo();
+        auto p_properties = r_model_part.CreateNewProperties(1);
+        p_properties->SetValue(TYING_VARIABLE, "TEMPERATURE");
+
+        DofsArrayType dofs;
+        const auto get_node = [&](const double X, const double Y, const bool IsSlave) -> Node::Pointer {
+            for (auto it_node = r_model_part.NodesBegin(); it_node != r_model_part.NodesEnd(); ++it_node) {
+                if (it_node->Is(SLAVE) == IsSlave && std::abs(it_node->X() - X) + std::abs(it_node->Y() - Y) < 1.0e-12) return *(it_node.base());
+            }
+            auto p_node = r_model_part.CreateNewNode(r_model_part.NumberOfNodes() + 1, X, Y, 0.0);
+            p_node->Set(INTERFACE, true);
+            p_node->Set(SLAVE, IsSlave);
+            p_node->Set(MASTER, !IsSlave);
+            p_node->AddDof(TEMPERATURE);
+            p_node->AddDof(SCALAR_LAGRANGE_MULTIPLIER);
+            return p_node;
+        };
+        const auto create_geometry = [&]<class TGeometry>(TGeometry*, const std::vector<std::array<double, 2>>& rCorners, const bool IsSlave) -> Geometry<Node>::Pointer {
+            PointerVector<Node> nodes;
+            for (const auto& [x, y] : rCorners) nodes.push_back(get_node(x, y, IsSlave));
+            for (std::size_t i = 0; IsSlave && i < rCorners.size(); ++i) {
+                const auto& [x1, y1] = rCorners[i];
+                const auto& [x2, y2] = rCorners[(i + 1) % rCorners.size()];
+                nodes.push_back(get_node(0.5 * (x1 + x2), 0.5 * (y1 + y2), IsSlave));
+            }
+            return Kratos::make_shared<TGeometry>(nodes);
+        };
+
+        // The slave facets have the normal +z and the common edge in x = 1, and the master facet covers them
+        auto p_master = create_geometry(static_cast<Quadrilateral3D4<Node>*>(nullptr), {{-0.1, -0.2}, {-0.1, 1.3}, {2.2, 1.1}, {2.1, -0.1}}, false);
+        std::vector<Geometry<Node>::Pointer> slaves;
+        if (has_quadrilateral) slaves.push_back(create_geometry(static_cast<Quadrilateral3D8<Node>*>(nullptr), {{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {0.1, 0.8}}, true));
+        if (has_triangle) slaves.push_back(create_geometry(static_cast<Triangle3D6<Node>*>(nullptr), {{1.0, 0.0}, {2.0, 0.2}, {1.0, 1.0}}, true));
+
+        // The tri6 is only paired with triangles
+        auto p_master_triangle_1 = create_geometry(static_cast<Triangle3D3<Node>*>(nullptr), {{-0.1, -0.2}, {-0.1, 1.3}, {2.2, 1.1}}, false);
+        auto p_master_triangle_2 = create_geometry(static_cast<Triangle3D3<Node>*>(nullptr), {{-0.1, -0.2}, {2.2, 1.1}, {2.1, -0.1}}, false);
+        array_1d<double, 3> normal = ZeroVector(3);
+        normal[2] = 1.0;
+        const auto create_condition = [&](const std::string& rName, Geometry<Node>::Pointer pSlave, Geometry<Node>::Pointer pMaster) {
+            const auto& r_prototype = dynamic_cast<const PairedCondition&>(KratosComponents<Condition>::Get(rName));
+            auto p_condition = r_prototype.Create(r_model_part.NumberOfConditions() + 1, pSlave, p_properties, pMaster);
+            p_condition->SetValue(NORMAL, normal);
+            p_condition->Set(ACTIVE, true);
+            p_condition->Initialize(r_process_info);
+            r_model_part.AddCondition(p_condition);
+        };
+        for (const auto& p_slave : slaves) {
+            if (p_slave->size() == 8) {
+                create_condition("MeshTyingMortarCondition3D8N4N", p_slave, p_master);
+            } else {
+                create_condition("MeshTyingMortarCondition3D6N3N", p_slave, p_master_triangle_1);
+                create_condition("MeshTyingMortarCondition3D6N3N", p_slave, p_master_triangle_2);
+            }
+        }
+
+        // The DoFs: the temperature of all the nodes, and the multipliers of the corners
+        for (auto& r_node : r_model_part.Nodes()) dofs.push_back(r_node.pGetDof(TEMPERATURE));
+        for (const auto& p_slave : slaves) {
+            for (std::size_t i = 0; i < p_slave->size() / 2; ++i) dofs.push_back((*p_slave)[i].pGetDof(SCALAR_LAGRANGE_MULTIPLIER));
+        }
+        dofs.Unique();
+        const std::size_t system_size = dofs.size();
+        for (std::size_t i = 0; i < system_size; ++i) (dofs.begin() + i)->SetEquationId(i);
+
+        // A non-symmetric matrix for the temperature, and the contribution of the conditions
+        Matrix dense_A = ZeroMatrix(system_size, system_size);
+        for (std::size_t i = 0; i < system_size; ++i) {
+            for (std::size_t j = 0; j < system_size; ++j) {
+                if ((dofs.begin() + i)->GetVariable() == TEMPERATURE && (dofs.begin() + j)->GetVariable() == TEMPERATURE) {
+                    dense_A(i, j) = i == j ? 10.0 + i : - 1.0/(1.0 + i + 2.0*j);
+                }
+            }
+        }
+        for (auto& r_condition : r_model_part.Conditions()) {
+            Matrix lhs;
+            Vector rhs;
+            Condition::EquationIdVectorType ids;
+            r_condition.InitializeSolutionStep(r_process_info);
+            r_condition.CalculateLocalSystem(lhs, rhs, r_process_info);
+            r_condition.EquationIdVector(ids, r_process_info);
+            KRATOS_EXPECT_EQ(ids.size(), lhs.size1());
+            for (std::size_t i = 0; i < ids.size(); ++i) {
+                for (std::size_t j = 0; j < ids.size(); ++j) dense_A(ids[i], ids[j]) += lhs(i, j);
+            }
+        }
+        CompressedMatrix A(system_size, system_size);
+        Vector b(system_size);
+        for (std::size_t i = 0; i < system_size; ++i) {
+            b[i] = 1.0 + i;
+            for (std::size_t j = 0; j < system_size; ++j) A.push_back(i, j, dense_A(i, j));
+        }
+
+        LinearSolverType::Pointer p_solver = LinearSolverType::Pointer( new SkylineLUFactorizationSolverType() );
+        Vector ref_Dx = ZeroVector(system_size);
+        p_solver->Solve(A, ref_Dx, b);
+
+        MixedULMLinearSolverType mixed_solver(p_solver, Parameters(R"({"allow_triangular_dual_lm" : true, "mesh_tying" : true})"));
+        Vector Dx = ZeroVector(system_size);
+        mixed_solver.ProvideAdditionalData(A, Dx, b, dofs, r_model_part);
+        const bool is_solved = mixed_solver.Solve(A, Dx, b);
+        KRATOS_EXPECT_EQ(is_solved, !(has_quadrilateral && has_triangle));
+        if (is_solved) KRATOS_EXPECT_VECTOR_RELATIVE_NEAR(Dx, ref_Dx, 1.0e-10);
     }
 }
 

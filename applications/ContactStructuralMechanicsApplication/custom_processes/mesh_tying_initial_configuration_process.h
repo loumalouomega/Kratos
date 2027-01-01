@@ -32,6 +32,7 @@ namespace Kratos
  * @details The angular momentum is only conserved, and the rotations are only stress free, if D X_S - M X_M = 0, eq. (3.49) of:
  * Popp, Alexander: Mortar Methods for Computational Contact Mechanics and General Interface Problems, Technische Universität München, jul 2012
  * On flat interfaces it is already fulfilled. On curved interfaces the slave nodes are slightly moved, as proposed there: X_S = D^-1 M X_M.
+ * With tri6 and quad8 only the corners have equations. The edge nodes are moved with them as in the transformed shape functions of the corners.
  * The operators are the ones of the conditions, that are not integrated again on the new position. The condition is on the matrices that are used
  * in the solution. With a new integration it could not be fulfilled in general, because the residual hardly depends on the tangential movements.
  * It must be executed after the search and before the first solution. The nodes must not have displacements, and the elements must not store

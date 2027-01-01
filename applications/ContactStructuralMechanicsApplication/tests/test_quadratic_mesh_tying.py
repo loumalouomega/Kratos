@@ -91,7 +91,10 @@ class TestQuadraticMeshTying(KratosUnittest.TestCase):
 
         # The Lagrange multiplier is the constant traction
         scale_factor = self.main_model_part.ProcessInfo[KM.SCALE_FACTOR]
-        for node in self.slave_interface:
+        nodes = self.slave_interface
+        if slave_element in ("3D10N", "3D15N", "3D20N"): # Only the corners have a multiplier
+            nodes = [node for key, node in self.slave_nodes.items() if key[-1] == 0 and all(k%2 == 0 for k in key)]
+        for node in nodes:
             traction = scale_factor*node.GetSolutionStepValue(KM.VECTOR_LAGRANGE_MULTIPLIER)
             for i in range(dimension):
                 self.assertAlmostEqual(abs(traction[i]), 1.0e3*strain if i == dimension - 1 else 0.0, delta=1.0e-7)
@@ -332,10 +335,10 @@ class TestQuadraticMeshTying(KratosUnittest.TestCase):
             value += 1.0e-3*coefficient
         return value
 
-    def _linear_traction_test(self, slave_element, master_element, slave_divisions, master_divisions):
+    def _linear_traction_test(self, slave_element, master_element, slave_divisions, master_divisions, tolerance = 1.0e-12):
         """ The exact solution is quadratic with a linear stress, only reproduced if the multipliers reproduce a linear traction """
         for error in self._calculate_errors(slave_element, master_element, slave_divisions, master_divisions, False, (1,), self._cubic_function)[0]:
-            self.assertLess(error, 1.0e-12)
+            self.assertLess(error, tolerance)
 
     def _convergence_test(self, slave_element, master_element, slave_divisions, master_divisions, refinements):
         """ Optimal order of convergence with a curved interface, h^3 in the norm L2 and h^2 in the norm H1 """
@@ -343,15 +346,27 @@ class TestQuadraticMeshTying(KratosUnittest.TestCase):
         for error_coarse, error_fine, order in zip(coarse, fine, (3.0, 2.0)):
             self.assertGreater(math.log(error_coarse/error_fine)/math.log(refinements[1]/refinements[0]), 0.95*order)
 
-    # NOTE: The dual basis of tri6 and quad8, transformed, only reproduces constant tractions, so these tests are not possible with them
     def test_linear_traction_line3(self):
         self._linear_traction_test("2D8N", "2D8N", (2, 1), (5, 1))
+
+    def test_linear_traction_tri6(self):
+        # The integration points of the tetrahedra have 8 digits, so their stiffness has a relative error of 5e-9. Without tying the error is the same
+        self._linear_traction_test("3D10N", "3D10N", (3, 2, 1), (2, 3, 1), 1.0e-10)
+
+    def test_linear_traction_quad8(self):
+        self._linear_traction_test("3D20N", "3D20N", (3, 2, 1), (2, 3, 1))
 
     def test_linear_traction_quad9(self):
         self._linear_traction_test("3D27N", "3D27N", (3, 2, 1), (2, 3, 1))
 
     def test_convergence_line3(self):
         self._convergence_test("2D8N", "2D8N", (3, 2), (2, 1), (4, 8))
+
+    def test_convergence_tri6(self):
+        self._convergence_test("3D10N", "3D10N", (2, 1, 1), (1, 2, 1), (1, 2))
+
+    def test_convergence_quad8(self):
+        self._convergence_test("3D20N", "3D20N", (2, 1, 1), (1, 2, 1), (1, 2))
 
     def test_convergence_quad9(self):
         self._convergence_test("3D27N", "3D27N", (2, 1, 1), (1, 2, 1), (1, 2))

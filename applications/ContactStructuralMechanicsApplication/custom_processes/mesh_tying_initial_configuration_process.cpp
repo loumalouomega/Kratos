@@ -17,6 +17,7 @@
 
 // Project includes
 #include "includes/variables.h"
+#include "utilities/mortar_dual_basis_utility.h"
 #include "custom_conditions/paired_condition.h"
 #include "custom_processes/mesh_tying_initial_configuration_process.h"
 
@@ -47,6 +48,7 @@ void MeshTyingInitialConfigurationProcess::Execute()
         double Size = 0.0;                                 /// Reference length
         array_1d<double, 3> MasterTerm = ZeroVector(3);    /// M X_M
         std::unordered_map<Node*, double> D;               /// The row of D
+        std::unordered_map<Node*, double> Movement;        /// The movement of the nodes for a unit value in this one
     };
 
     const ProcessInfo& r_process_info = mrConditionsModelPart.GetProcessInfo();
@@ -72,9 +74,13 @@ void MeshTyingInitialConfigurationProcess::Execute()
         const auto& r_master_geometry = p_pair->GetPairedGeometry();
         const IndexType num_slave = r_slave_geometry.size();
         const IndexType num_master = r_master_geometry.size();
-        const IndexType dof_size = lhs.size1() / (2 * num_slave + num_master);
+        // The tri6 and the quad8 only have multipliers on the corners
+        const bool only_corners = num_slave == 6 || num_slave == 8;
+        const IndexType num_multipliers = only_corners ? num_slave / 2 : num_slave;
+        const double alpha = num_slave == 6 ? MortarDualBasisUtility<6>::MeshTyingAlpha : MortarDualBasisUtility<8>::MeshTyingAlpha;
+        const IndexType dof_size = lhs.size1() / (num_master + num_slave + num_multipliers);
         const double size = norm_2(r_slave_geometry[0].GetInitialPosition().Coordinates() - r_slave_geometry[1].GetInitialPosition().Coordinates());
-        for (IndexType i = 0; i < num_slave; ++i) {
+        for (IndexType i = 0; i < num_multipliers; ++i) {
             const IndexType row = dof_size * (num_master + num_slave + i);
             auto& r_data = nodal_data[r_slave_geometry[i].Id()];
             r_data.pNode = &r_slave_geometry[i];
@@ -85,17 +91,25 @@ void MeshTyingInitialConfigurationProcess::Execute()
             for (IndexType j = 0; j < num_slave; ++j) {
                 r_data.D[&r_slave_geometry[j]] += lhs(row, dof_size * (num_master + j));
             }
+            r_data.Movement[&r_slave_geometry[i]] = 1.0;
+            if (only_corners) {
+                r_data.Movement[&r_slave_geometry[num_multipliers + i]] = alpha;
+                r_data.Movement[&r_slave_geometry[num_multipliers + (i + num_multipliers - 1) % num_multipliers]] = alpha;
+            }
         }
     }
 
-    // Jacobi iterations. D is diagonal, or triangular with the basis transformation, so a few iterations are enough
+    // Jacobi iterations. D is diagonal with the basis transformation, so a few iterations are enough
     double maximum_movement = 0.0;
     for (IndexType iteration = 0; iteration < mMaxIterations; ++iteration) {
         maximum_movement = 0.0;
         std::vector<std::pair<Node*, array_1d<double, 3>>> movements;
         movements.reserve(nodal_data.size());
         for (const auto& [id, r_data] : nodal_data) {
-            const double diagonal = r_data.D.at(r_data.pNode);
+            double diagonal = 0.0;
+            for (const auto& [p_node, value] : r_data.Movement) {
+                diagonal += value * r_data.D.at(p_node);
+            }
             KRATOS_ERROR_IF(std::abs(diagonal) < std::numeric_limits<double>::min()) << "The diagonal term of D is zero in the node " << id << std::endl;
             array_1d<double, 3> movement = r_data.MasterTerm;
             for (const auto& [p_node, value] : r_data.D) {
@@ -103,7 +117,9 @@ void MeshTyingInitialConfigurationProcess::Execute()
             }
             movement /= diagonal;
             maximum_movement = std::max(maximum_movement, norm_2(movement)/r_data.Size);
-            movements.push_back({r_data.pNode, movement});
+            for (const auto& [p_node, value] : r_data.Movement) {
+                movements.push_back({p_node, value * movement});
+            }
         }
         for (const auto& [p_node, r_movement] : movements) {
             noalias(p_node->GetInitialPosition().Coordinates()) += r_movement;

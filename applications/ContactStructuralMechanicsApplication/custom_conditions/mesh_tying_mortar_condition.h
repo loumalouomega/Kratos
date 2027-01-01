@@ -23,6 +23,7 @@
 
 /* Utilities */
 #include "utilities/math_utils.h"
+#include "utilities/mortar_dual_basis_utility.h"
 #include "utilities/exact_mortar_segmentation_utility.h"
 #include "custom_utilities/logging_settings.hpp"
 
@@ -57,8 +58,9 @@ namespace Kratos
  * @details This is a mesh tying condition which employes the mortar method with dual lagrange multiplier
  * The method has been taken from the Alexander Popps thesis:
  * Popp, Alexander: Mortar Methods for Computational Contact Mechanics and General Interface Problems, Technische Universität München, jul 2012
- * With quadratic slave geometries the dual shape functions are defined on the overlap of the slave geometry with all its pairs, and the basis
- * is transformed for the tri6 and the quad8 (section 3.3.3). Then the operator D of the assembled slave geometry has its exact structure, eq. (3.76)
+ * With quadratic slave geometries the dual shape functions are defined on the overlap of the slave geometry with all its pairs, so the
+ * biorthogonality is fulfilled by the assembled slave geometry. The tri6 and the quad8 only have multipliers on the corners, and the basis of the
+ * displacements is transformed, see MortarDualBasisUtility::CalculateMeshTyingAe
  * @author Vicente Mataix Ferrandiz
  * @tparam TDim The dimension of work
  * @tparam TNumNodes The number of nodes of the slave
@@ -137,6 +139,9 @@ public:
 
     /// The slave geometry is quadratic
     static constexpr bool IsQuadratic = (TDim == 2) ? TNumNodes > 2 : TNumNodes > 4;
+
+    /// The number of slave nodes with Lagrange multiplier, the first ones of the geometry
+    static constexpr SizeType NumMultipliers = MortarDualBasisUtility<TNumNodes>::NumMeshTyingMultipliers;
 
     // The threshold coefficient considered for checking
     static constexpr double CheckThresholdCoefficient = 1.0e-12;

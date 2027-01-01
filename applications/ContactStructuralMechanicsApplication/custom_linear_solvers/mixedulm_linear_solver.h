@@ -32,6 +32,7 @@
 #include "linear_solvers/reorderer.h"
 #include "linear_solvers/iterative_solver.h"
 #include "utilities/math_utils.h"
+#include "utilities/mortar_dual_basis_utility.h"
 #include "utilities/parallel_utilities.h"
 #include "utilities/reduction_utilities.h"
 #include "contact_structural_mechanics_application_variables.h"
@@ -249,7 +250,8 @@ public:
           mDualLMOffNodeTolerance(rOther.mDualLMOffNodeTolerance),
           mAllowTriangularDualLM(rOther.mAllowTriangularDualLM),
           mMeshTying(rOther.mMeshTying),
-          mpTiedVariable(rOther.mpTiedVariable)
+          mpTiedVariable(rOther.mpTiedVariable),
+          mSlaveTransformation(rOther.mSlaveTransformation)
     {
     }
 
@@ -307,12 +309,18 @@ public:
         VectorType& rB
         ) override
     {
+        // Combine the equations of the slave nodes, if the basis is transformed
+        if (mSlaveTransformation.nnz() > 0) {
+            SparseMatrixMultiplicationUtility::MatrixMultiplication(mSlaveTransformation, rA, mTransformedA);
+        }
+        SparseMatrixType& r_A = mSlaveTransformation.nnz() > 0 ? mTransformedA : rA;
+
         // Copy to local matrices
         if (mOptions.IsNot(BLOCKS_ARE_ALLOCATED)) {
-            FillBlockMatrices (true, rA, rX, rB);
+            FillBlockMatrices (true, r_A, rX, rB);
             mOptions.Set(BLOCKS_ARE_ALLOCATED, true);
         } else {
-            FillBlockMatrices (false, rA, rX, rB);
+            FillBlockMatrices (false, r_A, rX, rB);
             mOptions.Set(BLOCKS_ARE_ALLOCATED, true);
         }
 
@@ -339,8 +347,15 @@ public:
         const SizeType lm_inactive_size = mLMInactiveIndices.size();
         const SizeType total_disp_size = mOtherIndices.size() + mMasterIndices.size() + mSlaveInactiveIndices.size() + mSlaveActiveIndices.size();
 
+        // Combine the equations of the slave nodes, if the basis is transformed
+        if (mSlaveTransformation.nnz() > 0) {
+            mTransformedB.resize(rB.size(), false);
+            TSparseSpaceType::Mult(mSlaveTransformation, rB, mTransformedB);
+        }
+        VectorType& r_B = mSlaveTransformation.nnz() > 0 ? mTransformedB : rB;
+
         // Get the u and lm residuals
-        GetUPart (rB, mResidualDisp);
+        GetUPart (r_B, mResidualDisp);
 
         // Solve u block
         if (static_cast<SizeType>(mDisp.size()) != total_disp_size)
@@ -353,7 +368,7 @@ public:
         // Solve LM
         if (lm_active_size > 0) {
             // Now we compute the residual of the LM
-            GetLMAPart (rB, mResidualLMActive);
+            GetLMAPart (r_B, mResidualLMActive);
 
             // LM = D⁻1*rLM
             if (static_cast<SizeType>(mLMActive.size()) != lm_active_size)
@@ -366,7 +381,7 @@ public:
 
         if (lm_inactive_size > 0) {
             // Now we compute the residual of the LM
-            GetLMIPart (rB, mResidualLMInactive);
+            GetLMIPart (r_B, mResidualLMInactive);
 
             // LM = D⁻1*rLM
             if (static_cast<SizeType>(mLMInactive.size()) != lm_inactive_size)
@@ -434,6 +449,10 @@ public:
         mLMActive.clear();   /// The solution of the active LM
         mLMInactive.clear(); /// The solution of the inactive LM
         mDisp.clear();       /// The solution of the displacement
+
+        mSlaveTransformation.clear(); /// The combination of the equations of the slave nodes
+        mTransformedA.clear();        /// The matrix with these equations combined
+        mTransformedB.clear();        /// The residual with these equations combined
 
         mOptions.Set(IS_INITIALIZED, false);
         mOptions.Set(DUAL_LM_IS_VALID, true);
@@ -563,6 +582,7 @@ public:
         if (mMeshTying) {
             SetTiedVariable(rModelPart);
             FillTiedNodes(rA, rDofSet, rModelPart, tied_nodes);
+            FillSlaveTransformation(rA, rDofSet, rModelPart);
         }
         const auto is_active = [&](const Node& rNode) {
             return mMeshTying ? tied_nodes.find(rNode.Id()) != tied_nodes.end() : rNode.Is(ACTIVE);
@@ -1523,6 +1543,10 @@ private:
     bool mMeshTying = false;                     /// If the problem is a mesh tying instead of a contact one
     const VariableData* mpTiedVariable = nullptr; /// The variable tied, only in mesh tying
 
+    SparseMatrixType mSlaveTransformation; /// The combination of the equations of the slave nodes, see FillSlaveTransformation. Empty if it is not needed
+    SparseMatrixType mTransformedA;        /// The system matrix with these equations combined
+    VectorType mTransformedB;              /// The residual with these equations combined
+
     std::vector<std::vector<std::pair<IndexType, double>>> mSlaveInactiveOperator; /// The operator used for the inactive slave blocks, by rows. Empty if D does not couple the inactive nodes with the active LM
 
     ///@}
@@ -2395,9 +2419,81 @@ private:
     }
 
     /**
+     * @brief This method computes the combination of the equations of the slave nodes which makes D diagonal in mesh tying with tri6 and quad8
+     * @details The multipliers are only on the corners, and they are biorthogonal to the transformed shape functions, see
+     * MortarDualBasisUtility::CalculateMeshTyingAe. So D T is diagonal on the corners, with T the transformation matrix of the displacements,
+     * Popp (2012), eqs. (3.79)-(3.82). The blocks of this solver only need the transpose of D T, which are the equations of the slave nodes
+     * multiplied by T^T: the residual of the edge nodes times MeshTyingAlpha is added to the one of the corners. The unknowns are still the
+     * nodal displacements, and the edge nodes are slave nodes without multiplier.
+     * If a tri6 and a quad8 share an edge there is not a transformation valid for both, and D is not diagonal. Then the condensation is rejected
+     * @param rA System matrix
+     * @param rDofSet The degrees of freedom of the system
+     * @param rModelPart Reference to the ModelPart containing the problem
+     */
+    void FillSlaveTransformation(
+        const SparseMatrixType& rA,
+        const DofsArrayType& rDofSet,
+        const ModelPart& rModelPart
+        )
+    {
+        mSlaveTransformation.clear();
+
+        // The coefficients, by corner and edge node
+        std::unordered_map<IndexType, std::map<IndexType, double>> coefficients;
+        for (const auto& r_condition : rModelPart.Conditions()) {
+            const auto& r_geometry = r_condition.GetGeometry();
+            if (r_geometry.NumberOfGeometryParts() == 0) continue;
+            const auto& r_slave_geometry = r_geometry.GetGeometryPart(0);
+            const SizeType number_of_nodes = r_slave_geometry.size();
+            if (number_of_nodes != 6 && number_of_nodes != 8) continue;
+            const double alpha = number_of_nodes == 6 ? MortarDualBasisUtility<6>::MeshTyingAlpha : MortarDualBasisUtility<8>::MeshTyingAlpha;
+            const SizeType number_of_corners = number_of_nodes / 2;
+            for (IndexType i = 0; i < number_of_corners; ++i) {
+                const IndexType edge_id = r_slave_geometry[i + number_of_corners].Id();
+                coefficients[r_slave_geometry[i].Id()][edge_id] = alpha;
+                coefficients[r_slave_geometry[(i + 1) % number_of_corners].Id()][edge_id] = alpha;
+            }
+        }
+        if (coefficients.empty()) return;
+
+        // The rows of the displacements, with the same numbering of the rows as in the classification of the DoFs
+        std::vector<const DofType*> row_dofs;
+        row_dofs.reserve(rA.size1());
+        std::map<std::pair<IndexType, IndexType>, IndexType> displacement_rows;
+        for (const auto& r_dof : rDofSet) {
+            if (rModelPart.Is(TO_SPLIT) || r_dof.EquationId() < rA.size1()) {
+                if (IsDisplacementDof(r_dof)) displacement_rows[{r_dof.Id(), r_dof.GetVariable().Key()}] = row_dofs.size();
+                row_dofs.push_back(&r_dof);
+            }
+        }
+
+        // The identity plus the coefficients
+        std::vector<IndexType> ptr(1, 0);
+        std::vector<IndexType> aux_index2;
+        std::vector<double> aux_val;
+        for (IndexType i = 0; i < row_dofs.size(); ++i) {
+            aux_index2.push_back(i);
+            aux_val.push_back(1.0);
+            const auto it_corner = coefficients.find(row_dofs[i]->Id());
+            if (it_corner != coefficients.end() && IsDisplacementDof(*row_dofs[i])) {
+                for (const auto& [edge_id, coefficient] : it_corner->second) {
+                    const auto it_row = displacement_rows.find({edge_id, row_dofs[i]->GetVariable().Key()});
+                    if (it_row != displacement_rows.end()) {
+                        aux_index2.push_back(it_row->second);
+                        aux_val.push_back(coefficient);
+                    }
+                }
+            }
+            ptr.push_back(aux_index2.size());
+        }
+        const SizeType size = row_dofs.size();
+        SparseMatrixMultiplicationUtility::CreateSolutionMatrix(mSlaveTransformation, size, size, ptr.data(), aux_index2.data(), aux_val.data());
+    }
+
+    /**
      * @brief This method computes the operator of the inactive slave blocks, KSILMA * KSALMA^-1
      * @details KSILMA is zero if D is diagonal. With the basis transformation of the quadratic dual LM an inactive corner is coupled
-     * with the LM of the active mid nodes. The operator is empty if the coefficients are smaller than the tolerance of D
+     * with the LM of the active mid nodes, and in mesh tying the edge nodes, which have no LM, with the ones of the corners. The operator is empty if the coefficients are smaller than the tolerance of D
      * @param rA System matrix
      * @param rKSALMA The active slave-active LM block
      */

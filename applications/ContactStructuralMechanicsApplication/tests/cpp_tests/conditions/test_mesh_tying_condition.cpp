@@ -17,7 +17,6 @@
 // Project includes
 #include "containers/model.h"
 #include "includes/stream_serializer.h"
-#include "utilities/mortar_dual_basis_utility.h"
 #include "tests/test_utilities/test_laplacian_element.h"
 // #include "input_output/vtk_output.h"
 
@@ -522,24 +521,29 @@ KRATOS_TEST_CASE_IN_SUITE(MeshTyingConditionQuadraticOperators, KratosContactStr
         KRATOS_EXPECT_TRUE(pCondition->Is(ACTIVE));
         Matrix lhs;
         pCondition->CalculateLeftHandSide(lhs, r_process_info);
-        KRATOS_EXPECT_EQ(lhs.size1(), NumMaster + 16);
-        rD = subrange(lhs, NumMaster + 8, NumMaster + 16, NumMaster, NumMaster + 8);
-        rM = - subrange(lhs, NumMaster + 8, NumMaster + 16, 0, NumMaster);
+        KRATOS_EXPECT_EQ(lhs.size1(), NumMaster + 12);
+        rD = subrange(lhs, NumMaster + 8, NumMaster + 12, NumMaster, NumMaster + 8);
+        rM = - subrange(lhs, NumMaster + 8, NumMaster + 12, 0, NumMaster);
     };
 
-    // The biorthogonality is only fulfilled by the sum of all the pairs. The integrals of N are -A/12 in the corners and A/3 in the middle nodes, with A = 2
-    array_1d<double, 8> integrals;
-    for (std::size_t i = 0; i < 8; ++i) integrals[i] = i < 4 ? -2.0/12.0 : 2.0/3.0;
-    BoundedMatrix<double, 8, 8> reference_D;
-    MortarDualBasisUtility<8>::CalculateDe(integrals, MortarDualBasisUtility<8>::MeshTyingAlpha, reference_D);
+    // The multipliers are only on the corners. The biorthogonality with the transformed shape functions, N_c + 1/5 sum(N_e), is only fulfilled by
+    // the sum of all the pairs. Their integrals are A/20, with A = 2, Lamichhane et al. (2005), section 3.2.2
+    const auto calculate_transformed_D = [](const Matrix& rD) {
+        Matrix transformed_D = subrange(rD, 0, 4, 0, 4);
+        for (std::size_t i = 0; i < 4; ++i) {
+            for (std::size_t j = 0; j < 4; ++j) transformed_D(i, j) += (rD(i, 4 + j) + rD(i, 4 + (j + 3)%4))/5.0;
+        }
+        return transformed_D;
+    };
 
     const auto check_operators = [&](Condition::Pointer pCondition1, Condition::Pointer pCondition2) {
         Matrix D_1, D_2, M_1, M_2;
         calculate_operators(pCondition1, 8, D_1, M_1);
         calculate_operators(pCondition2, 4, D_2, M_2);
-        for (std::size_t i = 0; i < 8; ++i) {
-            for (std::size_t j = 0; j < 8; ++j) {
-                KRATOS_EXPECT_NEAR(D_1(i, j) + D_2(i, j), reference_D(i, j), 1.0e-12);
+        const Matrix transformed_D = calculate_transformed_D(D_1 + D_2);
+        for (std::size_t i = 0; i < 4; ++i) {
+            for (std::size_t j = 0; j < 4; ++j) {
+                KRATOS_EXPECT_NEAR(transformed_D(i, j), i == j ? 2.0/20.0 : 0.0, 1.0e-12);
             }
             // Partition of unity of the master shape functions, in each pair
             KRATOS_EXPECT_NEAR(sum(row(D_1, i)), sum(row(M_1, i)), 1.0e-12);
