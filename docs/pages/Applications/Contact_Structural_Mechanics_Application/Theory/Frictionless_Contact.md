@@ -448,14 +448,14 @@ Other variables of the formulation: `WEIGHTED_GAP` ($$\tilde{g}_n$$, integrated 
 
 ### ALM parameters: `SCALE_FACTOR` and `INITIAL_PENALTY`
 
-Eq. 4.11 is implemented by `ALMVariablesCalculationProcess` (`custom_processes/alm_variables_calculation_process.cpp`), launched by `ALMContactProcess` unless `advance_ALM_parameters.manual_ALM` is `true`. It computes, over the contact conditions, the volume-averaged Young modulus and the area-averaged `NODAL_H` of the slave and master sides, then
+Eq. 4.11 is implemented by `ALMVariablesCalculationProcess` (`custom_processes/alm_variables_calculation_process.cpp`), launched by `ALMContactProcess` unless `advanced_ALM_parameters.manual_ALM` is `true`. It computes, over the contact conditions, the volume-averaged Young modulus and the area-averaged `NODAL_H` of the slave and master sides, then
 
 <p align="center">$$\varepsilon = \text{stiffness\_factor} \cdot \min\left( \frac{E_{mean}^{(1)}}{h_{mean}^{(1)}}, \frac{E_{mean}^{(2)}}{h_{mean}^{(2)}} \right) \;, \qquad k = \text{penalty\_scale\_factor} \cdot \text{stiffness\_factor} \cdot \min\left( \frac{E_{mean}^{(1)}}{h_{mean}^{(1)}}, \frac{E_{mean}^{(2)}}{h_{mean}^{(2)}} \right)$$</p>
 
 (the less stiff side is chosen), stored in `ProcessInfo[INITIAL_PENALTY]` and `ProcessInfo[SCALE_FACTOR]`. The relevant JSON block of the contact process (see [Contact process settings reference](../Usage/Contact_Process_Settings_Reference.html)) is:
 
 ```json
-"advance_ALM_parameters" : {
+"advanced_ALM_parameters" : {
     "manual_ALM"           : false,   // true: take "penalty" and "scale_factor" below verbatim
     "stiffness_factor"     : 1.0,     // multiplies E/h (thesis eq. 4.11 uses 10)
     "penalty_scale_factor" : 1.0,     // ratio k / epsilon

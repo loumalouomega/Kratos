@@ -1,6 +1,6 @@
 ---
 title: Contact Process Settings Reference
-keywords: alm_contact_process, penalty_contact_process, mpc_contact_process, mesh_tying_process, search_parameters, advance_ALM_parameters, contact_model_part, assume_master_slave
+keywords: alm_contact_process, penalty_contact_process, mpc_contact_process, mesh_tying_process, search_parameters, advanced_ALM_parameters, contact_model_part, assume_master_slave
 tags: [usage, settings, processes, JSON, reference, search_parameters]
 sidebar: contact_structural_mechanics_application
 summary: Key-by-key reference of the Python contact processes (ALM, penalty, explicit penalty, MPC and mesh tying) placed in processes.contact_process_list, with the theory quantity and the C++ object behind every parameter.
@@ -115,7 +115,7 @@ Multi-interface example (two independent contacts, the second frictional-ready):
         "max_gap_factor"           : 1.0e2,
         "logistic_exponent_factor" : 6.0
     },
-    "advance_ALM_parameters" : {
+    "advanced_ALM_parameters" : {
         "manual_ALM"                  : false,
         "stiffness_factor"            : 1.0,
         "penalty_scale_factor"        : 1.0,
@@ -145,7 +145,7 @@ Multi-interface example (two independent contacts, the second frictional-ready):
 | `alternative_formulations.axisymmetric` | bool, `false` | Uses the `…Axisym…` conditions (2D only; integrates with $$2\pi r / t$$, `THICKNESS` from the properties). Not available for `FrictionlessComponents`. |
 | `interval` | `[0.0, "End"]` | Time interval in which the process is active; outside it the conditions are deactivated. |
 
-### Augmented Lagrangian parameters (`advance_ALM_parameters`)
+### Augmented Lagrangian parameters (`advanced_ALM_parameters`)
 
 The ALM functional (thesis eq. 4.9) contains the scale factor $$k$$ and the penalty $$\varepsilon$$; the solution does not depend on them but the conditioning and the convergence do (thesis §4.3.3.3, Tables 4.1–4.2). By default both are computed automatically from the interface stiffness and mesh size (thesis eq. 4.11):
 
@@ -233,8 +233,8 @@ Same keys as the ALM process (the class derives from `ALMContactProcess`) with t
 | Key | ALM | Penalty | Explicit penalty |
 |---|---|---|---|
 | `tangent_factor` | `1.0` | `1.0e-3` | `1.0e-4` |
-| `advance_ALM_parameters.penalty` (manual) | `1.0e-12` | `1.0e16` | `1.0e16` |
-| `advance_ALM_parameters.max_gap_factor` | `1.0e-3` | `5.0e-4` | `1.0e-3` |
+| `advanced_ALM_parameters.penalty` (manual) | `1.0e-12` | `1.0e16` | `1.0e16` |
+| `advanced_ALM_parameters.max_gap_factor` | `1.0e-3` | `5.0e-4` | `1.0e-3` |
 | `search_parameters.type_search` | `in_radius_with_obb` | `in_radius_with_obb` | `octree_with_obb` |
 | Multiplier DoFs | yes | none | none |
 | `advance_explicit_parameters` | ignored | ignored | sets `MAX_GAP_THRESHOLD`; the process also creates its own `ComputeDynamicFactorProcess` |

@@ -118,7 +118,7 @@ text{font-family:Helvetica,Arial,sans-serif;fill:#1f2937}
 <text x="56" y="854" class="k">"integration_order"</text><text x="220" y="854" class="t">2 → INTEGRATION_ORDER_CONTACT · "consider_tessellation"</text>
 <line x1="56" y1="866" x2="664" y2="866" class="row"/>
 
-<text x="56" y="890" class="k">"advance_ALM_parameters"</text><text x="280" y="890" class="t">"manual_ALM" false · "stiffness_factor" 1.0</text>
+<text x="56" y="890" class="k">"advanced_ALM_parameters"</text><text x="280" y="890" class="t">"manual_ALM" false · "stiffness_factor" 1.0</text>
 <text x="80" y="910" class="t">"penalty_scale_factor" 1.0 · "use_scale_factor" true · "adapt_penalty" false</text>
 <text x="80" y="930" class="t">"penalty" 1e-12 → INITIAL_PENALTY</text><text x="345" y="930" class="sym">ε</text><text x="370" y="930" class="t">· "scale_factor" 1.0 → SCALE_FACTOR</text><text x="645" y="930" class="sym">k</text>
 <text x="80" y="950" class="t">"max_gap_factor" 1e-3 → MAX_GAP_FACTOR (adaptive penalty)</text>
@@ -169,6 +169,6 @@ text{font-family:Helvetica,Arial,sans-serif;fill:#1f2937}
 <path d="M680,920 C790,920 790,790 898,790" class="ar la" marker-end="url(#ma)"/>
 <path d="M680,1016 C790,1016 790,920 898,920" class="ar lp" marker-end="url(#mp)"/>
 
-<text x="40" y="1145" class="s">Penalty and explicit-penalty processes reuse the same block ("penalty_contact_process", "explicit_penalty_contact_process"); "mpc_contact_process" drops advance_ALM_parameters and adds reaction_check_stiffness_factor.</text>
+<text x="40" y="1145" class="s">Penalty and explicit-penalty processes reuse the same block ("penalty_contact_process", "explicit_penalty_contact_process"); "mpc_contact_process" drops advanced_ALM_parameters and adds reaction_check_stiffness_factor.</text>
 <text x="40" y="1168" class="foot">ContactStructuralMechanicsApplication · Kratos Multiphysics</text>
 </svg>
