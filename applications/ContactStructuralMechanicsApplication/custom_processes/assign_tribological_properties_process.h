@@ -37,6 +37,7 @@ namespace Kratos
  * @details The conditions, the active set and the convergence criteria look for the law and its parameters first in the nodes, so it is enough to assign them there:
  * - ExecuteInitialize looks for the material (IDENTIFIER of the properties of the parent element) and the state of each surface of the "Contact" model part, and assigns an initial law to its nodes
  * - Execute and ExecuteInitializeSolutionStep update the slave nodes of the paired conditions of the "ComputingContact" model part, so they must be called after the search
+ * The values are constant while the step is solved. The ones which are not constant are evaluated by TribologicalValue
  * If a slave node is paired with several pairs of surfaces, the parameters are averaged with the overlap between its conditions and each of them. The law cannot be averaged, so only the pairs with the law of the biggest overlap are considered
  */
 class KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) AssignTribologicalPropertiesProcess
@@ -126,12 +127,11 @@ private:
     ///@name Type Definitions
     ///@{
 
-    /// A material with a given state of its surface. The state can be empty
-    struct Surface
-    {
-        std::string Material;
-        std::string State;
-    };
+    /// A material with a given state of its surface
+    using Surface = TribologicalValue::Surface;
+
+    /// A point of a surface
+    using Location = TribologicalValue::Location;
 
     /// The law between two surfaces
     struct TribologicalPair
@@ -140,12 +140,18 @@ private:
         bool IsDefault = false;                                                              /// If it is the one considered for the materials without definition
         FrictionalLaw::Pointer pLaw;                                                         /// The frictional law
         std::vector<std::pair<const Variable<double>*, TribologicalValue>> ParameterValues;  /// The parameters of the law
+
+        /// If all the parameters are constant
+        bool IsConstant() const;
+
+        /// If any parameter needs the point of the master surface
+        bool IsAttached() const;
     };
 
     /// The pair considered between a slave and a master surface
     struct SurfaceMatch
     {
-        const TribologicalPair* pPair = nullptr;
+        IndexType PairIndex = 0;
         IndexType SlaveSurface = 0;
         IndexType MasterSurface = 0;
     };
@@ -197,9 +203,9 @@ private:
      * @brief This method returns the most specific pair defined for two surfaces
      * @param rSurface1 One surface
      * @param rSurface2 The other surface
-     * @return The pair, the default one if there is not any defined, null if there is not a default one either
+     * @return The position in mPairs, the one of the default pair if there is not any defined, the size of mPairs if there is not a default one either
      */
-    const TribologicalPair* FindPair(
+    IndexType FindPair(
         const Surface& rSurface1,
         const Surface& rSurface2
         ) const;
@@ -228,10 +234,16 @@ private:
 
     /**
      * @brief This method evaluates the parameters of a pair
-     * @param rPair The pair
+     * @param rPair The pair. It must not be shared between threads
+     * @param rSlave The slave node
+     * @param rMaster The point of the master surface. Without surface if the node is not paired yet
      * @return The values of mParameterVariables, zero in the ones which are not defined
      */
-    Vector EvaluateParameters(const TribologicalPair& rPair) const;
+    Vector EvaluateParameters(
+        const TribologicalPair& rPair,
+        const Location& rSlave,
+        const Location& rMaster
+        ) const;
 
     ///@}
 }; // Class AssignTribologicalPropertiesProcess

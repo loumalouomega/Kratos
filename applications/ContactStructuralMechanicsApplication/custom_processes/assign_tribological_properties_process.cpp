@@ -144,6 +144,22 @@ std::string SurfaceName(
 /***********************************************************************************/
 /***********************************************************************************/
 
+bool AssignTribologicalPropertiesProcess::TribologicalPair::IsConstant() const
+{
+    return std::all_of(ParameterValues.begin(), ParameterValues.end(), [](const auto& rParameter) {return rParameter.second.IsConstant();});
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+bool AssignTribologicalPropertiesProcess::TribologicalPair::IsAttached() const
+{
+    return std::any_of(ParameterValues.begin(), ParameterValues.end(), [](const auto& rParameter) {return rParameter.second.IsAttached();});
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 AssignTribologicalPropertiesProcess::AssignTribologicalPropertiesProcess(
     ModelPart& rModelPart,
     Parameters ThisParameters
@@ -154,7 +170,7 @@ AssignTribologicalPropertiesProcess::AssignTribologicalPropertiesProcess(
 
     mParameters.ValidateAndAssignDefaults(GetDefaultParameters());
 
-    // The pairs. NOTE: The matches have pointers to them, so this vector must not change later
+    // The pairs
     for (IndexType i_pair = 0; i_pair < mParameters["tribological_pairs"].size(); ++i_pair) {
         AddPair(mParameters["tribological_pairs"][i_pair], false);
     }
@@ -220,9 +236,9 @@ void AssignTribologicalPropertiesProcess::AddPair(
         const auto it_variable = std::find_if(law_variables.begin(), law_variables.end(), [&name](const Variable<double>* pVariable) {return pVariable->Name() == name;});
         KRATOS_ERROR_IF(it_variable == law_variables.end()) << "\"" << name << "\" is not a parameter of " << pair.pLaw->Info() << std::endl;
         pair.ParameterValues.push_back({*it_variable, TribologicalValue(*it_parameter)});
-        properties.SetValue(**it_variable, pair.ParameterValues.back().second.Evaluate());
+        if (pair.ParameterValues.back().second.IsConstant()) properties.SetValue(**it_variable, pair.ParameterValues.back().second.Evaluate(Location(), Location(), 0.0));
     }
-    pair.pLaw->Check(properties, mrModelPart.GetProcessInfo());
+    if (pair.IsConstant()) pair.pLaw->Check(properties, mrModelPart.GetProcessInfo()); // NOTE: If they are not constant they are checked each time they are evaluated
 
     mPairs.push_back(pair);
 
@@ -331,7 +347,7 @@ void AssignTribologicalPropertiesProcess::IdentifySurfaces()
 /***********************************************************************************/
 /***********************************************************************************/
 
-const AssignTribologicalPropertiesProcess::TribologicalPair* AssignTribologicalPropertiesProcess::FindPair(
+AssignTribologicalPropertiesProcess::IndexType AssignTribologicalPropertiesProcess::FindPair(
     const Surface& rSurface1,
     const Surface& rSurface2
     ) const
@@ -340,17 +356,18 @@ const AssignTribologicalPropertiesProcess::TribologicalPair* AssignTribologicalP
         return rDefinition.Material == rSurface.Material && (rDefinition.State == "" || rDefinition.State == rSurface.State);
     };
 
-    const TribologicalPair* p_best_pair = nullptr;
-    const TribologicalPair* p_default_pair = nullptr;
+    IndexType best_pair = mPairs.size();
+    IndexType default_pair = mPairs.size();
     int best_number_of_states = -1;
     bool is_ambiguous = false;
-    for (const auto& r_pair : mPairs) {
+    for (IndexType i_pair = 0; i_pair < mPairs.size(); ++i_pair) {
+        const auto& r_pair = mPairs[i_pair];
         if (r_pair.IsDefault) {
-            p_default_pair = &r_pair;
+            default_pair = i_pair;
         } else if ((is_valid(r_pair.Surfaces[0], rSurface1) && is_valid(r_pair.Surfaces[1], rSurface2)) || (is_valid(r_pair.Surfaces[0], rSurface2) && is_valid(r_pair.Surfaces[1], rSurface1))) {
             const int number_of_states = static_cast<int>(r_pair.Surfaces[0].State != "") + static_cast<int>(r_pair.Surfaces[1].State != "");
             if (number_of_states > best_number_of_states) {
-                p_best_pair = &r_pair;
+                best_pair = i_pair;
                 best_number_of_states = number_of_states;
                 is_ambiguous = false;
             } else if (number_of_states == best_number_of_states) {
@@ -360,7 +377,7 @@ const AssignTribologicalPropertiesProcess::TribologicalPair* AssignTribologicalP
     }
     KRATOS_ERROR_IF(is_ambiguous) << "There are several tribological pairs, equally specific, for " << SurfaceName(rSurface1.Material, rSurface1.State) << " and " << SurfaceName(rSurface2.Material, rSurface2.State) << std::endl;
 
-    return p_best_pair != nullptr ? p_best_pair : p_default_pair;
+    return best_pair < mPairs.size() ? best_pair : default_pair;
 }
 
 /***********************************************************************************/
@@ -376,10 +393,10 @@ AssignTribologicalPropertiesProcess::IndexType AssignTribologicalPropertiesProce
 
     const auto& r_slave_surface = mSurfaces[SlaveSurface];
     const auto& r_master_surface = mSurfaces[MasterSurface];
-    const auto* p_pair = FindPair(r_slave_surface, r_master_surface);
-    KRATOS_ERROR_IF(p_pair == nullptr) << "There is no tribological pair, nor a default one, for " << SurfaceName(r_slave_surface.Material, r_slave_surface.State) << " and " << SurfaceName(r_master_surface.Material, r_master_surface.State) << std::endl;
+    const IndexType pair_index = FindPair(r_slave_surface, r_master_surface);
+    KRATOS_ERROR_IF(pair_index == mPairs.size()) << "There is no tribological pair, nor a default one, for " << SurfaceName(r_slave_surface.Material, r_slave_surface.State) << " and " << SurfaceName(r_master_surface.Material, r_master_surface.State) << std::endl;
 
-    mMatches.push_back(SurfaceMatch{p_pair, SlaveSurface, MasterSurface});
+    mMatches.push_back(SurfaceMatch{pair_index, SlaveSurface, MasterSurface});
     mMatchesIndexes[{SlaveSurface, MasterSurface}] = mMatches.size() - 1;
     return mMatches.size() - 1;
 }
@@ -391,10 +408,10 @@ bool AssignTribologicalPropertiesProcess::IsFrictionless() const
 {
     const Node auxiliary_node(1, 0.0, 0.0, 0.0); // Without data, so only the properties are considered
     return std::all_of(mPairs.begin(), mPairs.end(), [&](const TribologicalPair& rPair) {
+        if (!rPair.IsConstant()) return false;
         Properties properties(0);
         for (const auto& r_parameter : rPair.ParameterValues) {
-            if (!r_parameter.second.IsConstant()) return false;
-            properties.SetValue(*r_parameter.first, r_parameter.second.Evaluate());
+            properties.SetValue(*r_parameter.first, r_parameter.second.Evaluate(Location(), Location(), 0.0));
         }
         return rPair.pLaw->IsFrictionless(auxiliary_node, &properties, mrModelPart.GetProcessInfo());
     });
@@ -403,12 +420,26 @@ bool AssignTribologicalPropertiesProcess::IsFrictionless() const
 /***********************************************************************************/
 /***********************************************************************************/
 
-Vector AssignTribologicalPropertiesProcess::EvaluateParameters(const TribologicalPair& rPair) const
+Vector AssignTribologicalPropertiesProcess::EvaluateParameters(
+    const TribologicalPair& rPair,
+    const Location& rSlave,
+    const Location& rMaster
+    ) const
 {
+    const ProcessInfo& r_process_info = mrModelPart.GetProcessInfo();
+    const double time = r_process_info.Has(TIME) ? r_process_info.GetValue(TIME) : 0.0;
     Vector values = ZeroVector(mParameterVariables.size());
     for (const auto& r_parameter : rPair.ParameterValues) {
         const auto it_variable = std::find(mParameterVariables.begin(), mParameterVariables.end(), r_parameter.first);
-        values[it_variable - mParameterVariables.begin()] = r_parameter.second.Evaluate();
+        values[it_variable - mParameterVariables.begin()] = r_parameter.second.Evaluate(rSlave, rMaster, time);
+    }
+    if (!rPair.IsConstant()) {
+        Properties properties(0);
+        for (const auto& r_parameter : rPair.ParameterValues) {
+            const auto it_variable = std::find(mParameterVariables.begin(), mParameterVariables.end(), r_parameter.first);
+            properties.SetValue(*r_parameter.first, values[it_variable - mParameterVariables.begin()]);
+        }
+        rPair.pLaw->Check(properties, r_process_info);
     }
     return values;
 }
@@ -446,20 +477,23 @@ void AssignTribologicalPropertiesProcess::ExecuteInitialize()
             const int surface = r_condition.GetGeometry().GetValue(TRIBOLOGICAL_SURFACE);
             if (std::find(surfaces.begin(), surfaces.end(), surface) == surfaces.end()) surfaces.push_back(surface);
         }
-        std::map<int, const TribologicalPair*> initial_pairs;
+        std::map<int, IndexType> initial_pairs;
         for (const int surface : surfaces) {
-            auto& rp_pair = initial_pairs[surface];
-            rp_pair = nullptr;
+            auto& r_pair_index = initial_pairs[surface];
+            r_pair_index = mPairs.size();
             for (const int other_surface : surfaces) {
-                if (rp_pair == nullptr && (surface != other_surface || surfaces.size() == 1)) rp_pair = FindPair(mSurfaces[surface - 1], mSurfaces[other_surface - 1]);
+                if (r_pair_index == mPairs.size() && (surface != other_surface || surfaces.size() == 1)) r_pair_index = FindPair(mSurfaces[surface - 1], mSurfaces[other_surface - 1]);
             }
-            if (rp_pair == nullptr) rp_pair = FindPair(mSurfaces[surface - 1], mSurfaces[surface - 1]);
+            if (r_pair_index == mPairs.size()) r_pair_index = FindPair(mSurfaces[surface - 1], mSurfaces[surface - 1]);
         }
         for (auto& r_condition : r_sub_model_part.Conditions()) {
-            const auto* p_pair = initial_pairs[r_condition.GetGeometry().GetValue(TRIBOLOGICAL_SURFACE)];
-            if (p_pair != nullptr) {
-                const Vector values = EvaluateParameters(*p_pair);
-                for (auto& r_node : r_condition.GetGeometry()) AssignToNode(r_node, *p_pair, values);
+            const int surface = r_condition.GetGeometry().GetValue(TRIBOLOGICAL_SURFACE);
+            const IndexType pair_index = initial_pairs[surface];
+            if (pair_index < mPairs.size()) {
+                const auto& r_pair = mPairs[pair_index];
+                for (auto& r_node : r_condition.GetGeometry()) {
+                    if (r_node.Is(SLAVE) || r_node.IsNot(MASTER)) AssignToNode(r_node, r_pair, EvaluateParameters(r_pair, Location{&mSurfaces[surface - 1], {{&r_node, 1.0}}}, Location()));
+                }
             }
         }
     }
@@ -508,21 +542,17 @@ void AssignTribologicalPropertiesProcess::Execute()
         IndexType Index = 0;                                       /// The index of the match
         double Overlap = 0.0;                                      /// The overlap with the conditions of the node
         double Distance = std::numeric_limits<double>::max();      /// The distance to the closest master condition
+        Location Master;                                           /// The closest point of the master surface
     };
 
-    block_for_each(nodal_pairings, [&](NodalPairings& rNodalPairings) {
+    // NOTE: Each thread needs its own copy of the pairs, as the functions have an internal state
+    block_for_each(nodal_pairings, mPairs, [&](NodalPairings& rNodalPairings, std::vector<TribologicalPair>& rPairs) {
         Node& r_node = *rNodalPairings.pNode;
         const auto& r_pairings = rNodalPairings.Pairings;
 
-        // Only one match, it is the usual case
+        // Usually there is only one match, so the overlap is not needed. The closest point of the master is only needed if something is attached to it
         const IndexType first_index = r_pairings[0].first;
-        if (std::all_of(r_pairings.begin(), r_pairings.end(), [&first_index](const auto& rPairing) {return rPairing.first == first_index;})) {
-            const auto& r_pair = *mMatches[first_index].pPair;
-            AssignToNode(r_node, r_pair, EvaluateParameters(r_pair));
-            return;
-        }
-
-        // Several matches
+        const bool is_unique = std::all_of(r_pairings.begin(), r_pairings.end(), [&first_index](const auto& rPairing) {return rPairing.first == first_index;});
         std::vector<NodalMatch> nodal_matches;
         Vector N;
         for (const auto& r_pairing : r_pairings) {
@@ -531,23 +561,38 @@ void AssignTribologicalPropertiesProcess::Execute()
                 nodal_matches.push_back(NodalMatch());
                 it_match = nodal_matches.end() - 1;
                 it_match->Index = r_pairing.first;
+                it_match->Master.pSurface = &mSurfaces[mMatches[r_pairing.first].MasterSurface];
             }
             const auto& r_slave_geometry = r_pairing.second->GetGeometry().GetGeometryPart(0);
             const auto& r_master_geometry = r_pairing.second->GetGeometry().GetGeometryPart(1);
-            const Vector weights = CalculateOverlapWeights(r_slave_geometry, r_master_geometry);
-            for (IndexType i_node = 0; i_node < r_slave_geometry.size(); ++i_node) {
-                if (r_slave_geometry[i_node].Id() == r_node.Id()) it_match->Overlap += weights[i_node];
+            if (!is_unique) {
+                const Vector weights = CalculateOverlapWeights(r_slave_geometry, r_master_geometry);
+                for (IndexType i_node = 0; i_node < r_slave_geometry.size(); ++i_node) {
+                    if (r_slave_geometry[i_node].Id() == r_node.Id()) it_match->Overlap += weights[i_node];
+                }
             }
-            it_match->Distance = std::min(it_match->Distance, CalculateClosestPoint(r_node, r_master_geometry, N));
+            if (!is_unique || rPairs[mMatches[r_pairing.first].PairIndex].IsAttached()) {
+                const double distance = CalculateClosestPoint(r_node, r_master_geometry, N);
+                if (distance < it_match->Distance) {
+                    it_match->Distance = distance;
+                    it_match->Master.NodesWeights.clear();
+                    for (IndexType i_node = 0; i_node < r_master_geometry.size(); ++i_node) it_match->Master.NodesWeights.push_back({&r_master_geometry[i_node], N[i_node]});
+                }
+            }
         }
+
+        const auto evaluate = [&](const NodalMatch& rMatch) {
+            const auto& r_match = mMatches[rMatch.Index];
+            return EvaluateParameters(rPairs[r_match.PairIndex], Location{&mSurfaces[r_match.SlaveSurface], {{&r_node, 1.0}}}, rMatch.Master);
+        };
 
         // The law is the one of the biggest overlap, or the closest one if there is no overlap
         const auto& r_main_match = *std::max_element(nodal_matches.begin(), nodal_matches.end(), [](const NodalMatch& rFirst, const NodalMatch& rSecond) {
             return rFirst.Overlap < rSecond.Overlap || (rFirst.Overlap == rSecond.Overlap && rFirst.Distance > rSecond.Distance);
         });
-        const auto& r_main_pair = *mMatches[r_main_match.Index].pPair;
+        const auto& r_main_pair = rPairs[mMatches[r_main_match.Index].PairIndex];
         if (r_main_match.Overlap <= 0.0) {
-            AssignToNode(r_node, r_main_pair, EvaluateParameters(r_main_pair));
+            AssignToNode(r_node, r_main_pair, evaluate(r_main_match));
             return;
         }
 
@@ -555,9 +600,9 @@ void AssignTribologicalPropertiesProcess::Execute()
         Vector values = ZeroVector(mParameterVariables.size());
         double total_overlap = 0.0;
         for (const auto& r_match : nodal_matches) {
-            const auto& r_pair = *mMatches[r_match.Index].pPair;
+            const auto& r_pair = rPairs[mMatches[r_match.Index].PairIndex];
             if (r_match.Overlap > 0.0 && typeid(*r_pair.pLaw) == typeid(*r_main_pair.pLaw)) {
-                noalias(values) += r_match.Overlap * EvaluateParameters(r_pair);
+                noalias(values) += r_match.Overlap * evaluate(r_match);
                 total_overlap += r_match.Overlap;
             }
         }

@@ -16,6 +16,7 @@
 
 // Project includes
 #include "containers/model.h"
+#include "utilities/parallel_utilities.h"
 
 // Application includes
 #include "contact_structural_mechanics_application_variables.h"
@@ -248,6 +249,111 @@ KRATOS_TEST_CASE_IN_SUITE(AssignTribologicalPropertiesProcessErrors, KratosConta
     KRATOS_EXPECT_EXCEPTION_IS_THROWN(run(R"({"materials" : ["A", "C"], "frictional_law" : "Coulom"})"), "The frictional law \"Coulom\" is not registered");
     KRATOS_EXPECT_EXCEPTION_IS_THROWN(run(R"({"materials" : ["A", "C"], "parameters" : {"FRICTION_COHESION" : 1.0}})"), "\"FRICTION_COHESION\" is not a parameter of CoulombFrictionalLaw");
     KRATOS_EXPECT_EXCEPTION_IS_THROWN(run(R"({"materials" : ["A", "C"], "parameters" : {"FRICTION_COEFFICIENT" : -0.1}})"), "FRICTION_COEFFICIENT is negative");
+}
+
+/**
+* The factors of a value
+*/
+KRATOS_TEST_CASE_IN_SUITE(TribologicalValueEvaluate, KratosContactStructuralMechanicsFastSuite)
+{
+    using Surface = TribologicalValue::Surface;
+    using Location = TribologicalValue::Location;
+    Node slave(1, 1.0, 2.0, 0.0), master_1(2, 3.0, 0.0, 0.0), master_2(3, 5.0, 0.0, 0.0);
+    slave.X() = 1.5;
+    slave.SetValue(TEMPERATURE, 120.0);
+    master_1.SetValue(TEMPERATURE, 20.0);
+    master_2.SetValue(TEMPERATURE, 220.0);
+    const Surface steel{"Steel", ""}, oiled_steel{"Steel", "Oil"}, rubber{"Rubber", ""};
+    const Location slave_location{&steel, {{&slave, 1.0}}}, master_location{&rubber, {{&master_1, 0.25}, {&master_2, 0.75}}}, unknown_location;
+    const auto evaluate = [&](const std::string& rSettings) {
+        const Parameters parameters("{\"value\" : " + rSettings + "}");
+        const TribologicalValue value(parameters["value"]);
+        return TribologicalValue(value).Evaluate(slave_location, master_location, 0.5); // The copy must be the same
+    };
+
+    KRATOS_EXPECT_NEAR(evaluate("0.3"), 0.3, 1.0e-12);
+    KRATOS_EXPECT_NEAR(evaluate("2"), 2.0, 1.0e-12);
+    KRATOS_EXPECT_NEAR(evaluate("\"t + 10.0*x + 100.0*X + 1000.0*y\""), 0.5 + 15.0 + 100.0 + 2000.0, 1.0e-9);
+    KRATOS_EXPECT_NEAR(evaluate(R"({"function" : "X", "attached_to" : "Steel"})"), 1.0, 1.0e-12);
+    KRATOS_EXPECT_NEAR(evaluate(R"({"function" : "X", "attached_to" : "Rubber"})"), 4.5, 1.0e-12);
+    KRATOS_EXPECT_NEAR(evaluate(R"({"variable" : "TEMPERATURE"})"), 120.0, 1.0e-12);
+    KRATOS_EXPECT_NEAR(evaluate(R"({"variable" : "TEMPERATURE", "attached_to" : "Rubber"})"), 170.0, 1.0e-12);
+    KRATOS_EXPECT_NEAR(evaluate(R"({"variable" : "TEMPERATURE", "data" : [[20, 1.0], [220, 0.5]]})"), 0.75, 1.0e-12);
+    KRATOS_EXPECT_NEAR(evaluate(R"({"variable" : "TEMPERATURE", "data" : [[150, 1.0], [220, 0.5]]})"), 1.0, 1.0e-12); // Constant out of the table
+    KRATOS_EXPECT_NEAR(evaluate(R"({"variable" : "TEMPERATURE", "data" : [[10, 1.0], [20, 0.5]]})"), 0.5, 1.0e-12);
+    KRATOS_EXPECT_NEAR(evaluate(R"({"variable" : "ACCUMULATED_SLIP", "data" : [[0, 1.0], [1, 0.5]]})"), 1.0, 1.0e-12); // It has not slid yet
+    KRATOS_EXPECT_NEAR(evaluate(R"({"value" : 0.2, "factors" : ["2.0*t + 1.0", 0.5, {"factors" : [3.0, "X"]}]})"), 0.2 * 2.0 * 0.5 * 3.0, 1.0e-12);
+
+    // If the node is not paired yet, the factors which are not known are ignored
+    const Parameters attached(R"({"factors" : [2.0, {"function" : "X", "attached_to" : "Rubber"}]})");
+    KRATOS_EXPECT_NEAR(TribologicalValue(attached).Evaluate(slave_location, unknown_location, 0.0), 2.0, 1.0e-12);
+    KRATOS_EXPECT_TRUE(TribologicalValue(attached).IsAttached());
+    const Parameters missing(R"({"value" : 2.0, "factors" : [{"variable" : "PRESSURE"}]})");
+    KRATOS_EXPECT_NEAR(TribologicalValue(missing).Evaluate(slave_location, unknown_location, 0.0), 2.0, 1.0e-12);
+
+    // The state is valid too, and it is necessary if the material is the same one
+    const Parameters attached_oil(R"({"function" : "X", "attached_to" : "Oil"})"), attached_steel(R"({"function" : "X", "attached_to" : "Steel"})");
+    const Location oiled_master{&oiled_steel, {{&master_1, 1.0}}};
+    KRATOS_EXPECT_NEAR(TribologicalValue(attached_oil).Evaluate(slave_location, oiled_master, 0.0), 3.0, 1.0e-12);
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(TribologicalValue(attached_steel).Evaluate(slave_location, oiled_master, 0.0), "must be the material or the state of one, and only one, of the surfaces");
+
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(evaluate(R"({"function" : "X", "attached_to" : "Stel"})"), "must be the material or the state of one, and only one, of the surfaces");
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(evaluate(R"({"variable" : "PRESSURE"})"), "The friction depends on PRESSURE, which is not defined in the node 1");
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(evaluate(R"({"variable" : "TEMPERATUR"})"), "\"TEMPERATUR\" is not a variable with a scalar value");
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(evaluate(R"({"variable" : "TEMPERATURE", "data" : [[2, 1.0], [1, 1.0]]})"), "The arguments of a table must be increasing");
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(evaluate(R"({"variable" : "WEAR_DEPTH", "attached_to" : "Steel"})"), "is stored in the slave nodes");
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(evaluate(R"({"function" : "X", "atached_to" : "Steel"})"), "\"atached_to\" is not valid");
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(evaluate("true"), "A tribological parameter must be a number, a function, or an object");
+}
+
+/**
+* A pattern attached to the master moves with it, and the evaluation is correct with any number of threads
+*/
+KRATOS_TEST_CASE_IN_SUITE(AssignTribologicalPropertiesProcessMovingMaster, KratosContactStructuralMechanicsFastSuite)
+{
+    const IndexType number_of_faces = 200;
+    Model model;
+    auto& r_model_part = model.CreateModelPart("Main");
+    auto& r_sub_model_part = r_model_part.CreateSubModelPart("Contact").CreateSubModelPart("ContactSub0");
+    auto& r_computing_model_part = r_model_part.CreateSubModelPart("ComputingContact");
+    auto p_properties_a = r_model_part.CreateNewProperties(1), p_properties_b = r_model_part.CreateNewProperties(2);
+    p_properties_a->SetValue(IDENTIFIER, std::string("A"));
+    p_properties_b->SetValue(IDENTIFIER, std::string("B"));
+    for (IndexType i = 0; i <= number_of_faces; ++i) {
+        r_sub_model_part.CreateNewNode(i + 1, i, 0.0, 0.0);
+        r_sub_model_part.CreateNewNode(number_of_faces + i + 2, i, 0.001, 0.0);
+    }
+    std::vector<Condition::Pointer> masters, slaves;
+    for (IndexType i = 0; i < number_of_faces; ++i) {
+        masters.push_back(r_sub_model_part.CreateNewCondition("LineCondition2D2N", 2 * i + 1, {{i + 2, i + 1}}, p_properties_a));
+        slaves.push_back(r_sub_model_part.CreateNewCondition("LineCondition2D2N", 2 * i + 2, {{number_of_faces + i + 2, number_of_faces + i + 3}}, p_properties_b));
+    }
+
+    // The master moves 1.25, so the slave i is over the masters i - 2 and i - 1
+    for (IndexType i = 0; i <= number_of_faces; ++i) r_model_part.GetNode(i + 1).X() += 1.25;
+    for (IndexType i = 2; i < number_of_faces; ++i) {
+        for (IndexType j = i - 2; j < i; ++j) r_computing_model_part.AddCondition(Kratos::make_intrusive<PairedCondition>(2 * number_of_faces + 2 * i + j - i + 3, slaves[i]->pGetGeometry(), p_properties_b, masters[j]->pGetGeometry()));
+    }
+    r_model_part.GetProcessInfo()[TIME] = 2.0;
+
+    const int number_of_threads = ParallelUtilities::GetNumThreads();
+    for (const int threads : {1, 4}) {
+        ParallelUtilities::SetNumThreads(threads);
+        const std::vector<std::pair<std::string, double>> values{{R"({"function" : "t*X", "attached_to" : "A"})", -1.25}, {R"({"function" : "t*x", "attached_to" : "A"})", 0.0}, {R"("t*X")", 0.0}};
+        for (const auto& r_value : values) {
+            AssignTribologicalPropertiesProcess process(r_model_part, Parameters(R"({"tribological_pairs" : [{"materials" : ["A", "B"], "parameters" : {"FRICTION_COEFFICIENT" : )" + r_value.first + "}}]}"));
+            process.ExecuteInitialize();
+            process.Execute();
+            for (IndexType i = 2; i <= number_of_faces; ++i) {
+                KRATOS_EXPECT_NEAR(r_model_part.GetNode(number_of_faces + i + 2).GetValue(FRICTION_COEFFICIENT), 2.0 * (i + r_value.second), 1.0e-9);
+            }
+        }
+    }
+    ParallelUtilities::SetNumThreads(number_of_threads);
+
+    // The values which are not valid are detected when they are evaluated
+    AssignTribologicalPropertiesProcess process(r_model_part, Parameters(R"({"tribological_pairs" : [{"materials" : ["A", "B"], "parameters" : {"FRICTION_COEFFICIENT" : "1.0 - t"}}]})"));
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(process.ExecuteInitialize(), "FRICTION_COEFFICIENT is negative");
 }
 
 }  // namespace Kratos::Testing.

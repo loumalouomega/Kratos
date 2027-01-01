@@ -36,22 +36,22 @@ class _PatchAnalysis(test_frictional_laws._Analysis):
 class _SlidingAnalysis(structural_mechanics_analysis.StructuralMechanicsAnalysis):
     """A block of length one (2D or 3D) pressed against a strip of two materials, the change is in x = 2, and dragged over it
 
-    The strip is [0, 4], and the block is the slave unless the opposite is said
+    The strip is [0, 4], and the block is the slave unless the opposite is said. The names are the ones of the materials of the block, and of the two parts of the strip
     """
 
     STEPS = 8
     START = 0.43 # The left side of the block. NOTE: The nodes of both bodies do not coincide in any step, the convergence is worse if they do
     SLIP = 0.26 # In each step
 
-    def __init__(self, dim, method, tribology, is_strip_slave=False):
+    def __init__(self, dim, method, tribology, is_strip_slave=False, names=("Rubber", "Steel", "Ice"), temperature=None):
         self.dim = dim
         self.files = {name : os.path.abspath("tribology_test_{}_{}.json".format(name, os.getpid())) for name in ("materials", "tribology")}
         law = "LinearElasticPlaneStrain2DLaw" if dim == 2 else "LinearElastic3DLaw"
         materials = {"properties" : [{
-            "model_part_name" : "Structure." + name,
+            "model_part_name" : "Structure." + part,
             "properties_id"   : i + 1,
             "Material"        : {"name" : name, "Variables" : {"YOUNG_MODULUS" : 1.0e9, "POISSON_RATIO" : 0.0, "DENSITY" : 1.0, "THICKNESS" : 1.0}, "Tables" : {}, "constitutive_law" : {"name" : law}}
-        } for i, name in enumerate(("Steel", "Rubber", "Ice"))]}
+        } for i, (part, name) in enumerate(zip(("Rubber", "Steel", "Ice"), names))]}
         for name, contents in (("materials", materials), ("tribology", tribology)):
             with open(self.files[name], "w") as output_file:
                 json.dump(contents, output_file)
@@ -77,7 +77,10 @@ class _SlidingAnalysis(structural_mechanics_analysis.StructuralMechanicsAnalysis
         super().__init__(KM.Model(), parameters)
         self._CreateMesh(self.model["Structure"])
         self.ratios = []
-        self.positions = []
+        self.temperature = temperature
+        self.positions = [] # Of the left side of the block
+        self.accumulated_slips = []
+        self.coefficients = [] # The friction coefficient of each slave node, with its initial position
         self.converged = []
 
     def _CreateMesh(self, structure):
@@ -133,12 +136,20 @@ class _SlidingAnalysis(structural_mechanics_analysis.StructuralMechanicsAnalysis
             for name in self.files.values():
                 os.remove(name)
 
+    def InitializeSolutionStep(self):
+        if self.temperature is not None:
+            KM.VariableUtils().SetNonHistoricalVariable(KM.TEMPERATURE, self.temperature, self.model["Structure"].Nodes)
+        super().InitializeSolutionStep()
+
     def FinalizeSolutionStep(self):
         super().FinalizeSolutionStep()
         self.converged.append(self.model["Structure"].ProcessInfo[KM.NL_ITERATION_NUMBER] < 30)
         reaction = [sum(node.GetSolutionStepValue(KM.REACTION)[i] for node in self.model["Structure.BlockTop"].Nodes) for i in range(3)]
         self.ratios.append(abs(reaction[0]/reaction[self.dim - 1]))
         self.positions.append(self.START + max(0.0, self.SLIP * (self.time - 1.0)))
+        slaves = [node for node in self.model["Structure.BlockContact"].Nodes]
+        self.accumulated_slips.append(sum(node.GetValue(CSMA.ACCUMULATED_SLIP) for node in slaves)/len(slaves))
+        self.coefficients.append([(node.X0, node.GetValue(KM.FRICTION_COEFFICIENT)) for node in slaves])
 
 class TestTribology(KratosUnittest.TestCase):
     """Checks the friction defined between materials"""
@@ -183,6 +194,45 @@ class TestTribology(KratosUnittest.TestCase):
                 delta = 0.01 if is_strip_slave else 0.002
             self.assertAlmostEqual(analysis.ratios[i], 0.3 * steel + 0.05 * (1.0 - steel), delta=delta)
 
+    def _CheckEvolution(self, dim, method):
+        """The friction coefficient depends on the time, the position and the nodal variables. The block slides over the strip from the second step"""
+        def run(value, **kwargs):
+            """Returns the position of the center of the block at the beginning and at the end of each step, the ratio of the forces and the slip"""
+            analysis = self._Run(_SlidingAnalysis, dim, method, {"default_pair" : {"parameters" : {"FRICTION_COEFFICIENT" : value}}}, **kwargs)
+            centers = [position + 0.5 for position in analysis.positions]
+            return list(zip(centers[:-1], centers[1:], analysis.ratios[1:], analysis.accumulated_slips[1:]))
+
+        for i, (_, _, ratio, _) in enumerate(run("0.1 + 0.02*t")):
+            self.assertAlmostEqual(ratio, 0.1 + 0.02 * (i + 2), delta=0.002)
+        for _, _, ratio, _ in run({"value" : 0.4, "factors" : [{"variable" : "TEMPERATURE", "data" : [[20.0, 1.0], [220.0, 0.5]]}]}, temperature=120.0):
+            self.assertAlmostEqual(ratio, 0.3, delta=0.002)
+
+        # A function of the position
+        self._CheckPattern(dim, method, {"default_pair" : {"parameters" : {"FRICTION_COEFFICIENT" : "0.1*X"}}}, False)
+        self._CheckPattern(dim, method, {"default_pair" : {"parameters" : {"FRICTION_COEFFICIENT" : {"function" : "0.1*X", "attached_to" : "Rubber"}}}}, False)
+        self._CheckPattern(dim, method, {"default_pair" : {"parameters" : {"FRICTION_COEFFICIENT" : "0.1*x"}}}, True)
+
+        start = _SlidingAnalysis.START + 0.5
+        # The slip accumulated in the previous steps
+        for previous_center, center, ratio, accumulated_slip in run({"variable" : "ACCUMULATED_SLIP", "data" : [[0.0, 0.3], [1.0, 0.1]]}):
+            self.assertAlmostEqual(accumulated_slip, center - start, 3)
+            self.assertAlmostEqual(ratio, max(0.3 - 0.2 * (previous_center - start), 0.1), delta=0.002)
+
+    def _CheckPattern(self, dim, method, tribology, is_moving, **kwargs):
+        """The friction coefficient is 0.1 by the initial position of the block, or by the one over the strip at the beginning of the step"""
+        analysis = self._Run(_SlidingAnalysis, dim, method, tribology, **kwargs)
+        for i in range(1, analysis.STEPS + 1):
+            offset = analysis.positions[i - 1] - analysis.START if is_moving else 0.0
+            for position, coefficient in analysis.coefficients[i]:
+                self.assertAlmostEqual(coefficient, 0.1 * (position + offset), 5)
+            # NOTE: The pressure is not uniform, as the friction tilts the block: the resultant is displaced about the friction coefficient by the half of the height (0.25)
+            self.assertAlmostEqual(analysis.ratios[i], 0.1 * (analysis.START + 0.5 + offset), delta=0.01)
+
+    def _CheckAttachedToStrip(self, dim, method):
+        """A pattern in the strip, which is the master"""
+        value = {"function" : "0.1*X", "attached_to" : "Strip"}
+        self._CheckPattern(dim, method, _Tribology([_Pair(["Rubber", "Strip"], {"FRICTION_COEFFICIENT" : value})]), True, names=("Rubber", "Strip", "Strip"))
+
     def test_contact_pair_alm_2D(self):
         self._CheckEqualToContactPair(2, "ALM")
 
@@ -212,6 +262,18 @@ class TestTribology(KratosUnittest.TestCase):
 
     def test_sliding_strip_slave_alm_3D(self):
         self._CheckSliding(3, "ALM", True)
+
+    def test_evolution_alm_2D(self):
+        self._CheckEvolution(2, "ALM")
+
+    def test_evolution_penalty_2D(self):
+        self._CheckEvolution(2, "Penalty")
+
+    def test_attached_to_strip_alm_2D(self):
+        self._CheckAttachedToStrip(2, "ALM")
+
+    def test_attached_to_strip_penalty_3D(self):
+        self._CheckAttachedToStrip(3, "Penalty")
 
     def test_friction_defined_twice(self):
         tribology = _Tribology([_Pair(["Steel", "Rubber"], {"FRICTION_COEFFICIENT" : 0.1})])

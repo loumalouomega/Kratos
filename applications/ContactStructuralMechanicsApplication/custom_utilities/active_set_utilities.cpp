@@ -139,7 +139,14 @@ void FinalizeFrictionalLaw(
         values.SlipNorm = 0.0;
         r_law.CalculateTraction(values);
     }
+    const double slip = values.SlipNorm/values.Weight;
+    const double accumulated_slip = rNode.GetValue(ACCUMULATED_SLIP) + slip;
+    const double frictional_work = rNode.GetValue(FRICTIONAL_WORK) + values.Threshold * slip;
     r_law.FinalizeNodeState(rNode, values);
+
+    // The friction between materials can depend on them with any law. The laws which use them store the same values
+    rNode.SetValue(ACCUMULATED_SLIP, accumulated_slip);
+    rNode.SetValue(FRICTIONAL_WORK, frictional_work);
 }
 } // namespace
 
