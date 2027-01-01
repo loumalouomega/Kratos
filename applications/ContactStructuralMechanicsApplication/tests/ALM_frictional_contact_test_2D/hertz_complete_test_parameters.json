@@ -24,10 +24,8 @@
             "mortar_type"                    : "ALMContactFrictional",
             "contact_residual_relative_tolerance"                    : 1e-8,
             "contact_residual_absolute_tolerance"                    : 1e-12,
-            "frictional_stick_contact_displacement_relative_tolerance": 1e-8,
             "frictional_stick_contact_residual_relative_tolerance"   : 1e-8,
             "frictional_stick_contact_residual_absolute_tolerance"   : 1e-12,
-            "frictional_slip_contact_displacement_relative_tolerance": 1e-8,
             "frictional_slip_contact_residual_relative_tolerance"    : 1e-8,
             "frictional_slip_contact_residual_absolute_tolerance"    : 1e-12
         },
