@@ -101,7 +101,7 @@ class TestQuadraticContact(KratosUnittest.TestCase):
                 x[i] += amplitude*(1.0 - 0.4*i)*bubble
             x[-1] += height
             return rotate(x)
-        analysis = self._create_analysis(dimension, formulation, penalty = penalty)
+        analysis = self._create_analysis(dimension, formulation, penalty = penalty, is_linear = slave_element in self.linear_elements)
         self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: mapping(xi, 0.05*distortion, 1.0), lambda xi: mapping(xi, -0.07*distortion, 0.0))
 
         strain = -1.0e-3
@@ -432,6 +432,12 @@ class TestQuadraticContact(KratosUnittest.TestCase):
 
     def test_patch_alm_quad9_quad4(self):
         self._patch_test("3D27N", "3D8N", (2,2,1), (3,2,1), "ALM")
+
+    def test_patch_alm_tri3_quad4(self):
+        self._patch_test("3D4N", "3D8N", (3,3,1), (4,4,1), "ALM", distortion = 0.0)
+
+    def test_patch_alm_quad4_tri3(self):
+        self._patch_test("3D8N", "3D4N", (3,3,1), (4,4,1), "ALM", distortion = 0.0)
 
     def test_patch_components_line3_line3(self):
         self._patch_test("2D8N", "2D9N", (3,1), (2,1), "Components")

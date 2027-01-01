@@ -1178,6 +1178,12 @@ inline void DerivativesUtilities<TDim, TNumNodes, TFrictional, TNormalVariation,
     index_to_decompose = std::fmod(index_to_decompose, 100);
     riBelongSlaveStart = index_to_decompose/10;
 
+    // In PointBelongsQuadrilateral3D4NTriangle3D3N the order is the opposite, the slave edge has the thousands and the master edge the tens
+    if constexpr (TNumNodes == 4 && TNumNodesMaster == 3) {
+        std::swap(riBelongSlaveStart, riBelongMasterStart);
+        std::swap(riBelongSlaveEnd, riBelongMasterEnd);
+    }
+
     KRATOS_CATCH("")
 }
 

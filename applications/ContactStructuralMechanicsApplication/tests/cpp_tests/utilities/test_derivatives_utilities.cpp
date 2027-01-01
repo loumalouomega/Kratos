@@ -11,6 +11,8 @@
 //
 
 // System includes
+#include <array>
+#include <numeric>
 
 // External includes
 
@@ -1894,5 +1896,114 @@ KRATOS_TEST_CASE_IN_SUITE(NormalDerivativesQuadrilateral3, KratosContactStructur
     std::vector<double> coeff_perturbation(1, -5.0e-3);
 
     GenerateTest<3, 4>( r_model_part, nodes_perturbed, 2, coeff_perturbation, 6, DerivateToCheck::CHECK_NORMAL, CheckLevel::LEVEL_QUADRATIC_CONVERGENCE);
+}
+
+/**
+* @brief This method checks the derivatives of the vertices of the integration cells against central finite differences
+* @details Two parallel faces, where the sides of each one intersect several sides of the other. The nodes are moved in the plane
+* @param rCoordinates The coordinates in the plane of the nodes of the slave, and then of the nodes of the master
+*/
+template<std::size_t TNumNodes, std::size_t TNumNodesMaster>
+static inline void TestDeltaCellVertex(const std::vector<std::array<double, 2>>& rCoordinates)
+{
+    using DerivativesUtilitiesType = DerivativesUtilities<3, TNumNodes, false, false, TNumNodesMaster>;
+    using BelongType = typename DerivativesUtilitiesType::BelongType;
+    using ConditionArrayListType = typename DerivativesUtilitiesType::ConditionArrayListType;
+
+    // We create the geometries
+    Model this_model;
+    ModelPart& r_model_part = this_model.CreateModelPart("Main", 2);
+    r_model_part.AddNodalSolutionStepVariable(NORMAL);
+    for (std::size_t i = 0; i < rCoordinates.size(); ++i) {
+        r_model_part.CreateNewNode(i + 1, rCoordinates[i][0], rCoordinates[i][1], i < TNumNodes ? 0.0 : 1.0e-3);
+    }
+    std::vector<IndexType> slave_ids(TNumNodes), master_ids(TNumNodesMaster);
+    std::iota(slave_ids.begin(), slave_ids.end(), 1);
+    std::iota(master_ids.begin(), master_ids.end(), TNumNodes + 1);
+    Properties::Pointer p_prop = r_model_part.CreateNewProperties(0);
+    const auto& r_slave_geometry = r_model_part.CreateNewCondition("SurfaceCondition3D" + std::to_string(TNumNodes) + "N", 1, slave_ids, p_prop)->GetGeometry();
+    const auto& r_master_geometry = r_model_part.CreateNewCondition("SurfaceCondition3D" + std::to_string(TNumNodesMaster) + "N", 2, master_ids, p_prop)->GetGeometry();
+    array_1d<double, 3> normal_slave = ZeroVector(3), normal_master = ZeroVector(3);
+    normal_slave[2] = 1.0;
+    normal_master[2] = -1.0;
+
+    // The integration cells, with the global coordinates of their vertices
+    auto compute_cells = [&](ConditionArrayListType& rCells) {
+        ExactMortarIntegrationUtility<3, TNumNodes, true, TNumNodesMaster> integration_utility;
+        KRATOS_EXPECT_TRUE(integration_utility.GetExactIntegration(r_slave_geometry, normal_slave, r_master_geometry, normal_master, rCells));
+        std::vector<array_1d<double, 3>> vertices;
+        for (const auto& r_cell : rCells) {
+            for (const auto& r_point : r_cell) {
+                Point global_point;
+                r_slave_geometry.GlobalCoordinates(global_point, r_point);
+                vertices.push_back(global_point.Coordinates());
+            }
+        }
+        return vertices;
+    };
+    ConditionArrayListType cells;
+    compute_cells(cells);
+
+    // The analytical derivatives
+    typename DerivativesUtilitiesType::GeneralVariables variables;
+    std::vector<typename DerivativesUtilitiesType::DerivativeDataType> derivatives(cells.size());
+    IndexType number_of_intersections = 0;
+    for (std::size_t i_cell = 0; i_cell < cells.size(); ++i_cell) {
+        array_1d<BelongType, 3> belongs;
+        for (std::size_t i = 0; i < 3; ++i) {
+            belongs[i] = cells[i_cell][i].GetBelong();
+            if (static_cast<IndexType>(belongs[i]) >= TNumNodes + TNumNodesMaster) ++number_of_intersections;
+        }
+        derivatives[i_cell].ResetDerivatives();
+        DerivativesUtilitiesType::CalculateDeltaCellVertex(variables, derivatives[i_cell], belongs, NormalDerivativesComputation::NO_DERIVATIVES_COMPUTATION, r_slave_geometry, r_master_geometry, normal_slave);
+    }
+    KRATOS_EXPECT_GT(number_of_intersections, 0);
+
+    const double delta = 1.0e-6;
+    for (auto& r_node : r_model_part.Nodes()) {
+        for (std::size_t i_dof = 0; i_dof < 2; ++i_dof) {
+            ConditionArrayListType cells_plus, cells_minus;
+            r_node.Coordinates()[i_dof] += delta;
+            const auto vertices_plus = compute_cells(cells_plus);
+            r_node.Coordinates()[i_dof] -= 2.0 * delta;
+            const auto vertices_minus = compute_cells(cells_minus);
+            r_node.Coordinates()[i_dof] += delta;
+            KRATOS_EXPECT_EQ(vertices_plus.size(), 3 * cells.size());
+            KRATOS_EXPECT_EQ(vertices_minus.size(), 3 * cells.size());
+            if (vertices_plus.size() != 3 * cells.size() || vertices_minus.size() != 3 * cells.size()) return;
+
+            for (std::size_t i_cell = 0; i_cell < cells.size(); ++i_cell) {
+                for (std::size_t i = 0; i < 3; ++i) {
+                    KRATOS_EXPECT_EQ(static_cast<IndexType>(cells_plus[i_cell][i].GetBelong()), static_cast<IndexType>(cells[i_cell][i].GetBelong()));
+                    const array_1d<double, 3> reference = (vertices_plus[3 * i_cell + i] - vertices_minus[3 * i_cell + i]) / (2.0 * delta);
+                    const array_1d<double, 3> derivative = row(derivatives[i_cell].DeltaCellVertex[(r_node.Id() - 1) * 3 + i_dof], i);
+                    KRATOS_EXPECT_VECTOR_NEAR(derivative, reference, 1.0e-6);
+                }
+            }
+        }
+    }
+}
+
+/**
+* Checks the derivatives of the vertices of the integration cells for the four pairs of linear faces
+*/
+KRATOS_TEST_CASE_IN_SUITE(DeltaCellVertexTriangleTriangle, KratosContactStructuralMechanicsFastSuite)
+{
+    TestDeltaCellVertex<3, 3>({{0.0, 0.0}, {1.0, 0.0}, {0.1, 1.0}, {-0.2, 0.3}, {0.4, 1.1}, {0.8, -0.3}});
+}
+
+KRATOS_TEST_CASE_IN_SUITE(DeltaCellVertexTriangleQuadrilateral, KratosContactStructuralMechanicsFastSuite)
+{
+    TestDeltaCellVertex<3, 4>({{-0.2, 0.3}, {0.8, -0.3}, {0.6, 1.3}, {0.0, 0.0}, {0.1, 1.0}, {1.1, 0.9}, {1.0, 0.1}});
+}
+
+KRATOS_TEST_CASE_IN_SUITE(DeltaCellVertexQuadrilateralQuadrilateral, KratosContactStructuralMechanicsFastSuite)
+{
+    TestDeltaCellVertex<4, 4>({{0.0, 0.0}, {1.0, 0.1}, {1.1, 0.9}, {0.1, 1.0}, {0.5, -0.3}, {-0.2, 0.4}, {0.6, 1.3}, {1.4, 0.5}});
+}
+
+KRATOS_TEST_CASE_IN_SUITE(DeltaCellVertexQuadrilateralTriangle, KratosContactStructuralMechanicsFastSuite)
+{
+    TestDeltaCellVertex<4, 3>({{0.0, 0.0}, {1.0, 0.1}, {1.1, 0.9}, {0.1, 1.0}, {-0.2, 0.3}, {0.6, 1.3}, {0.8, -0.3}});
 }
 }  // namespace Kratos::Testing.
