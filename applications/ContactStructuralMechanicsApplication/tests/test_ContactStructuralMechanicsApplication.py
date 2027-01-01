@@ -171,8 +171,8 @@ from ValidationTests import ComponentsALMSelfContactContactTest           as TCo
 
 # ALM frictional tests
 from ValidationTests import ALMTaylorPatchFrictionalTestContact                   as TALMTaylorPatchFrictionalTestContact
-from ValidationTests import ALMMeshMovingMatchingTestFrictionalPureSlipContact    as TALMMeshMovingMatchingTestFrictionalPureSlipContact
-from ValidationTests import ALMMeshMovingNotMatchingTestFrictionalPureSlipContact as TALMMeshMovingNotMatchingTestFrictionalPureSlipContact
+from ValidationTests import ALMMeshMovingMatchingTestFrictionalContact    as TALMMeshMovingMatchingTestFrictionalContact
+from ValidationTests import ALMMeshMovingNotMatchingTestFrictionalContact as TALMMeshMovingNotMatchingTestFrictionalContact
 from ValidationTests import ALMHertzTestFrictionalContact                         as TALMHertzTestFrictionalContact
 from ValidationTests import ALMBlockTestFrictionalContact                         as TALMBlockTestFrictionalContact
 
@@ -422,8 +422,8 @@ def AssembleTestSuites():
         # ALM frictional tests
         validationSuite.addTest(TALMEvolutionLoadFrictionTestContact('test_execution'))
         validationSuite.addTest(TALMTaylorPatchFrictionalTestContact('test_execution'))
-        validationSuite.addTest(TALMMeshMovingMatchingTestFrictionalPureSlipContact('test_execution'))
-        validationSuite.addTest(TALMMeshMovingNotMatchingTestFrictionalPureSlipContact('test_execution'))
+        validationSuite.addTest(TALMMeshMovingMatchingTestFrictionalContact('test_execution'))
+        validationSuite.addTest(TALMMeshMovingNotMatchingTestFrictionalContact('test_execution'))
         if has_CL_application:
             validationSuite.addTest(TALMHertzTestFrictionalContact('test_execution'))
             validationSuite.addTest(TALMBlockTestFrictionalContact('test_execution'))
@@ -546,8 +546,8 @@ def AssembleTestSuites():
               TALMMeshMovingMatchingTestContact,
               TALMMeshMovingNotMatchingTestContact,
               TALMTaylorPatchFrictionalTestContact,
-              TALMMeshMovingMatchingTestFrictionalPureSlipContact, # TODO: Fix this
-              TALMMeshMovingNotMatchingTestFrictionalPureSlipContact,
+              TALMMeshMovingMatchingTestFrictionalContact,
+              TALMMeshMovingNotMatchingTestFrictionalContact,
               TALMHertzTestFrictionalContact,
               TALMBlockTestFrictionalContact, # TODO: Fix this
               ####TALMIroningTestContact,

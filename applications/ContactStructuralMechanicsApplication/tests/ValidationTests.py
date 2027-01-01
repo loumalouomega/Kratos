@@ -67,10 +67,10 @@ class ComponentsALMSelfContactContactTest(TestFactory):
 class ALMTaylorPatchFrictionalTestContact(TestFactory):
     file_name = "ALM_frictional_contact_test_2D/taylor_patch_test"
 
-class ALMMeshMovingMatchingTestFrictionalPureSlipContact(TestFactory):
+class ALMMeshMovingMatchingTestFrictionalContact(TestFactory):
     file_name = "ALM_frictional_contact_test_2D/mesh_moving_matching_test"
 
-class ALMMeshMovingNotMatchingTestFrictionalPureSlipContact(TestFactory):
+class ALMMeshMovingNotMatchingTestFrictionalContact(TestFactory):
     file_name = "ALM_frictional_contact_test_2D/mesh_moving_notmatching_test"
 
 class ALMHertzTestFrictionalContact(TestFactory):
