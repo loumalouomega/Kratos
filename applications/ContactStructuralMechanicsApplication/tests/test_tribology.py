@@ -11,27 +11,32 @@ import KratosMultiphysics.ContactStructuralMechanicsApplication as CSMA
 from contact_structural_mechanics_test_factory import controlledExecutionScope
 import test_frictional_laws
 
+_MPC_FILE = "mpc_contact_tests/{}D_contact_simplest_with_friction_patch_matching_test"
+
 def _Tribology(pairs, **other_settings):
     return {"tribological_pairs" : pairs, **other_settings}
 
 def _Pair(materials, parameters, law="Coulomb", **other_settings):
     return {"materials" : materials, "frictional_law" : law, "parameters" : parameters, **other_settings}
 
+def _AddTribology(analysis, tribology, names):
+    """Adds the tribology and the names of the materials to the file of the materials of an analysis"""
+    with open(analysis.materials_file, "r") as materials_file:
+        materials = json.load(materials_file)
+    for material, name in zip(materials["properties"], names):
+        material["Material"]["name"] = name
+    materials.update(tribology)
+    with open(analysis.materials_file, "w") as materials_file:
+        json.dump(materials, materials_file)
+    settings = analysis.project_parameters["processes"]["contact_process_list"][0]["Parameters"]
+    settings.AddValue("tribology", KM.Parameters(json.dumps({"filename" : analysis.materials_file, "materials_filename" : analysis.materials_file})))
+
 class _PatchAnalysis(test_frictional_laws._Analysis):
     """The patch of the frictional laws, with the friction defined between materials. The tribology is in the file of the materials"""
 
     def __init__(self, dim, method, tribology, names, law_settings=None, **options):
-        super().__init__(dim, method, "Frictional", {"tribology" : {"filename" : "", "materials_filename" : ""}, **(law_settings or {})}, **options)
-        with open(self.materials_file, "r") as materials_file:
-            materials = json.load(materials_file)
-        for material, name in zip(materials["properties"], names):
-            material["Material"]["name"] = name
-        materials.update(tribology)
-        with open(self.materials_file, "w") as materials_file:
-            json.dump(materials, materials_file)
-        settings = self.project_parameters["processes"]["contact_process_list"][0]["Parameters"]["tribology"]
-        for name in ("filename", "materials_filename"):
-            settings[name].SetString(self.materials_file)
+        super().__init__(dim, method, "Frictional", law_settings or {}, **options)
+        _AddTribology(self, tribology, names)
 
 class _SlidingAnalysis(structural_mechanics_analysis.StructuralMechanicsAnalysis):
     """A block of length one (2D or 3D) pressed against a strip of two materials, the change is in x = 2, and dragged over it
@@ -129,10 +134,10 @@ class _SlidingAnalysis(structural_mechanics_analysis.StructuralMechanicsAnalysis
                 node.Y += 0.5
                 node.Y0 += 0.5
 
-    def Initialize(self):
+    def Run(self):
         try:
-            super().Initialize()
-        finally:
+            super().Run()
+        finally: # NOTE: They are read again if the contact is initialized again
             for name in self.files.values():
                 os.remove(name)
 
@@ -150,6 +155,45 @@ class _SlidingAnalysis(structural_mechanics_analysis.StructuralMechanicsAnalysis
         slaves = [node for node in self.model["Structure.BlockContact"].Nodes]
         self.accumulated_slips.append(sum(node.GetValue(CSMA.ACCUMULATED_SLIP) for node in slaves)/len(slaves))
         self.coefficients.append([(node.X0, node.GetValue(KM.FRICTION_COEFFICIENT)) for node in slaves])
+
+class _ReinitializedAnalysis(_SlidingAnalysis):
+    """The contact is initialized again in the middle of the simulation, as it is done after remeshing"""
+
+    def InitializeSolutionStep(self):
+        structure = self.model["Structure"]
+        if structure.ProcessInfo[KM.STEP] == 5:
+            structure.Set(KM.MODIFIED, True)
+            contact_process = self._GetListOfProcesses()[-1]
+            contact_process.ExecuteInitialize()
+            contact_process.ExecuteBeforeSolutionLoop()
+            structure.Set(KM.MODIFIED, False)
+        super().InitializeSolutionStep()
+
+class _FileAnalysis(structural_mechanics_analysis.StructuralMechanicsAnalysis):
+    """One of the patch tests of the suite, where both materials have the same name"""
+
+    def __init__(self, file_name, tribology, modify=None):
+        with open(file_name + "_parameters.json", "r") as parameter_file:
+            parameters = json.load(parameter_file)
+        parameters["processes"].pop("json_check_process")
+        if modify is not None:
+            modify(parameters)
+        self.tribology_file = None
+        if tribology is not None:
+            self.tribology_file = os.path.abspath("tribology_test_file_{}.json".format(os.getpid()))
+            with open(self.tribology_file, "w") as tribology_file:
+                json.dump(tribology, tribology_file)
+            settings = parameters["processes"]["contact_process_list"][0]["Parameters"]
+            settings.pop("friction_coefficients")
+            settings["tribology"] = {"filename" : self.tribology_file, "materials_filename" : parameters["solver_settings"]["material_import_settings"]["materials_filename"]}
+        super().__init__(KM.Model(), KM.Parameters(json.dumps(parameters)))
+
+    def Initialize(self):
+        try:
+            super().Initialize()
+        finally:
+            if self.tribology_file is not None:
+                os.remove(self.tribology_file)
 
 class TestTribology(KratosUnittest.TestCase):
     """Checks the friction defined between materials"""
@@ -178,10 +222,10 @@ class TestTribology(KratosUnittest.TestCase):
                 self.assertVectorAlmostEqual(analysis.Displacements(), reference.Displacements(), 14)
                 self.assertVectorAlmostEqual(analysis.Forces(), reference.Forces(), 4)
 
-    def _CheckSliding(self, dim, method, is_strip_slave=False):
+    def _CheckSliding(self, dim, method, is_strip_slave=False, analysis_type=_SlidingAnalysis):
         """The friction coefficient changes from one material to the other"""
         pairs = [_Pair(["Rubber", "Steel"], {"FRICTION_COEFFICIENT" : 0.3}), _Pair(["Ice", "Rubber"], {"FRICTION_COEFFICIENT" : 0.05})]
-        analysis = self._Run(_SlidingAnalysis, dim, method, _Tribology(pairs), is_strip_slave)
+        analysis = self._Run(analysis_type, dim, method, _Tribology(pairs), is_strip_slave)
         if method == "ALM": # NOTE: With these tolerances some steps of the penalty formulation do not converge, also with the same friction in all the strip
             self.assertTrue(all(analysis.converged))
         for i in range(1, analysis.STEPS + 1):
@@ -193,6 +237,16 @@ class TestTribology(KratosUnittest.TestCase):
             else: # NOTE: If the strip is the slave there is the same difference with a contact pair
                 delta = 0.01 if is_strip_slave else 0.002
             self.assertAlmostEqual(analysis.ratios[i], 0.3 * steel + 0.05 * (1.0 - steel), delta=delta)
+
+    def _CheckFile(self, file_name, mu, modify=None):
+        """A test of the suite gives the same with one pair of materials and with one contact pair"""
+        displacements = []
+        for tribology in (None, _Tribology([_Pair(["Material", "Material"], {"FRICTION_COEFFICIENT" : mu})])):
+            structure = self._Run(_FileAnalysis, file_name, tribology, modify).model["Structure"]
+            displacements.append([value for node in structure.Nodes for value in node.GetSolutionStepValue(KM.DISPLACEMENT)])
+            coefficients = [node.GetValue(KM.FRICTION_COEFFICIENT) for node in structure.GetSubModelPart("Contact").Nodes if node.Is(KM.SLAVE)]
+            self.assertVectorAlmostEqual(coefficients, [mu] * len(coefficients), 14)
+        self.assertVectorAlmostEqual(displacements[0], displacements[1], 14)
 
     def _CheckEvolution(self, dim, method):
         """The friction coefficient depends on the time, the position and the nodal variables. The block slides over the strip from the second step"""
@@ -232,6 +286,23 @@ class TestTribology(KratosUnittest.TestCase):
         """A pattern in the strip, which is the master"""
         value = {"function" : "0.1*X", "attached_to" : "Strip"}
         self._CheckPattern(dim, method, _Tribology([_Pair(["Rubber", "Strip"], {"FRICTION_COEFFICIENT" : value})]), True, names=("Rubber", "Strip", "Strip"))
+
+    def _CheckTable(self, dim, method):
+        """The friction coefficient is given by a table of the pressure and the velocity"""
+        pressures, velocities, values = [0.0, 1.2e6 if dim == 2 else 1.0e4], [0.0, 2.0e-3], [[0.1, 0.3], [0.2, 0.05]]
+        pair = _Pair(["Steel", "Rubber"], {"FRICTION_COEFFICIENT" : "0.5"}, "TabulatedCoulomb", table={"pressures" : pressures, "velocities" : velocities, "values" : values})
+        # NOTE: In 3D the conditions paired to a node do not have the same pressure, see test_frictional_laws.py
+        settings = {"advanced_ALM_parameters" : {"manual_ALM" : True, "penalty" : 1.0e8, "scale_factor" : 1.0e9}} if dim == 3 and method == "ALM" else {}
+        analysis = self._Run(_PatchAnalysis, dim, method, _Tribology([pair]), ["Steel", "Rubber"], settings)
+        self.assertTrue(all(analysis.converged))
+        self.assertTrue(all(node.Is(KM.SLIP) and node.Is(KM.ACTIVE) for node in analysis.SlaveNodes()))
+        tangent_force, normal_force = analysis.Forces()
+        xi, eta = normal_force/analysis.Overlap()/pressures[1], analysis.MeanSlip()/velocities[1] # The time step is one
+        for coordinate in (xi, eta): # Inside of the table
+            self.assertGreater(coordinate, 0.1)
+            self.assertLess(coordinate, 0.9)
+        mu = (1.0 - xi) * ((1.0 - eta) * values[0][0] + eta * values[0][1]) + xi * ((1.0 - eta) * values[1][0] + eta * values[1][1])
+        self.assertAlmostEqual(tangent_force/normal_force/(0.5 * mu), 1.0, delta=0.1 if dim == 3 and method == "Penalty" else 0.01)
 
     def test_contact_pair_alm_2D(self):
         self._CheckEqualToContactPair(2, "ALM")
@@ -274,6 +345,42 @@ class TestTribology(KratosUnittest.TestCase):
 
     def test_attached_to_strip_penalty_3D(self):
         self._CheckAttachedToStrip(3, "Penalty")
+
+    def test_table_alm_2D(self):
+        self._CheckTable(2, "ALM")
+
+    def test_table_alm_3D(self):
+        self._CheckTable(3, "ALM")
+
+    def test_table_penalty_2D(self):
+        self._CheckTable(2, "Penalty")
+
+    def test_table_penalty_3D(self):
+        self._CheckTable(3, "Penalty")
+
+    def test_remeshing_alm_2D(self):
+        self._CheckSliding(2, "ALM", analysis_type=_ReinitializedAnalysis)
+
+    def test_mpc_2D(self):
+        self._CheckFile(_MPC_FILE.format(2), 0.1)
+
+    def test_mpc_3D(self):
+        self._CheckFile(_MPC_FILE.format(3), 0.5)
+
+    def test_mpc_wrong_law(self):
+        with self.assertRaisesRegex(Exception, "Only the Coulomb law is supported in MPC contact"):
+            self._Run(_FileAnalysis, _MPC_FILE.format(2), {"default_pair" : {"frictional_law" : "Tresca", "parameters" : {"TRESCA_FRICTION_THRESHOLD" : 1.0e6}}})
+
+    def test_explicit_penalty_3D(self):
+        def modify(parameters):
+            """The test is frictionless. Here the block is also dragged, and it is shorter (20 steps)"""
+            parameters["problem_data"]["end_time"] = 4.0e-6
+            parameters["solver_settings"]["contact_settings"]["mortar_type"] = "PenaltyContactFrictional"
+            parameters["processes"]["constraints_process_list"][1]["Parameters"]["value"] = ["20.0*t", 0.0, "-1.0e0*t"]
+            settings = parameters["processes"]["contact_process_list"][0]["Parameters"]
+            settings.update({"contact_type" : "Frictional", "friction_coefficients" : {"0" : 0.2}})
+            settings["search_parameters"]["database_step_update"] = 1
+        self._CheckFile("penalty_frictionless_contact_test_3D/explicit_3D_contact_simplest_patch_matching_test", 0.2, modify)
 
     def test_friction_defined_twice(self):
         tribology = _Tribology([_Pair(["Steel", "Rubber"], {"FRICTION_COEFFICIENT" : 0.1})])

@@ -36,6 +36,7 @@
 #include "custom_frictional_laws/orthotropic_coulomb_frictional_law.h"
 #include "custom_frictional_laws/dahl_frictional_law.h"
 #include "custom_frictional_laws/lugre_frictional_law.h"
+#include "custom_frictional_laws/tabulated_coulomb_frictional_law.h"
 #include "tests/cpp_tests/contact_structural_mechanics_fast_suite.h"
 #include "tests/cpp_tests/frictional_laws/slip_weakening_test_frictional_law.h"
 
@@ -652,6 +653,95 @@ KRATOS_TEST_CASE_IN_SUITE(BristleFrictionalLawsTraction, KratosContactStructural
 }
 
 /**
+* Checks the law given by a table: the values, its equivalence with other laws, the derivatives and the serialization
+*/
+KRATOS_TEST_CASE_IN_SUITE(TabulatedCoulombFrictionalLawThreshold, KratosContactStructuralMechanicsFastSuite)
+{
+    ProcessInfo process_info;
+    process_info[DELTA_TIME] = 0.5;
+    auto p_node = Kratos::make_intrusive<Node>(1, 0.0, 0.0, 0.0);
+    p_node->SetValue(FRICTION_COEFFICIENT, 2.0);
+    const auto evaluate = [&](const FrictionalLaw& rLaw, const double Pressure, const double Velocity) {
+        FrictionalLaw::Values values(*p_node, nullptr, process_info);
+        values.NormalPressure = - Pressure;
+        values.Weight = 0.7;
+        values.SlipNorm = Velocity * 0.5 * 0.7;
+        rLaw.CalculateThreshold(values);
+        return values;
+    };
+
+    // The points, the interpolation, and constant out of the range
+    const TabulatedCoulombFrictionalLaw law(Parameters(R"({"pressures" : [10.0, 30.0], "velocities" : [0.0, 1.0, 3.0], "values" : [[0.1, 0.2, 0.3], [0.5, 0.6, 0.9]]})"));
+    KRATOS_EXPECT_NEAR(evaluate(law, 10.0, 1.0).Threshold, 2.0 * 0.2 * 10.0, 1.0e-10);
+    KRATOS_EXPECT_NEAR(evaluate(law, 30.0, 3.0).Threshold, 2.0 * 0.9 * 30.0, 1.0e-10);
+    KRATOS_EXPECT_NEAR(evaluate(law, 15.0, 2.0).Threshold, 2.0 * (0.75 * 0.25 + 0.25 * 0.75) * 15.0, 1.0e-10);
+    KRATOS_EXPECT_NEAR(evaluate(law, 1.0, 0.0).Threshold, 2.0 * 0.1 * 1.0, 1.0e-10);
+    KRATOS_EXPECT_NEAR(evaluate(law, 90.0, 7.0).Threshold, 2.0 * 0.9 * 90.0, 1.0e-10);
+
+    // The derivatives. The pressures considered there are 3.7e4, 12.5, 1e-2 and -2.3, and the velocities 0.003, 0.7 and 5.7
+    CheckFrictionalLawDerivatives(law, *p_node, process_info);
+    CheckFrictionalLawDerivatives(TabulatedCoulombFrictionalLaw(Parameters(R"({"pressures" : [0.0, 1.0, 100.0, 1.0e5], "velocities" : [0.0, 0.1, 10.0], "values" : [[0.1, 0.2, 0.3], [0.5, 0.6, 0.9], [0.4, 0.1, 0.2], [0.3, 0.8, 0.1]]})")), *p_node, process_info);
+
+    // With one value it is Coulomb, and the time step is not needed
+    const TabulatedCoulombFrictionalLaw constant_law(Parameters(R"({"values" : [[0.15]]})"));
+    Node coulomb_node(2, 0.0, 0.0, 0.0);
+    coulomb_node.SetValue(FRICTION_COEFFICIENT, 0.3);
+    const ProcessInfo empty_process_info;
+    FrictionalLaw::Values values(*p_node, nullptr, empty_process_info), coulomb_values(coulomb_node, nullptr, empty_process_info);
+    for (auto* p_values : {&values, &coulomb_values}) {
+        p_values->NormalPressure = - 7.0;
+        p_values->SlipNorm = 0.2;
+        p_values->Weight = 0.7;
+    }
+    constant_law.CalculateThreshold(values);
+    CoulombFrictionalLaw().CalculateThreshold(coulomb_values);
+    KRATOS_EXPECT_NEAR(values.Threshold, coulomb_values.Threshold, 1.0e-12);
+    KRATOS_EXPECT_NEAR(values.DThresholdDNormalPressure, coulomb_values.DThresholdDNormalPressure, 1.0e-12);
+    KRATOS_EXPECT_NEAR(values.DThresholdDSlipNorm, 0.0, 1.0e-12);
+
+    // With a fine table it is Stribeck
+    Parameters stribeck_table(R"({"velocities" : [], "values" : []})");
+    const std::size_t size = 401;
+    Vector velocities(size);
+    Matrix table(1, size);
+    for (std::size_t i = 0; i < size; ++i) {
+        velocities[i] = 0.01 * i;
+        table(0, i) = 0.5 * (0.1 + 0.2 * std::exp(- velocities[i] * velocities[i]) + 0.05 * velocities[i]); // The factor of the node is 2
+    }
+    stribeck_table["velocities"].SetVector(velocities);
+    stribeck_table["values"].SetMatrix(table);
+    const TabulatedCoulombFrictionalLaw stribeck_tabulated_law(stribeck_table);
+    p_node->SetValue(STATIC_FRICTION_COEFFICIENT, 0.3);
+    p_node->SetValue(DYNAMIC_FRICTION_COEFFICIENT, 0.1);
+    p_node->SetValue(STRIBECK_VELOCITY, 1.0);
+    p_node->SetValue(VISCOUS_FRICTION_COEFFICIENT, 0.05);
+    for (const double velocity : {0.005, 0.555, 1.235, 3.005}) { // The center of the intervals
+        const auto tabulated_values = evaluate(stribeck_tabulated_law, 5.0, velocity), stribeck_values = evaluate(StribeckFrictionalLaw(), 5.0, velocity);
+        KRATOS_EXPECT_NEAR(tabulated_values.Threshold, stribeck_values.Threshold, 1.0e-4);
+        KRATOS_EXPECT_NEAR(tabulated_values.DThresholdDNormalPressure, stribeck_values.DThresholdDNormalPressure, 1.0e-4);
+        KRATOS_EXPECT_NEAR(tabulated_values.DThresholdDSlipNorm, stribeck_values.DThresholdDSlipNorm, 1.0e-4);
+    }
+
+    // The table is serialized
+    Properties properties(1);
+    properties.SetValue(FRICTIONAL_LAW, law.Clone());
+    StreamSerializer serializer;
+    serializer.save("properties", properties);
+    Properties loaded_properties;
+    serializer.load("properties", loaded_properties);
+    KRATOS_EXPECT_NEAR(evaluate(*loaded_properties.GetValue(FRICTIONAL_LAW), 15.0, 2.0).Threshold, evaluate(law, 15.0, 2.0).Threshold, 1.0e-12);
+
+    // The errors
+    properties.SetValue(FRICTION_COEFFICIENT, 1.0);
+    KRATOS_EXPECT_EQ(law.Check(properties, process_info), 0);
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(TabulatedCoulombFrictionalLaw().Check(properties, process_info), "TabulatedCoulombFrictionalLaw has no table");
+    const auto create = [](const std::string& rTable) {TabulatedCoulombFrictionalLaw auxiliary_law{Parameters(rTable)};};
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(create(R"({"pressures" : [0.0, 1.0], "values" : [[0.1, 0.2]]})"), "The values of the friction table must have one row for each pressure");
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(create(R"({"velocities" : [1.0, 1.0], "values" : [[0.1, 0.2]]})"), "must be increasing and not negative");
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(create(R"({"velocities" : [0.0, 1.0], "values" : [[0.1, -0.2]]})"), "The friction table has a negative value");
+}
+
+/**
 * Checks the threshold obtained from a condition
 */
 KRATOS_TEST_CASE_IN_SUITE(FrictionalLawGetThresholdValue, KratosContactStructuralMechanicsFastSuite)
@@ -735,6 +825,7 @@ KRATOS_TEST_CASE_IN_SUITE(FrictionalLawDerivatives, KratosContactStructuralMecha
     // The traction, for all the registered laws. With the lowest factor the trial traction is lower than the threshold
     p_node->SetValue(TRESCA_FRICTION_THRESHOLD, 1.3);
     for (const auto& r_component : KratosComponents<FrictionalLaw>::GetComponents()) {
+        if (r_component.first == "TabulatedCoulombFrictionalLaw") continue; // It needs a table, see its own test
         for (const bool has_lagrange_multiplier : {true, false}) {
             for (const double trial_factor : {0.1, 10.0, 1.0e4}) {
                 CheckFrictionalLawTractionDerivatives(*r_component.second, *p_node, r_model_part.GetProcessInfo(), has_lagrange_multiplier, trial_factor);

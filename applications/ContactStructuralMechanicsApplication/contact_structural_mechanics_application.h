@@ -59,6 +59,7 @@
 #include "custom_frictional_laws/orthotropic_coulomb_frictional_law.h"
 #include "custom_frictional_laws/dahl_frictional_law.h"
 #include "custom_frictional_laws/lugre_frictional_law.h"
+#include "custom_frictional_laws/tabulated_coulomb_frictional_law.h"
 
 namespace Kratos
 {
@@ -325,6 +326,7 @@ private:
     const OrthotropicCoulombFrictionalLaw mOrthotropicCoulombFrictionalLaw;
     const DahlFrictionalLaw mDahlFrictionalLaw;
     const LuGreFrictionalLaw mLuGreFrictionalLaw;
+    const TabulatedCoulombFrictionalLaw mTabulatedCoulombFrictionalLaw;
 
     ///@}
     ///@name Private Operators

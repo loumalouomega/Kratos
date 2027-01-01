@@ -24,6 +24,7 @@
 #include "utilities/geometrical_projection_utilities.h"
 #include "utilities/parallel_utilities.h"
 #include "contact_structural_mechanics_application_variables.h"
+#include "custom_frictional_laws/tabulated_coulomb_frictional_law.h"
 #include "custom_processes/assign_tribological_properties_process.h"
 
 namespace Kratos
@@ -203,7 +204,8 @@ void AssignTribologicalPropertiesProcess::AddPair(
         "materials"      : [],
         "surface_states" : ["", ""],
         "frictional_law" : "Coulomb",
-        "parameters"     : {}
+        "parameters"     : {},
+        "table"          : {}
     })");
     Settings.ValidateAndAssignDefaults(default_parameters);
 
@@ -227,6 +229,14 @@ void AssignTribologicalPropertiesProcess::AddPair(
     if (!KratosComponents<FrictionalLaw>::Has(law_name)) law_name += "FrictionalLaw";
     KRATOS_ERROR_IF_NOT(KratosComponents<FrictionalLaw>::Has(law_name)) << "The frictional law \"" << Settings["frictional_law"].GetString() << "\" is not registered" << std::endl;
     pair.pLaw = KratosComponents<FrictionalLaw>::Get(law_name).Clone();
+
+    // The table is not a parameter, but part of the law. Its values can be scaled with the friction coefficient
+    const bool is_tabulated = typeid(*pair.pLaw) == typeid(TabulatedCoulombFrictionalLaw);
+    KRATOS_ERROR_IF(is_tabulated != (Settings["table"].begin() != Settings["table"].end())) << "TabulatedCoulombFrictionalLaw needs a \"table\", and it is the only law which has it. Given: " << Settings.PrettyPrintJsonString() << std::endl;
+    if (is_tabulated) {
+        pair.pLaw = Kratos::make_shared<TabulatedCoulombFrictionalLaw>(Settings["table"]);
+        if (!Settings["parameters"].Has("FRICTION_COEFFICIENT")) Settings["parameters"].AddDouble("FRICTION_COEFFICIENT", 1.0);
+    }
 
     // The parameters
     const auto law_variables = pair.pLaw->GetParameterVariables();
@@ -601,7 +611,7 @@ void AssignTribologicalPropertiesProcess::Execute()
         double total_overlap = 0.0;
         for (const auto& r_match : nodal_matches) {
             const auto& r_pair = rPairs[mMatches[r_match.Index].PairIndex];
-            if (r_match.Overlap > 0.0 && typeid(*r_pair.pLaw) == typeid(*r_main_pair.pLaw)) {
+            if (r_match.Overlap > 0.0 && (r_pair.pLaw == r_main_pair.pLaw || (typeid(*r_pair.pLaw) == typeid(*r_main_pair.pLaw) && typeid(*r_pair.pLaw) != typeid(TabulatedCoulombFrictionalLaw)))) { // NOTE: The tables cannot be averaged
                 noalias(values) += r_match.Overlap * evaluate(r_match);
                 total_overlap += r_match.Overlap;
             }

@@ -9,6 +9,7 @@ from KratosMultiphysics.kratos_utilities import CheckIfApplicationsAvailable
 import KratosMultiphysics.ContactStructuralMechanicsApplication as CSMA
 
 import test_frictional_laws
+import test_tribology
 from contact_structural_mechanics_test_factory import controlledExecutionScope
 
 _INITIAL_TEMPERATURE = 20.0
@@ -17,10 +18,12 @@ _HEAT_CAPACITY = {2 : 6.0, 3 : 2.0} # By unit of volume, as the density is one. 
 class _Analysis(test_frictional_laws._Analysis):
     """The two blocks of the tests of the frictional laws, insulated, and heated by the friction"""
 
-    def __init__(self, dim, method, law_settings, solver_settings):
+    def __init__(self, dim, method, law_settings, solver_settings, tribology=None):
         self.dim = dim
         self.solver_settings = solver_settings
         super().__init__(dim, method, "Frictional", law_settings, drag_time=2.0)
+        if tribology is not None:
+            test_tribology._AddTribology(self, tribology, ["Steel", "Rubber"])
 
     def _CreateSolver(self):
         parts = test_frictional_laws._MESHES[self.dim]["parts"]
@@ -90,9 +93,9 @@ class TestContactThermoMechanical(KratosUnittest.TestCase):
     def tearDown(self):
         KM.Logger.GetDefaultOutput().SetSeverity(self.severity)
 
-    def _Run(self, dim, method, law_settings, solver_settings=None):
+    def _Run(self, dim, method, law_settings, solver_settings=None, tribology=None):
         with controlledExecutionScope(os.path.dirname(os.path.realpath(__file__))):
-            analysis = _Analysis(dim, method, law_settings, solver_settings or {})
+            analysis = _Analysis(dim, method, law_settings, solver_settings or {}, tribology)
             analysis.Run()
         self.assertTrue(all(analysis.coupling_converged))
         self.assertTrue(all(node.Is(KM.SLIP) and node.Is(KM.ACTIVE) for node in analysis.SlaveNodes()))
@@ -146,6 +149,18 @@ class TestContactThermoMechanical(KratosUnittest.TestCase):
         self.assertGreater(tangent_force/normal_force, 0.999 * min(coefficients))
         self.assertLess(tangent_force/normal_force, 1.001 * max(coefficients))
 
+    def _CheckTribology(self, dim, method):
+        """The friction coefficient given as a table of the temperature for a pair of materials is the same as ThermalCoulomb"""
+        mu, limit = test_frictional_laws._MU, 60.0
+        law_settings = {"frictional_law" : "ThermalCoulomb", "frictional_law_parameters" : {"0" : {"FRICTION_COEFFICIENT" : mu, "FRICTION_REFERENCE_TEMPERATURE" : _INITIAL_TEMPERATURE, "FRICTION_LIMIT_TEMPERATURE" : limit, "FRICTION_TEMPERATURE_EXPONENT" : 1.0}}}
+        tribology = {"tribological_pairs" : [{"materials" : ["Steel", "Rubber"], "parameters" : {"FRICTION_COEFFICIENT" : {"variable" : "TEMPERATURE", "data" : [[_INITIAL_TEMPERATURE, mu], [limit, 0.0]]}}}]}
+        solver_settings = {"coupling_settings" : {"first_solver" : "structural", "max_iteration" : 60, "temperature_relative_tolerance" : 1.0e-7, "displacement_relative_tolerance" : 1.0e-7}}
+        analyses = [self._Run(dim, method, law_settings, solver_settings), self._Run(dim, method, {}, solver_settings, tribology)]
+        self.assertGreater(max(node.GetSolutionStepValue(KM.TEMPERATURE) for node in analyses[0].structure.Nodes), _INITIAL_TEMPERATURE + 1.0)
+        temperatures = [[node.GetSolutionStepValue(KM.TEMPERATURE) for node in analysis.structure.Nodes] for analysis in analyses]
+        self.assertVectorAlmostEqual(temperatures[0], temperatures[1], 5)
+        self.assertVectorAlmostEqual(analyses[0].Displacements(), analyses[1].Displacements(), 9)
+
     def test_heat_alm_2D(self):
         self._CheckHeat(2, "ALM")
 
@@ -169,6 +184,15 @@ class TestContactThermoMechanical(KratosUnittest.TestCase):
 
     def test_coupling_penalty_3D(self):
         self._CheckCoupling(3, "Penalty")
+
+    def test_tribology_alm_2D(self):
+        self._CheckTribology(2, "ALM")
+
+    def test_tribology_alm_3D(self):
+        self._CheckTribology(3, "ALM")
+
+    def test_tribology_penalty_2D(self):
+        self._CheckTribology(2, "Penalty")
 
 
 if __name__ == '__main__':

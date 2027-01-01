@@ -67,6 +67,7 @@ class MPCContactProcess(search_base_process.SearchBaseProcess):
             "interval"                        : [0.0,"End"],
             "normal_variation"                : "no_derivatives_computation",
             "frictional_law"                  : "Coulomb",
+            "tribology"                       : {"filename" : "", "materials_filename" : "StructuralMaterials.json"},
             "tangent_factor"                  : 1.0e-1,
             "zero_tolerance_factor"           : 1.0e2,
             "reaction_check_stiffness_factor" : 1.0e-10,
@@ -172,9 +173,13 @@ class MPCContactProcess(search_base_process.SearchBaseProcess):
 
         # If we compute a frictional contact simulation we do an additional check
         contact_type = self.contact_settings["contact_type"].GetString()
+        self.tribology = None
         if "Frictional" in contact_type:
+            self.tribology = auxiliary_methods_solvers.AuxiliaryCreateTribologicalProcess(self.main_model_part, self.contact_settings, True)
             if "PureSlip" in contact_type:
                 self.pure_slip = True
+            elif self.tribology is not None:
+                self.pure_slip = self.tribology.IsFrictionless()
             else:
                 auxiliary_total_friction_coefficient = 0.0
                 for key in self.settings["search_model_part"].keys():
@@ -206,6 +211,10 @@ class MPCContactProcess(search_base_process.SearchBaseProcess):
 
         # We call to the base process
         super().ExecuteInitializeSolutionStep()
+
+        # Update the friction between materials, as the pairs have changed
+        if self.tribology is not None:
+            self.tribology.ExecuteInitializeSolutionStep()
 
         # We set the flag SLIP on frictional conditions
         if self.is_frictional:
@@ -397,6 +406,9 @@ class MPCContactProcess(search_base_process.SearchBaseProcess):
                         sub_search_model_part = self._get_process_model_part().GetSubModelPart(sub_search_model_part_name)
                     else:
                         sub_search_model_part = self._get_process_model_part().CreateSubModelPart(sub_search_model_part_name)
+                    if self.tribology is not None:
+                        auxiliary_methods_solvers.AuxiliaryRemoveFrictionOfProperties(sub_search_model_part)
+                        continue
                     for prop in sub_search_model_part.GetProperties():
                         if not prop.Has(KM.FRICTION_COEFFICIENT):
                             prop[KM.FRICTION_COEFFICIENT] = self.contact_settings["friction_coefficients"][key].GetDouble()
@@ -407,6 +419,10 @@ class MPCContactProcess(search_base_process.SearchBaseProcess):
 
         alm_init_var = CSMA.ALMFastInit(self._get_process_model_part())
         alm_init_var.Execute()
+
+        # Assign the friction between materials, which has priority as it is stored in the nodes
+        if self.tribology is not None:
+            self.tribology.ExecuteInitialize()
 
     def _create_main_search(self, key = "0"):
         """ This method creates the search process that will be use during contact search

@@ -317,6 +317,7 @@ void KratosContactStructuralMechanicsApplication::Register()
     KRATOS_REGISTER_FRICTIONAL_LAW("OrthotropicCoulombFrictionalLaw", mOrthotropicCoulombFrictionalLaw);
     KRATOS_REGISTER_FRICTIONAL_LAW("DahlFrictionalLaw", mDahlFrictionalLaw);
     KRATOS_REGISTER_FRICTIONAL_LAW("LuGreFrictionalLaw", mLuGreFrictionalLaw);
+    KRATOS_REGISTER_FRICTIONAL_LAW("TabulatedCoulombFrictionalLaw", mTabulatedCoulombFrictionalLaw);
 }
 
 /***********************************************************************************/

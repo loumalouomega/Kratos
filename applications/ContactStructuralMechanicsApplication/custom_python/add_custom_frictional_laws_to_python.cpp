@@ -35,6 +35,7 @@
 #include "custom_frictional_laws/orthotropic_coulomb_frictional_law.h"
 #include "custom_frictional_laws/dahl_frictional_law.h"
 #include "custom_frictional_laws/lugre_frictional_law.h"
+#include "custom_frictional_laws/tabulated_coulomb_frictional_law.h"
 
 namespace Kratos::Python
 {
@@ -105,6 +106,10 @@ void  AddCustomFrictionalLawsToPython(pybind11::module& m)
     ;
     py::class_<LuGreFrictionalLaw, typename LuGreFrictionalLaw::Pointer, DahlFrictionalLaw>(m, "LuGreFrictionalLaw")
     .def(py::init<>())
+    ;
+    py::class_<TabulatedCoulombFrictionalLaw, typename TabulatedCoulombFrictionalLaw::Pointer, FrictionalLaw>(m, "TabulatedCoulombFrictionalLaw")
+    .def(py::init<>())
+    .def(py::init<Parameters>(), py::arg("table_settings"))
     ;
 
     // The laws used to depend on the geometry, the old names are kept as aliases

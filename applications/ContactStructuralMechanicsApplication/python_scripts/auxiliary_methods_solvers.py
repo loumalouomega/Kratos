@@ -334,7 +334,7 @@ def  AuxiliaryAssignFrictionalLawParameters(prop, law, settings, key):
         if (variable.Name() in variables or variable.Name() == "FRICTION_COEFFICIENT") and not prop.Has(variable):
             prop[variable] = settings[setting][key].GetDouble()
 
-def  AuxiliaryCreateTribologicalProcess(model_part, settings):
+def  AuxiliaryCreateTribologicalProcess(model_part, settings, only_coulomb = False):
     # Creates the process which assigns the friction defined between materials, None if it is defined by contact pairs
     processes = _tribological_processes.setdefault(model_part.GetModel(), {})
     processes.pop(model_part.GetRootModelPart().Name, None)
@@ -344,7 +344,7 @@ def  AuxiliaryCreateTribologicalProcess(model_part, settings):
 
     # The friction cannot be defined twice
     defined = [name for name in ("friction_coefficients", "tresca_thresholds", "friction_cohesions") if settings.Has(name) and any(value.GetDouble() != 0.0 for value in settings[name].values())]
-    if len(settings["frictional_law_parameters"].keys()) > 0:
+    if settings.Has("frictional_law_parameters") and len(settings["frictional_law_parameters"].keys()) > 0:
         defined.append("frictional_law_parameters")
     if settings["frictional_law"].GetString() not in ("Coulomb", "CoulombFrictionalLaw"):
         defined.append("frictional_law")
@@ -353,6 +353,14 @@ def  AuxiliaryCreateTribologicalProcess(model_part, settings):
 
     with open(filename, "r") as tribology_file:
         tribology = KM.Parameters(tribology_file.read())
+    if only_coulomb:
+        pairs = [tribology["tribological_pairs"][i] for i in range(tribology["tribological_pairs"].size())] if tribology.Has("tribological_pairs") else []
+        if tribology.Has("default_pair"):
+            pairs.append(tribology["default_pair"])
+        for pair in pairs:
+            law = AuxiliaryFrictionalLawName(pair["frictional_law"].GetString()) if pair.Has("frictional_law") else "CoulombFrictionalLaw"
+            if law != "CoulombFrictionalLaw":
+                raise NotImplementedError("Only the Coulomb law is supported in MPC contact, not {}".format(law))
     with open(settings["tribology"]["materials_filename"].GetString(), "r") as materials_file:
         materials = KM.Parameters(materials_file.read())
 

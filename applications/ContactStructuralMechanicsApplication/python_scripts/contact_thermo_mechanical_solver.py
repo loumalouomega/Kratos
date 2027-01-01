@@ -3,6 +3,7 @@ import KratosMultiphysics as KM
 
 # Import applications
 import KratosMultiphysics.ContactStructuralMechanicsApplication as CSMA
+from KratosMultiphysics.ContactStructuralMechanicsApplication import auxiliary_methods_solvers
 
 # Import the thermo-mechanical solver without contact
 from KratosMultiphysics.ConvectionDiffusionApplication import coupled_structural_thermal_solver
@@ -111,6 +112,10 @@ class ContactThermoMechanicalSolver(coupled_structural_thermal_solver.CoupledThe
         return self.structural_solver.main_model_part.GetSubModelPart("Contact").Nodes
 
     def _SolveStructural(self):
+        # The friction between materials can depend on the temperature
+        tribology = auxiliary_methods_solvers.AuxiliaryGetTribologicalProcess(self.structural_solver.main_model_part)
+        if tribology is not None:
+            tribology.Execute()
         is_converged = self.structural_solver.SolveSolutionStep()
         self.RemoveConvectiveVelocity()
         return is_converged
