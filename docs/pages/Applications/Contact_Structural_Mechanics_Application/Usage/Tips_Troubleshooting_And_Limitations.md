@@ -78,6 +78,7 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 
 - No MPI / distributed memory support; quadratic contact geometries only with `consider_quadratic_geometry`, and not for the MPC, explicit and axisymmetric formulations; 2D axisymmetry only for the scalar and frictional ALM and the penalty families.
 - Frictional laws: only Coulomb is wired into the conditions; the `frictional_law` key and the `TrescaFrictionalLaw` class exist but are not used by the conditions (`FRICTIONAL_LAW` variable registered, never read).
+- Friction with linear geometries: the direction of the friction is one iteration late. If the slip of the step is much smaller than the elastic deformation (in our tests, blocks of unit size sliding 3e-4 or less per step) some nodes can alternate between two directions, or converge with the friction reversed. The conditions of `consider_quadratic_geometry` do not have this problem, because the direction is part of their linearization.
 - Contact with beams/shells relies on their skin conditions and displacement DoFs only; rotations are not coupled.
 - The mesh-tying `3D3N4N` / `3D4N3N` prototypes are registered with matching geometries (the created pairs are correct).
 - `enforce_ntn` of the MPC strategy is accepted but its implementation is commented out.
