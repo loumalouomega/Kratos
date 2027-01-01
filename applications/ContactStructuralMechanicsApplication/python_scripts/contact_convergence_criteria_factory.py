@@ -51,6 +51,7 @@ class ContactConvergenceCriteriaFactory:
             RNTT = convergence_criterion_parameters["ratio_normal_tangent_threshold"].GetDouble()
             condn_convergence_criterion = convergence_criterion_parameters["condn_convergence_criterion"].GetBool()
             ensure_contact = convergence_criterion_parameters["ensure_contact"].GetBool()
+            correct_friction_direction = convergence_criterion_parameters["correct_friction_direction"].GetBool()
 
             if self.echo_level >= 1:
                 KM.Logger.PrintInfo("::[Mechanical Solver]:: ", "CONVERGENCE CRITERION : " + self.convergence_criterion_name)
@@ -149,7 +150,7 @@ class ContactConvergenceCriteriaFactory:
             else:
                 condition_number_utility = None
 
-            self.mechanical_convergence_criterion = CSMA.MortarAndConvergenceCriteria(self.mechanical_convergence_criterion, Mortar,  self.print_convergence_criterion, condition_number_utility)
+            self.mechanical_convergence_criterion = CSMA.MortarAndConvergenceCriteria(self.mechanical_convergence_criterion, Mortar,  self.print_convergence_criterion, condition_number_utility, correct_friction_direction)
 
             self.mechanical_convergence_criterion.SetEchoLevel(self.echo_level)
             self.mechanical_convergence_criterion.SetActualizeRHSFlag(True)

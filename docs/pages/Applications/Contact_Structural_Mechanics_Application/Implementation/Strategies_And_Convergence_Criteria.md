@@ -243,7 +243,8 @@ where $$c_{slip}$$ is `ProcessInfo[SLIP_AUGMENTATION_COEFFICIENT]` (0 if absent)
 ```json
 {
     "name"                        : "mortar_and_criteria",
-    "print_convergence_criterion" : false
+    "print_convergence_criterion" : false,
+    "correct_friction_direction"  : false
 }
 ```
 
@@ -251,6 +252,7 @@ The constructor takes an optional `ConditionNumberUtility::Pointer`. What it add
 
 - `Initialize` adds the leading column `ITER` (and `COND.NUM.` when a condition-number utility is given) to the `TABLE_UTILITY` table, then lets the children add theirs; `InitializeSolutionStep` prints the table header.
 - `PostCriteria` writes `NL_ITERATION_NUMBER` in the row, delegates to `And_Criteria::PostCriteria`, and, if a condition-number utility exists, copies the system matrix and prints `GetConditionNumber(A)` (computed with the power-iteration eigenvalue solvers `power_iteration_highest_eigenvalue_solver` / `power_iteration_eigenvalue_solver` built by the Python factory when `contact_settings.condn_convergence_criterion` is `true`; this is expensive and meant for diagnosis only). On convergence the table footer is printed.
+- In the frictional problems with vector multiplier, when both children have converged `PostCriteria` calls `ActiveSetUtilities::CheckFrictionDirection`. If there are nodes with the friction in the direction of the slip a warning is printed or, with [`correct_friction_direction`](../Usage/Solver_Settings_Reference.html#correct_friction_direction), their tangent multiplier is reversed and it returns `false`. The nodes already corrected are reset in `InitializeSolutionStep`.
 
 This is the object the Python factory always returns for the `contact_*` criteria, which is why the console shows the characteristic table with the displacement, multiplier and active-set columns (thesis Figs. 4.18 and 4.23).
 
@@ -452,7 +454,7 @@ with $$\theta_{nt}$$ the `ratio_normal_tangent_threshold` and $$r$$ the absolute
 | `adaptative_remesh_criteria` | `None` (the adaptive-remeshing analysis builds `ContactErrorMeshCriteria` itself) | | |
 | any other value (`displacement_criterion`, `residual_criterion`, `and_criterion`, `or_criterion`, …) | The StructuralMechanicsApplication `convergence_criteria_factory` builds the criterion; if `mortar_type` contains `ALMContact` or `MeshTying` it is combined with the mortar criterion in a plain `KM.AndCriteria` (no table) with `SetActualizeRHSFlag(True)` | | |
 
-For every `contact_*` value the mechanical criterion is then wrapped as `CSMA.MortarAndConvergenceCriteria(mechanical, Mortar, print_convergence_criterion, condition_number_utility)`, where `Mortar = GetMortarCriteria()` is chosen from `mortar_type`:
+For every `contact_*` value the mechanical criterion is then wrapped as `CSMA.MortarAndConvergenceCriteria(mechanical, Mortar, print_convergence_criterion, condition_number_utility, correct_friction_direction)`, where `Mortar = GetMortarCriteria()` is chosen from `mortar_type`:
 
 | `mortar_type` | Mortar criterion |
 |---|---|
@@ -521,7 +523,7 @@ The theory behind the thresholds (augmented pressure, NCP functions, Figs. 4.19 
 | `contact_settings.uzawa_settings` | `ResidualBasedNewtonRaphsonUzawaContactStrategy` |
 | `contact_settings.fancy_convergence_criterion` | Creates the `TABLE_UTILITY` (`TableStreamUtility`) read by every criterion |
 | `contact_settings.condn_convergence_criterion` | `ConditionNumberUtility` passed to `MortarAndConvergenceCriteria` |
-| `contact_settings.print_convergence_criterion`, `ensure_contact`, `frictional_decomposed`, `compute_dynamic_factor`, `gidio_debug`, `contact_*` / `frictional_*` tolerances, `ratio_normal_tangent_threshold` | The mechanical and mortar criteria through the factory |
+| `contact_settings.print_convergence_criterion`, `ensure_contact`, `correct_friction_direction`, `frictional_decomposed`, `compute_dynamic_factor`, `gidio_debug`, `contact_*` / `frictional_*` tolerances, `ratio_normal_tangent_threshold` | The mechanical and mortar criteria through the factory |
 | `contact_settings.silent_strategy` | `ContactStaticMechanicalSolver.Initialize` sets the strategy echo level to 0 right after the base `Initialize` has created it |
 | `mpc_contact_settings.inner_loop_iterations`, `update_each_nl_iteration`, `enforce_ntn`, `simplified_semi_smooth_newton` | `ResidualBasedNewtonRaphsonMPCContactStrategy` |
 

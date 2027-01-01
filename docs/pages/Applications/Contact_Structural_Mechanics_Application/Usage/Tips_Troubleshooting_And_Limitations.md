@@ -31,6 +31,9 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 - For frictional problems increase `slip_threshold` (hysteresis of the stick/slip decision), set `slip_augmentation_coefficient` and `tangent_factor` to 1, or use `FrictionalPureSlip`.
 - `predict_correct_lagrange_multiplier` (advanced search) gives a better initial multiplier after the search.
 
+**The step converges with a `WRONG FRICTION` warning.** The friction pushes some nodes in the direction of the slip, so the solution is not correct even if it has converged.
+- Enable [`correct_friction_direction`](Solver_Settings_Reference.html#correct_friction_direction), with a higher `max_iteration`, or use `ALMContactFrictionalPureSlip` if all the nodes are expected to slip.
+
 **Residual ratio stalls or diverges.**
 - Large penetrations at the first iteration: reduce `active_check_factor`/`search_factor` only if wrong pairs are created, otherwise reduce the step.
 - Rotating or strongly deforming interfaces: use `normal_variation: "nodal_elemental_derivatives"` (the `NV` conditions include the normal derivatives in the tangent, thesis §4.6) or at least `no_derivatives_computation_with_normal_update`.

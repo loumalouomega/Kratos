@@ -382,4 +382,71 @@ KRATOS_TEST_CASE_IN_SUITE(ComputeALMFrictionalActiveSet, KratosContactStructural
     KRATOS_EXPECT_TRUE(p_node3->Is(ACTIVE));
     KRATOS_EXPECT_TRUE(p_node3->Is(SLIP));
 }
+
+/**
+* Checks the correct work of the active set utilities
+* Test CheckFrictionDirection
+*/
+KRATOS_TEST_CASE_IN_SUITE(CheckFrictionDirection, KratosContactStructuralMechanicsFastSuite)
+{
+    Model this_model;
+    ModelPart& r_model_part = this_model.CreateModelPart("Main", 2);
+    ModelPart& r_contact_model_part = r_model_part.CreateSubModelPart("Contact");
+
+    r_model_part.AddNodalSolutionStepVariable(NODAL_H);
+    r_model_part.AddNodalSolutionStepVariable(WEIGHTED_SLIP);
+    r_model_part.AddNodalSolutionStepVariable(VECTOR_LAGRANGE_MULTIPLIER);
+    r_model_part.AddNodalSolutionStepVariable(NORMAL);
+
+    // All the nodes have the friction in the direction of the slip, except the first one
+    for (std::size_t i = 1; i <= 7; ++i) {
+        auto p_node = r_contact_model_part.CreateNewNode(i, static_cast<double>(i), 0.0, 0.0);
+        p_node->Set(SLAVE);
+        p_node->Set(ACTIVE);
+        p_node->Set(SLIP);
+        p_node->SetValue(FRICTION_COEFFICIENT, 0.1);
+        p_node->SetValue(NODAL_AREA, 2.0);
+        p_node->FastGetSolutionStepValue(NODAL_H) = 1.0;
+        p_node->FastGetSolutionStepValue(NORMAL_Y) = 1.0;
+        p_node->FastGetSolutionStepValue(WEIGHTED_SLIP_X) = 1.0e-3;
+        p_node->FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER_X) = i == 1 ? 1.0 : -1.0;
+        p_node->FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER_Y) = -10.0;
+    }
+
+    // These nodes are not considered: negligible slip, stick, inactive, and without friction
+    r_model_part.GetNode(4).FastGetSolutionStepValue(WEIGHTED_SLIP_X) = 1.0e-5;
+    r_model_part.GetNode(5).Set(SLIP, false);
+    r_model_part.GetNode(6).Set(ACTIVE, false);
+    r_model_part.GetNode(7).SetValue(FRICTION_COEFFICIENT, 0.0);
+
+    const auto check_multipliers = [&](const double ExpectedMultiplier) {
+        for (auto& r_node : r_model_part.Nodes()) {
+            const array_1d<double, 3>& r_lagrange_multiplier = r_node.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER);
+            const double expected = r_node.Id() == 1 ? 1.0 : (r_node.Id() < 4 ? ExpectedMultiplier : -1.0);
+            KRATOS_EXPECT_DOUBLE_EQ(r_lagrange_multiplier[0], expected);
+            KRATOS_EXPECT_DOUBLE_EQ(r_lagrange_multiplier[1], -10.0);
+        }
+    };
+
+    // Without correction only counts the nodes
+    auto number_of_nodes = ActiveSetUtilities::CheckFrictionDirection(r_model_part);
+    KRATOS_EXPECT_EQ(number_of_nodes[0], 0);
+    KRATOS_EXPECT_EQ(number_of_nodes[1], 2);
+    check_multipliers(-1.0);
+
+    // The tangent component is reversed
+    std::unordered_set<std::size_t> corrected_nodes;
+    number_of_nodes = ActiveSetUtilities::CheckFrictionDirection(r_model_part, &corrected_nodes);
+    KRATOS_EXPECT_EQ(number_of_nodes[0], 2);
+    KRATOS_EXPECT_EQ(number_of_nodes[1], 0);
+    KRATOS_EXPECT_EQ(corrected_nodes.size(), 2);
+    check_multipliers(1.0);
+
+    // The same node is not corrected twice
+    r_model_part.GetNode(3).FastGetSolutionStepValue(WEIGHTED_SLIP_X) = -1.0e-3;
+    number_of_nodes = ActiveSetUtilities::CheckFrictionDirection(r_model_part, &corrected_nodes);
+    KRATOS_EXPECT_EQ(number_of_nodes[0], 0);
+    KRATOS_EXPECT_EQ(number_of_nodes[1], 1);
+    check_multipliers(1.0);
+}
 }  // namespace Kratos::Testing.

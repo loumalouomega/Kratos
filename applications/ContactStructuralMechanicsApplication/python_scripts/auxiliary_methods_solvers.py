@@ -17,6 +17,7 @@ def  AuxiliaryContactSettings():
             "print_convergence_criterion"                             : false,
             "ensure_contact"                                          : false,
             "frictional_decomposed"                                   : true,
+            "correct_friction_direction"                              : false,
             "compute_dynamic_factor"                                  : false,
             "gidio_debug"                                             : false,
             "adaptative_strategy"                                     : false,
@@ -151,6 +152,18 @@ def  AuxiliaryCheckAntiCyclingSettings(contact_settings):
     if anti_cycling_settings["window"].GetInt() < 2: # The last set is always different, so the shortest cycle has two sets
         raise ValueError('The "window" of "active_set_anti_cycling" must be at least 2')
 
+def  AuxiliaryCheckFrictionDirectionSettings(settings, contact_settings):
+    """Checks that the correction of the direction of the friction, if active, is used with a compatible configuration"""
+    if not contact_settings["correct_friction_direction"].GetBool():
+        return
+
+    mortar_type = contact_settings["mortar_type"].GetString()
+    if mortar_type != "ALMContactFrictional": # The other formulations take the direction from the slip
+        raise ValueError(f'"correct_friction_direction" is only available for "mortar_type": "ALMContactFrictional". Current: "{mortar_type}"')
+    convergence_criterion = settings["convergence_criterion"].GetString()
+    if not convergence_criterion.startswith("contact_"): # The other criteria do not check the direction
+        raise ValueError(f'"correct_friction_direction" requires one of the "contact_*" convergence criteria. Current: "{convergence_criterion}"')
+
 def  AuxiliaryMPCSetSettings(settings, contact_settings):
     # Setting the parameters
     if not settings["compute_reactions"].GetBool():
@@ -282,7 +295,7 @@ def  AuxiliaryCreateConvergenceParameters(main_model_part, settings, contact_set
     parameter_list = ["convergence_criterion", "rotation_dofs", "echo_level", "displacement_relative_tolerance", "displacement_absolute_tolerance", "residual_relative_tolerance", "residual_absolute_tolerance"]
     conv_params.CopyValuesFromExistingParameters(settings, parameter_list)
     
-    parameter_list = ["rotation_relative_tolerance", "rotation_absolute_tolerance", "rotation_residual_relative_tolerance", "rotation_residual_absolute_tolerance", "contact_displacement_relative_tolerance", "contact_displacement_absolute_tolerance", "contact_residual_relative_tolerance", "contact_residual_absolute_tolerance", "frictional_stick_contact_displacement_relative_tolerance", "frictional_stick_contact_displacement_absolute_tolerance", "frictional_stick_contact_residual_relative_tolerance", "frictional_stick_contact_residual_absolute_tolerance", "frictional_slip_contact_displacement_relative_tolerance", "frictional_slip_contact_displacement_absolute_tolerance", "frictional_slip_contact_residual_relative_tolerance", "frictional_slip_contact_residual_absolute_tolerance", "ratio_normal_tangent_threshold", "mortar_type", "condn_convergence_criterion", "print_convergence_criterion", "ensure_contact", "frictional_decomposed", "compute_dynamic_factor", "gidio_debug"]
+    parameter_list = ["rotation_relative_tolerance", "rotation_absolute_tolerance", "rotation_residual_relative_tolerance", "rotation_residual_absolute_tolerance", "contact_displacement_relative_tolerance", "contact_displacement_absolute_tolerance", "contact_residual_relative_tolerance", "contact_residual_absolute_tolerance", "frictional_stick_contact_displacement_relative_tolerance", "frictional_stick_contact_displacement_absolute_tolerance", "frictional_stick_contact_residual_relative_tolerance", "frictional_stick_contact_residual_absolute_tolerance", "frictional_slip_contact_displacement_relative_tolerance", "frictional_slip_contact_displacement_absolute_tolerance", "frictional_slip_contact_residual_relative_tolerance", "frictional_slip_contact_residual_absolute_tolerance", "ratio_normal_tangent_threshold", "mortar_type", "condn_convergence_criterion", "print_convergence_criterion", "ensure_contact", "correct_friction_direction", "frictional_decomposed", "compute_dynamic_factor", "gidio_debug"]
     conv_params.CopyValuesFromExistingParameters(contact_settings, parameter_list)
 
     return conv_params

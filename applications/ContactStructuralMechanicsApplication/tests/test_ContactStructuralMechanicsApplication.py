@@ -20,6 +20,7 @@ sys.path.insert(0, GetFilePath('../../../kratos/tests/'))
 from test_process_factory import TestProcessFactory                          as TTestProcessFactory
 from test_check_normals_process import TestCheckNormals                      as TTestCheckNormals
 from test_convergence_criteria_factory import TestContactConvergenceCriteriaFactory as TTestContactConvergenceCriteriaFactory
+from test_friction_direction import TestFrictionDirection                    as TTestFrictionDirection
 from test_symbolic_generation import TestSymbolicGeneration                   as TTestSymbolicGeneration
 from test_double_curvature_integration import TestDoubleCurvatureIntegration as TTestDoubleCurvatureIntegration
 from test_dynamic_search import TestDynamicSearch                            as TTestDynamicSearch
@@ -215,6 +216,9 @@ def AssembleTestSuites():
 
         # Test the tolerances of the convergence criteria
         smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCase(TTestContactConvergenceCriteriaFactory))
+
+        # Test the check of the direction of the friction
+        smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCase(TTestFrictionDirection))
 
         # Test symbolic generation of the conditions (requires sympy)
         smallSuite.addTest(TTestSymbolicGeneration('test_alm_frictionless_2d2n'))
@@ -441,6 +445,7 @@ def AssembleTestSuites():
               ### STANDALONE
               TTestProcessFactory,
               TTestContactConvergenceCriteriaFactory,
+              TTestFrictionDirection,
               TTestSymbolicGeneration,
               TTestDoubleCurvatureIntegration,
               TTestDynamicSearch,

@@ -47,6 +47,7 @@ Defaults returned by `AuxiliaryContactSettings()` and merged into the structural
         "print_convergence_criterion"                             : false,
         "ensure_contact"                                          : false,
         "frictional_decomposed"                                   : true,
+        "correct_friction_direction"                              : false,
         "compute_dynamic_factor"                                  : false,
         "gidio_debug"                                             : false,
         "adaptative_strategy"                                     : false,
@@ -114,6 +115,7 @@ Defaults returned by `AuxiliaryContactSettings()` and merged into the structural
 | `print_convergence_criterion` | bool, `false` | Verbose print of every criterion in addition to the table. | all criteria |
 | `ensure_contact` | bool, `false` | Fails the step when no node is active (a contact problem that lost contact) and runs `ContactUtilities::CheckActivity` at the end of each step. | criteria constructors, `ExecuteFinalizeSolutionStep` |
 | `frictional_decomposed` | bool, `true` | For frictional `mortar_type`, use the criteria that split the contact block into stick and slip nodes (`…FrictionalContactCriteria`); `false` uses the plain displacement/LM criteria. | `ContactConvergenceCriteriaFactory` |
+| `correct_friction_direction` | bool, `false` | Corrects the nodes that converge with the friction in the direction of the slip, see [below](#correct_friction_direction). | `MortarAndConvergenceCriteria::PostCriteria` |
 | `compute_dynamic_factor` | bool, `false` | Runs `ComputeDynamicFactorProcess` in the mortar criterion (`DYNAMIC_FACTOR` from the gap evolution; dynamic problems). | `BaseMortarConvergenceCriteria::PreCriteria` |
 | `gidio_debug` | bool, `false` | GiD dump of flags, normals, multipliers and gaps after every iteration. | `BaseMortarConvergenceCriteria::PostCriteria` |
 | `adaptative_strategy` | bool, `false` | On non-convergence the time step is split (`AdaptativeStep`) instead of failing. | `ResidualBasedNewtonRaphsonContactStrategy` |
@@ -195,6 +197,21 @@ It is available for the ALM and penalty formulations, not with `simplified_semi_
 
 - **A solution with the wrong set is never accepted.** While the set is kept, the criterion still checks if it would change, so the step can only converge if the set is the right one.
 - **With the Uzawa loop** the inner problem can finish with the kept set, as its solution is enough to update the multiplier. The outer loop needs an additional iteration, so the final solution has always the right set. This is where the option is useful, see [Large sliding](../Validation/Test_Suite_Reference.html#large-sliding). With the ALM no case has been found where it helps.
+
+### `correct_friction_direction`
+
+With `ALMContactFrictional` the direction of the friction of the slip nodes is taken from the tangent multiplier, [not from the slip](../Theory/Frictional_Contact.html). If the multiplier starts with the wrong sign, the step can converge with **the friction in the direction of the slip**, instead of opposed to it. It has been found mostly with low friction coefficients. When a step converges like this, this warning is always printed, and the solution is not modified:
+
+```
+MortarAndConvergenceCriteria: WRONG FRICTION:: The step 1 has converged with the friction in the direction of the slip in 2 nodes. See "correct_friction_direction" in the "contact_settings"
+```
+
+With `correct_friction_direction: true` the tangent multiplier is reversed in these nodes, and the iterations continue. Each node is corrected once per step at most, and the warning is printed if the direction is still wrong.
+
+- **It requires more iterations**, as the correction starts once the step has converged. If `max_iteration` is reached after the correction, the step does not converge. In the `mesh_moving` problems with stick, the total number of iterations increases between 40% and 70%, and fewer steps converge with the default limit of 20 iterations than without the correction. All of them converge with 200.
+- **It can make other problems fail.** The frictional Hertz and the 3D friction block of the validation suite stop with a singular matrix earlier than without the correction. This is the reason why it is disabled by default.
+- In 3D reversing the multiplier does not align it with the slip, it only avoids that the friction pushes in the direction of the slip.
+- It is only available for `mortar_type: "ALMContactFrictional"` and the `contact_*` convergence criteria. The warning also requires a `contact_*` criterion. The pure slip and penalty formulations take the direction from the slip.
 
 ### Forced settings and side effects
 

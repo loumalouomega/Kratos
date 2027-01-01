@@ -194,6 +194,7 @@ void  AddCustomStrategiesToPython(pybind11::module& m)
         .def(py::init<ConvergenceCriteriaPointer, ConvergenceCriteriaPointer>())
         .def(py::init<ConvergenceCriteriaPointer, ConvergenceCriteriaPointer, bool>())
         .def(py::init<ConvergenceCriteriaPointer, ConvergenceCriteriaPointer, bool, ConditionNumberUtilityPointerType>())
+        .def(py::init<ConvergenceCriteriaPointer, ConvergenceCriteriaPointer, bool, ConditionNumberUtilityPointerType, bool>())
         ;
 
     // Weighted residual values update

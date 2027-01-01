@@ -95,6 +95,15 @@ Each case has `<name>.mdpa`, `<name>_parameters.json`, `<name>_materials.json` a
 
 The mapping between the thesis benchmarks and these classes is given in [Benchmarks](Benchmarks.html).
 
+## Direction of the friction
+
+`test_friction_direction.py` (`TestFrictionDirection`, small suite) uses the mesh of `hyper_simple_patch_test`, where one block is pressed and moved over the other, without reference files:
+- `test_warning`: the warning is printed when the step converges with the friction in the direction of the slip, and not with a higher friction or without it.
+- `test_correction`: with [`correct_friction_direction`](../Usage/Solver_Settings_Reference.html#correct_friction_direction) the friction is opposed to the slip in both directions of the movement, and its value is the one of Coulomb's law.
+- `test_settings`: errors with incompatible settings.
+
+The reference results of `ALMHyperSimplePatchFrictionalTestContact` were obtained with the friction in the direction of the slip.
+
 ## Uzawa outer loop
 
 `test_uzawa_contact.py` tests the [`uzawa_settings`](../Usage/Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop) without reference files. `TestUzawaContactPatch` creates its own meshes, two blocks with guided sides under an uniform pressure:
@@ -203,7 +212,7 @@ These cases have been used to compare the robustness with the ALM: the press fit
 | `utilities/test_derivatives_utilities.cpp` | 49 | `JacobianDerivatives{Line1-3,Triangle1-6,Quadrilateral1-3}`, `ShapeFunctionDerivatives{Line1-4,Triangle1-6,Quadrilateral1-3}`, `DualShapeFunctionDerivatives{Line1-3,Triangle1-6,Quadrilateral1-3}`, `NormalDerivatives{Line1-3,Triangle1-6,Quadrilateral1-3}` — the numerical counterpart of the convergence studies of thesis §4.6 |
 | `processes/test_weighted_gap.cpp` | 11 | `WeightedGap1` … `WeightedGap9` (+ `3b`, `4b`): weighted gap of pairs of lines, triangles and quadrilaterals |
 | `linear_solvers/test_mixedulm_linear_solver.cpp` | 12 | `MixedULMLinearSolver{SimplestSystem, SimplestWithInactiveSystem, SimplestUnorderedSystem, TwoDoFSystem, TwoDoFUnorderedSystem, ThreeDoFSystem, ThreeDoFUnorderedSystem, RealSystem, ValidDualLM, DetectsBrokenDualLM, BrokenDualLMCheckDisabled, Fallback}` |
-| `utilities/test_active_set_utilities.cpp` | 6 | `ComputePenaltyFrictionlessActiveSet`, `ComputePenaltyFrictionlessActiveSetUzawa`, `ComputePenaltyFrictionalActiveSet`, `ComputeALMFrictionlessActiveSet`, `ComputeALMFrictionlessComponentsActiveSet`, `ComputeALMFrictionalActiveSet` |
+| `utilities/test_active_set_utilities.cpp` | 7 | `ComputePenaltyFrictionlessActiveSet`, `ComputePenaltyFrictionlessActiveSetUzawa`, `ComputePenaltyFrictionalActiveSet`, `ComputeALMFrictionlessActiveSet`, `ComputeALMFrictionlessComponentsActiveSet`, `ComputeALMFrictionalActiveSet`, `CheckFrictionDirection` |
 | `utilities/test_uzawa_utilities.cpp` | 4 | `UzawaUpdateNormalMultiplier`, `UzawaPairGapOffset`, `UzawaUpdateTangentMultiplier`, `UzawaPenaltyScaler`: update and extrapolation of the stored multipliers, convergence measures and offsets of a node shared by two pairs, temporary change of the penalty |
 | `utilities/test_active_set_anti_cycling.cpp` | 1 | `ActiveSetAntiCycling`: detection of a cycle, and release of the set |
 | `conditions/test_uzawa_penalty_condition.cpp` | 6 | `UzawaPenaltyConditionMatchesALM` (with the same penalty and multiplier, same displacement residual and tangent as the ALM condition), `UzawaPenaltyConditionZeroMultiplier`, `UzawaPenaltyConditionGapOffset`, `UzawaPenaltyConditionAxisymmetricError`, `UzawaPenaltyFrictionalConditionWithoutFriction` (same as the frictionless one), `UzawaPenaltyFrictionalConditionTraction` (Coulomb limit, and tangent compared with finite differences) |

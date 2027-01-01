@@ -47,6 +47,7 @@ class ContactStaticMechanicalSolver(structural_mechanics_static_solver.StaticMec
         auxiliary_methods_solvers.AuxiliarySetSettings(self.settings, self.contact_settings)
         auxiliary_methods_solvers.AuxiliaryCheckUzawaSettings(self.settings, self.contact_settings)
         auxiliary_methods_solvers.AuxiliaryCheckAntiCyclingSettings(self.contact_settings)
+        auxiliary_methods_solvers.AuxiliaryCheckFrictionDirectionSettings(self.settings, self.contact_settings)
 
         # Setting echo level
         self.echo_level =  self.settings["echo_level"].GetInt()

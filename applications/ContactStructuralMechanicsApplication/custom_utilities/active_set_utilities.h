@@ -13,6 +13,7 @@
 #pragma once
 
 // System includes
+#include <unordered_set>
 
 // External includes
 
@@ -103,6 +104,18 @@ namespace ActiveSetUtilities
         ModelPart& rModelPart,
         const bool PureSlip = false,
         const SizeType EchoLevel = 0
+        );
+
+    /**
+     * @brief This function checks that the friction of the nodes that slip is opposed to the slip (ALM frictional cases)
+     * @details The direction of the friction is taken from the tangent component of the LM, so a wrong direction is also a converged solution. The nodes with negligible slip, or without friction, are not considered
+     * @param rModelPart The modelpart to compute
+     * @param pCorrectedNodes The Ids of the nodes already corrected. If defined, the tangent component of the LM is reversed in the nodes with the wrong direction which are not in the set, and they are added to it
+     * @return The number of nodes corrected, and the number of nodes with the wrong direction which are not corrected
+     */
+    array_1d<std::size_t, 2> KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) CheckFrictionDirection(
+        ModelPart& rModelPart,
+        std::unordered_set<IndexType>* pCorrectedNodes = nullptr
         );
 
 };// namespace ActiveSetUtilities

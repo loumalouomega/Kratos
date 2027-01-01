@@ -77,9 +77,11 @@ Here $$\varepsilon_i$$ is the nodal penalty, $$k$$ = `SCALE_FACTOR`, $$\tau$$ = 
 
 The stick/slip threshold is $$\theta = 1 - \text{SLIP\_THRESHOLD}$$ for a node currently in slip and $$\theta = 1$$ otherwise, which introduces a hysteresis that prevents chattering between the two states (`slip_threshold`, default `2.0e-2`, and `slip_augmentation_coefficient`, default `0.0`, of `ALMContactProcess`). A node found in slip gets `AUGMENTED_TANGENT_CONTACT_PRESSURE` $$= -\mu \bar{\lambda}_n \, \boldsymbol{\lambda}_t / \Vert \boldsymbol{\lambda}_t \Vert$$ (the Coulomb limit along the tangent multiplier direction); in the penalty variant the direction is that of `WEIGHTED_SLIP`. A newly activated node receives $$\boldsymbol{\lambda}_i \leftarrow \mathbf{n}_i \bar{\lambda}_n / k + \bar{\boldsymbol{\lambda}}_t / k$$ (the tangent part only when $$\mu \gt 0$$). With `PureSlip = true` the `SLIP` flag is always set and never counted as a change; nodes that should stick are reported with a warning when `EchoLevel > 0`. The frictional convergence criteria pass their `PURE_SLIP` option and echo level (`ALMFrictionalMortarConvergenceCriteria`, `PenaltyFrictionalMortarConvergenceCriteria`).
 
+**Direction of the friction.** `array_1d<std::size_t,2> CheckFrictionDirection(ModelPart&, std::unordered_set<IndexType>* pCorrectedNodes = nullptr)` counts the slip nodes where $$\boldsymbol{\lambda}_t \cdot \tilde{\mathbf{g}}_t \lt 0$$, i.e. with the friction in the direction of the slip. The nodes without friction, or with a slip lower than $$10^{-5}$$ times `NODAL_H`, are not considered. If the set is given, $$\boldsymbol{\lambda}_t$$ is reversed in the nodes which are not in it. It returns the nodes corrected and the wrong ones not corrected, and it is called by `MortarAndConvergenceCriteria`.
+
 **Callers.** `ALMFrictionlessMortarConvergenceCriteria`, `ALMFrictionlessComponentsMortarConvergenceCriteria`, `ALMFrictionalMortarConvergenceCriteria`, `PenaltyFrictionlessMortarConvergenceCriteria` and `PenaltyFrictionalMortarConvergenceCriteria` call the matching function in `PostCriteria`; `ExplicitPenaltyContactProcess.ExecuteInitializeSolutionStep` calls the two penalty functions from Python, which is why only those two are exposed.
 
-Tests: `tests/cpp_tests/utilities/test_active_set_utilities.cpp` — `ComputePenaltyFrictionlessActiveSet`, `ComputePenaltyFrictionlessActiveSetUzawa`, `ComputePenaltyFrictionalActiveSet`, `ComputeALMFrictionlessActiveSet`, `ComputeALMFrictionlessComponentsActiveSet`, `ComputeALMFrictionalActiveSet` (three-node model parts with prescribed gaps and multipliers; the expected return value and the resulting `ACTIVE`/`SLIP` flags are checked).
+Tests: `tests/cpp_tests/utilities/test_active_set_utilities.cpp` — `ComputePenaltyFrictionlessActiveSet`, `ComputePenaltyFrictionlessActiveSetUzawa`, `ComputePenaltyFrictionalActiveSet`, `ComputeALMFrictionlessActiveSet`, `ComputeALMFrictionlessComponentsActiveSet`, `ComputeALMFrictionalActiveSet`, `CheckFrictionDirection` (model parts with prescribed gaps, slips and multipliers; the expected return value and the resulting `ACTIVE`/`SLIP` flags are checked).
 
 ## `UzawaUtilities`
 
@@ -230,7 +232,7 @@ All C++ tests belong to the suite `KratosContactStructuralMechanicsFastSuite` (`
 
 | Utility | Test file (`tests/cpp_tests/utilities/`) | Cases |
 |---|---|---|
-| `ActiveSetUtilities` | `test_active_set_utilities.cpp` | `ComputePenaltyFrictionlessActiveSet`, `ComputePenaltyFrictionlessActiveSetUzawa`, `ComputePenaltyFrictionalActiveSet`, `ComputeALMFrictionlessActiveSet`, `ComputeALMFrictionlessComponentsActiveSet`, `ComputeALMFrictionalActiveSet` |
+| `ActiveSetUtilities` | `test_active_set_utilities.cpp` | `ComputePenaltyFrictionlessActiveSet`, `ComputePenaltyFrictionlessActiveSetUzawa`, `ComputePenaltyFrictionalActiveSet`, `ComputeALMFrictionlessActiveSet`, `ComputeALMFrictionlessComponentsActiveSet`, `ComputeALMFrictionalActiveSet`, `CheckFrictionDirection` |
 | `UzawaUtilities` | `test_uzawa_utilities.cpp` | `UzawaUpdateNormalMultiplier`, `UzawaPairGapOffset`, `UzawaUpdateTangentMultiplier`, `UzawaPenaltyScaler` |
 | `ActiveSetAntiCycling` | `test_active_set_anti_cycling.cpp` | `ActiveSetAntiCycling` |
 | `ContactUtilities` | `test_contact_utilities.cpp` | `CheckModelPartHasRotationDoF` |

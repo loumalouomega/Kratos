@@ -407,5 +407,44 @@ array_1d<std::size_t, 2> ComputeALMFrictionalActiveSet(
     return is_converged;
 }
 
+/***********************************************************************************/
+/***********************************************************************************/
+
+array_1d<std::size_t, 2> CheckFrictionDirection(
+    ModelPart& rModelPart,
+    std::unordered_set<IndexType>* pCorrectedNodes
+    )
+{
+    array_1d<std::size_t, 2> number_of_nodes;
+    number_of_nodes[0] = 0;
+    number_of_nodes[1] = 0;
+
+    // NOTE: Only called once the step has converged, and it modifies the set, so it is not parallel
+    for (auto& r_node : rModelPart.GetSubModelPart("Contact").Nodes()) {
+        if (r_node.IsNot(SLAVE) || r_node.IsNot(ACTIVE) || r_node.IsNot(SLIP)) continue;
+        if (r_node.GetValue(FRICTION_COEFFICIENT) < std::numeric_limits<double>::epsilon()) continue;
+
+        // The direction of a negligible slip is not reliable (same threshold as in MortarUtilities::ComputeTangentNodeWithLMAndSlip)
+        const array_1d<double, 3>& r_gt = r_node.FastGetSolutionStepValue(WEIGHTED_SLIP);
+        if (norm_2(r_gt) <= 1.0e-5 * r_node.FastGetSolutionStepValue(NODAL_H) * r_node.GetValue(NODAL_AREA)) continue;
+
+        array_1d<double, 3>& r_lagrange_multiplier = r_node.FastGetSolutionStepValue(VECTOR_LAGRANGE_MULTIPLIER);
+        const array_1d<double, 3>& r_nodal_normal = r_node.FastGetSolutionStepValue(NORMAL);
+        const array_1d<double, 3> tangent_lagrange_multiplier = r_lagrange_multiplier - inner_prod(r_nodal_normal, r_lagrange_multiplier) * r_nodal_normal;
+
+        // The tangent multiplier has the same sign as the slip when the friction is opposed to it
+        if (inner_prod(tangent_lagrange_multiplier, r_gt) < 0.0) {
+            if (pCorrectedNodes != nullptr && pCorrectedNodes->insert(r_node.Id()).second) {
+                noalias(r_lagrange_multiplier) -= 2.0 * tangent_lagrange_multiplier;
+                ++number_of_nodes[0];
+            } else {
+                ++number_of_nodes[1];
+            }
+        }
+    }
+
+    return number_of_nodes;
+}
+
 } // namespace ActiveSetUtilities
 } // namespace Kratos

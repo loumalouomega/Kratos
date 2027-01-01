@@ -13,10 +13,13 @@
 #pragma once
 
 // System includes
+#include <unordered_set>
 
 // External includes
 
 // Project includes
+#include "contact_structural_mechanics_application_variables.h"
+#include "custom_utilities/active_set_utilities.h"
 #include "utilities/table_stream_utility.h"
 #include "solving_strategies/convergencecriterias/and_criteria.h"
 #include "utilities/color_utilities.h"
@@ -67,6 +70,7 @@ public:
     KRATOS_DEFINE_LOCAL_FLAG( PRINTING_OUTPUT );
     KRATOS_DEFINE_LOCAL_FLAG( TABLE_IS_INITIALIZED );
     KRATOS_DEFINE_LOCAL_FLAG( CONDITION_NUMBER_IS_INITIALIZED );
+    KRATOS_DEFINE_LOCAL_FLAG( CORRECT_FRICTION_DIRECTION );
 
     /// The base convergence criteria class definition
     using ConvergenceCriteriaBaseType = ConvergenceCriteria<TSparseSpace, TDenseSpace>;
@@ -126,7 +130,8 @@ public:
         typename ConvergenceCriteriaBaseType::Pointer pFirstCriterion,
         typename ConvergenceCriteriaBaseType::Pointer pSecondCriterion,
         const bool PrintingOutput = false,
-        ConditionNumberUtilityPointerType pConditionNumberUtility = nullptr
+        ConditionNumberUtilityPointerType pConditionNumberUtility = nullptr,
+        const bool CorrectFrictionDirection = false
         )
         :BaseType(pFirstCriterion, pSecondCriterion),
         mpConditionNumberUtility(pConditionNumberUtility)
@@ -135,6 +140,7 @@ public:
         mOptions.Set(MortarAndConvergenceCriteria::PRINTING_OUTPUT, PrintingOutput);
         mOptions.Set(MortarAndConvergenceCriteria::TABLE_IS_INITIALIZED, false);
         mOptions.Set(MortarAndConvergenceCriteria::CONDITION_NUMBER_IS_INITIALIZED, false);
+        mOptions.Set(MortarAndConvergenceCriteria::CORRECT_FRICTION_DIRECTION, CorrectFrictionDirection);
     }
 
     /**
@@ -196,6 +202,19 @@ public:
         }
 
         bool criterion_result = BaseType::PostCriteria(rModelPart, rDofSet, rA, rDx, rb);
+
+        // A solution with the friction in the direction of the slip also converges
+        const bool frictional_problem = rModelPart.IsDefined(SLIP) ? rModelPart.Is(SLIP) : false;
+        if (criterion_result && frictional_problem && rModelPart.HasNodalSolutionStepVariable(VECTOR_LAGRANGE_MULTIPLIER)) {
+            const bool correct_friction_direction = mOptions.Is(MortarAndConvergenceCriteria::CORRECT_FRICTION_DIRECTION);
+            const auto number_of_nodes = ActiveSetUtilities::CheckFrictionDirection(rModelPart, correct_friction_direction ? &mCorrectedNodes : nullptr);
+            if (number_of_nodes[0] > 0) { // The multipliers have changed, more iterations are required
+                criterion_result = false;
+                KRATOS_INFO_IF("MortarAndConvergenceCriteria", this->GetEchoLevel() > 0) << "The friction has been reversed in " << number_of_nodes[0] << " nodes, as it was in the direction of the slip" << std::endl;
+            } else if (number_of_nodes[1] > 0) {
+                KRATOS_WARNING("MortarAndConvergenceCriteria") << "WRONG FRICTION:: The step " << r_process_info[STEP] << " has converged with the friction in the direction of the slip in " << number_of_nodes[1] << " nodes" << (correct_friction_direction ? "" : ". See \"correct_friction_direction\" in the \"contact_settings\"") << std::endl;
+            }
+        }
 
         if (mpConditionNumberUtility != nullptr) {
             TSystemMatrixType copy_A(rA); // NOTE: Can not be const, TODO: Change the solvers to const
@@ -281,6 +300,9 @@ public:
             }
         }
 
+        // The direction of the friction can be corrected once per node in each step
+        mCorrectedNodes.clear();
+
         BaseType::InitializeSolutionStep(rModelPart, rDofSet, rA, rDx, rb);
     }
 
@@ -312,7 +334,8 @@ public:
         Parameters default_parameters = Parameters(R"(
         {
             "name"                        : "mortar_and_criteria",
-            "print_convergence_criterion" : false
+            "print_convergence_criterion" : false,
+            "correct_friction_direction"  : false
         })" );
 
         // Getting base class default parameters
@@ -392,6 +415,7 @@ protected:
         mOptions.Set(MortarAndConvergenceCriteria::PRINTING_OUTPUT, ThisParameters["print_convergence_criterion"].GetBool());
         mOptions.Set(MortarAndConvergenceCriteria::TABLE_IS_INITIALIZED, false);
         mOptions.Set(MortarAndConvergenceCriteria::CONDITION_NUMBER_IS_INITIALIZED, false);
+        mOptions.Set(MortarAndConvergenceCriteria::CORRECT_FRICTION_DIRECTION, ThisParameters["correct_friction_direction"].GetBool());
     }
 
     ///@}
@@ -407,6 +431,8 @@ private:
 
     ConditionNumberUtilityPointerType mpConditionNumberUtility; /// The utility to compute the condition number
 
+    std::unordered_set<std::size_t> mCorrectedNodes; /// The nodes where the direction of the friction has been corrected in this step
+
     ///@}
 };  // Kratos MortarAndConvergenceCriteria
 
@@ -420,5 +446,7 @@ template<class TSparseSpace, class TDenseSpace>
 const Kratos::Flags MortarAndConvergenceCriteria<TSparseSpace, TDenseSpace>::TABLE_IS_INITIALIZED(Kratos::Flags::Create(1));
 template<class TSparseSpace, class TDenseSpace>
 const Kratos::Flags MortarAndConvergenceCriteria<TSparseSpace, TDenseSpace>::CONDITION_NUMBER_IS_INITIALIZED(Kratos::Flags::Create(2));
+template<class TSparseSpace, class TDenseSpace>
+const Kratos::Flags MortarAndConvergenceCriteria<TSparseSpace, TDenseSpace>::CORRECT_FRICTION_DIRECTION(Kratos::Flags::Create(3));
 
 }  /* namespace Kratos.*/
