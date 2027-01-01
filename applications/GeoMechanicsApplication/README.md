@@ -39,6 +39,35 @@ conditions)
 
 - Loading User Materials (UMAT) dll/so, written in ABAQUS forrmat
 
+- Safety of slopes with the method of slices (Bishop, Spencer and Morgenstern-Price), and with strength reduction
+
+### Slope stability
+
+`slope_limit_equilibrium.py` gives the safety factor of a slope, or the horizontal seismic coefficient of its failure, in some
+seconds. The data are layers, or a 2D model part with its densities, strengths and water pressures:
+
+```python
+from KratosMultiphysics.GeoMechanicsApplication.slope_limit_equilibrium import LayeredSlope, MeshSlope, SlopeLimitEquilibrium
+
+slope = LayeredSlope({
+    "layers"      : [{"top" : [[0, 4.5], [13.5, 4.5], [22.5, 0], [36, 0]], "unit_weight" : 16.0, "cohesion" : 5.0, "friction_angle" : 20.0}],
+    "bottom"      : -9.0,
+    "water_table" : [[0, 2.0], [22.5, 0], [36, 0]]})
+slope = MeshSlope(model_part)                                       # or this one
+analysis = SlopeLimitEquilibrium(slope, {"method" : "spencer"})
+circle = analysis.SearchCircles()
+general = analysis.SearchGeneralSurfaces(circle)                    # polylines, for weak layers. It needs SciPy
+print(circle.value, general.value)
+analysis.Plot(circle, "slope.png")                                  # with the lowest factor of each entry and exit
+```
+
+The settings are described in the classes. The free water over the ground is not considered. Look always at the plot of the scan,
+because a search can stop in a local minimum.
+
+`apply_c_phi_reduction_process` reduces the strength in a finite element analysis. Its optional settings `"initial_safety_factor"`
+(the factor of the first step, for example 0.9 times the result of the slices) and `"initial_increment"` (0.1 by default) save
+steps, and the method `GetSafetyFactor` gives the largest factor with a converged solution.
+
 ### Residual convergence with master-slave constraints
 
 See [residual convergence with master-slave constraints](custom_utilities/README.md#residual-convergence-with-master-slave-constraints)

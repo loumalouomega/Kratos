@@ -239,6 +239,23 @@ KRATOS_TEST_CASE_IN_SUITE(CheckFailureTooSmallReductionIncrementApplyCPhiReducti
                                       "calculation stopped. Final safety factor = 1.10919");
 }
 
+KRATOS_TEST_CASE_IN_SUITE(CPhiReductionProcessStartsWithTheInitialSafetyFactor, KratosGeoMechanicsFastSuiteWithoutKernel)
+{
+    Model       model;
+    const auto& r_model_part = PrepareCPhiTestModelPart(model);
+    const auto  parameters   = Parameters{
+        R"({"model_part_name" : "dummy", "initial_safety_factor" : 1.25, "initial_increment" : 0.05})"};
+
+    ApplyCPhiReductionProcess process{model, parameters};
+    KRATOS_EXPECT_DOUBLE_EQ(process.GetSafetyFactor(), 0.0);
+    process.ExecuteInitializeSolutionStep();
+    CheckReducedCPhi(r_model_part, 10.0, 25.0, 0.8);
+    process.ExecuteFinalizeSolutionStep();
+    KRATOS_EXPECT_DOUBLE_EQ(process.GetSafetyFactor(), 1.25);
+    process.ExecuteInitializeSolutionStep();
+    CheckReducedCPhi(r_model_part, 10.0, 25.0, 0.75);
+}
+
 KRATOS_TEST_CASE_IN_SUITE(CheckInfoApplyCPhiReductionProcess, KratosGeoMechanicsFastSuiteWithoutKernel)
 {
     // Arrange

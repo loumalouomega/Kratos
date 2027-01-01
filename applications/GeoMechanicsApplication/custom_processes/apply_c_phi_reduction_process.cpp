@@ -72,6 +72,20 @@ ApplyCPhiReductionProcess::ApplyCPhiReductionProcess(Model& rModel, const Parame
 {
     mrModelParts = ProcessUtilities::GetModelPartsFromSettings(rModel, rProcessSettings,
                                                                ApplyCPhiReductionProcess::Info());
+
+    if (rProcessSettings.Has("initial_increment")) {
+        mReductionIncrement = rProcessSettings["initial_increment"].GetDouble();
+        KRATOS_ERROR_IF(mReductionIncrement <= 0.001)
+            << "\"initial_increment\" must be larger than 0.001, the smallest increment" << std::endl;
+    }
+
+    // The first step has this factor, for example from a limit-equilibrium analysis
+    if (rProcessSettings.Has("initial_safety_factor")) {
+        const auto initial_safety_factor = rProcessSettings["initial_safety_factor"].GetDouble();
+        KRATOS_ERROR_IF(initial_safety_factor <= 0.0) << "\"initial_safety_factor\" must be positive" << std::endl;
+        mPreviousReductionFactor = 1.0 / initial_safety_factor + mReductionIncrement;
+        mHasConvergedFactor      = false;
+    }
 }
 
 void ApplyCPhiReductionProcess::ExecuteInitializeSolutionStep()
@@ -85,7 +99,9 @@ void ApplyCPhiReductionProcess::ExecuteInitializeSolutionStep()
     KRATOS_ERROR_IF(mReductionIncrement <= 0.001)
         << "Reduction increment should not drop below 0.001, calculation stopped. Final safety "
            "factor = "
-        << 1.0 / mPreviousReductionFactor << std::endl;
+        << GetSafetyFactor()
+        << (mHasConvergedFactor ? "" : " (no step has converged: use a smaller \"initial_safety_factor\")")
+        << std::endl;
     KRATOS_INFO("ApplyCPhiReductionProces::ExecuteInitializeSolutionStep")
         << "Try a c-phi reduction factor " << mReductionFactor << " (safety factor "
         << 1. / mReductionFactor << ") Previous reduction = " << mPreviousReductionFactor
@@ -110,6 +126,7 @@ void ApplyCPhiReductionProcess::ExecuteInitializeSolutionStep()
 void ApplyCPhiReductionProcess::ExecuteFinalizeSolutionStep()
 {
     mPreviousReductionFactor = mReductionFactor;
+    mHasConvergedFactor      = true;
     KRATOS_INFO("ApplyCPhiReductionProcess::ExecuteFinalizeSolutionStep")
         << "Reached safety factor so far = " << 1.0 / mReductionFactor << std::endl;
 }
@@ -117,6 +134,11 @@ void ApplyCPhiReductionProcess::ExecuteFinalizeSolutionStep()
 void ApplyCPhiReductionProcess::ExecuteFinalize()
 {
     KRATOS_INFO("ApplyCPhiReductionProcess") << "Final safety factor = " << 1.0 / mReductionFactor << std::endl;
+}
+
+double ApplyCPhiReductionProcess::GetSafetyFactor() const
+{
+    return mHasConvergedFactor ? 1.0 / mPreviousReductionFactor : 0.0;
 }
 
 int ApplyCPhiReductionProcess::Check()

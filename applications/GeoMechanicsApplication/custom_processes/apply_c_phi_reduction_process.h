@@ -39,11 +39,15 @@ public:
     int                       Check() override;
     [[nodiscard]] std::string Info() const override;
 
+    /// Largest safety factor with a converged solution. It is zero if there is none
+    [[nodiscard]] double GetSafetyFactor() const;
+
 private:
     std::vector<std::reference_wrapper<ModelPart>> mrModelParts;
     double                                         mReductionFactor         = 1.0;
     double                                         mPreviousReductionFactor = 1.0;
     double                                         mReductionIncrement      = 0.1;
+    bool                                           mHasConvergedFactor      = true;
 
     [[nodiscard]] static double GetAndCheckPhi(const Properties& rModelPartProperties, IndexType ElementPropertyId);
 

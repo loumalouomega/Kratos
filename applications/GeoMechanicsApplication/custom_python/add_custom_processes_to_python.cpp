@@ -177,7 +177,8 @@ void AddCustomProcessesToPython(const pybind11::module& m)
 
     py::class_<ApplyCPhiReductionProcess, ApplyCPhiReductionProcess::Pointer, Process>(
         m, "ApplyCPhiReductionProcess")
-        .def(py::init<Model&, const Parameters&>());
+        .def(py::init<Model&, const Parameters&>())
+        .def("GetSafetyFactor", &ApplyCPhiReductionProcess::GetSafetyFactor);
 
     py::class_<CalculateIncrementalMotionProcess, CalculateIncrementalMotionProcess::Pointer, Process>(
         m, "CalculateIncrementalMotionProcess")

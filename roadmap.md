@@ -331,7 +331,7 @@ Smaller observations:
 |---|---|---|---|---|---|---|---|
 | [EN-01](#en-01) | Section-cut forces and moments | SMA | High | S | 1 | none | DONE |
 | [EN-02](#en-02) | Verification of existing reinforcement and load envelopes | SMA | High | S | 2 | [PP-01](#pp-01) | DONE |
-| [EN-03](#en-03) | Slope stability by limit equilibrium | Geo | High | M | 2 | none | TODO |
+| [EN-03](#en-03) | Slope stability by limit equilibrium | Geo | High | M | 2 | none | DONE |
 | [EN-04](#en-04) | Sliding displacement and liquefaction ratio | Geo | Medium | S | 2 | [EN-01](#en-01), [EN-03](#en-03) | TODO |
 | [EN-05](#en-05) | Seismic fragility curves | SMA | Medium | S | 2 | [DY-03](#dy-03) | TODO |
 | [EN-06](#en-06) | Seismic pressure on liquid tanks | SMA | Medium | S | 2 | none | TODO |
@@ -6399,7 +6399,7 @@ Not done: shear and torsion of the beams, and sections of beams that change in t
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | Geo | High | M | 2 | none | none | [EN-04](#en-04) |
+| DONE | Geo | High | M | 2 | none | none | [EN-04](#en-04) |
 
 **Why.** Slope checks in practice use slices, which take seconds. Geo has strength reduction only. With both in one
 tool the engineer can compare them on the same mesh and pore pressure.
@@ -6461,6 +6461,20 @@ for suction.
 
 **Risks.** Slices ignore how stress builds up. A search can stop at a local minimum: always plot `F` over the scanned
 range.
+
+**Implementation.** Done in the GeoMechanicsApplication with `python_scripts/slope_limit_equilibrium.py`: `LayeredSlope` and `MeshSlope` for the data, and `SlopeLimitEquilibrium` for the methods (ordinary, Bishop, Spencer, Morgenstern-Price),
+the searches and the plot of the scan. Tests: `tests/test_slope_limit_equilibrium.py`.
+
+- Results, as circle with Bishop / circle with Morgenstern-Price / general surface: 1.542 / 1.539 / 1.525 for the case of 1.534, 1.329 / 1.328 / 1.300 for 1.32, and a critical coefficient of 0.129 / 0.135 / 0.130 for 0.132.
+- The published table of slices of step 1 was replaced by exact solutions: the quotient of moments of a circle without friction, the number of Taylor (5.52), a rigid wedge, and the equilibrium of each slice.
+- The equations of Spencer and Morgenstern-Price have other roots without physical sense, with tractions between the slices, and the searches went to them (a factor of 0.4 in the first case). Now these surfaces are discarded. The
+  result of a given surface has `is_admissible`.
+- Weak layer: the dimensions of the published slope were not available, so the test has a similar one. The circles give 1.35 and the general surface 0.50, as the published value. The search only finds a thin band if it starts
+  from it, so the surfaces along the bottom of each layer are in the first population.
+- The three ways to give the water pressure agree. The mesh is cut in 500 columns, and the pressure of the nodes has the opposite sign, as in the rest of the application.
+- Step 6: the slices give 1.54 and the reduction of strength 1.550 in the same mesh. `apply_c_phi_reduction_process` has the new settings `initial_safety_factor` and `initial_increment`. The test uses the Mohr-Coulomb law with
+  the consistent tangent and a line search. `GeoMohrCoulombLawPlaneStrain` uses the elastic stiffness, and with full Newton it did not reach a residual of 1e-4 in 60 iterations. Without the line search the other law diverged.
+- Limits: 2D, and the free water over the ground is not considered (there is an error with layers, but not with a mesh). The Code_Aster tests were not run.
 
 <a id="en-04"></a>
 ### EN-04 · Sliding displacement and liquefaction ratio

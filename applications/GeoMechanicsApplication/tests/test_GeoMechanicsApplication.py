@@ -84,6 +84,7 @@ from levee_seepage.test_levee_seepage import KratosGeoMechanicsLeveeSeepageTests
 from prestress_tests.test_prestress import KratosGeoMechanicsPrestressTests
 from test_solid_law_adapter import TestSolidLawAdapter
 from test_embedded_piles import TestEmbeddedPiles
+from test_slope_limit_equilibrium import TestSlopeLimitEquilibrium
 
 def AssembleTestSuites():
     ''' Populates the test suites to run.
@@ -171,6 +172,7 @@ def AssembleTestSuites():
                         KratosGeoMechanicsMovingColumnWithFixedPressureAbovePhreaticLine,
                         TestSolidLawAdapter,
                         TestEmbeddedPiles,
+                        TestSlopeLimitEquilibrium,
                         ]
     night_test_cases.extend(small_test_cases)
 
