@@ -86,6 +86,11 @@ public:
     /// Sets the temperature of all the nodes
     void SetTemperature(const double Temperature);
 
+    /// Sets the initial strain and stress of the law
+    void SetInitialState(
+        const Vector& rInitialStrain,
+        const Vector& rInitialStress);
+
     /**
      * @brief Computes the stress of a strain without changing the history nor the state of the driver
      * @param rStrain The strain, with engineering shear components

@@ -187,7 +187,7 @@ Smaller observations:
 | [FND-05](#fnd-05) | Objective finite-strain generic plasticity | CLA | Medium | S | 0 | [FND-07](#fnd-07), [FND-10](#fnd-10) | TODO |
 | [FND-06](#fnd-06) | Damped direct harmonic analysis | SMA | High | S | 0 | none | DONE |
 | [FND-07](#fnd-07) | Material-point driver and constitutive-law robustness suite | CLA | High | M | 0 | none | DONE |
-| [FND-08](#fnd-08) | Shared local implicit integrator with consistent tangent | CLA | High | M | 0 | [FND-07](#fnd-07) | TODO |
+| [FND-08](#fnd-08) | Shared local implicit integrator with consistent tangent | CLA | High | M | 0 | [FND-07](#fnd-07) | DONE |
 | [FND-09](#fnd-09) | Generic plane-stress and 1D wrapper for 3D laws | CLA | High | M | 0 | [FND-07](#fnd-07) | TODO |
 | [FND-10](#fnd-10) | Logarithmic-strain wrapper for small-strain laws | CLA | High | M | 0 | [FND-07](#fnd-07) | TODO |
 | [FND-11](#fnd-11) | MGIS bridge (MFront behaviours) and general UMAT | CLA | High | L | 1 | [FND-07](#fnd-07) | TODO |
@@ -969,7 +969,7 @@ What is left, not corrected:
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | M | 0 | [FND-07](#fnd-07) | none | [CL-01](#cl-01), [CL-02](#cl-02), [CL-06](#cl-06), [CL-07](#cl-07), [CL-09](#cl-09), [CL-10](#cl-10), [CL-11](#cl-11), [CL-12](#cl-12), [CL-13](#cl-13), [CL-14](#cl-14), [CL-16](#cl-16), [CL-19](#cl-19), [CL-22](#cl-22), [FR-06](#fr-06), [EL-08](#el-08) |
+| DONE | CLA | High | M | 0 | [FND-07](#fnd-07) | none | [CL-01](#cl-01), [CL-02](#cl-02), [CL-06](#cl-06), [CL-07](#cl-07), [CL-09](#cl-09), [CL-10](#cl-10), [CL-11](#cl-11), [CL-12](#cl-12), [CL-13](#cl-13), [CL-14](#cl-14), [CL-16](#cl-16), [CL-19](#cl-19), [CL-22](#cl-22), [FR-06](#fr-06), [EL-08](#el-08) |
 
 **Why.** The items [CL-01](#cl-01) to [CL-16](#cl-16) all solve a small nonlinear system at each integration point.
 Writing that solver once, with an exact consistent tangent, saves work and avoids a common source of poor convergence.
@@ -1024,6 +1024,23 @@ dx_k/d_eps = - J_k^-1 ( (1/n) dR/d_eps_k + dR/dx_(k-1) dx_(k-1)/d_eps )
 
 **Validation.** Global Newton iterations on a notched specimen fall to a quadratic rate; record the residuals per
 iteration in the pull request.
+
+**Implementation.** In `applications/ConstitutiveLawsApplication/custom_utilities/`: `local_newton_solver.h`, `implicit_integrator.h`,
+`dual_number.h` and `voigt_operations.h`. `SmallStrainImplicitLaw<TModel, TVoigtSize>`
+(`custom_constitutive/small_strains/implicit/`) turns any model into a law for 3D, axisymmetric and plane strain
+elements, with initial strain and stress, serialisation and output. **A new law is now one header with the residual,
+the stress and the check of the parameters**, plus its registration. The Jacobian by hand is optional.
+
+- The reference model is registered as `SmallStrainImplicitVonMises{3D,Axisymmetric2D,PlaneStrain2D}Law`.
+- A model can reject solutions without physical meaning with `IsAdmissible`: with fast softening, Newton finds a root
+  with a negative plastic multiplier.
+- A failure raises an error unless `LOCAL_INTEGRATION_FAILURE_ALLOWED` is true in the `ProcessInfo`. Then the law returns
+  the elastic prediction and gives `LOCAL_INTEGRATION_FAILED`. The `ProcessInfo` is constant for the laws, so
+  [FND-12](#fnd-12) has to ask the elements for that value after each assembly.
+- Cost of one tangent in a plastic state (`-O1`): 2.4 us, against 9.4 us for the von Mises law with perturbation tangent,
+  1.0 us for the J2 law with the closed form and 0.7 us for linear elasticity.
+- The notched specimen converges with order above 1.6 in the last iterations of every step
+  (`applications/ConstitutiveLawsApplication/tests/test_implicit_laws.py`).
 
 <a id="fnd-09"></a>
 ### FND-09 · Generic plane-stress and 1D wrapper for 3D laws

@@ -36,6 +36,7 @@ namespace Kratos::Python {
             .def("Check", &MaterialPointDriver::Check)
             .def("SetTime", &MaterialPointDriver::SetTime)
             .def("SetTemperature", &MaterialPointDriver::SetTemperature)
+            .def("SetInitialState", &MaterialPointDriver::SetInitialState)
             .def("CalculateStress", &MaterialPointDriver::CalculateStress)
             .def("CalculateTangent", &MaterialPointDriver::CalculateTangent)
             .def("CalculateNumericalTangent", &MaterialPointDriver::CalculateNumericalTangent, py::arg("strain"), py::arg("perturbation") = 0.0)

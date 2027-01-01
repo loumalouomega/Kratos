@@ -200,6 +200,18 @@ void MaterialPointDriver::SetTemperature(const double Temperature)
 /***********************************************************************************/
 /***********************************************************************************/
 
+void MaterialPointDriver::SetInitialState(
+    const Vector& rInitialStrain,
+    const Vector& rInitialStress)
+{
+    KRATOS_ERROR_IF(rInitialStrain.size() != mStrain.size() || rInitialStress.size() != mStrain.size()) << "The initial strain and stress must have "
+        << mStrain.size() << " components." << std::endl;
+    mpConstitutiveLaw->SetInitialState(Kratos::make_intrusive<InitialState>(rInitialStrain, rInitialStress));
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 void MaterialPointDriver::PrepareParameters(
     const Vector& rStrain,
     const bool ComputeTangent)
