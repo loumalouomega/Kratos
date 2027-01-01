@@ -555,4 +555,49 @@ KRATOS_TEST_CASE_IN_SUITE(LinearTimoshenkoBeam3D2N_InternalForcesAreFrameInvaria
     KRATOS_EXPECT_VECTOR_NEAR(inclined_internal_forces, expected_internal_forces, 1.0e-10 * norm_2(expected_internal_forces));
 }
 
+// The Rayleigh damping only asks for the stiffness, and its geometric part depends on the internal forces
+KRATOS_TEST_CASE_IN_SUITE(NonLinearTimoshenkoBeams_LeftHandSideWithoutResidual, KratosStructuralMechanicsFastSuite)
+{
+    for (const std::size_t dimension : {2, 3}) {
+        Model current_model;
+        auto& r_model_part = current_model.CreateModelPart("ModelPart", 1);
+        r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+        r_model_part.AddNodalSolutionStepVariable(ROTATION);
+        r_model_part.AddNodalSolutionStepVariable(VOLUME_ACCELERATION);
+        r_model_part.CreateNewNode(1, 0.0, 0.0, 0.0);
+        r_model_part.CreateNewNode(2, 2.0, 0.0, 0.0);
+
+        auto p_properties = r_model_part.CreateNewProperties(0);
+        p_properties->SetValue(YOUNG_MODULUS, 2.0e+06);
+        p_properties->SetValue(POISSON_RATIO, 0.2);
+        p_properties->SetValue(DENSITY, 1.0);
+        p_properties->SetValue(CROSS_AREA, 0.5);
+        p_properties->SetValue(I33, 0.01);
+        p_properties->SetValue(I22, 0.02);
+        p_properties->SetValue(IT, 0.03);
+        p_properties->SetValue(AREA_EFFECTIVE_Y, 0.4);
+        p_properties->SetValue(AREA_EFFECTIVE_Z, 0.3);
+        const std::string suffix = std::to_string(dimension) + "D2N";
+        const std::string law_name = dimension == 2 ? "TimoshenkoBeamElasticConstitutiveLaw" : "TimoshenkoBeamElasticConstitutiveLaw3D";
+        p_properties->SetValue(CONSTITUTIVE_LAW, KratosComponents<ConstitutiveLaw>::Get(law_name).Clone());
+
+        auto p_element = r_model_part.CreateNewElement("NonLinearTimoshenkoBeamElement" + suffix, 1, std::vector<ModelPart::IndexType>{1, 2}, p_properties);
+        const auto& r_process_info = r_model_part.GetProcessInfo();
+        p_element->Initialize(r_process_info);
+
+        // Axial and shear forces
+        auto& r_node = r_model_part.GetNode(2);
+        r_node.FastGetSolutionStepValue(DISPLACEMENT) = array_1d<double, 3>{0.1, 0.2, 0.0};
+        noalias(r_node.Coordinates()) += r_node.FastGetSolutionStepValue(DISPLACEMENT);
+
+        Matrix expected_lhs, lhs;
+        Vector rhs;
+        p_element->CalculateLocalSystem(expected_lhs, rhs, r_process_info);
+        p_element->CalculateLeftHandSide(lhs, r_process_info);
+
+        KRATOS_EXPECT_GT(norm_2(rhs), 1.0e+04);
+        KRATOS_EXPECT_MATRIX_NEAR(lhs, expected_lhs, 1.0e-12 * norm_frobenius(expected_lhs));
+    }
+}
+
 }
