@@ -1,9 +1,9 @@
 ---
 title: Catalogue of Frictional Laws
-keywords: contact, friction, frictional law, Coulomb, Tresca, Orowan, Wanheim, Bay, Stribeck, slip weakening, rate and state, wear, Archard, thermal, Kratos
+keywords: contact, friction, frictional law, Coulomb, Tresca, Orowan, Wanheim, Bay, Stribeck, slip weakening, rate and state, wear, Archard, thermal, orthotropic, Dahl, LuGre, Kratos
 tags: [contact, theory, friction, ContactStructuralMechanicsApplication]
 sidebar: contact_structural_mechanics_application
-summary: Formulas, parameters, sources, settings and limitations of the frictional laws that can be selected by name in the contact processes.
+summary: Formulas, parameters, sources, settings and limitations of the frictional laws that can be selected by name in the contact processes, and of the thermo-mechanical contact with frictional heat.
 ---
 
 This page describes all the laws of `custom_frictional_laws/`. How they are used by the conditions and the active set is explained in [Frictional laws and MPC constraint](../Implementation/Frictional_Laws_And_MPC_Constraint.html), and the frictional formulation in [Frictional contact](Frictional_Contact.html).
@@ -60,12 +60,60 @@ In steady state $$\mu \approx \mu_0 + (a - b)\ln(v/v_0)$$. `MINIMUM_SLIP_VELOCIT
 
 The slip (length) is the weighted slip of the node divided by the row sum of the mortar operator $$\mathbf{D}$$ of the previous step, and the velocity is the slip divided by `DELTA_TIME`, which must be positive. The states are stored in the nodes once per converged step, as non-historical variables that can be printed: `ACCUMULATED_SLIP`, `RATE_STATE_VARIABLE`, `FRICTIONAL_WORK` and `WEAR_DEPTH`. The last one is the depth of Archard, $$h = \int k\,p\,v\,dt$$, and **it does not modify the geometry**.
 
+## Laws which are not isotropic or without stick state
+
+| Law | `frictional_law_parameters` of a pair |
+|---|---|
+| `OrthotropicCoulomb` | `{"FRICTION_COEFFICIENT" : 0.3, "FRICTION_COEFFICIENT_2" : 0.1, "FRICTION_DIRECTION_X" : 1.0, "FRICTION_DIRECTION_Y" : 0.0, "FRICTION_DIRECTION_Z" : 0.0}` |
+| the same, not associated | the previous ones and `"SLIP_POTENTIAL_COEFFICIENT_1" : 1.0, "SLIP_POTENTIAL_COEFFICIENT_2" : 1.0` |
+| `Dahl` | `{"FRICTION_COEFFICIENT" : 0.3, "BRISTLE_STIFFNESS" : 1.0e4}` |
+| `LuGre` | `{"STATIC_FRICTION_COEFFICIENT" : 0.4, "DYNAMIC_FRICTION_COEFFICIENT" : 0.3, "STRIBECK_VELOCITY" : 0.1, "VISCOUS_FRICTION_COEFFICIENT" : 0.0, "BRISTLE_STIFFNESS" : 1.0e4, "BRISTLE_DAMPING" : 10.0}` |
+
+**Orthotropic.** The traction is in an ellipse, and the slip is normal to other ellipse, the slip potential:
+
+<p align="center">$$\left(\dfrac{t_1}{\mu_1}\right)^2 + \left(\dfrac{t_2}{\mu_2}\right)^2 = p^2, \qquad \left(v_1, v_2\right) \propto \left(\dfrac{t_1}{\nu_1^2}, \dfrac{t_2}{\nu_2^2}\right)$$</p>
+
+The direction 1 is `FRICTION_DIRECTION` projected into the tangent plane, which must not be normal to the surface. By default $$\nu = \mu$$ (associated friction). With $$\nu_1 = \nu_2$$ the slip has the direction of the traction. With $$\mu_1 = \mu_2$$ and $$\nu_1 = \nu_2$$ it is Coulomb. In 2D there is only one tangential direction, so only one coefficient is considered.
+
+**Dahl and LuGre.** The surfaces are connected with elastic bristles, with a deflection $$\mathbf{z}$$ stored in `BRISTLE_DEFLECTION`:
+
+<p align="center">$$\dot{\mathbf{z}} = \mathbf{v} - \sigma_0\dfrac{\Vert\mathbf{v}\Vert}{g(v)}\,\mathbf{z}, \qquad \mathbf{t} = p\left(\sigma_0\,\mathbf{z} + \sigma_1\,\dot{\mathbf{z}} + \sigma_2\,\mathbf{v}\right), \qquad g(v) = \mu_d + (\mu_s - \mu_d)\,e^{-(v/v_s)^2}$$</p>
+
+Dahl is the case $$g = \mu$$, $$\sigma_1 = \sigma_2 = 0$$. The evolution is integrated with backward Euler. These laws do not have a stick state: the active nodes are always in `SLIP`, and the traction before sliding is the one of the bristles. $$\sigma_0$$ is divided by the pressure, so it has units of inverse of length. The traction is saturated with a slip of about $$\mu/\sigma_0$$. If it is much smaller than the slip of a step the response is the one of Coulomb, but the Newton-Raphson method may not converge: in the tests it always converges up to a slip of 100 times this value.
+
+## Thermo-mechanical contact with frictional heat
+
+The solver `contact_thermo_mechanical_solver` solves in each step the structural problem with contact and the thermal one, several times (staggered), until the displacement and the temperature do not change. It needs the ConvectionDiffusionApplication, and is selected in the `StructuralMechanicsAnalysis` with the name of its module:
+
+```json
+"solver_settings" : {
+    "solver_type"               : "KratosMultiphysics.ContactStructuralMechanicsApplication.contact_thermo_mechanical_solver",
+    "domain_size"               : 2,
+    "time_stepping"             : {"time_step" : 0.1},
+    "frictional_heat_partition" : 0.5,
+    "coupling_settings"         : {
+        "first_solver"                    : "structural",
+        "max_iteration"                   : 20,
+        "temperature_relative_tolerance"  : 1.0e-6,
+        "temperature_absolute_tolerance"  : 1.0e-9,
+        "displacement_relative_tolerance" : 1.0e-6,
+        "displacement_absolute_tolerance" : 1.0e-9
+    },
+    "structural_solver_settings" : { "contact_settings" : {"mortar_type" : "ALMContactFrictional"} },
+    "thermal_solver_settings"    : { "solver_type" : "Transient", "model_import_settings" : {"input_type" : "use_input_model_part"} }
+}
+```
+
+The power of a slave node is the product of its contact force and its slip, divided by the time step. A node which was not in contact in the previous step does not generate heat, because its slip is not known. `frictional_heat_partition` is the part which goes to the slave surface. The rest goes to the master nodes, distributed with the mortar operators. The flux, `FRICTIONAL_HEAT_FLUX`, is added to `FACE_HEAT_FLUX` during the solution of the step, and the heat applied is equal to the one generated. The thermal faces of the contact surfaces are created if the mesh does not have them. With `ThermalCoulomb` the coupling has both directions. The iterations converge if the friction does not change much with the increase of temperature of one step. If they do not converge (there is a warning), reduce the time step.
+
+It does not include the heat conduction between the surfaces, nor the axisymmetric case. The thermal element `EulerianConvDiff` computes the gradient in the barycentre, so with quadrilaterals and hexahedra the temperature can have a checkerboard pattern which is not diffused. Use triangles and tetrahedra if the local temperature is important.
+
 ## Limitations
 
-- **Several solutions.** The laws whose friction decreases (`StaticDynamicCoulomb`, `SlipWeakening`, `Stribeck`, `RateAndState`) can have several solutions or jumps between them. Small steps may be needed.
+- **Several solutions.** The laws whose friction decreases (`StaticDynamicCoulomb`, `SlipWeakening`, `Stribeck`, `RateAndState`, `LuGre`) can have several solutions or jumps between them. Small steps may be needed.
 - **Time step.** The slip velocity is the mean one of the step. In a quasi-static analysis the result of the laws which depend on the velocity depends on the time given to the load.
 - **History.** `WearCoulomb` uses the work of the previous steps (explicit), so its error is proportional to the step. The others are implicit.
-- **Nodes with several pairs.** The law is evaluated in each condition. If a slave node is paired with several master faces their pressures are different, and a law which is not proportional to the pressure is approximate. In the 3D patch of `tests/test_frictional_laws.py` the difference of the ALM is 0.3% with the automatic penalty and vanishes with it, but in the penalty formulation it is up to 13%. For the same reason, in the penalty formulation the states of these nodes are computed with the mean pressure of their pairs.
+- **Nodes with several pairs.** The law is evaluated in each condition. If a slave node is paired with several master faces their pressures are different, and a law which is not proportional to the pressure is approximate. In the 3D patch of `tests/test_frictional_laws.py` the tangential force of the ALM is 3% lower than the one of the law with the automatic penalty, also with Coulomb, and 0.4% with a manual penalty ten times lower. In the penalty formulation Coulomb is exact, but the difference of the other laws is up to 13%. For the same reason, in the penalty formulation the states of these nodes are computed with the mean pressure of their pairs.
 - **Axisymmetric conditions.** Their operators include the factor $$2\pi r/t$$, which the slip divided by the weight compensates, but a threshold given as a traction in the penalty formulation does not.
 
 ## Sources and verification
@@ -74,7 +122,9 @@ The slip (length) is the weighted slip of the node divided by the row sum of the
 |---|---|
 | `WanheimBay` | T. Wanheim, N. Bay, *A model for friction in metal forming processes*, CIRP Annals 27(1), 189–194, 1978 |
 | `RateAndState` | J. H. Dieterich, 1979; A. Ruina, 1983. Regularised form: N. Lapusta et al., 2000, as reproduced in [arXiv:2509.04909](https://arxiv.org/pdf/2509.04909) |
+| `Dahl` | P. R. Dahl, *A solid friction model*, The Aerospace Corporation, 1968 |
+| `LuGre` | C. Canudas de Wit, H. Olsson, K. J. Åström, P. Lischinsky, *A new model for control of systems with friction*, IEEE Transactions on Automatic Control 40(3), 419–425, 1995 |
 
-> **Note.** The original paper of `WanheimBay` was not available when the law was implemented, so its equations have not been compared with it line by line. They have been checked against known results: the limit of proportionality of about 1.5 times the yield stress with $$m = 1$$, and the limit $$m\,k$$. Compare them with the original paper before using them in a validation.
+> **Note.** The original papers of `WanheimBay`, `Dahl` and `LuGre` were not available when the laws were implemented, so their equations have not been compared with them line by line. They have been checked against known results: the limit of proportionality of about 1.5 times the yield stress with $$m = 1$$ and the limit $$m\,k$$ (`WanheimBay`), the exponential solution and the hysteresis loop (`Dahl`), and the steady state $$g(v) + \sigma_2 v$$ (`LuGre`). Compare them with the original papers before using them in a validation.
 
-Each law is verified with the derivatives by finite differences, the tangent of the conditions, a patch in 2D and 3D with ALM and penalty where the transferred force is the one of the law, and its reduction to a simpler law (`tests/cpp_tests/frictional_laws/`, `tests/test_frictional_laws.py`). The thresholds are also compared with their symbolic definition (`automatic_differentiation/frictional_laws/`).
+Each law is verified with the derivatives by finite differences, the tangent of the conditions, a patch in 2D and 3D with ALM and penalty where the transferred force is the one of the law, and its reduction to a simpler law (`tests/cpp_tests/frictional_laws/`, `tests/test_frictional_laws.py`). The thresholds are also compared with their symbolic definition (`automatic_differentiation/frictional_laws/`), except the ones of `OrthotropicCoulomb`, `Dahl` and `LuGre`, which are not scalar functions.

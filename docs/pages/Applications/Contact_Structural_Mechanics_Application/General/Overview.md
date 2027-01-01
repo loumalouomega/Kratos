@@ -48,7 +48,7 @@ Two (or more) deformable bodies $$\Omega^1$$ and $$\Omega^2$$ may come into cont
 | Kinematics | Finite deformations and large sliding (mortar segmentation and gap recomputed every iteration; optional consistent linearisation of the normals, `normal_variation`) |
 | Search | KD-tree in radius / in box, optionally with oriented bounding boxes (OBB, separating axis theorem), octree with OBB, k-DOP; dynamic (velocity-predicted) search; self-contact pairing |
 | Enforcement | Augmented Lagrangian (scalar or vector multiplier), penalty (implicit and explicit), multipoint constraints, adapted augmented Lagrangian (automatic penalty update) |
-| Friction | Coulomb, Tresca and [other laws](../Theory/Frictional_Laws.html) selected by name, pure-slip mode |
+| Friction | Coulomb, Tresca and [other laws](../Theory/Frictional_Laws.html) selected by name, pure-slip mode, frictional heat |
 | Solvers | Static, implicit dynamic (Newmark/Bossak), explicit dynamic; Newton–Raphson, line search and arc-length strategies with contact-aware predictors; adaptive time-step splitting |
 | Linear algebra | Block or elimination builder-and-solver with contact-aware DoF handling; `MixedULMLinearSolver` condensing the dual Lagrange multipliers |
 | Adaptive remeshing | Level-set, Hessian and SPR-error metrics for contact problems through the MeshingApplication (MMG) |

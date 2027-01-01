@@ -21,6 +21,8 @@ This page groups two small but self-contained parts of the application. The firs
 | `Clone()` | Copy of the law |
 | `CalculateThreshold(Values&)` | Computes the threshold $$s$$, $$\partial s/\partial p_n$$ and $$\partial s/\partial\Vert\tilde{\mathbf{u}}_\tau\Vert$$ from the normal pressure (negative in compression) and the weighted slip |
 | `CalculateStickThreshold(const Values&)` | Not virtual. The threshold used to decide if a node is in stick: the minimum of the one without slip and the current one, equal in the laws which do not depend on the slip |
+| `CalculateTraction(Values&)` | Computes the tangential traction in slip and its derivatives with respect to the pressure, the slip, the trial traction and the normal. By default, the threshold in the direction of the trial traction. It is overridden by `OrthotropicCoulombFrictionalLaw` and `DahlFrictionalLaw` |
+| `HasStickState()` | If the nodes can be in stick. False in `DahlFrictionalLaw` and `LuGreFrictionalLaw`, whose active nodes are always in slip |
 | `GetParameterVariables()` | The variables of the parameters, transferred by the contact processes |
 | `IsFrictionless(...)` | If the threshold is always zero, and then the node is always in slip |
 | `FinalizeNodeState(Node&, const Values&)` | State update, once per active slave node and step |
@@ -46,17 +48,17 @@ with $$c$$ = `FRICTION_COHESION` (zero by default) and $$\tau_{max}$$ = `TRESCA_
 
 | Caller | Pressure and slip |
 |---|---|
-| `FrictionalThresholdUtilities` (`custom_utilities/frictional_threshold_utilities.h`), called by `CalculateFrictionalThreshold` of the ALM and penalty frictional conditions | The ones of the condition, consistent with the generated code |
+| `FrictionalThresholdUtilities` (`custom_utilities/frictional_threshold_utilities.h`), called by `CalculateFrictionalTraction` of the ALM and penalty frictional conditions | The ones of the condition, consistent with the generated code |
 | `ActiveSetUtilities::ComputeALMFrictionalActiveSet` | Nodal augmented pressure $$\bar{\lambda}_n$$ |
 | `ActiveSetUtilities::ComputePenaltyFrictionalActiveSet` | Nodal values divided by the number $$N$$ of paired conditions of the node. The threshold is $$N\,s(p_n/N)$$, because the nodal values are the sum of the contributions of the conditions |
 | `FinalizeALMFrictionalLaws`, `FinalizePenaltyFrictionalLaws` | As in the active set. Called in `FinalizeSolutionStep` of the mortar criteria, and by `explicit_penalty_contact_process.py` in the explicit case |
 | `MPCContactCriteria`, `MPCMortarContactCondition` | Nodal **forces**. It is only valid for a law proportional to the pressure, so the process only accepts Coulomb |
 
-The generated code does not know the law. The threshold is an unknown function of the DoFs in the symbolic functional, and its derivative is
+The generated code does not know the law. The tangential traction in slip $$\mathbf{t}$$ is an unknown function of the DoFs in the symbolic functional, and its derivative is
 
-<p align="center">$$\frac{\partial \mathscr{F}}{\partial q} = \frac{\partial \mathscr{F}}{\partial \bar{\lambda}_n}\frac{\partial \bar{\lambda}_n}{\partial q} + \frac{\partial \mathscr{F}}{\partial \Vert\tilde{\mathbf{u}}_\tau\Vert}\,\frac{\tilde{\mathbf{u}}_\tau}{\Vert\tilde{\mathbf{u}}_\tau\Vert}\cdot\frac{\partial \tilde{\mathbf{u}}_\tau}{\partial q}$$</p>
+<p align="center">$$\frac{\partial \mathbf{t}}{\partial q} = \frac{\partial \mathbf{t}}{\partial \bar{\lambda}_n}\frac{\partial \bar{\lambda}_n}{\partial q} + \frac{\partial \mathbf{t}}{\partial \tilde{\mathbf{u}}_\tau}\frac{\partial \tilde{\mathbf{u}}_\tau}{\partial q} + \frac{\partial \mathbf{t}}{\partial \mathbf{t}^{trial}}\frac{\partial \mathbf{t}^{trial}}{\partial q} + \frac{\partial \mathbf{t}}{\partial \mathbf{n}}\frac{\partial \mathbf{n}}{\partial q}$$</p>
 
-where the derivatives of $$\mathscr{F}$$ and the slip direction (zero without slip) are given by the law and the utility at run time. See [Automatic differentiation](../Theory/Automatic_Differentiation.html).
+where $$\mathbf{t}^{trial}$$ is the traction that the node would have in stick, and the derivatives of $$\mathbf{t}$$ are given by the law at run time. See [Automatic differentiation](../Theory/Automatic_Differentiation.html).
 
 ### Selection
 

@@ -17,6 +17,9 @@ A frictional law gives the maximum tangential traction (threshold) of a slave no
 | `RateAndStateFrictionalLaw` | `RateAndStateFrictionalLaw` | regularised Dieterich–Ruina law, with ageing | `FRICTION_COEFFICIENT`, `RATE_STATE_DIRECT_EFFECT`, `RATE_STATE_EVOLUTION_EFFECT`, `REFERENCE_SLIP_VELOCITY`, `FRICTION_CRITICAL_SLIP`, `MINIMUM_SLIP_VELOCITY` |
 | `WearCoulombFrictionalLaw` | `WearCoulombFrictionalLaw` | friction coefficient which changes with the frictional work, and wear depth of Archard as output | `FRICTION_COEFFICIENT`, `WORN_FRICTION_COEFFICIENT`, `FRICTION_CRITICAL_WORK`, `ARCHARD_WEAR_COEFFICIENT` |
 | `ThermalCoulombFrictionalLaw` | `ThermalCoulombFrictionalLaw` | friction coefficient which decreases with the temperature | `FRICTION_COEFFICIENT`, `FRICTION_REFERENCE_TEMPERATURE`, `FRICTION_LIMIT_TEMPERATURE`, `FRICTION_TEMPERATURE_EXPONENT` |
+| `OrthotropicCoulombFrictionalLaw` | `OrthotropicCoulombFrictionalLaw` | ellipse, with the direction of the slip given by other ellipse | `FRICTION_COEFFICIENT`, `FRICTION_COEFFICIENT_2`, `FRICTION_DIRECTION`, `SLIP_POTENTIAL_COEFFICIENT_1`, `SLIP_POTENTIAL_COEFFICIENT_2` |
+| `DahlFrictionalLaw` | `DahlFrictionalLaw` | elastic bristles, without stick state | `FRICTION_COEFFICIENT`, `BRISTLE_STIFFNESS` |
+| `LuGreFrictionalLaw` | `LuGreFrictionalLaw` | Dahl with Stribeck effect, damping and viscosity | `STATIC_FRICTION_COEFFICIENT`, `DYNAMIC_FRICTION_COEFFICIENT`, `STRIBECK_VELOCITY`, `VISCOUS_FRICTION_COEFFICIENT`, `BRISTLE_STIFFNESS`, `BRISTLE_DAMPING` |
 
 $p_n$ is negative in compression, like in the rest of the application.
 
@@ -28,6 +31,8 @@ The expressions of `WanheimBayFrictionalLaw` are the usual fit of the slip line 
 |---|---|
 | `Clone()` | Copy of the law. |
 | `CalculateThreshold(Values&)` | Fills `Threshold`, `DThresholdDNormalPressure` and `DThresholdDSlipNorm` from `NormalPressure`, `SlipNorm` and `WeightedSlip`. |
+| `CalculateTraction(Values&)` | Fills `Traction` and its derivatives with respect to `NormalPressure`, `WeightedSlip`, `TrialTraction` and `Normal`. By default, the threshold in the direction of the trial traction. Only the laws which are not isotropic must override it. |
+| `HasStickState()` | `false` if the active nodes are always in slip, with the traction given by the law. |
 | `IsFrictionless(node, properties, process info)` | `true` if the threshold is always zero. These nodes are always in slip. |
 | `FinalizeNodeState(node, Values)` | Called once per active slave node at the end of each step. Does nothing by default. |
 | `Check(properties, process info)` | Checks the parameters. |

@@ -75,7 +75,7 @@ summary: Acronyms, mathematical symbols and code-specific terms used throughout 
 | $$\varepsilon$$, $$\varepsilon_n$$, $$\varepsilon_\tau$$ | Penalty parameter (normal, tangential $$\varepsilon_\tau = $$ `TANGENT_FACTOR` $$\cdot\varepsilon$$) | `INITIAL_PENALTY`, `TANGENT_FACTOR` |
 | $$k$$ | Scale factor of the ALM functional (conditioning only) | `SCALE_FACTOR` |
 | $$\mu$$ | Coulomb friction coefficient | `FRICTION_COEFFICIENT` |
-| $$\mathcal{F}$$, $$g$$ (Tresca) | Friction threshold ($$\mu\vert p_n\vert$$ for Coulomb, constant for Tresca) | `FrictionalLaw::GetThresholdValue`, `TRESCA_FRICTION_THRESHOLD` |
+| $$\mathcal{F}$$, $$g$$ (Tresca) | Friction threshold ($$\mu\vert p_n\vert$$ for Coulomb, constant for Tresca, see the [other laws](../Theory/Frictional_Laws.html)) | `FrictionalLaw::CalculateThreshold`, `TRESCA_FRICTION_THRESHOLD` |
 | $$\beta$$ | Velocity–traction ratio of Coulomb's law (stick $$\beta = 0$$, slip $$\beta \gt 0$$) | `SLIP` flag |
 | $$\langle\cdot\rangle$$ | Macaulay bracket | ALM functional (thesis eq. 4.10) |
 | $$\mathcal{L}$$, $$\mathcal{L}_\lambda$$, $$\mathcal{L}_{\bar\lambda}$$, $$f_p$$ | Lagrangian functionals of the LMM / ALM and penalised function of the PM | generator scripts (`rv_galerkin`) |

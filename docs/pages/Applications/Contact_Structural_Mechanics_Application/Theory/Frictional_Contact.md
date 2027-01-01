@@ -302,12 +302,12 @@ In the code the "full" semi-smooth Newton (active/slip sets updated at every non
 | `u1old`, `u2old` | displacement of the previous step used to build $$\mathbf{x}^{i,t}$$ (non-objective slip) | `MortarContactCondition`: relative to `X1`, `X2`, so `DISPLACEMENT(1)` in the first step and zero in the others, where `X1`, `X2` are already the coordinates of the previous step. It replaces the value of `DerivativeDataFrictional::Initialize/UpdateMasterPair` (`DISPLACEMENT(1) - DISPLACEMENT(2)`), the increment of the previous step |
 | `w1`, `w2`, `wLM` | test functions of slave/master displacements and of the multiplier | — |
 | `LM`, `LMNormal`, `LMTangent` | $$\boldsymbol{\lambda}_j$$, $$\lambda_{n,j} = \boldsymbol{\lambda}_j \cdot \mathbf{n}_j$$, $$\boldsymbol{\lambda}_{\tau,j} = \boldsymbol{\lambda}_j - \lambda_{n,j} \mathbf{n}_j$$ (eq. 4.46b) | `VECTOR_LAGRANGE_MULTIPLIER` |
-| `NormalSlave`, `TangentSlave` | $$\mathbf{n}_j$$ (DoF-dependent when `TNormalVariation`), $$\boldsymbol{\tau}_j$$ (direction of the trial tangential traction, also DoF-dependent) | `NORMAL`, `CalculateFrictionalThreshold()` |
+| `NormalSlave` | $$\mathbf{n}_j$$ (DoF-dependent when `TNormalVariation`) | `NORMAL` |
 | `DOperator`, `MOperator` | $$\mathbf{D}^{t+\Delta t}$$, $$\mathbf{M}^{t+\Delta t}$$ (DoF-dependent, so `DeltaDOperator[i]`, `DeltaMOperator[i]` appear in the LHS) | `MortarConditionMatrices` |
 | `DOperatorold`, `MOperatorold` | $$\mathbf{D}^t$$, $$\mathbf{M}^t$$ (constants) | `mPreviousMortarOperators` |
 | `ScaleFactor`, `PenaltyParameter[node]` | $$k$$, $$\varepsilon_j$$ | `SCALE_FACTOR`, nodal `INITIAL_PENALTY` |
 | `TangentFactor` | $$\kappa$$, with $$\varepsilon_\tau = \kappa \varepsilon_n$$ | `TANGENT_FACTOR` (JSON `tangent_factor`) |
-| `ThresholdValue[node]`, `DThresholdDNormalPressure[node]`, `DThresholdDSlipNorm[node]`, `SlipDirection` | $$\mathscr{F}_j$$, $$\partial\mathscr{F}_j/\partial\bar{\lambda}_{n,j}$$, $$\partial\mathscr{F}_j/\partial\Vert\tilde{\mathbf{u}}_{\tau,j}\Vert$$, $$\tilde{\mathbf{u}}_{\tau,j}/\Vert\tilde{\mathbf{u}}_{\tau,j}\Vert$$ | `CalculateFrictionalThreshold()` → `FrictionalLaw` |
+| `TractionValue`, `DTractionDNormalPressure`, `DTractionDSlip[node]`, `DTractionDTrial[node]`, `DTractionDNormal[node]` | $$\bar{\mathbf{p}}_{\tau,j}$$, the tangential traction in slip, and its derivatives with respect to $$\bar{\lambda}_{n,j}$$, $$\tilde{\mathbf{u}}_{\tau,j}$$, the trial traction $$\mathbf{t}_j$$ and $$\mathbf{n}_j$$. In the isotropic laws $$\bar{\mathbf{p}}_{\tau,j} = \mathscr{F}_j \boldsymbol{\tau}_j$$ | `CalculateFrictionalTraction()` → `FrictionalLaw::CalculateTraction` |
 | `DynamicFactor[node]` | dynamic factor multiplying the virtual work of the contact traction | `DYNAMIC_FACTOR` |
 
 the quantities of the theory are built as
@@ -373,11 +373,11 @@ with $$\alpha$$ = `SLIP_AUGMENTATION_COEFFICIENT` (JSON `slip_augmentation_coeff
 
 ### The tangent direction $$\boldsymbol{\tau}_j$$
 
-`TangentSlave` is the direction of the trial tangential traction $$\mathbf{t}_j$$, i.e. the one that the condition would have in stick, computed in every evaluation of the condition by `FrictionalThresholdUtilities`:
+In the isotropic laws the traction has the direction of the trial one $$\mathbf{t}_j$$, i.e. the one that the condition would have in stick, computed in every evaluation of the condition by `FrictionalThresholdUtilities`:
 
 <p align="center">$$\boldsymbol{\tau}_j = \frac{\mathbf{t}_j}{\Vert\mathbf{t}_j\Vert}, \qquad \mathbf{t}_j = \begin{cases} k\boldsymbol{\lambda}_{\tau,j} + \kappa\varepsilon_j\tilde{\mathbf{u}}_{\tau,j} & \text{ALM} \\ \kappa\varepsilon_j\tilde{\mathbf{u}}^{obj}_{\tau,j} & \text{penalty} \end{cases}, \qquad \Delta\boldsymbol{\tau}_j = \frac{1}{\Vert\mathbf{t}_j\Vert}\left(\mathbf{I} - \boldsymbol{\tau}_j\otimes\boldsymbol{\tau}_j\right)\Delta\mathbf{t}_j$$</p>
 
-The derivative is included in the generated tangent (`InverseTrialNorm` is $$1/\Vert\mathbf{t}_j\Vert$$). Without trial traction the direction is the nodal `TANGENT_XI` and its derivative is zero. The same is done with ALM if the trial traction is lower than the threshold, which only happens in slip when the slip is imposed (pure slip) or before convergence, as then the multiplier may be opposed to the slip. `TANGENT_XI` is refreshed in `BaseMortarConvergenceCriteria::PreCriteria` by `MortarUtilities::ComputeNodesTangentModelPart`.
+The derivative is included in the generated tangent, as part of `DTractionDTrial`. Without trial traction the direction is the nodal `TANGENT_XI` and its derivative is zero. The same is done with ALM if the trial traction is lower than the threshold, which only happens in slip when the slip is imposed (pure slip) or before convergence, as then the multiplier may be opposed to the slip. `TANGENT_XI` is refreshed in `BaseMortarConvergenceCriteria::PreCriteria` by `MortarUtilities::ComputeNodesTangentModelPart`.
 
 ### `GetActiveInactiveValue`: the $$3^i$$ encoding
 
@@ -497,7 +497,7 @@ The corresponding solver-side settings are `mortar_type` (`ALMContactFrictional`
 | `VECTOR_LAGRANGE_MULTIPLIER` (DoF) | solver | conditions (`LM`), active set, criteria |
 | `WEIGHTED_GAP`, `WEIGHTED_SLIP` (historical) | explicit contribution (`AddExplicitContribution`), `Predict`, `PostCriteria` | active set, tangent update, criteria |
 | `AUGMENTED_NORMAL_CONTACT_PRESSURE`, `AUGMENTED_TANGENT_CONTACT_PRESSURE` (non-historical) | `ComputeALMFrictionalActiveSet` / `ComputePenaltyFrictionalActiveSet` | Coulomb law threshold, post-processing |
-| `TANGENT_XI`, `TANGENT_ETA` (non-historical) | `ComputeNodesTangentModelPart` | `TangentSlave` in the conditions, only without a valid trial traction |
+| `TANGENT_XI`, `TANGENT_ETA` (non-historical) | `ComputeNodesTangentModelPart` | `FrictionalLaw::CalculateTraction`, only without a valid trial traction |
 | `TANGENT_SLIP` (non-historical) | debug output only | — |
 | `FRICTION_COEFFICIENT` | `ALMContactProcess` | `GetFrictionCoefficient`, active set |
 | flags `ACTIVE`, `SLIP` on nodes | active set (`SLIP` reset by `_reset_slip_flag`) | branch selection in the generated code, DoF split in the criteria |
