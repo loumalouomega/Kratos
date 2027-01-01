@@ -121,6 +121,7 @@ The reference results of `ALMHyperSimplePatchFrictionalTestContact` were obtaine
 - `test_stick_2D` ($$\mu = 10$$ and a small motion): the forces must be the ones of the ALM within 0.5%.
 - `test_penalty_slip_2D`, `test_penalty_slip_3D`: the same resultants without the loop, also when the motion is reversed (within 0.5% in the last case).
 - `test_penalty_small_reversal`: a reversed motion that is too small to slide converges, with a force between both Coulomb limits.
+- `test_penalty_reversals`: small and abrupt reversals with $$\mu = 0.2$$, $$0.3$$ and $$0.4$$ and a `tangent_factor` larger than the default one. They only converge with the relaxation of the increment.
 - `test_penalty_stick`: the force of each step is the one of the ALM within 5%, with `tangent_factor` `0.1`.
 - `test_penalty_stick_number_of_steps`: the force of the nodes that stick is the same with 1, 2 and 20 steps (within 1%), and zero when the motion is removed.
 - `test_penalty_contact_openings`: a node without a right state is accepted with a tension smaller than 1% of the maximum pressure, and the `CONTACT TENSION` warning is printed once.

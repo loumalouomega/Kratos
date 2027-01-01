@@ -493,8 +493,7 @@ class TestUzawaContactFriction(TestUzawaContactBlocks):
         modulus = math.hypot(*displacement)
         is_3d = len(displacement) == 2
         for friction_coefficient, tangent_factor in ((0.1, None), (0.3, None), (0.1, 1.0e-1)): # None is the default one of the process
-            # In the last step the motion is the opposite one. NOTE: In 2D with the largest coefficient that step does not converge (with ALM neither)
-            factors = (0, 1, 2, 1) if is_3d else (0, 1, 2, 1.5) if friction_coefficient == 0.1 else (0, 1, 2)
+            factors = (0, 1, 2, 1) if is_3d else (0, 1, 2, 1.5) # In the last step the motion is the opposite one
             with self.subTest(friction_coefficient = friction_coefficient, tangent_factor = tangent_factor):
                 forces, main_model_part = self._RunFriction(mesh, "PenaltyContactFrictional", friction_coefficient, displacement, tangent_factor, uzawa = False, factors = factors)
                 for force, sign in zip(forces[1:], (1.0, 1.0, -1.0)):
@@ -529,6 +528,25 @@ class TestUzawaContactFriction(TestUzawaContactBlocks):
             (("SmallDisplacementElement3D4N", (4, 4, 1), (3, 3, 1)), (1.0e-4, 5.0e-5), 1.0)):
             with self.subTest(displacement = displacement):
                 alm_forces, _ = self._RunFriction(mesh, "ALMContactFrictional", friction_coefficient, displacement)
+    def test_penalty_reversals(self):
+        """With larger coefficients the increment must be relaxed, as the iterations oscillate without converging with the approximated tangent matrix"""
+        mesh = ("SmallDisplacementElement2D4N", (6, 2), (3, 2))
+        for friction_coefficient, tangent_factor, factors in (
+            (0.2, 1.0e-1, (0, 0.7, 1.4, 1.2, 1.0)),
+            (0.3, 1.0e-1, (0, 1, 2, 1.99, 1.98, 1.9)),
+            (0.3, 1.0e-2, (0, 1, 2, 1.99, 1.98, 1.9)),
+            (0.4, 1.0e-1, (0, 1, 2, 1.5)),
+            (0.4, 1.0e-2, (0, 1, 2, 1.5)),
+            (0.4, 1.0e-1, (0, 1, 2, 1.99, 1.98, 1.9))):
+            with self.subTest(friction_coefficient = friction_coefficient, tangent_factor = tangent_factor, factors = factors):
+                forces, _ = self._RunFriction(mesh, "PenaltyContactFrictional", friction_coefficient, (1.0e-3,), tangent_factor, uzawa = False, factors = factors)
+                limit = friction_coefficient * self.pressure
+                for force in forces[1:]:
+                    self.assertAlmostEqual(force[-1], - self.pressure, delta = 1.0e-6 * self.pressure)
+                    self.assertLessEqual(abs(force[0]), limit * (1.0 + 1.0e-3))
+                for force, previous_force in zip(forces[3:], forces[2:]): # The motion is the opposite one
+                    self.assertLess(force[0], previous_force[0])
+
                 forces, _ = self._RunFriction(mesh, "PenaltyContactFrictional", friction_coefficient, displacement, 1.0e-1, uzawa = False)
                 for force, alm_force in zip(forces[1:], alm_forces[1:]):
                     modulus = math.hypot(*alm_force[:-1])

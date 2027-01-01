@@ -13,6 +13,8 @@
 #pragma once
 
 // System includes
+#include <algorithm>
+#include <vector>
 
 // External includes
 
@@ -535,6 +537,11 @@ protected:
     // OTHER PARAMETERS
     int mConvergenceCriteriaEchoLevel; /// The echo level of the convergence criteria
 
+    // RELAXATION OF THE INCREMENT (PENALTY FRICTIONAL)
+    TSystemVectorType mPreviousDx;     /// The increment of the previous iteration
+    std::vector<char> mPreviousStates; /// The state (inactive, stick or slip) of the slave nodes in the previous iteration
+    double mRelaxationFactor = 1.0;    /// The relaxation factor of the previous iteration
+
     ///@}
     ///@name Protected Operators
     ///@{
@@ -872,7 +879,57 @@ protected:
         const bool MoveMesh
         ) override
     {
-        BaseType::UpdateDatabase(A, Dx, b, MoveMesh);
+        const double relaxation_factor = ComputeRelaxationFactor(Dx);
+        if (relaxation_factor < 1.0) {
+            TSystemVectorType relaxed_Dx(Dx); // NOTE: Dx is not modified, as it can be considered by the convergence criteria
+            TSparseSpace::InplaceMult(relaxed_Dx, relaxation_factor);
+            BaseType::UpdateDatabase(A, relaxed_Dx, b, MoveMesh);
+        } else {
+            BaseType::UpdateDatabase(A, Dx, b, MoveMesh);
+        }
+    }
+
+    /**
+     * @brief Computes the factor applied to the increment in the penalty frictional cases
+     * @details The tangent matrix in 2D does not consider all the derivatives of the mortar operators, so close to the solution the iterations can oscillate without converging. If the increment does not decrease and the state of the nodes does not change, the factor is the one of the Aitken relaxation (vector version). The converged solution does not change
+     * @param rDx The increment of solution after solving system
+     * @return The factor, one if the relaxation is not required
+     */
+    double ComputeRelaxationFactor(const TSystemVectorType& rDx)
+    {
+        ModelPart& r_model_part = StrategyBaseType::GetModelPart();
+
+        // Only the penalty frictional formulation (with and without the Uzawa loop) has these historical variables
+        if (!r_model_part.HasNodalSolutionStepVariable(AUGMENTED_TANGENT_CONTACT_PRESSURE) && !r_model_part.HasNodalSolutionStepVariable(UZAWA_TANGENT_MULTIPLIER)) {
+            return 1.0;
+        }
+
+        const int first_iteration = 6;                       // The first iteration where the increment can be relaxed
+        const double maximum_ratio = 0.3;                    // The ratio between increments that is considered a good convergence
+        const double minimum_factor = 0.1;                   // The minimum factor
+
+        // The state of the slave nodes
+        std::vector<char> states;
+        for (const auto& r_node : r_model_part.GetSubModelPart("Contact").Nodes()) {
+            if (r_node.Is(SLAVE)) states.push_back(r_node.Is(ACTIVE) ? (r_node.Is(SLIP) ? 2 : 1) : 0);
+        }
+
+        const int iteration = r_model_part.GetProcessInfo()[NL_ITERATION_NUMBER];
+        double factor = 1.0;
+        if (iteration >= first_iteration && states == mPreviousStates) {
+            factor = mRelaxationFactor;
+            if (factor < 1.0 || TSparseSpace::TwoNorm(rDx) > maximum_ratio * TSparseSpace::TwoNorm(mPreviousDx)) {
+                TSystemVectorType difference(rDx);
+                TSparseSpace::UnaliasedAdd(difference, -1.0, mPreviousDx);
+                const double squared_norm = TSparseSpace::Dot(difference, difference);
+                if (squared_norm > 0.0) factor = std::clamp(- factor * TSparseSpace::Dot(mPreviousDx, difference)/squared_norm, minimum_factor, 1.0);
+            }
+        }
+
+        mPreviousStates = states;
+        mPreviousDx = rDx;
+        mRelaxationFactor = factor;
+        return factor;
     }
 
     /**

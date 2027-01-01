@@ -403,7 +403,7 @@ $$\mathbf{t}^{t}_j$$ is the traction at the end of the previous step, projected 
 
 **The contribution of the pair.** Each pair $$p$$ applies the traction $$\beta_j \, (\mathbf{t}^{t}_j + \kappa \varepsilon_j \mathbf{s}_{p,j})$$, with its own slip and $$\beta_j = \Vert \mathbf{t}_j \Vert / \Vert \mathbf{t}^{tr}_j \Vert$$, so the sum of the pairs is the force of the node. The slip is measured with the operators of the previous step, $$\mathbf{D}^t$$ and $$\mathbf{M}^t$$, and the traction is applied with the current ones, $$\mathbf{D}$$ and $$\mathbf{M}$$, so both sides are in equilibrium. The tangent matrix contains the derivatives of the slip and, for the nodes in slip, the ones of the Coulomb limit with respect to the normal pressure.
 
-**The iterations.** Some rules are required for the convergence of the active set and the stick/slip state. They do not modify the converged solution of a node in slip, except the last one, which accepts a small error:
+**The iterations.** Some rules are required for the convergence of the active set and the stick/slip state. They do not modify the converged solution of a node in slip, except the one of the contact openings, which accepts a small error:
 - All the nodes start the step in stick, with the traction $$\mathbf{t}^{t}_j$$ (`InitializePenaltyFrictionalTraction`).
 - A node that was not active has no friction in its first iteration, because its first penetration, and then its Coulomb limit, can be several orders of magnitude larger than the converged one.
 - The step is not converged while the traction of a node in slip changes more than $$10^{-4}$$ times the limit, or if the system was solved with that node in stick.
@@ -414,9 +414,11 @@ $$\mathbf{t}^{t}_j$$ is the traction at the end of the previous step, projected 
 MortarAndConvergenceCriteria: CONTACT TENSION:: The step 3 has converged with 1 nodes in contact with a small tension, less than 1% of the maximum pressure. They open and close repeatedly, so they are kept in contact without friction
 ```
 
+- From the sixth iteration the increment of displacement is relaxed if it does not decrease and the state of the nodes has not changed. The tangent matrix in 2D does not contain all the [derivatives of the mortar operators](Linearisation_And_Derivatives.html), and close to the solution the iterations can oscillate without converging, mainly when the motion is reversed. The factor is the one of the Aitken method, computed with the last two increments and limited between 0.1 and 1. The converged solution is the same. It is done by `ResidualBasedNewtonRaphsonContactStrategy`, also in the inner problems of the Uzawa loop, but not with `line_search`.
+
 **Limitations:**
 - The slip of a node that sticks is not zero, but the one required to generate the traction. It decreases with the `tangent_factor` of `penalty_contact_process`. The default is `1.0e-3` (versus `2.5e-2` for the ALM process), and values between `1.0e-2` and `1.0e-1` are closer to the ALM solution.
-- If the motion is reversed abruptly the nodes can lose the contact in the first iterations, and the step may not converge, mainly with a large `tangent_factor`. Use smaller steps in this case.
+- If the motion is reversed abruptly the nodes can lose the contact in the first iterations, and the step can need many iterations, mainly with $$\mu \ge 0.4$$ and a `tangent_factor` larger than the default one. Use a `max_iteration` of 40 or smaller steps in this case.
 - It is not available in the explicit solver, which prints a `PENALTY FRICTION` warning.
 
 The [Uzawa loop](../Usage/Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop) removes the first limitation, because it updates the stored traction until the nodes in stick do not move. In this case the return mapping is done in each pair (see [its formulation](Constrained_Optimisation_Methods.html)).
