@@ -20,6 +20,7 @@
 //Utilities
 #include "custom_utilities/element_results_utilities.h"
 #include "custom_utilities/fatigue_analysis_utility.h"
+#include "custom_utilities/reinforcement_design_utility.h"
 #include "custom_utilities/local_approach_fracture_utility.h"
 #include "custom_utilities/modal_basis_utility.h"
 #include "custom_utilities/notch_energy_utility.h"
@@ -73,6 +74,47 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         ;
 
     m.def("CalculateNotchEnergy", &NotchEnergyUtility::CalculateNotchEnergy);
+
+    // Design of reinforced concrete
+    py::class_<ConcreteSectionDesign, ConcreteSectionDesign::Pointer>(m, "ConcreteSectionDesign")
+        .def(py::init([](Parameters Settings, const double Thickness, const std::string& rLimitState) {
+            KRATOS_ERROR_IF(rLimitState != "ultimate" && rLimitState != "service") << "The limit state can be \"ultimate\" or \"service\"." << std::endl;
+            return Kratos::make_shared<ConcreteSectionDesign>(Settings, Thickness, rLimitState == "ultimate" ? ConcreteSectionDesign::LimitState::Ultimate : ConcreteSectionDesign::LimitState::Service);
+        }), py::arg("settings"), py::arg("thickness"), py::arg("limit_state") = "ultimate")
+        .def_static("GetDefaultParameters", &ConcreteSectionDesign::GetDefaultParameters)
+        .def("Calculate", [](const ConcreteSectionDesign& rDesign, const double AxialForce, const double Moment) {
+            const auto result = rDesign.Calculate(AxialForce, Moment);
+            return std::make_tuple(result.Top, result.Bottom, result.IsPossible);
+        }, py::arg("axial_force"), py::arg("moment"))
+        .def("CalculateInteractionCurve", &ConcreteSectionDesign::CalculateInteractionCurve, py::arg("top_area"), py::arg("bottom_area"))
+        .def("ConcreteStress", &ConcreteSectionDesign::ConcreteStress)
+        .def("SteelStress", &ConcreteSectionDesign::SteelStress)
+        ;
+
+    py::class_<ReinforcementDesignUtility, ReinforcementDesignUtility::Pointer>(m, "ReinforcementDesignUtility")
+        .def(py::init<ModelPart&, Parameters>())
+        .def_static("GetDefaultParameters", &ReinforcementDesignUtility::GetDefaultParameters)
+        .def("Calculate", [](const ReinforcementDesignUtility& rUtility, const std::vector<double>& rForces, const double Thickness) {
+            KRATOS_ERROR_IF(rForces.size() != 8) << "The forces are Nx, Ny, Nxy, Mx, My, Mxy, Vx and Vy." << std::endl;
+            ReinforcementDesignUtility::ForcesType forces;
+            std::copy(rForces.begin(), rForces.end(), forces.begin());
+            const auto values = rUtility.Calculate(forces, Thickness);
+            py::dict result;
+            result["x_top"] = values.Areas[0];
+            result["y_top"] = values.Areas[1];
+            result["x_bottom"] = values.Areas[2];
+            result["y_bottom"] = values.Areas[3];
+            result["shear"] = values.ShearSteel;
+            result["status"] = values.Code;
+            result["angle"] = values.Angle;
+            return result;
+        }, py::arg("forces"), py::arg("thickness"))
+        .def("AddCurrentForces", &ReinforcementDesignUtility::AddCurrentForces)
+        .def("StoreUnitCase", &ReinforcementDesignUtility::StoreUnitCase)
+        .def("AddCombinations", &ReinforcementDesignUtility::AddCombinations)
+        .def("WriteResults", &ReinforcementDesignUtility::WriteResults)
+        .def("Clear", &ReinforcementDesignUtility::Clear)
+        ;
 
     // Fatigue
     const auto get_residue = [](const std::string& rResidue) {

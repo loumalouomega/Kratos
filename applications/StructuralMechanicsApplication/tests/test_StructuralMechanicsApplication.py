@@ -256,6 +256,9 @@ from structural_mechanics_test_factory import ShellT3AndQ4NonLinearDynamicUnstru
 from restart_tests import TestSmallDisplacement2D4N  as TTestSmallDisplacement2D4N
 from restart_tests import TestTotalLagrangian2D3N    as TTestTotalLagrangian2D3N
 from restart_tests import TestUpdatedLagrangian3D8N  as TTestUpdatedLagrangian3D8N
+from test_reinforcement_design import TestConcreteSectionDesign as TTestConcreteSectionDesign
+from test_reinforcement_design import TestReinforcementDesign as TTestReinforcementDesign
+from test_reinforcement_design import TestReinforcementDesignInShells as TTestReinforcementDesignInShells
 from test_fatigue import TestRainflow as TTestRainflow
 from test_fatigue import TestFatigueDamageModel as TTestFatigueDamageModel
 from test_fatigue import TestFatigueAnalysis as TTestFatigueAnalysis
@@ -493,6 +496,7 @@ def AssembleTestSuites():
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TDirectHarmonicAnalysisTests]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestStepControllers]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestArcLengthSnapThrough]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestConcreteSectionDesign, TTestReinforcementDesign, TTestReinforcementDesignInShells]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestRainflow, TTestFatigueDamageModel, TTestFatigueAnalysis]))
     smallSuite.addTest(TTestManufacturedSolid("test_field_in_the_space"))
     smallSuite.addTest(TTestManufacturedSolid("test_orders_2d"))

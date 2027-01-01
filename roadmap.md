@@ -319,7 +319,7 @@ Smaller observations:
 
 | ID | Title | Target | Value | Size | Phase | Depends on | Status |
 |---|---|---|---|---|---|---|---|
-| [PP-01](#pp-01) | Reinforcement design for concrete shells | SMA | High | S | 1 | none | TODO |
+| [PP-01](#pp-01) | Reinforcement design for concrete shells | SMA | High | S | 1 | none | DONE |
 | [PP-02](#pp-02) | Residual and goal-oriented error estimators | SMA | Medium | M | 3 | none | TODO |
 | [PP-03](#pp-03) | Centrifugal load, energy balance, localisation indicator | SMA, CLA | High | S | 1 | none | TODO |
 | [PP-04](#pp-04) | Progressive excavation release | Geo | Medium | S | 2 | none | TODO |
@@ -5659,7 +5659,7 @@ The wrong factor (5 % in the source) is a test. With it there is not convergence
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | High | S | 1 | none | none | [EN-02](#en-02) |
+| DONE | SMA | High | S | 1 | none | none | [EN-02](#en-02) |
 
 **Why.** Engineers need steel areas, not stresses. A small, self-contained tool that makes shell results directly
 useful for design.
@@ -5699,6 +5699,17 @@ steel as a second step. Coefficients that national annexes change are inputs, no
 
 **Validation.** Pure membrane shear `v`: `Ax fyd = Ay fyd = |v|`. Pure bending without twist: independent design in
 each direction. Checking given steel is a separate item, [EN-02](#en-02).
+
+**Implementation.** In StructuralMechanicsApplication: `ConcreteSectionDesign` (one section), `ReinforcementDesignUtility` (shells) and `reinforcement_design_process`, with the not historical element values `STEEL_AREA_{X,Y}_{TOP,BOTTOM}`, `SHEAR_STEEL_RATIO`, `REINFORCEMENT_STATUS`, `REINFORCEMENT_COMBINATION` and `REINFORCEMENT_ANGLE`. Tests: `test_reinforcement_design.py`.
+
+- The section has no list of cases. All the limit states of the strains are one closed line with one parameter, each state gives the two areas by equilibrium, and the smallest sum is taken. The smallest sum is usually where one layer has no force, and the valid part of the line next to it can be extremely short, so the roots of the forces of the layers are found, not only sampled. Checked with 1200 random pairs (N, M) against the interaction curve, in both limit states: enough steel, and not possible with 0.3 % less.
+- The two-variable linear program walks along the limit exactly. With the facet at 45° governing, a whole segment has the same sum, and its middle is used; otherwise the result changes when the axes rotate 90°.
+- The facet method does not see the inclined compression of the cracked concrete, so a check of the membrane part is added to it (`2 |v|` in pure shear). The sandwich one checks both layers, and makes them thicker if they are crushed.
+- When transverse steel is needed, its tension `V cot(theta)` in the direction of the shear is added to the membrane forces in both methods.
+- Combinations can be the steps of any analysis, or factors of load cases. About 1.5 ms per point and combination.
+- Defects found in the shells and corrected: the triangle `CSDSG3ThickShellElement3D3N` had the two transverse shear strains in the opposite order to the one of the laws (component 6 is YZ), so laminates with `G_xz != G_yz` had the stiffness of the other direction (`test_composite_shell_shear.py`, ConstitutiveLawsApplication). The MITC and CSDSG3 shells returned zero for `SHELL_FORCE_GLOBAL` and `SHELL_MOMENT_GLOBAL`; now they give them like the other shells, with the transverse shear in the components with the normal.
+- To know: `SHELL_FORCE` is in local axes in the old shells and in global axes in the new ones. The local axes of the old ones are not always `LOCAL_AXIS_1`. Use the variables with `_GLOBAL`. Thin shells have no transverse shear, so they get no transverse steel.
+- Not done: beam sections with biaxial bending and torsion, left for EN-02, which needs the same interaction surface; crack width.
 
 <a id="pp-02"></a>
 ### PP-02 · Residual and goal-oriented error estimators

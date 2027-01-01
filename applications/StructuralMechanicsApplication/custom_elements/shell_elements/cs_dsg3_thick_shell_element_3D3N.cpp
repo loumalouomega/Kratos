@@ -123,13 +123,26 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::CalculateOnIntegrationPoints(
     // Provide a default empty implementation: resize and set zeros
     rOutput.assign(number_of_integration_points, ZeroMatrix(3, 3)); // plane stress components
 
-    if (mConstitutiveLawVector[0]->Has(rVariable)) {
+    if (rVariable == SHELL_FORCE_GLOBAL) {
+        // Like in the other shells, this one has also the transverse shear
+        CalculateOnConstitutiveLaw(SHELL_FORCE, rOutput, rCurrentProcessInfo);
+        std::vector<Matrix> shear(number_of_integration_points, ZeroMatrix(3, 3));
+        CalculateOnConstitutiveLaw(SHELL_SHEAR, shear, rCurrentProcessInfo);
+        for (IndexType i = 0; i < number_of_integration_points; ++i) {
+            // The laws give YZ in the first component and XZ in the second one
+            rOutput[i](1, 2) = rOutput[i](2, 1) = shear[i](0, 0);
+            rOutput[i](0, 2) = rOutput[i](2, 0) = shear[i](1, 1);
+        }
+    } else if (rVariable == SHELL_MOMENT_GLOBAL) {
+        CalculateOnConstitutiveLaw(SHELL_MOMENT, rOutput, rCurrentProcessInfo);
+    } else if (mConstitutiveLawVector[0]->Has(rVariable)) {
         GetValueOnConstitutiveLaw(rVariable, rOutput);
     } else {
         CalculateOnConstitutiveLaw(rVariable, rOutput, rCurrentProcessInfo);
     }
 
     if (rVariable == SHELL_FORCE || rVariable == SHELL_MOMENT || rVariable == SHELL_SHEAR ||
+        rVariable == SHELL_FORCE_GLOBAL || rVariable == SHELL_MOMENT_GLOBAL ||
         rVariable == SHELL_STRESS_TOP_SURFACE || rVariable == SHELL_STRESS_BOTTOM_SURFACE ||
         rVariable == SHELL_STRESS_MIDDLE_SURFACE) {
         // In these cases we need to rotate the gen. stress tensor to the global coordinate system
@@ -592,26 +605,26 @@ void CSDSG3ThickShellElement3D3N<IS_COROTATIONAL>::CalculateBbendingShearTriangl
     rB(5, 15) = y21;
     rB(5, 16) = x21;
 
-    // Shear components
+    // Shear components. The shell constitutive laws have YZ in the component 6 and XZ in the 7
     // Bs1
-    rB(6, 2) = y21 + y13;
-    rB(6, 4) = Area;
-    rB(7, 2) = x31 + x12;
-    rB(7, 3) = -Area;
+    rB(7, 2) = y21 + y13;
+    rB(7, 4) = Area;
+    rB(6, 2) = x31 + x12;
+    rB(6, 3) = -Area;
     // Bs2
-    rB(6, 8) = y31;
-    rB(6, 9) = y12 * y31 * 0.5;
-    rB(6, 10) = x21 * y31 * 0.5;
-    rB(7, 8) = x13;
-    rB(7, 9) = y21 * x31 * 0.5;
-    rB(7, 10) = x12 * x31 * 0.5;
+    rB(7, 8) = y31;
+    rB(7, 9) = y12 * y31 * 0.5;
+    rB(7, 10) = x21 * y31 * 0.5;
+    rB(6, 8) = x13;
+    rB(6, 9) = y21 * x31 * 0.5;
+    rB(6, 10) = x12 * x31 * 0.5;
     // Bs3
-    rB(6, 14) = y12;
-    rB(6, 15) = y21 * y31 * 0.5;
-    rB(6, 16) = y12 * x31 * 0.5;
-    rB(7, 14) = x21;
-    rB(7, 15) = x12 * y31 * 0.5;
-    rB(7, 16) = x21 * x31 * 0.5;
+    rB(7, 14) = y12;
+    rB(7, 15) = y21 * y31 * 0.5;
+    rB(7, 16) = y12 * x31 * 0.5;
+    rB(6, 14) = x21;
+    rB(6, 15) = x12 * y31 * 0.5;
+    rB(6, 16) = x21 * x31 * 0.5;
 
     rB *= aux_prod;
 
