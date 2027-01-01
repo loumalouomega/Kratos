@@ -21,6 +21,7 @@
 // Project includes
 #include "custom_conditions/paired_condition.h"
 #include "custom_utilities/mortar_contact_kernels.h"
+#include "custom_utilities/nodal_normal_derivatives_utilities.h"
 #include "includes/mortar_classes.h"
 #include "utilities/mortar_line_integration_utility.h"
 #include "utilities/mortar_surface_integration_utility.h"
@@ -85,7 +86,8 @@ public:
     using OperatorData = typename IntegrationUtility::OperatorData;
 
     /// The derivatives of the nodal normals: first respect to the slave DoF of the condition, then to the exterior ones
-    using DeltaNormalsType = std::vector<typename KernelsType::SlaveNodalType>;
+    using NormalUtilitiesType = NodalNormalDerivativesUtilities<TDim, TNumNodes>;
+    using DeltaNormalsType = typename NormalUtilitiesType::DeltaNormalsType;
 
     ///@}
     ///@name Life Cycle
@@ -294,11 +296,6 @@ private:
         const OperatorData& rOperators,
         typename KernelsType::OperatorDerivatives& rDerivatives
         ) const;
-
-    /**
-     * @brief Computes the derivatives of the nodal normals, in the order of the slave DoF of the condition and then the exterior ones
-     */
-    void CalculateDeltaNormals(DeltaNormalsType& rDeltaNormals) const;
 
     /**
      * @brief The nodes of the neighbour facets which are not in the condition, and modify the normals of its nodes

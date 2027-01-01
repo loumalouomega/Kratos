@@ -26,6 +26,7 @@
 #include "utilities/geometrical_projection_utilities.h"
 #include "utilities/math_utils.h"
 #include "custom_utilities/mortar_explicit_contribution_utilities.h"
+#include "custom_utilities/nodal_normal_derivatives_utilities.h"
 
 namespace Kratos
 {
@@ -312,7 +313,13 @@ void MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNum
     const NormalDerivativesComputation consider_normal_variation = static_cast<NormalDerivativesComputation>(rCurrentProcessInfo[CONSIDER_NORMAL_VARIATION]);
 
     // We compute the normal derivatives
-    if constexpr (TNormalVariation) DerivativesUtilitiesType::CalculateDeltaNormalSlave(derivative_data.DeltaNormalSlave, GetParentGeometry());
+    std::vector<BoundedMatrix<double, TNumNodes, TDim>> delta_normals;
+    if constexpr (TNormalVariation) {
+        if (ComputeLHS) {
+            NodalNormalDerivativesUtilities<TDim, TNumNodes>::CalculateDeltaNormals(r_slave_geometry, delta_normals);
+            std::copy_n(delta_normals.begin(), TDim * TNumNodes, derivative_data.DeltaNormalSlave.begin());
+        }
+    }
 
     // Create the mortar operators
     MortarConditionMatrices mortar_operators;
@@ -413,12 +420,18 @@ void MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNum
         const IndexType active_inactive = GetActiveInactiveValue(r_slave_geometry);
 
         // Assemble of the matrix is required
-        if ( ComputeLHS )
+        if ( ComputeLHS ) {
+            if constexpr (TNormalVariation) ZeroLHS(rLeftHandSideMatrix); // The terms of the exterior nodes
             this->CalculateLocalLHS( rLeftHandSideMatrix, mortar_operators, derivative_data, active_inactive, rCurrentProcessInfo);
+            if (delta_normals.size() > TDim * TNumNodes)
+                CalculateExteriorLHS( rLeftHandSideMatrix, mortar_operators, derivative_data, delta_normals, active_inactive, rCurrentProcessInfo);
+        }
 
         // Assemble of the vector is required
-        if ( ComputeRHS)
+        if ( ComputeRHS) {
+            if constexpr (TNormalVariation) ZeroRHS(rRightHandSideVector);
             this->CalculateLocalRHS(rRightHandSideVector, mortar_operators, derivative_data, active_inactive, rCurrentProcessInfo);
+        }
 
     } else { //If not inside we fill we zero the local matrices
         this->Set(ISOLATED, true); // We set the corresponding flag
@@ -433,6 +446,42 @@ void MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNum
     }
 
     KRATOS_CATCH( "" );
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template< SizeType TDim, SizeType TNumNodes, FrictionalCase TFrictional, bool TNormalVariation, SizeType TNumNodesMaster>
+void MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNumNodesMaster>::CalculateExteriorLHS(
+    MatrixType& rLeftHandSideMatrix,
+    const MortarConditionMatrices& rMortarConditionMatrices,
+    DerivativeDataType& rDerivativeData,
+    const std::vector<BoundedMatrix<double, TNumNodes, TDim>>& rDeltaNormals,
+    const IndexType rActiveInactive,
+    const ProcessInfo& rCurrentProcessInfo
+    )
+{
+    constexpr IndexType num_slave_dofs = TDim * TNumNodes;
+    constexpr IndexType initial_slave_dof = TDim * TNumNodesMaster;
+    const IndexType number_exterior_dofs = rDeltaNormals.size() - num_slave_dofs;
+
+    // The LHS without the derivatives of the normal
+    Matrix reference_lhs(MatrixSize, MatrixSize), lhs(MatrixSize, MatrixSize);
+    for (auto& r_delta_normal : rDerivativeData.DeltaNormalSlave) noalias(r_delta_normal) = ZeroMatrix(TNumNodes, TDim);
+    this->CalculateLocalLHS(reference_lhs, rMortarConditionMatrices, rDerivativeData, rActiveInactive, rCurrentProcessInfo);
+
+    // The LHS is linear in the derivatives of the normal, and the ones of each slave DoF only appear in its column. So with the ones of the exterior DoF
+    // the difference between both is what we look for
+    for (IndexType begin = 0; begin < number_exterior_dofs; begin += num_slave_dofs) {
+        const IndexType size = std::min(num_slave_dofs, number_exterior_dofs - begin);
+        for (IndexType i = 0; i < size; ++i) noalias(rDerivativeData.DeltaNormalSlave[i]) = rDeltaNormals[num_slave_dofs + begin + i];
+        this->CalculateLocalLHS(lhs, rMortarConditionMatrices, rDerivativeData, rActiveInactive, rCurrentProcessInfo);
+        for (IndexType i = 0; i < MatrixSize; ++i) {
+            for (IndexType j = 0; j < size; ++j) {
+                rLeftHandSideMatrix(i, MatrixSize + begin + j) = lhs(i, initial_slave_dof + j) - reference_lhs(i, initial_slave_dof + j);
+            }
+        }
+    }
 }
 
 /***********************************************************************************/
@@ -591,6 +640,45 @@ void MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNum
 /***********************************************************************************/
 
 template< SizeType TDim, SizeType TNumNodes, FrictionalCase TFrictional, bool TNormalVariation, SizeType TNumNodesMaster>
+std::vector<const Node*> MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNumNodesMaster>::GetExteriorNodes() const
+{
+    if constexpr (TNormalVariation) {
+        return NodalNormalDerivativesUtilities<TDim, TNumNodes>::GetExteriorNodes(this->GetParentGeometry());
+    } else {
+        return std::vector<const Node*>();
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template< SizeType TDim, SizeType TNumNodes, FrictionalCase TFrictional, bool TNormalVariation, SizeType TNumNodesMaster>
+void MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNumNodesMaster>::AddExteriorEquationIds(EquationIdVectorType& rResult) const
+{
+    for (const Node* p_node : GetExteriorNodes()) {
+        rResult.push_back(p_node->GetDof(DISPLACEMENT_X).EquationId());
+        rResult.push_back(p_node->GetDof(DISPLACEMENT_Y).EquationId());
+        if constexpr (TDim == 3) rResult.push_back(p_node->GetDof(DISPLACEMENT_Z).EquationId());
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template< SizeType TDim, SizeType TNumNodes, FrictionalCase TFrictional, bool TNormalVariation, SizeType TNumNodesMaster>
+void MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNumNodesMaster>::AddExteriorDofs(DofsVectorType& rConditionalDofList) const
+{
+    for (const Node* p_node : GetExteriorNodes()) {
+        rConditionalDofList.push_back(p_node->pGetDof(DISPLACEMENT_X));
+        rConditionalDofList.push_back(p_node->pGetDof(DISPLACEMENT_Y));
+        if constexpr (TDim == 3) rConditionalDofList.push_back(p_node->pGetDof(DISPLACEMENT_Z));
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template< SizeType TDim, SizeType TNumNodes, FrictionalCase TFrictional, bool TNormalVariation, SizeType TNumNodesMaster>
 void MortarContactCondition<TDim,TNumNodes,TFrictional, TNormalVariation,TNumNodesMaster>::CalculateOnIntegrationPoints(
     const Variable<double>& rVariable,
     std::vector<double>& rOutput,
@@ -713,8 +801,9 @@ template< SizeType TDim, SizeType TNumNodes, FrictionalCase TFrictional, bool TN
 void MortarContactCondition< TDim, TNumNodes, TFrictional, TNormalVariation, TNumNodesMaster>::ResizeLHS(MatrixType& rLeftHandSideMatrix)
 {
     // Resizing as needed the LHS
-    if ( rLeftHandSideMatrix.size1() != MatrixSize || rLeftHandSideMatrix.size2() != MatrixSize )
-            rLeftHandSideMatrix.resize( MatrixSize, MatrixSize, false );
+    const IndexType size = MatrixSize + TDim * GetExteriorNodes().size();
+    if ( rLeftHandSideMatrix.size1() != size || rLeftHandSideMatrix.size2() != size )
+            rLeftHandSideMatrix.resize( size, size, false );
 }
 
 /***********************************************************************************/
@@ -724,8 +813,9 @@ template< SizeType TDim, SizeType TNumNodes, FrictionalCase TFrictional, bool TN
 void MortarContactCondition< TDim, TNumNodes, TFrictional, TNormalVariation, TNumNodesMaster>::ResizeRHS(VectorType& rRightHandSideVector)
 {
     // Resizing as needed the RHS
-    if ( rRightHandSideVector.size() != MatrixSize )
-        rRightHandSideVector.resize( MatrixSize, false );
+    const IndexType size = MatrixSize + TDim * GetExteriorNodes().size();
+    if ( rRightHandSideVector.size() != size )
+        rRightHandSideVector.resize( size, false );
 }
 
 /***********************************************************************************/
@@ -734,7 +824,7 @@ void MortarContactCondition< TDim, TNumNodes, TFrictional, TNormalVariation, TNu
 template< SizeType TDim, SizeType TNumNodes, FrictionalCase TFrictional, bool TNormalVariation, SizeType TNumNodesMaster>
 void MortarContactCondition< TDim, TNumNodes, TFrictional, TNormalVariation, TNumNodesMaster>::ZeroLHS(MatrixType& rLeftHandSideMatrix)
 {
-    rLeftHandSideMatrix = ZeroMatrix( MatrixSize, MatrixSize );
+    noalias(rLeftHandSideMatrix) = ZeroMatrix( rLeftHandSideMatrix.size1(), rLeftHandSideMatrix.size2() );
 }
 
 /***********************************************************************************/
@@ -743,7 +833,7 @@ void MortarContactCondition< TDim, TNumNodes, TFrictional, TNormalVariation, TNu
 template< SizeType TDim, SizeType TNumNodes, FrictionalCase TFrictional, bool TNormalVariation, SizeType TNumNodesMaster>
 void MortarContactCondition< TDim, TNumNodes, TFrictional, TNormalVariation, TNumNodesMaster>::ZeroRHS(VectorType& rRightHandSideVector)
 {
-    rRightHandSideVector = ZeroVector( MatrixSize );
+    noalias(rRightHandSideVector) = ZeroVector( rRightHandSideVector.size() );
 }
 
 /***********************************************************************************/

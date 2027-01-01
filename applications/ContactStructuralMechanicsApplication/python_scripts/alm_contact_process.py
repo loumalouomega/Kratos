@@ -492,7 +492,8 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
 
         # The derivatives of the averaged normals depend on the neighbour facets
         consider_neighbours = self.settings["consider_quadratic_geometry"].GetBool() or self.contact_settings["consistent_friction_direction"].GetBool()
-        if consider_neighbours and self.normal_variation in (CSMA.NormalDerivativesComputation.ELEMENTAL_DERIVATIVES, CSMA.NormalDerivativesComputation.NODAL_ELEMENTAL_DERIVATIVES):
+        consider_elemental = consider_neighbours and self.normal_variation == CSMA.NormalDerivativesComputation.ELEMENTAL_DERIVATIVES
+        if consider_elemental or self.normal_variation == CSMA.NormalDerivativesComputation.NODAL_ELEMENTAL_DERIVATIVES:
             KM.FindGlobalNodalConditionNeighboursProcess(self._get_process_model_part()).Execute()
 
         # Assign the friction friction_coefficients

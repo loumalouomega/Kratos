@@ -613,6 +613,41 @@ protected:
     virtual double GetAxisymmetricCoefficient(const GeneralVariables& rVariables) const;
 
     /**
+     * @brief The nodes of the neighbour facets of the slave which modify its nodal normals. Empty if the derivatives of the normals are not considered
+     */
+    std::vector<const Node*> GetExteriorNodes() const;
+
+    /**
+     * @brief It adds the equation ids of the displacements of the exterior nodes
+     * @param rResult The equation ids of the condition
+     */
+    void AddExteriorEquationIds(EquationIdVectorType& rResult) const;
+
+    /**
+     * @brief It adds the displacements of the exterior nodes
+     * @param rConditionalDofList The DoF of the condition
+     */
+    void AddExteriorDofs(DofsVectorType& rConditionalDofList) const;
+
+    /**
+     * @brief It computes the columns of the LHS of the displacements of the exterior nodes
+     * @param rLeftHandSideMatrix The LHS matrix, with the size for the exterior nodes
+     * @param rMortarConditionMatrices The mortar operators and its derivatives
+     * @param rDerivativeData The derivatives of the pair. The derivatives of the normals are overwritten
+     * @param rDeltaNormals The derivatives of the nodal normals, see NodalNormalDerivativesUtilities
+     * @param rActiveInactive The active/inactive combination
+     * @param rCurrentProcessInfo The current process info
+     */
+    void CalculateExteriorLHS(
+        MatrixType& rLeftHandSideMatrix,
+        const MortarConditionMatrices& rMortarConditionMatrices,
+        DerivativeDataType& rDerivativeData,
+        const std::vector<BoundedMatrix<double, TNumNodes, TDim>>& rDeltaNormals,
+        const IndexType rActiveInactive,
+        const ProcessInfo& rCurrentProcessInfo
+        );
+
+    /**
      * @brief This method just resizes the LHS matrix
      * @param rLeftHandSideMatrix The LHS matrix
      */

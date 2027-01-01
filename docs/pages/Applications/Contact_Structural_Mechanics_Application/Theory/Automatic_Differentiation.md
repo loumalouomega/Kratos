@@ -108,7 +108,7 @@ The DoF ordering is `[master displacements, slave displacements, Lagrange multip
 |---|---|---|
 | `Derivative(DOperator(...), u1(i,k))` → `DeltaDOperator<dof>` | `DeltaDOperator[dof](i,j)` | `MortarOperatorWithDerivatives::CalculateDeltaMortarOperators` |
 | `Derivative(MOperator(...), ...)` | `DeltaMOperator[dof](i,j)` | idem |
-| `Derivative(NormalSlave(...), u1(i,k))` | `DeltaNormalSlave[dof](i,j)` (only `TNormalVariation = true`) | `DerivativesUtilities::CalculateDeltaNormalSlave` |
+| `Derivative(NormalSlave(...), u1(i,k))` | `DeltaNormalSlave[dof](i,j)` (only `TNormalVariation = true`) | `NodalNormalDerivativesUtilities::CalculateDeltaNormals` |
 
 and the template placeholders `TDim`, `TNumNodes`, `TNumNodesMaster`, `TNormalVariation`, `MatrixSize`, `SIZEDERIVATIVES1/2` are replaced by the numbers of the current combination, producing one explicit template specialisation per combination.
 

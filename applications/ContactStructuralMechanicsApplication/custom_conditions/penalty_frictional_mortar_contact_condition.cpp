@@ -70721,6 +70721,9 @@ void PenaltyMethodFrictionalMortarContactCondition<TDim,TNumNodes,TNormalVariati
         if constexpr (TDim == 3) rResult[index++] = r_slave_node.GetDof( DISPLACEMENT_Z ).EquationId( );
     }
 
+    // Displacement of the nodes of the neighbour facets, if the derivatives of the normal are considered
+    this->AddExteriorEquationIds(rResult);
+
     KRATOS_CATCH( "" );
 }
 
@@ -70759,6 +70762,9 @@ void PenaltyMethodFrictionalMortarContactCondition<TDim,TNumNodes,TNormalVariati
         rConditionalDofList[index++] = r_slave_node.pGetDof( DISPLACEMENT_Y );
         if constexpr (TDim == 3) rConditionalDofList[index++] = r_slave_node.pGetDof( DISPLACEMENT_Z );
     }
+
+    // Displacement of the nodes of the neighbour facets, if the derivatives of the normal are considered
+    this->AddExteriorDofs(rConditionalDofList);
 
     KRATOS_CATCH( "" );
 }

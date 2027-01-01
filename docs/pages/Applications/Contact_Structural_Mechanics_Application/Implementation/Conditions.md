@@ -48,7 +48,7 @@ Three layers can be distinguished:
 | `TDim` | `SizeType` | Working dimension (2 or 3). It is also the number of vertices of the integration cells produced by the segmentation (`DecompositionType` = `Line2D2<Point>` in 2D, `Triangle3D3<Point>` in 3D) | 2, 3 |
 | `TNumNodes` | `SizeType` | Number of nodes of the **slave** geometry | 2 (line), 3 (triangle), 4 (quadrilateral) |
 | `TFrictional` | `FrictionalCase` | Formulation family (see the enum below). It selects `DerivativeDataType` (`DerivativeDataFrictional` for the two frictional families, `DerivativeData` otherwise), the `IsFrictional` constant and the base `MatrixSize` | the five enumerators |
-| `TNormalVariation` | `bool` | Whether the derivatives of the slave and master normals are included in the linearization (`DerivativesUtilities::CalculateDeltaNormalSlave/Master`). It is the `NV` infix of the registered names | `false`, `true` |
+| `TNormalVariation` | `bool` | Whether the derivatives of the nodal normals of the slave are included in the linearization (`NodalNormalDerivativesUtilities`). If so, the displacements of the neighbour faces are added at the end of the DoFs of the condition. It is the `NV` infix of the registered names | `false`, `true` |
 | `TNumNodesMaster` | `SizeType` | Number of nodes of the **master** geometry (defaults to `TNumNodes`) | 2, 3, 4 |
 
 The pairs `<TDim, TNumNodes, TNumNodesMaster>` that exist are `<2,2,2>`, `<3,3,3>`, `<3,4,4>`, `<3,3,4>` and `<3,4,3>`; combined with the five `FrictionalCase` values and the two values of `TNormalVariation`, `mortar_contact_condition.cpp:751-808` instantiates the 50 base classes explicitly. The `BelongType` used by the segmentation to remember which slave/master edge produced each cell vertex is also chosen from these parameters (`PointBelongsLine2D2N`, `PointBelongsTriangle3D3N`, `PointBelongsQuadrilateral3D4N`, `PointBelongsTriangle3D3NQuadrilateral3D4N`, `PointBelongsQuadrilateral3D4NTriangle3D3N`, all in `kratos/includes/mortar_classes.h`).
@@ -115,7 +115,7 @@ CalculateConditionSystem(LHS, RHS, ProcessInfo, ComputeLHS, ComputeRHS)        m
   1. slave = GetParentGeometry(); n_slave = GetValue(NORMAL)
      derivative_data.Initialize(slave, ProcessInfo)        <- u1, X1, NormalSlave, PenaltyParameter[i] = node.GetValue(INITIAL_PENALTY),
                                                               ScaleFactor = ProcessInfo[SCALE_FACTOR] (+ TangentFactor, u1old if frictional)
-     if TNormalVariation: DerivativesUtilities::CalculateDeltaNormalSlave(...)
+     if TNormalVariation: NodalNormalDerivativesUtilities::CalculateDeltaNormals(...)
   2. integration_utility = ExactMortarIntegrationUtility(INTEGRATION_ORDER_CONTACT, DISTANCE_THRESHOLD,
                                                          0, ZERO_TOLERANCE_FACTOR, CONSIDER_TESSELLATION)
      master = GetPairedGeometry(); n_master = GetPairedNormal()

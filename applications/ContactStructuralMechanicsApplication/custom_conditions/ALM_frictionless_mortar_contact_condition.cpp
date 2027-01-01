@@ -22479,6 +22479,9 @@ void AugmentedLagrangianMethodFrictionlessMortarContactCondition<TDim,TNumNodes,
         rResult[index++] = r_slave_node.GetDof( LAGRANGE_MULTIPLIER_CONTACT_PRESSURE ).EquationId( );
     }
 
+    // Displacement of the nodes of the neighbour facets, if the derivatives of the normal are considered
+    this->AddExteriorEquationIds(rResult);
+
     KRATOS_CATCH( "" );
 }
 
@@ -22523,6 +22526,9 @@ void AugmentedLagrangianMethodFrictionlessMortarContactCondition<TDim,TNumNodes,
         const Node& r_slave_node = r_current_slave[ i_slave ];
         rConditionalDofList[index++] = r_slave_node.pGetDof( LAGRANGE_MULTIPLIER_CONTACT_PRESSURE );
     }
+
+    // Displacement of the nodes of the neighbour facets, if the derivatives of the normal are considered
+    this->AddExteriorDofs(rConditionalDofList);
 
     KRATOS_CATCH( "" );
 }

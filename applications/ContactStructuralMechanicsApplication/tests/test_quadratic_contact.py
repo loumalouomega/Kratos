@@ -274,19 +274,10 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         x, y = (2.4*v - 1.2 for v in xi[:-1])
         return [0.5 + math.cos(0.5)*x - math.sin(0.5)*y, 0.5 + math.sin(0.5)*x + math.cos(0.5)*y, xi[-1] - 1.0]
 
-    def _solve_linear_pairs(self, master_element, slave_divisions, master_divisions, formulation, displacement, max_iteration, slave_element = "3D8N", curvature = 0.0, consistent_friction_direction = False, **options):
-        """ One step with linear faces. Returns if it converges, and the analysis
-
-        Keyword arguments:
-        curvature -- Factor of the height of both surfaces
-        """
-        def curved_mapping(mapping):
-            def curved(xi):
-                x = mapping(xi)
-                return [x[0], x[1], x[2] + curvature*(math.sin(2.0*x[0]) + x[0]*x[1])]
-            return curved
+    def _solve_linear_pairs(self, master_element, slave_divisions, master_divisions, formulation, displacement, max_iteration, slave_element = "3D8N", consistent_friction_direction = False, **options):
+        """ One step with linear faces. Returns if it converges, and the analysis """
         analysis = self._create_analysis(3, formulation, solver_parameters = """{"max_iteration" : %d}""" % max_iteration, is_linear = True, consistent_friction_direction = consistent_friction_direction, **options)
-        self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, curved_mapping(lambda xi: xi[:]), curved_mapping(self._rotated_mapping))
+        self._create_blocks(slave_element, master_element, slave_divisions, master_divisions, lambda xi: xi[:], self._rotated_mapping)
         self._impose_displacement(lambda node: [0.0, 0.0, 0.0])
         analysis.Initialize()
         solver = analysis._GetSolver()
@@ -297,10 +288,15 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         solver.Predict()
         return solver.SolveSolutionStep(), analysis
 
-    def _normal_derivatives_tangent_test(self, formulation):
-        """ The tangent of the pairs is compared with the finite differences of the residual, computing the normals again. With one single face
-        on each side the nodal normals only depend on the nodes of the pair """
-        is_converged, analysis = self._solve_linear_pairs("3D8N", (1,1,1), (1,1,1), formulation, lambda node: [4.0e-3, 2.0e-3, -3.5e-2 + 1.0e-2*node.X0 + 5.0e-3*node.Y0], 15, integration_order = 4)
+    def _normal_derivatives_tangent_test(self, formulation, slave_element = "3D8N", slave_divisions = (1,1,1), factor = 1.0, **options):
+        """ The tangent of the pairs is compared with the finite differences of the residual, computing the normals again. The nodal normals also depend
+        on the nodes of the neighbour faces
+
+        Keyword arguments:
+        factor -- Factor of the displacement. With several faces the derivatives of the projection on the master do not include the variation of the
+                  averaged normals, with an error proportional to the gap and to the rotation of the faces, so to the square of the factor
+        """
+        is_converged, analysis = self._solve_linear_pairs(slave_element, slave_divisions, slave_divisions, formulation, lambda node: [factor*v for v in (4.0e-3, 2.0e-3, -3.5e-2 + 1.0e-2*node.X0 + 5.0e-3*node.Y0)], 15, slave_element, integration_order = 4, **options)
         self.assertTrue(is_converged)
         process_info = self.main_model_part.ProcessInfo
         pairs = [condition for condition in self.main_model_part.Conditions if "Mortar" in condition.Info()]
@@ -318,8 +314,6 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             for node in self.slave_interface + self.master_interface:
                 for variable, component in ((KM.DISPLACEMENT_X, "X"), (KM.DISPLACEMENT_Y, "Y"), (KM.DISPLACEMENT_Z, "Z")):
                     equation_id = node.GetDof(variable).EquationId
-                    if equation_id not in equation_ids:
-                        continue
                     displacement = node.GetSolutionStepValue(variable)
                     coordinate = getattr(node, component)
                     residuals = []
@@ -329,10 +323,10 @@ class TestQuadraticContact(KratosUnittest.TestCase):
                         update_normals()
                         residuals.append(KM.Vector())
                         pair.CalculateRightHandSide(residuals[-1], process_info)
-                    column = list(equation_ids).index(equation_id)
+                    column = list(equation_ids).index(equation_id) if equation_id in equation_ids else None
                     for i in range(len(equation_ids)):
                         values.append(abs(residuals[1][i] - residuals[0][i])/2.0e-6)
-                        errors.append(abs(lhs[i, column] - (residuals[1][i] - residuals[0][i])/2.0e-6))
+                        errors.append(abs((0.0 if column is None else lhs[i, column]) - (residuals[1][i] - residuals[0][i])/2.0e-6))
         self.assertLess(max(errors), 1.0e-6*max(values))
 
     def _normal_derivatives_convergence_test(self, formulation):
@@ -676,11 +670,30 @@ class TestQuadraticContact(KratosUnittest.TestCase):
     def test_normal_derivatives_tangent_components_quad4_quad4(self):
         self._normal_derivatives_tangent_test("Components")
 
+    def test_normal_derivatives_tangent_alm_quad4_neighbours(self):
+        self._normal_derivatives_tangent_test("ALM", "3D8N", (2,2,1), factor = 1.0e-2)
+
+    def test_normal_derivatives_tangent_alm_tri3_neighbours(self):
+        self._normal_derivatives_tangent_test("ALM", "3D4N", (2,2,1), factor = 1.0e-2)
+
+    def test_normal_derivatives_tangent_components_quad4_neighbours(self):
+        self._normal_derivatives_tangent_test("Components", "3D8N", (2,2,1), factor = 1.0e-2)
+
+    def test_normal_derivatives_tangent_components_tri3_neighbours(self):
+        self._normal_derivatives_tangent_test("Components", "3D4N", (2,2,1), factor = 1.0e-2)
+
+    def test_normal_derivatives_tangent_penalty_quad4_neighbours(self):
+        self._normal_derivatives_tangent_test("Penalty", "3D8N", (2,2,1), factor = 1.0e-2, penalty = 1.0e5)
+
+    def test_normal_derivatives_tangent_penalty_tri3_neighbours(self):
+        self._normal_derivatives_tangent_test("Penalty", "3D4N", (2,2,1), factor = 1.0e-2, penalty = 1.0e5)
+
     def test_normal_derivatives_convergence_alm_quad4(self):
         self._normal_derivatives_convergence_test("ALM")
 
     def test_normal_derivatives_convergence_components_quad4(self):
         self._normal_derivatives_convergence_test("Components")
+
     def test_friction_compression_quad4(self):
         """ The surfaces only slide because of the lateral expansion, in the radial direction. Without the option it needs more than 20 iterations """
         friction_coefficient = 0.1
@@ -699,7 +712,6 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             slip = node.GetSolutionStepValue(CSMA.WEIGHTED_SLIP)
             cosine = sum(a*b for a, b in zip(friction, slip))/(norm_friction*math.sqrt(sum(v**2 for v in slip)))
             self.assertGreater(cosine, 1.0 - 1.0e-4)
-
 
     def test_integration_order_components_quad4_quad4(self):
         self._integration_order_test("3D8N", "Components")
