@@ -1430,4 +1430,79 @@ KRATOS_TEST_CASE_IN_SUITE(WeightedGap9, KratosContactStructuralMechanicsFastSuit
     KRATOS_EXPECT_TRUE(counter != 0);
 }
 
+/**
+* @brief This computes the weighted gap and the residual of a pair of parallel triangles that overlap only in a corner
+* @details The overlap is a triangle with edges 5e-6 times the ones of the contact triangles
+* @param Size The length of the edges of the triangles. The distance between them is a tenth of it
+* @return The weighted gaps of the slave nodes, followed by the residual of the condition
+*/
+std::pair<Vector, Vector> ComputeWeightedGapAndResidualOfSmallOverlap(const double Size)
+{
+    Model this_model;
+    ModelPart& r_model_part = this_model.CreateModelPart("Contact", 2);
+
+    r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+    r_model_part.AddNodalSolutionStepVariable(WEIGHTED_GAP);
+    r_model_part.AddNodalSolutionStepVariable(LAGRANGE_MULTIPLIER_CONTACT_PRESSURE);
+    r_model_part.AddNodalSolutionStepVariable(NORMAL);
+
+    auto& r_process_info = r_model_part.GetProcessInfo();
+    r_process_info[INITIAL_PENALTY] = 1.0;
+    r_process_info[SCALE_FACTOR] = 1.0;
+
+    auto p_cond_prop = r_model_part.CreateNewProperties(0);
+    r_model_part.CreateNewNode(1, 0.0, 0.0, 0.0);
+    r_model_part.CreateNewNode(2, Size, 0.0, 0.0);
+    r_model_part.CreateNewNode(3, 0.0, Size, 0.0);
+    const double shift = (1.0 - 5.0e-6) * Size;
+    r_model_part.CreateNewNode(4, shift, 0.0, 0.1 * Size);
+    r_model_part.CreateNewNode(5, shift, Size, 0.1 * Size);
+    r_model_part.CreateNewNode(6, shift + Size, 0.0, 0.1 * Size);
+    auto p_slave = r_model_part.CreateNewCondition("SurfaceCondition3D3N", 1, {{1, 2, 3}}, p_cond_prop);
+    auto p_master = r_model_part.CreateNewCondition("SurfaceCondition3D3N", 2, {{4, 5, 6}}, p_cond_prop);
+    for (auto& r_node : p_slave->GetGeometry()) {
+        r_node.Set(ACTIVE, true);
+    }
+
+    NormalCalculationUtils().CalculateUnitNormals<ModelPart::ConditionsContainerType>(r_model_part, true);
+
+    const auto& r_reference_condition = dynamic_cast<const PairedCondition&>(KratosComponents<Condition>::Get("ALMFrictionlessMortarContactCondition3D3N"));
+    auto p_condition = r_reference_condition.Create(3, p_slave->pGetGeometry(), p_cond_prop, p_master->pGetGeometry());
+    p_condition->SetValue(NORMAL, p_slave->GetValue(NORMAL));
+    p_condition->Set(ACTIVE, true);
+    p_condition->Initialize(r_process_info);
+    p_condition->AddExplicitContribution(r_process_info);
+
+    Vector weighted_gap(3);
+    for (std::size_t i = 0; i < 3; ++i) {
+        weighted_gap[i] = p_slave->GetGeometry()[i].FastGetSolutionStepValue(WEIGHTED_GAP);
+    }
+
+    Matrix lhs;
+    Vector rhs;
+    p_condition->CalculateLocalSystem(lhs, rhs, r_process_info);
+
+    return std::make_pair(weighted_gap, rhs);
+}
+
+/**
+* Checks that a very small overlap is integrated in the same way for contact triangles of any size
+*/
+KRATOS_TEST_CASE_IN_SUITE(WeightedGapVerySmallOverlap, KratosContactStructuralMechanicsFastSuite)
+{
+    const double size = 1.0e-4; // The Jacobian determinant of the overlap is 2.5e-19
+    const auto [reference_gap, reference_rhs] = ComputeWeightedGapAndResidualOfSmallOverlap(1.0);
+    const auto [gap, rhs] = ComputeWeightedGapAndResidualOfSmallOverlap(size);
+
+    // The gap is integrated over the area of the overlap, and its value is the distance between the triangles
+    const double volume = std::pow(size, 3);
+    KRATOS_EXPECT_RELATIVE_NEAR(std::abs(sum(reference_gap)), 0.1 * 0.5 * std::pow(5.0e-6, 2), 1.0e-4);
+    KRATOS_EXPECT_VECTOR_RELATIVE_NEAR(Vector(gap / volume), reference_gap, 1.0e-4);
+
+    // The rows of the Lagrange multiplier are the last ones
+    for (std::size_t i = 18; i < 21; ++i) {
+        KRATOS_EXPECT_RELATIVE_NEAR(rhs[i] / volume, reference_rhs[i], 1.0e-4);
+    }
+}
+
 }  // namespace Kratos::Testing.

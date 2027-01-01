@@ -236,8 +236,7 @@ public:
         const PointType& rLocalPointDecomp,
         const PointType& rLocalPointParent,
         const GeometryPointType& rGeometryDecomp,
-        const bool DualLM = true,
-        const ProcessInfo& rCurrentProcessInfo = ProcessInfo()
+        const bool DualLM = true
         );
 
     /**
@@ -302,8 +301,7 @@ public:
         const PointType& rLocalPointDecomp,
         const PointType& rLocalPointParent,
         const GeometryPointType& rGeometryDecomp,
-        const bool DualLM = true,
-        const ProcessInfo& rCurrentProcessInfo = ProcessInfo()
+        const bool DualLM = true
         );
 
     /**
