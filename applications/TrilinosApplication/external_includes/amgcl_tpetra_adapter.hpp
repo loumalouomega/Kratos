@@ -118,6 +118,13 @@ public:
         Tpetra::Import<LO, GO, NT> importer(p_row_map, p_col_map);
         mpOrder->doImport(perm, importer, Tpetra::INSERT);
         mOrder = mpOrder->getData(0);
+
+        // NOTE: AMGCL reads the rows in parallel, while the reference counting of the Kokkos views is not always thread safe.
+        // Hence the rows must be accessed without creating views
+        const auto local_matrix = rA.getLocalMatrixHost();
+        mpRowBegins = local_matrix.graph.row_map.data();
+        mpColumns = local_matrix.graph.entries.data();
+        mpValues = local_matrix.values.data();
     }
 
     size_t rows() const {
@@ -138,21 +145,16 @@ public:
             typedef double val_type;
 
             row_iterator(
-                    const TMatrix& rA,
-                    const Teuchos::ArrayRCP<const GO>& rOrder,
-                    LO Row
+                    const LO* pColumns,
+                    const double* pValues,
+                    const GO* pOrder,
+                    const std::size_t nnz
                     )
             {
-                typename TMatrix::local_inds_host_view_type indices;
-                typename TMatrix::values_host_view_type values;
-                rA.getLocalRowView(Row, indices, values);
-
-                const std::size_t nnz = indices.extent(0);
                 mColCopy.resize(nnz);
-                mValCopy.resize(nnz);
+                mValCopy.assign(pValues, pValues + nnz);
                 for (std::size_t k = 0; k < nnz; ++k) {
-                    mColCopy[k] = rOrder[indices(k)];
-                    mValCopy[k] = static_cast<val_type>(values(k));
+                    mColCopy[k] = pOrder[pColumns[k]];
                 }
 
                 if (nnz > 0) {
@@ -192,13 +194,17 @@ public:
     };
 
     row_iterator row_begin(int Row) const {
-        return row_iterator(mrA, mOrder, static_cast<LO>(Row));
+        const std::size_t begin = mpRowBegins[Row];
+        return row_iterator(mpColumns + begin, mpValues + begin, mOrder.getRawPtr(), mpRowBegins[Row + 1] - begin);
     }
 
 private:
     const TMatrix& mrA;
     Teuchos::RCP<OrderVectorType> mpOrder;
     Teuchos::ArrayRCP<const GO> mOrder;
+    const std::size_t* mpRowBegins;
+    const LO* mpColumns;
+    const double* mpValues;
 };
 
 /// Adapts a Tpetra::CrsMatrix (or derived) for amgcl.
