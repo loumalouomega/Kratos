@@ -528,23 +528,29 @@ KRATOS_TEST_CASE_IN_SUITE(ParallelBackendNumThreads, KratosCoreFastSuite)
 #ifndef KRATOS_SMP_NONE
 KRATOS_TEST_CASE_IN_SUITE(ParallelBackendChunksRunConcurrently, KratosCoreFastSuite)
 {
-    const ScopedNumThreads scoped_num_threads(4);
+    // decreasing and increasing the number of threads
+    for (const int num_threads : {2, 3, 4, 3, 2, 3}) {
+        if (num_threads > ParallelUtilities::GetNumProcs()) continue;
 
-    // Each chunk waits until another one has also started. This is only possible if they run concurrently
-    std::atomic<int> num_started{0};
-    std::atomic<int> num_timeouts{0};
-    IndexPartition<std::size_t>(4).for_each([&](const std::size_t Index) {
-        ++num_started;
-        const auto start = std::chrono::steady_clock::now();
-        while (num_started < 2) {
-            if (std::chrono::steady_clock::now() - start > std::chrono::seconds(10)) {
-                ++num_timeouts;
-                break;
+        const ScopedNumThreads scoped_num_threads(num_threads);
+        const int num_chunks = ParallelUtilities::GetNumThreads();
+
+        // Each chunk waits until all the other ones have also started. This is only possible if each one runs in a different thread
+        std::atomic<int> num_started{0};
+        std::atomic<int> num_timeouts{0};
+        IndexPartition<int>(num_chunks).for_each([&](const int Index) {
+            ++num_started;
+            const auto start = std::chrono::steady_clock::now();
+            while (num_started < num_chunks) {
+                if (std::chrono::steady_clock::now() - start > std::chrono::seconds(10)) {
+                    ++num_timeouts;
+                    break;
+                }
+                std::this_thread::yield();
             }
-            std::this_thread::yield();
-        }
-    });
-    KRATOS_EXPECT_EQ(num_timeouts, 0);
+        });
+        KRATOS_EXPECT_EQ(num_timeouts, 0);
+    }
 }
 #endif // KRATOS_SMP_NONE
 

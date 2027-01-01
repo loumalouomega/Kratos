@@ -15,7 +15,7 @@ class TestParallelUtilities(KratosUnittest.TestCase):
         KM.ParallelUtilities.SetNumThreads(self.original_num_threads)
 
     def test_backend_name(self):
-        self.assertIn(KM.ParallelUtilities.GetBackendName(), ["OpenMP", "C++11", "None"])
+        self.assertIn(KM.ParallelUtilities.GetBackendName(), ["OpenMP", "C++11", "TBB", "None"])
 
     def test_num_threads(self):
         self.assertGreaterEqual(KM.ParallelUtilities.GetNumThreads(), 1)

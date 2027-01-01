@@ -500,12 +500,22 @@ elseif (KRATOS_SHARED_MEMORY_PARALLELIZATION MATCHES "^(C\\+\\+11|StdThreads)$")
   message(STATUS "Using C++11 (std::thread) for shared memory parallelization")
   add_definitions( -DKRATOS_SMP_CXX11 )
 
+elseif (KRATOS_SHARED_MEMORY_PARALLELIZATION STREQUAL "TBB")
+  # Not related to KRATOS_USE_TBB, which uses TBB directly in some algorithms
+  find_package(TBB 2021.5 CONFIG)
+  if (NOT TBB_FOUND)
+    message(FATAL_ERROR "oneTBB (version 2021.5 or newer) could not be found! Please install it (e.g. \"libtbb-dev\" in Ubuntu) or set \"TBB_DIR\" to the folder that contains \"TBBConfig.cmake\"")
+  endif ()
+  message(STATUS "Using oneTBB ${TBB_VERSION} for shared memory parallelization")
+  add_definitions( -DKRATOS_SMP_TBB )
+  set(KRATOS_SMP_LIBRARIES TBB::tbb)
+
 elseif (KRATOS_SHARED_MEMORY_PARALLELIZATION STREQUAL "None")
   add_definitions( -DKRATOS_SMP_NONE )
   message(STATUS "Shared memory parallelization is disabled!")
 
 else()
-  message(FATAL_ERROR "Invalid option chosen for \"KRATOS_SHARED_MEMORY_PARALLELIZATION\"! Available options are: \"OpenMP\", \"C++11\" (or its alias \"StdThreads\"), \"None\"")
+  message(FATAL_ERROR "Invalid option chosen for \"KRATOS_SHARED_MEMORY_PARALLELIZATION\"! Available options are: \"OpenMP\", \"C++11\" (or its alias \"StdThreads\"), \"TBB\", \"None\"")
 endif ()
 
 # The loops that use OpenMP directly (i.e. without the ParallelUtilities) are serial with the other backends

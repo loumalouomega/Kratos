@@ -43,6 +43,9 @@
 #elif defined(KRATOS_SMP_CXX11)
     #define KRATOS_SMP_BACKEND_NAME "C++11"
     #include "utilities/parallel_backends/threaded_backend.h"
+#elif defined(KRATOS_SMP_TBB)
+    #define KRATOS_SMP_BACKEND_NAME "TBB"
+    #include "utilities/parallel_backends/threaded_backend.h"
 #else
     #define KRATOS_SMP_BACKEND_NAME "None"
     #include "utilities/parallel_backends/serial_backend.h"
