@@ -234,6 +234,10 @@ void TotalLagrangian::CalculateAll(
 
             /* Geometric stiffness matrix */
             this->CalculateAndAddKg( rLeftHandSideMatrix, this_kinematic_variables.DN_DX, this_constitutive_variables.StressVector, int_to_reference_weight );
+            if (IsAxissymmetric()) {
+                const double radius = StructuralMechanicsMathUtilities::CalculateUndeformedRadius(this_kinematic_variables.N, GetGeometry());
+                this->CalculateAndAddAxisymmetricKg(rLeftHandSideMatrix, this_kinematic_variables.N, this_constitutive_variables.StressVector[2], radius, int_to_reference_weight);
+            }
         }
 
         if ( CalculateResidualVectorFlag == true ) { // Calculation of the matrix is required
@@ -356,8 +360,7 @@ void TotalLagrangian::CalculateAxisymmetricB(Matrix& rB,
 
     const SizeType number_of_nodes = this->GetGeometry().PointsNumber();
     const SizeType dimension = this->GetGeometry().WorkingSpaceDimension();
-    const double initial_radius = StructuralMechanicsMathUtilities::CalculateRadius(
-        rN, this->GetGeometry(), Initial);
+    const double initial_radius = StructuralMechanicsMathUtilities::CalculateUndeformedRadius(rN, this->GetGeometry());
     for (IndexType i = 0; i < number_of_nodes; ++i)
     {
         const SizeType index = dimension * i;
@@ -392,8 +395,7 @@ void TotalLagrangian::CalculateAxisymmetricF(Matrix const& rJ,
     }
     const double current_radius = StructuralMechanicsMathUtilities::CalculateRadius(
         rN, this->GetGeometry(), Current);
-    const double initial_radius = StructuralMechanicsMathUtilities::CalculateRadius(
-        rN, this->GetGeometry(), Initial);
+    const double initial_radius = StructuralMechanicsMathUtilities::CalculateUndeformedRadius(rN, this->GetGeometry());
     rF(2, 2) = current_radius / initial_radius;
 
     KRATOS_CATCH("");

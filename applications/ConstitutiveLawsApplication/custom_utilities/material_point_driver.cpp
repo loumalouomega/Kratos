@@ -217,10 +217,11 @@ void MaterialPointDriver::PrepareParameters(
     const bool ComputeTangent)
 {
     const std::size_t strain_size = mStrain.size();
-    const std::size_t dimension = mpConstitutiveLaw->WorkingSpaceDimension();
     KRATOS_ERROR_IF(rStrain.size() != strain_size) << "The strain has " << rStrain.size() << " components instead of " << strain_size << "." << std::endl;
 
-    // The deformation gradient always has the size of the space. An out of plane strain only goes to the strain vector
+    // The deformation gradient has the size of the space, with the hoop direction in the axisymmetric laws with finite strains.
+    // With small strains an out of plane strain only goes to the strain vector
+    const std::size_t dimension = mIsFiniteStrain && strain_size == 4 ? 3 : mpConstitutiveLaw->WorkingSpaceDimension();
     mDeformationGradient = IdentityMatrix(dimension);
     for (std::size_t i = 0; i < strain_size; ++i) {
         const auto [row, col] = GetTensorIndices(i, strain_size);

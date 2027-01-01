@@ -67,8 +67,8 @@ KRATOS_TEST_CASE_IN_SUITE(AxisymTotalLagrangian_CalculateB_OffDiagonalCoupling, 
 
     std::vector<double> energy_0;
     p_elem->CalculateOnIntegrationPoints(STRAIN_ENERGY, energy_0, r_pi);
-    // Element area = 0.5, 1 GP at centroid (r = 4/3 + 0.2/3 = 1.4), weight = 2*pi*r*area
-    const double weight = 2.0 * Globals::Pi * 1.4 * 0.5;
+    // Element area = 0.5, 1 GP at centroid (R = 4/3 in the undeformed configuration, where the energy is defined), weight = 2*pi*R*area
+    const double weight = 2.0 * Globals::Pi * 4.0 / 3.0 * 0.5;
     const double eps = 1e-7;
     p_n3->FastGetSolutionStepValue(DISPLACEMENT_X) += eps;
     p_n3->Coordinates() = p_n3->GetInitialPosition() + p_n3->FastGetSolutionStepValue(DISPLACEMENT);
@@ -77,6 +77,57 @@ KRATOS_TEST_CASE_IN_SUITE(AxisymTotalLagrangian_CalculateB_OffDiagonalCoupling, 
 
     const double fd_dPsi_du_r3 = weight * (energy_pert[0] - energy_0[0]) / eps;
     KRATOS_EXPECT_NEAR(-rhs[4], fd_dPsi_du_r3, 1.0);
+}
+
+KRATOS_TEST_CASE_IN_SUITE(AxisymTotalLagrangian_Tangent_SecondStep, KratosStructuralMechanicsFastSuite)
+{
+    // The stiffness is the derivative of the internal forces, also when the step does not start in the undeformed configuration
+    Model current_model;
+    auto& r_model_part = current_model.CreateModelPart("ModelPart", 2);
+    r_model_part.GetProcessInfo().SetValue(DOMAIN_SIZE, 2);
+    r_model_part.AddNodalSolutionStepVariable(DISPLACEMENT);
+
+    auto p_prop = r_model_part.CreateNewProperties(0);
+    p_prop->SetValue(YOUNG_MODULUS, 1.0e3);
+    p_prop->SetValue(POISSON_RATIO, 0.3);
+    p_prop->SetValue(CONSTITUTIVE_LAW, KratosComponents<ConstitutiveLaw>::Get("LinearElasticAxisym2DLaw").Clone());
+
+    r_model_part.CreateNewNode(1, 0.5, 0.0, 0.0);
+    r_model_part.CreateNewNode(2, 1.6, 0.1, 0.0);
+    r_model_part.CreateNewNode(3, 1.4, 1.1, 0.0);
+    r_model_part.CreateNewNode(4, 0.4, 0.9, 0.0);
+    auto p_elem = r_model_part.CreateNewElement("AxisymTotalLagrangianElement2D4N", 1, {1, 2, 3, 4}, p_prop);
+    const auto& r_process_info = r_model_part.GetProcessInfo();
+    p_elem->Initialize(r_process_info);
+
+    const std::vector<double> displacements{0.1, -0.05, 0.3, 0.1, 0.25, 0.35, 0.05, 0.2};
+    const auto set_displacement = [&r_model_part](const std::vector<double>& rValues) {
+        for (auto& r_node : r_model_part.Nodes()) {
+            auto& r_displacement = r_node.FastGetSolutionStepValue(DISPLACEMENT);
+            r_displacement[0] = rValues[2 * (r_node.Id() - 1)];
+            r_displacement[1] = rValues[2 * (r_node.Id() - 1) + 1];
+            r_node.Coordinates() = r_node.GetInitialPosition() + r_displacement;
+        }
+    };
+    set_displacement(displacements);
+    r_model_part.CloneTimeStep(1.0);
+
+    Matrix stiffness;
+    Vector rhs, upper_rhs, lower_rhs;
+    p_elem->CalculateLocalSystem(stiffness, rhs, r_process_info);
+    const double perturbation = 1.0e-6;
+    for (std::size_t j = 0; j < 8; ++j) {
+        auto perturbed_displacements = displacements;
+        perturbed_displacements[j] += perturbation;
+        set_displacement(perturbed_displacements);
+        p_elem->CalculateRightHandSide(upper_rhs, r_process_info);
+        perturbed_displacements[j] -= 2.0 * perturbation;
+        set_displacement(perturbed_displacements);
+        p_elem->CalculateRightHandSide(lower_rhs, r_process_info);
+        for (std::size_t i = 0; i < 8; ++i) {
+            KRATOS_EXPECT_NEAR(stiffness(i, j), (lower_rhs[i] - upper_rhs[i]) / (2.0 * perturbation), 1.0e-4);
+        }
+    }
 }
 
 KRATOS_TEST_CASE_IN_SUITE(SmallDisplacementBbar2D_VonMisesEquibiaxial, KratosStructuralMechanicsFastSuite)

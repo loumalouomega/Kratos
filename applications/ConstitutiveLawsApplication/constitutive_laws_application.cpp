@@ -48,6 +48,13 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainJ2PlasticityPlaneStrain2DLaw", mSmallStrainJ2PlasticityPlaneStrain2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainJ2Plasticity3DLaw", mSmallStrainJ2Plasticity3D);
 
+    // Laws that use a 3D law
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("LogarithmicStrain3DLaw", mLogarithmicStrain3D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("LogarithmicStrainAxisymmetric2DLaw", mLogarithmicStrainAxisymmetric2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("LogarithmicStrainPlaneStrain2DLaw", mLogarithmicStrainPlaneStrain2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("AxisymmetricReduction2DLaw", mAxisymmetricReduction2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("PlaneStrainReduction2DLaw", mPlaneStrainReduction2D);
+
     // Laws with the implicit integrator
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitVonMises3DLaw", mSmallStrainImplicitVonMises3D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainImplicitVonMisesAxisymmetric2DLaw", mSmallStrainImplicitVonMisesAxisymmetric2D);
@@ -520,6 +527,7 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_VARIABLE(TANGENT_OPERATOR_ESTIMATION)
     KRATOS_REGISTER_VARIABLE(LOCAL_INTEGRATION_FAILURE_ALLOWED)
     KRATOS_REGISTER_VARIABLE(LOCAL_INTEGRATION_FAILED)
+    KRATOS_REGISTER_VARIABLE(OUT_OF_PLANE_STRESS)
     KRATOS_REGISTER_VARIABLE(TENSION_STRESS_TENSOR)
     KRATOS_REGISTER_VARIABLE(COMPRESSION_STRESS_TENSOR)
     KRATOS_REGISTER_VARIABLE(TENSION_STRESS_VECTOR)

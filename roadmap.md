@@ -189,7 +189,7 @@ Smaller observations:
 | [FND-07](#fnd-07) | Material-point driver and constitutive-law robustness suite | CLA | High | M | 0 | none | DONE |
 | [FND-08](#fnd-08) | Shared local implicit integrator with consistent tangent | CLA | High | M | 0 | [FND-07](#fnd-07) | DONE |
 | [FND-09](#fnd-09) | Generic plane-stress and 1D wrapper for 3D laws | CLA | High | M | 0 | [FND-07](#fnd-07) | TODO |
-| [FND-10](#fnd-10) | Logarithmic-strain wrapper for small-strain laws | CLA | High | M | 0 | [FND-07](#fnd-07) | TODO |
+| [FND-10](#fnd-10) | Logarithmic-strain wrapper for small-strain laws | CLA | High | M | 0 | [FND-07](#fnd-07) | DONE |
 | [FND-11](#fnd-11) | MGIS bridge (MFront behaviours) and general UMAT | CLA | High | L | 1 | [FND-07](#fnd-07) | TODO |
 | [FND-12](#fnd-12) | Reference-based convergence, event-driven steps, inexact Newton | Core, SMA | High | M | 1 | none | TODO |
 | [FND-13](#fnd-13) | `ModalBasis`: participation, effective mass, static modes | SMA | High | M | 0 | none | DONE |
@@ -1097,7 +1097,7 @@ driver curve.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | M | 0 | [FND-07](#fnd-07) | none | [FND-05](#fnd-05), [CL-09](#cl-09), [EL-03](#el-03), [EL-04](#el-04), [EL-08](#el-08) |
+| DONE | CLA | High | M | 0 | [FND-07](#fnd-07) | none | [FND-05](#fnd-05), [CL-09](#cl-09), [EL-03](#el-03), [EL-04](#el-04), [EL-08](#el-08) |
 
 **Why.** It turns any small-strain law into a finite-strain law with an exact symmetric tangent. That gives
 large-strain versions of the laws in this document with no extra constitutive work.
@@ -1150,6 +1150,27 @@ strain vector with engineering shear, so convert the shear terms on the way in a
 **Risks.** Additive split in log space is an approximation for strongly rotating plastic flow and for large
 anisotropic plastic strain. Say so in the documentation of the law. Crystal plasticity ([CL-11](#cl-11)) should be
 multiplicative.
+
+**Implementation.** Done in `applications/ConstitutiveLawsApplication/`. The kinematics (`E`, `P` and the geometric tangent) are in
+`custom_utilities/logarithmic_strain_utilities.h`, and the law in `custom_constitutive/wrappers/logarithmic_strain_law.h`
+over `wrapper_3d_law.h`, the common base of the laws that hold a 3D law. Registered names: `LogarithmicStrain3DLaw`,
+`LogarithmicStrainPlaneStrain2DLaw` and `LogarithmicStrainAxisymmetric2DLaw`; the material file gives the small-strain law
+as `"base_law"`. Equal eigenvalues are handled with divided differences, with a series for close values (relative
+separation below 0.02) instead of a switch at 1e-6.
+
+Results: derivatives checked against differences for different, equal and almost equal eigenvalues; elastic and plastic
+uniaxial closed forms; same stresses with and without a rotation of 1.5 rad and quadratic convergence with
+`TotalLagrangianElement3D8N` and `UpdatedLagrangianElement3D8N`; robustness suite. Necking bar: maximum load 79.30 kN,
+between the Considere loads of the thin and thick ends, 79.15 and 79.46 kN. The neck radius was **not** compared with
+published curves: the only axisymmetric finite-strain elements use full integration and lock after the localization
+([EL-03](#el-03) and [EL-04](#el-04) give suitable elements).
+
+Defects found and fixed in the axisymmetric finite-strain elements of StructuralMechanicsApplication: the geometric
+stiffness had no hoop term and read outside the shape function gradients; `AxisymTotalLagrangian` used the hoop stretch of
+the last step in a total deformation gradient, and the current radius with the undeformed area (5.7 % error in the force
+of a bar with a stretch of 1.8); `AxisymUpdatedLagrangian` kept a 2x2 history and failed after the first step. Results of
+models with these elements change. Tests: `tests/test_wrapper_laws.py`, `tests/test_axisymmetric_finite_strain_elements.py`,
+`tests/cpp_tests/test_logarithmic_strain.cpp`, and a tangent test in StructuralMechanicsApplication.
 
 <a id="fnd-11"></a>
 ### FND-11 · MGIS bridge (MFront behaviours) and general UMAT

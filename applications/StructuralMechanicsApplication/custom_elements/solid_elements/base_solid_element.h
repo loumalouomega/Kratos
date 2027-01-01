@@ -870,6 +870,23 @@ protected:
         ) const;
 
     /**
+     * @brief Adds the part of the geometric stiffness matrix of the axisymmetric elements that comes from the hoop stress
+     * @details The second variation of the hoop strain is the product of the radial displacements divided by the square of the radius
+     * @param rLeftHandSideMatrix The local LHS of the element
+     * @param rN The shape functions
+     * @param HoopStress The hoop component of the stress
+     * @param Radius The radius in the configuration where the stress is defined
+     * @param IntegrationWeight The integration weight of the corresponding Gauss point
+     */
+    void CalculateAndAddAxisymmetricKg(
+        MatrixType& rLeftHandSideMatrix,
+        const Vector& rN,
+        const double HoopStress,
+        const double Radius,
+        const double IntegrationWeight
+        ) const;
+
+    /**
      * @brief Calculation of the RHS
      * @param rRightHandSideVector The local component of the RHS due to external forces
      * @param rThisKinematicVariables The kinematic variables like shape functions

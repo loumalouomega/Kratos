@@ -84,10 +84,10 @@ double AxisymTotalLagrangian::GetIntegrationWeight(
     const double detJ
     ) const
 {
-    // We calculate the axisymmetric coefficient
+    // We calculate the axisymmetric coefficient. The stress and the Jacobian are the ones of the undeformed configuration
     Vector N;
     N = GetGeometry().ShapeFunctionsValues( N, IntegrationPoints[PointNumber].Coordinates() );
-    const double radius = StructuralMechanicsMathUtilities::CalculateRadius(N, GetGeometry());
+    const double radius = StructuralMechanicsMathUtilities::CalculateUndeformedRadius(N, GetGeometry());
     const double thickness = (GetProperties().Has( THICKNESS ) == true) ? this->GetProperties()[THICKNESS] : 1.0;
     const double axi_sym_coefficient = 2.0 * Globals::Pi * radius/thickness;
 

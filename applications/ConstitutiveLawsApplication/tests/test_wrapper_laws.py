@@ -1,0 +1,418 @@
+import math
+import numpy as np
+
+import KratosMultiphysics as KM
+import KratosMultiphysics.KratosUnittest as KratosUnittest
+import KratosMultiphysics.StructuralMechanicsApplication as SMA
+import KratosMultiphysics.ConstitutiveLawsApplication as CLA
+
+from KratosMultiphysics.ConstitutiveLawsApplication.material_point_analysis import MaterialPointAnalysis, CreateMaterial
+from KratosMultiphysics.ConstitutiveLawsApplication.law_robustness_suite import RunLawRobustnessSuite
+
+
+plastic_parameters = """{
+    "YOUNG_MODULUS"                       : 200.0e9,
+    "POISSON_RATIO"                       : 0.3,
+    "YIELD_STRESS"                        : 200.0e6,
+    "ISOTROPIC_HARDENING_MODULUS"         : 2.0e9,
+    "EXPONENTIAL_SATURATION_YIELD_STRESS" : 300.0e6,
+    "HARDENING_EXPONENT"                  : 20.0
+}"""
+
+
+def _settings(law, base_law, controls, parameters=plastic_parameters, number_of_steps=20, finite_strain=False):
+    settings = KM.Parameters("""{"constitutive_law" : {"name" : ""}, "time_steps" : {"end_time" : 1.0, "number_of_steps" : 1}}""")
+    settings["constitutive_law"]["name"].SetString(law)
+    if base_law != "":
+        settings["constitutive_law"].AddString("base_law", base_law)
+    settings["time_steps"]["number_of_steps"].SetInt(number_of_steps)
+    settings.AddValue("controls", KM.Parameters(controls))
+    settings.AddValue("material_parameters", KM.Parameters(parameters))
+    if finite_strain:
+        settings.AddString("strain_measure", "deformation_gradient")
+    return settings
+
+
+def _newton_residuals(strategy, model_part, maximum_iterations=15, tolerance=0.0):
+    """Solves a step with a strategy that does one iteration in each call, and returns the residual of each one."""
+    residuals = []
+    for _ in range(maximum_iterations):
+        strategy.SolveSolutionStep()
+        residual = strategy.GetSystemVector()
+        residuals.append(math.sqrt(sum(residual[node.GetDof(variable).EquationId]**2 for node in model_part.Nodes
+            for variable in (KM.DISPLACEMENT_X, KM.DISPLACEMENT_Y, KM.DISPLACEMENT_Z) if node.HasDofFor(variable) and not node.IsFixed(variable))))
+        if residuals[-1] < max(tolerance, 1.0e-11 * max(residuals)): break
+    return residuals
+
+
+def _quadratic_constant(residuals):
+    """Constant C of r_(k+1) = C r_k^2 in the last iteration before the rounding errors, with the residuals relative to the first one."""
+    relative = [r / residuals[0] for r in residuals if r > 1.0e-10 * residuals[0]]
+    return relative[-1] / relative[-2]**2
+
+
+def _create_strategy(model_part):
+    scheme = KM.ResidualBasedIncrementalUpdateStaticScheme()
+    builder_and_solver = KM.ResidualBasedBlockBuilderAndSolver(KM.SkylineLUFactorizationSolver())
+    strategy = KM.ResidualBasedNewtonRaphsonStrategy(model_part, scheme, KM.ResidualCriteria(1.0e-30, 1.0e-30), builder_and_solver, 1, True, False, True)
+    strategy.SetEchoLevel(0)
+    strategy.Initialize()
+    return strategy
+
+
+class TestLogarithmicStrainLaw(KratosUnittest.TestCase):
+
+    def test_elastic_uniaxial_tension(self):
+        """The Kirchhoff stress is E ln(lambda)."""
+        settings = _settings("LogarithmicStrain3DLaw", "LinearElastic3DLaw",
+            """{"XX" : {"type" : "strain", "table" : [[0.0, 0.0], [1.0, 0.8]]}}""",
+            """{"YOUNG_MODULUS" : 10.0e6, "POISSON_RATIO" : 0.3}""", 10, True)
+        results = MaterialPointAnalysis(settings).Run()
+        for strain, stress in zip(results["STRAIN"][1:], results["CAUCHY_STRESS_VECTOR"][1:]):
+            logarithmic_strain = [math.log(1.0 + strain[i]) for i in range(3)]
+            self.assertAlmostEqual(logarithmic_strain[1] / logarithmic_strain[0], -0.3, 9)
+            jacobian = math.exp(sum(logarithmic_strain))
+            self.assertAlmostEqual(stress[0] * jacobian / (10.0e6 * logarithmic_strain[0]), 1.0, 9)
+
+    def test_plastic_uniaxial_tension(self):
+        """Closed form with linear hardening: tau = sigma_y + H E / (H + E) (ln(lambda) - sigma_y / E)."""
+        settings = _settings("LogarithmicStrain3DLaw", "SmallStrainImplicitVonMises3DLaw",
+            """{"XX" : {"type" : "strain", "table" : [[0.0, 0.0], [1.0, 0.5]]}}""",
+            """{"YOUNG_MODULUS" : 200.0e9, "POISSON_RATIO" : 0.3, "YIELD_STRESS" : 200.0e6, "ISOTROPIC_HARDENING_MODULUS" : 1.0e9}""", 10, True)
+        results = MaterialPointAnalysis(settings).Run()
+        for strain, stress in zip(results["STRAIN"][1:], results["CAUCHY_STRESS_VECTOR"][1:]):
+            jacobian = (1.0 + strain[0]) * (1.0 + strain[1]) * (1.0 + strain[2])
+            tangent_modulus = 1.0e9 * 200.0e9 / (1.0e9 + 200.0e9)
+            kirchhoff_stress = 200.0e6 + tangent_modulus * (math.log(1.0 + strain[0]) - 200.0e6 / 200.0e9)
+            self.assertAlmostEqual(stress[0] * jacobian / kirchhoff_stress, 1.0, 8)
+
+    def test_robustness(self):
+        controls = """{
+            "XX" : {"type" : "strain", "table" : [[0.0, 0.0], [0.5, 0.3], [1.0, 0.1]]},
+            "XY" : {"type" : "strain", "table" : [[0.0, 0.0], [0.5, 0.1], [1.0, 0.5]]}
+        }"""
+        for name in ("3D", "PlaneStrain2D"):
+            for base_law in ("SmallStrainImplicitVonMises3DLaw", "SmallStrainJ2Plasticity3DLaw"):
+                settings = KM.Parameters("""{"analysis" : {}, "optional_parameters" : ["ISOTROPIC_HARDENING_MODULUS"]}""")
+                settings["analysis"] = _settings("LogarithmicStrain" + name + "Law", base_law, controls, plastic_parameters, 200, True)
+                for result in RunLawRobustnessSuite(settings).values():
+                    with self.subTest(law=name, base_law=base_law, check=result.name):
+                        self.assertTrue(result.passed, msg=str(result))
+
+    def test_base_law_is_required(self):
+        law, properties = CreateMaterial("LogarithmicStrain3DLaw", KM.Parameters("""{"YOUNG_MODULUS" : 1.0, "POISSON_RATIO" : 0.3}"""))
+        with self.assertRaisesRegex(Exception, "base_law"):
+            law.Check(properties, KM.Line3D2(KM.Node(1, 0.0, 0.0, 0.0), KM.Node(2, 1.0, 0.0, 0.0)), KM.ProcessInfo())
+
+    def _run_block(self, element_name, law, rotation, number_of_steps=4):
+        """A block of 2 x 1 x 1 hexahedra that is stretched, sheared and rotated. Returns the stresses without the rotation and the constant of the quadratic convergence of each step."""
+        model = KM.Model()
+        model_part = model.CreateModelPart("Block")
+        model_part.ProcessInfo[KM.DOMAIN_SIZE] = 3
+        model_part.AddNodalSolutionStepVariable(KM.DISPLACEMENT)
+        model_part.AddNodalSolutionStepVariable(KM.REACTION)
+        model_part.SetBufferSize(2)
+        constitutive_law, properties = CreateMaterial(law, KM.Parameters(plastic_parameters))
+        properties[KM.CONSTITUTIVE_LAW] = constitutive_law
+        model_part.AddProperties(properties)
+        coordinates = [(x, y, z) for x in (0.0, 1.0, 2.0) for y in (0.0, 1.0) for z in (0.0, 1.0)]
+        for i, (x, y, z) in enumerate(coordinates):
+            model_part.CreateNewNode(i + 1, x, y, z)
+        for i in range(2):
+            o = 4 * i
+            model_part.CreateNewElement(element_name, i + 1, [o + 1, o + 5, o + 7, o + 3, o + 2, o + 6, o + 8, o + 4], properties)
+        for variable, reaction in ((KM.DISPLACEMENT_X, KM.REACTION_X), (KM.DISPLACEMENT_Y, KM.REACTION_Y), (KM.DISPLACEMENT_Z, KM.REACTION_Z)):
+            KM.VariableUtils().AddDof(variable, reaction, model_part)
+        ends = [node for node in model_part.Nodes if node.X0 in (0.0, 2.0)]
+        for node in ends:
+            for variable in (KM.DISPLACEMENT_X, KM.DISPLACEMENT_Y, KM.DISPLACEMENT_Z): node.Fix(variable)
+        strategy = _create_strategy(model_part)
+
+        constants = []
+        for step in range(1, number_of_steps + 1):
+            model_part.CloneTimeStep(float(step))
+            t = step / number_of_steps
+            angle = rotation * t
+            R = np.array([[math.cos(angle), -math.sin(angle), 0.0], [math.sin(angle), math.cos(angle), 0.0], [0.0, 0.0, 1.0]])
+            for node in model_part.Nodes:
+                X = np.array([node.X0, node.Y0, node.Z0])
+                # The homogeneous deformation is also the initial guess of the nodes in the middle. With the previous
+                # position, the first element would be exactly on the yield surface and the rounding errors would choose its tangent
+                x = R @ (X + np.array([0.15 * t * X[0], 0.1 * t * X[0], 0.0]))
+                node.SetSolutionStepValue(KM.DISPLACEMENT, (x - X).tolist())
+                node.X, node.Y, node.Z = x
+            strategy.InitializeSolutionStep()
+            residuals = _newton_residuals(strategy, model_part)
+            self.assertLess(residuals[-1], 1.0e-8 * max(residuals), msg=str(residuals))
+            constants.append(_quadratic_constant(residuals))
+            strategy.FinalizeSolutionStep()
+
+        stresses = []
+        for element in model_part.Elements:
+            for stress in element.CalculateOnIntegrationPoints(KM.CAUCHY_STRESS_TENSOR, model_part.ProcessInfo):
+                stress = np.array([[stress[i, j] for j in range(3)] for i in range(3)])
+                stresses.append(R.T @ stress @ R)
+        return np.array(stresses), constants
+
+    def test_rotated_block(self):
+        law = KM.Parameters("""{"law" : {"name" : "LogarithmicStrain3DLaw", "base_law" : "SmallStrainImplicitVonMises3DLaw"}}""")["law"]
+        reference, _ = self._run_block("TotalLagrangianElement3D8N", law, 0.0)
+        self.assertGreater(np.abs(reference).max(), 200.0e6)
+        for element_name in ("TotalLagrangianElement3D8N", "UpdatedLagrangianElement3D8N"):
+            for rotation in (0.0, 1.5):
+                with self.subTest(element=element_name, rotation=rotation):
+                    stresses, constants = self._run_block(element_name, law, rotation)
+                    np.testing.assert_allclose(stresses, reference, atol=1.0e-6 * np.abs(reference).max())
+                    self.assertLess(max(constants), 2.0, msg=str(constants))
+
+
+    def test_same_as_constrained_3d_law(self):
+        """Plane strain and axisymmetry are the 3D law with the strains that are zero."""
+        controls = KM.Parameters("""{
+            "XX" : {"type" : "strain", "table" : [[0.0, 0.0], [1.0, 0.3]]},
+            "YY" : {"type" : "strain", "table" : [[0.0, 0.0], [1.0, -0.2]]},
+            "XY" : {"type" : "strain", "table" : [[0.0, 0.0], [1.0, 0.4]]}
+        }""")
+        for name, components in (("PlaneStrain2D", [0, 1, 3]), ("Axisymmetric2D", [0, 1, 2, 3])):
+            with self.subTest(name=name):
+                if len(components) == 4:
+                    controls.AddValue("ZZ", KM.Parameters("""{"type" : "strain", "table" : [[0.0, 0.0], [1.0, 0.1]]}"""))
+                controls_3d = controls.Clone()
+                for component in ("ZZ", "YZ", "XZ"):
+                    if not controls_3d.Has(component): controls_3d.AddValue(component, KM.Parameters("""{"type" : "strain", "value" : 0.0}"""))
+                base_law = "SmallStrainImplicitVonMises3DLaw"
+                analysis = MaterialPointAnalysis(_settings("LogarithmicStrain" + name + "Law", base_law, controls.WriteJsonString(), finite_strain=True))
+                analysis_3d = MaterialPointAnalysis(_settings("LogarithmicStrain3DLaw", base_law, controls_3d.WriteJsonString(), finite_strain=True))
+                stresses = np.array(analysis.Run()["CAUCHY_STRESS_VECTOR"])
+                stresses_3d = np.array(analysis_3d.Run()["CAUCHY_STRESS_VECTOR"])
+                np.testing.assert_allclose(stresses, stresses_3d[:, components], atol=1.0e-9 * np.abs(stresses_3d).max())
+
+    def test_necking_bar(self):
+        """Round bar with a small imperfection. The maximum load is the one of the Considere criterion, and the neck grows after it."""
+        length, radius, n_length, n_radius = 26.667, 6.413, 20, 5 # Half of the bar
+        young_modulus, yield_stress, saturation_stress, exponent, hardening = 206.9e3, 450.0, 715.0, 16.93, 129.24
+        model = KM.Model()
+        model_part = model.CreateModelPart("Bar")
+        model_part.ProcessInfo[KM.DOMAIN_SIZE] = 2
+        model_part.AddNodalSolutionStepVariable(KM.DISPLACEMENT)
+        model_part.AddNodalSolutionStepVariable(KM.REACTION)
+        model_part.AddNodalSolutionStepVariable(KM.VOLUME_ACCELERATION)
+        model_part.SetBufferSize(2)
+        law = KM.Parameters("""{"law" : {"name" : "LogarithmicStrainAxisymmetric2DLaw", "base_law" : "SmallStrainImplicitVonMises3DLaw"}}""")["law"]
+        parameters = KM.Parameters("""{"POISSON_RATIO" : 0.29}""")
+        for name, value in (("YOUNG_MODULUS", young_modulus), ("YIELD_STRESS", yield_stress), ("ISOTROPIC_HARDENING_MODULUS", hardening),
+                ("EXPONENTIAL_SATURATION_YIELD_STRESS", saturation_stress), ("HARDENING_EXPONENT", exponent)):
+            parameters.AddDouble(name, value)
+        constitutive_law, properties = CreateMaterial(law, parameters)
+        properties[KM.CONSTITUTIVE_LAW] = constitutive_law
+        model_part.AddProperties(properties)
+        index = lambda i, j: j * (n_radius + 1) + i + 1
+        for j in range(n_length + 1):
+            y = length * (j / n_length)**1.5 # Smaller elements in the neck
+            for i in range(n_radius + 1):
+                model_part.CreateNewNode(index(i, j), radius * i / n_radius * (1.0 - 0.002 * (1.0 - y / length)), y, 0.0)
+        for j in range(n_length):
+            for i in range(n_radius):
+                model_part.CreateNewElement("AxisymTotalLagrangianElement2D4N", j * n_radius + i + 1,
+                    [index(i, j), index(i + 1, j), index(i + 1, j + 1), index(i, j + 1)], properties)
+        KM.VariableUtils().AddDof(KM.DISPLACEMENT_X, KM.REACTION_X, model_part)
+        KM.VariableUtils().AddDof(KM.DISPLACEMENT_Y, KM.REACTION_Y, model_part)
+        for i in range(n_radius + 1):
+            model_part.GetNode(index(i, 0)).Fix(KM.DISPLACEMENT_Y)
+            model_part.GetNode(index(i, n_length)).Fix(KM.DISPLACEMENT_Y)
+        for j in range(n_length + 1):
+            model_part.GetNode(index(0, j)).Fix(KM.DISPLACEMENT_X)
+
+        strategy = _create_strategy(model_part)
+        elongations = [0.1 * (i + 1) for i in range(80)]
+        forces, neck_radii, end_radii, increments = [], [], [], {}
+        for elongation in elongations:
+            model_part.CloneTimeStep(elongation)
+            for node in model_part.Nodes: # The increment of the last step, or a homogeneous one, is the initial guess
+                displacement = np.array(node.GetSolutionStepValue(KM.DISPLACEMENT))
+                if node.Y0 == length:
+                    displacement[1] = elongation
+                elif node.Id in increments:
+                    displacement += increments[node.Id]
+                else:
+                    displacement[1] = elongation * node.Y0 / length
+                node.SetSolutionStepValue(KM.DISPLACEMENT, displacement.tolist())
+                node.X, node.Y = node.X0 + displacement[0], node.Y0 + displacement[1]
+            strategy.InitializeSolutionStep()
+            residuals = _newton_residuals(strategy, model_part, 15, 1.0e-5)
+            self.assertLess(residuals[-1], 1.0e-5, msg=str(residuals))
+            strategy.FinalizeSolutionStep()
+            increments = {node.Id : np.array(node.GetSolutionStepValue(KM.DISPLACEMENT)) - np.array(node.GetSolutionStepValue(KM.DISPLACEMENT, 1)) for node in model_part.Nodes}
+            forces.append(sum(model_part.GetNode(index(i, n_length)).GetSolutionStepValue(KM.REACTION_Y) for i in range(n_radius + 1)))
+            neck_radii.append(model_part.GetNode(index(n_radius, 0)).X)
+            end_radii.append(model_part.GetNode(index(n_radius, n_length)).X)
+        forces = np.abs(forces)
+
+        plastic_strain = np.linspace(0.0, 0.5, 50001)
+        stress = yield_stress + hardening * plastic_strain + (saturation_stress - yield_stress) * (1.0 - np.exp(-exponent * plastic_strain))
+        neck_area, end_area = (math.pi * (radius * factor)**2 for factor in (0.998, 1.0))
+        nominal_stress = (stress * np.exp(-plastic_strain - stress / young_modulus)).max()
+        self.assertGreater(forces.max(), 0.998 * neck_area * nominal_stress)
+        self.assertLess(forces.max(), 1.002 * end_area * nominal_stress)
+        # The element with full integration is too stiff once the strains localize, so the size of the neck is not compared with the published ones
+        self.assertLess(forces[-1], 0.93 * forces.max())
+        maximum = int(forces.argmax())
+        # When the strains localize the end unloads, and its radius does not change
+        self.assertLess(abs(end_radii[-1] / end_radii[-20] - 1.0), 1.0e-3)
+        self.assertLess(neck_radii[-1], 0.9 * neck_radii[maximum])
+
+
+class TestDimensionReductionLaw(KratosUnittest.TestCase):
+
+    controls = """{
+        "XX" : {"type" : "strain", "table" : [[0.0, 0.0], [0.5, 0.004], [1.0, 0.002]]},
+        "YY" : {"type" : "strain", "table" : [[0.0, 0.0], [0.5, -0.001], [1.0, 0.001]]},
+        "XY" : {"type" : "strain", "table" : [[0.0, 0.0], [0.5, 0.003], [1.0, 0.006]]}
+    }"""
+
+    damage_parameters = """{
+        "YOUNG_MODULUS"    : 30.0e9,
+        "POISSON_RATIO"    : 0.2,
+        "YIELD_STRESS"     : 3.0e6,
+        "FRACTURE_ENERGY"  : 1.0e6,
+        "SOFTENING_TYPE"   : 1
+    }"""
+
+    viscous_parameters = """{
+        "YOUNG_MODULUS"     : 30.0e9,
+        "POISSON_RATIO"     : 0.2,
+        "VISCOUS_PARAMETER" : 0.15,
+        "DELAY_TIME"        : 1.0
+    }"""
+
+    @staticmethod
+    def _characteristic_length(dimension):
+        """Largest distance from the center to the vertices of the element of the driver with size 1."""
+        center = 1.0 / (dimension + 1)
+        return math.sqrt((1.0 - center)**2 + (dimension - 1) * center**2)
+
+    def test_same_as_3d_law(self):
+        """Stress and tangent are the ones of the 3D law with the same strain."""
+        laws = (("SmallStrainJ2Plasticity3DLaw", plastic_parameters), ("SmallStrainIsotropicDamage3DVonMises", self.damage_parameters),
+            ("ViscousGeneralizedMaxwell3D", self.viscous_parameters))
+        for base_law, parameters in laws:
+            for reduction, components in (("PlaneStrainReduction2DLaw", [0, 1, 3]), ("AxisymmetricReduction2DLaw", [0, 1, 2, 3])):
+                with self.subTest(base_law=base_law, reduction=reduction):
+                    controls = KM.Parameters(self.controls)
+                    if len(components) == 4:
+                        controls.AddValue("ZZ", KM.Parameters("""{"type" : "strain", "table" : [[0.0, 0.0], [1.0, 0.003]]}"""))
+                    settings = _settings(reduction, base_law, controls.WriteJsonString(), parameters)
+                    controls_3d = controls.Clone()
+                    for name in ("ZZ", "YZ", "XZ"):
+                        if not controls_3d.Has(name): controls_3d.AddValue(name, KM.Parameters("""{"type" : "strain", "value" : 0.0}"""))
+                    settings_3d = _settings(base_law, "", controls_3d.WriteJsonString(), parameters)
+                    # The same characteristic length, which is the distance from the center to the vertices, for a triangle and a tetrahedron
+                    settings_3d.AddEmptyValue("driver_settings").AddDouble("element_size", self._characteristic_length(2) / self._characteristic_length(3))
+
+                    analysis, analysis_3d = MaterialPointAnalysis(settings), MaterialPointAnalysis(settings_3d)
+                    stresses = np.array(analysis.Run()["CAUCHY_STRESS_VECTOR"])
+                    stresses_3d = np.array(analysis_3d.Run()["CAUCHY_STRESS_VECTOR"])
+                    scale = np.abs(stresses_3d).max()
+                    np.testing.assert_allclose(stresses, stresses_3d[:, components], atol=1.0e-12 * scale)
+                    out_of_plane_stress = analysis.driver.GetConstitutiveLaw().GetValue(CLA.OUT_OF_PLANE_STRESS)
+                    self.assertAlmostEqual(out_of_plane_stress / scale, stresses_3d[-1, 2] / scale, 12)
+
+                    strain_3d = np.array([0.0045, 0.002, 0.0, 0.007, 0.0, 0.0])
+                    for driver in (analysis.driver, analysis_3d.driver): driver.SetTime(1.1)
+                    tangent = np.array(analysis.driver.CalculateTangent(KM.Vector(strain_3d[components].tolist())))
+                    tangent_3d = np.array(analysis_3d.driver.CalculateTangent(KM.Vector(strain_3d.tolist())))
+                    np.testing.assert_allclose(tangent, tangent_3d[np.ix_(components, components)], atol=1.0e-12 * np.abs(tangent_3d).max())
+
+    def test_plane_strain_tension(self):
+        """The limit stress of perfect plasticity is 2 / sqrt(3) times the yield stress."""
+        settings = _settings("PlaneStrainReduction2DLaw", "SmallStrainIsotropicPlasticity3DVonMisesVonMises",
+            """{"XX" : {"type" : "strain", "table" : [[0.0, 0.0], [1.0, 0.02]]}}""",
+            """{"YOUNG_MODULUS" : 200.0e9, "POISSON_RATIO" : 0.3, "YIELD_STRESS" : 200.0e6, "FRACTURE_ENERGY" : 1.0e10, "SOFTENING_TYPE" : 1, "HARDENING_CURVE" : 3}""", 100)
+        stress = MaterialPointAnalysis(settings).Run()["CAUCHY_STRESS_VECTOR"][-1]
+        self.assertAlmostEqual(stress[0] / 200.0e6, 2.0 / math.sqrt(3.0), 3)
+
+    def _solve_cylinder(self, axisymmetric, law, pressure_factor):
+        """Thick cylinder with inner radius 1 and outer 2, and perfect plasticity. Returns the inner displacement or None if it does not converge."""
+        model = KM.Model()
+        model_part = model.CreateModelPart("Cylinder")
+        model_part.ProcessInfo[KM.DOMAIN_SIZE] = 2
+        model_part.AddNodalSolutionStepVariable(KM.DISPLACEMENT)
+        model_part.AddNodalSolutionStepVariable(KM.REACTION)
+        model_part.AddNodalSolutionStepVariable(SMA.POINT_LOAD)
+        model_part.SetBufferSize(2)
+        parameters = KM.Parameters("""{"YOUNG_MODULUS" : 200.0e9, "POISSON_RATIO" : 0.3, "YIELD_STRESS" : 200.0e6}""")
+        constitutive_law, properties = CreateMaterial(law, parameters)
+        properties[KM.CONSTITUTIVE_LAW] = constitutive_law
+        properties[KM.THICKNESS] = 1.0
+        model_part.AddProperties(properties)
+        n_radius = 16
+        n_angle = 1 if axisymmetric else 12
+        height = 0.1
+        index = lambda i, j: j * (n_radius + 1) + i + 1
+        for j in range(n_angle + 1):
+            for i in range(n_radius + 1):
+                r = 1.0 + i / n_radius
+                if axisymmetric:
+                    model_part.CreateNewNode(index(i, j), r, height * j, 0.0)
+                else:
+                    angle = 0.5 * math.pi * j / n_angle
+                    model_part.CreateNewNode(index(i, j), r * math.cos(angle), r * math.sin(angle), 0.0)
+        name = "AxisymSmallDisplacementElement2D4N" if axisymmetric else "SmallDisplacementElement2D4N"
+        for j in range(n_angle):
+            for i in range(n_radius):
+                model_part.CreateNewElement(name, j * n_radius + i + 1, [index(i, j), index(i + 1, j), index(i + 1, j + 1), index(i, j + 1)], properties)
+        KM.VariableUtils().AddDof(KM.DISPLACEMENT_X, KM.REACTION_X, model_part)
+        KM.VariableUtils().AddDof(KM.DISPLACEMENT_Y, KM.REACTION_Y, model_part)
+        loaded_nodes = []
+        for j in range(n_angle + 1):
+            weight = 0.5 if j in (0, n_angle) else 1.0
+            node = model_part.GetNode(index(0, j))
+            if axisymmetric:
+                force, direction = 2.0 * math.pi * height * weight, (1.0, 0.0)
+            else:
+                angle = 0.5 * math.pi * j / n_angle
+                direction = (math.cos(angle), math.sin(angle))
+                force = 0.5 * math.pi / n_angle * weight
+            loaded_nodes.append((node, force, direction))
+            model_part.CreateNewCondition("PointLoadCondition2D1N", j + 1, [node.Id], properties)
+        for node in model_part.Nodes:
+            if axisymmetric:
+                node.Fix(KM.DISPLACEMENT_Y)
+            else:
+                if abs(node.X0) < 1.0e-9: node.Fix(KM.DISPLACEMENT_X)
+                if abs(node.Y0) < 1.0e-9: node.Fix(KM.DISPLACEMENT_Y)
+        strategy = _create_strategy(model_part)
+        limit_pressure = 2.0 / math.sqrt(3.0) * 200.0e6 * math.log(2.0)
+        for step in range(1, 11):
+            model_part.CloneTimeStep(float(step))
+            pressure = pressure_factor * limit_pressure * step / 10
+            for node, force, direction in loaded_nodes:
+                node.SetSolutionStepValue(SMA.POINT_LOAD, [pressure * force * direction[0], pressure * force * direction[1], 0.0])
+            strategy.InitializeSolutionStep()
+            try:
+                residuals = _newton_residuals(strategy, model_part, 25)
+            except RuntimeError: # Singular stiffness
+                return None
+            if not residuals[-1] < 1.0e-8 * pressure: return None
+            strategy.FinalizeSolutionStep()
+        return model_part.GetNode(1).GetSolutionStepValue(KM.DISPLACEMENT_X)
+
+    def test_thick_cylinder(self):
+        """Limit pressure: 2 / sqrt(3) sigma_y ln(b / a). The displacement is elastic below the first yield."""
+        for axisymmetric, reduction in ((True, "AxisymmetricReduction2DLaw"), (False, "PlaneStrainReduction2DLaw")):
+            law = KM.Parameters("""{"law" : {"name" : "", "base_law" : "SmallStrainImplicitVonMises3DLaw"}}""")["law"]
+            law["name"].SetString(reduction)
+            with self.subTest(axisymmetric=axisymmetric):
+                elastic = self._solve_cylinder(axisymmetric, law, 0.3)
+                pressure = 0.3 * 2.0 / math.sqrt(3.0) * 200.0e6 * math.log(2.0)
+                exact = pressure * 1.3 / 200.0e9 * (1.0 / 3.0) * (0.4 + 4.0)
+                self.assertAlmostEqual(elastic / exact, 1.0, 2)
+                self.assertIsNotNone(self._solve_cylinder(axisymmetric, law, 0.99))
+                # Above the limit there is not a solution, or the displacement is very large because the element locks slightly
+                collapsed = self._solve_cylinder(axisymmetric, law, 1.02)
+                self.assertTrue(collapsed is None or collapsed > 100.0 * elastic)
+
+
+if __name__ == "__main__":
+    KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)
+    KratosUnittest.main()

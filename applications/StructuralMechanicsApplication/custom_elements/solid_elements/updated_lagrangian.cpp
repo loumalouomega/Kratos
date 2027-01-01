@@ -81,11 +81,13 @@ void UpdatedLagrangian::Initialize(const ProcessInfo& rCurrentProcessInfo)
         if ( mF0.size() !=  integration_points_number)
             mF0.resize( integration_points_number );
 
-        const SizeType dimension = GetGeometry().WorkingSpaceDimension();
+        // The deformation gradient includes the hoop direction in axisymmetry
+        const bool is_axisymmetric = GetProperties().GetValue(CONSTITUTIVE_LAW)->GetStrainSize() == 4;
+        const SizeType tensor_size = is_axisymmetric ? 3 : GetGeometry().WorkingSpaceDimension();
 
         for (IndexType point_number = 0; point_number < integration_points.size(); ++point_number) {
             mDetF0[point_number] = 1.0;
-            mF0[point_number] = IdentityMatrix(dimension);
+            mF0[point_number] = IdentityMatrix(tensor_size);
         }
 
         mF0Computed = false;
@@ -280,6 +282,10 @@ void UpdatedLagrangian::CalculateAll(
 
             /* Geometric stiffness matrix */
             this->CalculateAndAddKg( rLeftHandSideMatrix, this_kinematic_variables.DN_DX, this_constitutive_variables.StressVector, int_to_reference_weight );
+            if (strain_size == 4) {
+                const double radius = StructuralMechanicsMathUtilities::CalculateRadius(this_kinematic_variables.N, GetGeometry());
+                this->CalculateAndAddAxisymmetricKg(rLeftHandSideMatrix, this_kinematic_variables.N, this_constitutive_variables.StressVector[2], radius, int_to_reference_weight);
+            }
         }
 
         if ( CalculateResidualVectorFlag ) { // Calculation of the matrix is required
@@ -327,6 +333,10 @@ void UpdatedLagrangian::CalculateKinematicVariables(
         const double initial_radius = StructuralMechanicsMathUtilities::CalculateRadius(rThisKinematicVariables.N, GetGeometry(), Initial);
         DF(2, 2) = current_radius/initial_radius;
     }
+
+    // In axisymmetry it has the hoop direction
+    if (rThisKinematicVariables.F.size1() != DF.size1())
+        rThisKinematicVariables.F.resize(DF.size1(), DF.size2(), false);
 
     if (mF0Computed) {
         // The step has been finalized, so the historical database already holds the total deformation gradient
@@ -447,9 +457,7 @@ Matrix UpdatedLagrangian::ReferenceConfigurationDeformationGradient(const IndexT
     if (!mF0Computed)
         return mF0[PointNumber];
 
-    const SizeType dimension = this->GetGeometry().WorkingSpaceDimension();
-
-    return IdentityMatrix(dimension);
+    return IdentityMatrix(mF0[PointNumber].size1());
 }
 
 /***********************************************************************************/

@@ -1824,12 +1824,36 @@ void BaseSolidElement::CalculateAndAddKg(
     KRATOS_TRY
 
     const SizeType dimension = GetGeometry().WorkingSpaceDimension();
-    const Matrix stress_tensor_x_weigth = IntegrationWeight * MathUtils<double>::StressVectorToTensor( StressVector );
+    Matrix stress_tensor_x_weigth = IntegrationWeight * MathUtils<double>::StressVectorToTensor( StressVector );
+    if (stress_tensor_x_weigth.size1() != DN_DX.size2()) {
+        // In axisymmetry the gradients do not have the hoop direction. See CalculateAndAddAxisymmetricKg
+        stress_tensor_x_weigth.resize(DN_DX.size2(), DN_DX.size2(), true);
+    }
     Matrix reduced_Kg(DN_DX.size1(), DN_DX.size1());
     MathUtils<double>::BDBtProductOperation(reduced_Kg, stress_tensor_x_weigth, DN_DX);
     MathUtils<double>::ExpandAndAddReducedMatrix( rLeftHandSideMatrix, reduced_Kg, dimension );
 
     KRATOS_CATCH( "" )
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void BaseSolidElement::CalculateAndAddAxisymmetricKg(
+    MatrixType& rLeftHandSideMatrix,
+    const Vector& rN,
+    const double HoopStress,
+    const double Radius,
+    const double IntegrationWeight
+    ) const
+{
+    const SizeType dimension = GetGeometry().WorkingSpaceDimension();
+    const double factor = IntegrationWeight * HoopStress / (Radius * Radius);
+    for (IndexType i = 0; i < rN.size(); ++i) {
+        for (IndexType j = 0; j < rN.size(); ++j) {
+            rLeftHandSideMatrix(i * dimension, j * dimension) += factor * rN[i] * rN[j];
+        }
+    }
 }
 
 /***********************************************************************************/
