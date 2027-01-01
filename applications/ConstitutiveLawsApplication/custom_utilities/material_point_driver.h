@@ -86,6 +86,9 @@ public:
     /// Sets the temperature of all the nodes
     void SetTemperature(const double Temperature);
 
+    /// Sets the value of one of the nodal variables of the setting "nodal_variables" in all the nodes
+    void SetNodalVariable(const Variable<double>& rVariable, const double Value);
+
     /// Sets the initial strain and stress of the law
     void SetInitialState(
         const Vector& rInitialStrain,

@@ -90,6 +90,7 @@ MaterialPointDriver::MaterialPointDriver(
     mpModelPart = &mModel.CreateModelPart("material_point", 2);
     mpModelPart->AddNodalSolutionStepVariable(TEMPERATURE);
     mpModelPart->AddNodalSolutionStepVariable(DISPLACEMENT);
+    for (const std::string& r_name : mSettings["nodal_variables"].GetStringArray()) mpModelPart->AddNodalSolutionStepVariable(KratosComponents<Variable<double>>::Get(r_name));
     const double size = mSettings["element_size"].GetDouble();
     auto p_node_1 = mpModelPart->CreateNewNode(1, 0.0, 0.0, 0.0);
     auto p_node_2 = mpModelPart->CreateNewNode(2, size, 0.0, 0.0);
@@ -130,6 +131,10 @@ MaterialPointDriver::Pointer MaterialPointDriver::CopyWithLaw(const Constitutive
     auto p_copy = Kratos::make_shared<MaterialPointDriver>(rConstitutiveLaw, mpProperties, mSettings.Clone());
     static_cast<DataValueContainer&>(p_copy->mpModelPart->GetProcessInfo()) = static_cast<const DataValueContainer&>(mpModelPart->GetProcessInfo());
     p_copy->SetTemperature(mTemperature);
+    for (const std::string& r_name : mSettings["nodal_variables"].GetStringArray()) {
+        const auto& r_variable = KratosComponents<Variable<double>>::Get(r_name);
+        p_copy->SetNodalVariable(r_variable, mpModelPart->NodesBegin()->FastGetSolutionStepValue(r_variable));
+    }
     p_copy->mPreviousTime = mPreviousTime;
     p_copy->mStiffness = mStiffness;
     p_copy->mIsLawInitialized = mIsLawInitialized;
@@ -184,6 +189,15 @@ void MaterialPointDriver::SetTime(const double Time)
     r_process_info[TIME] = Time;
     r_process_info[DELTA_TIME] = Time - mPreviousTime;
     mIsStepInitialized = false;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void MaterialPointDriver::SetNodalVariable(const Variable<double>& rVariable, const double Value)
+{
+    KRATOS_ERROR_IF_NOT(mpModelPart->HasNodalSolutionStepVariable(rVariable)) << rVariable.Name() << " is not in the \"nodal_variables\" of the material point driver." << std::endl;
+    for (auto& r_node : mpModelPart->Nodes()) r_node.FastGetSolutionStepValue(rVariable) = Value;
 }
 
 /***********************************************************************************/
@@ -589,6 +603,7 @@ Parameters MaterialPointDriver::GetDefaultParameters()
         "strain_measure"            : "infinitesimal",
         "element_size"              : 1.0,
         "initial_temperature"       : 0.0,
+        "nodal_variables"           : [],
         "tangent"                   : "law",
         "max_iterations"            : 30,
         "relative_tolerance"        : 1.0e-12,

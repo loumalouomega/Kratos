@@ -78,6 +78,9 @@ class MaterialPointAnalysis:
         driver_settings = self.settings["driver_settings"]
         if not driver_settings.Has("strain_measure"):
             driver_settings.AddValue("strain_measure", self.settings["strain_measure"])
+        self.nodal_variables = {name : _Control(self.settings["nodal_variables"][name], name) for name in self.settings["nodal_variables"].keys()}
+        if self.nodal_variables:
+            driver_settings.AddStringArray("nodal_variables", list(self.nodal_variables))
         self.driver = CLA.MaterialPointDriver(law, self.properties, driver_settings)
         self.strain_size = law.GetStrainSize()
 
@@ -117,6 +120,7 @@ class MaterialPointAnalysis:
             "controls"            : {},
             "linear_conditions"   : {},
             "temperature"         : {},
+            "nodal_variables"     : {},
             "output_variables"    : [],
             "check_material"      : true
         }""")
@@ -182,13 +186,19 @@ class MaterialPointAnalysis:
 
     def SolveStepWithoutFinalizing(self, time):
         """Solves the step, but the history does not change."""
-        if self.temperature is not None:
-            self.driver.SetTemperature(self.temperature(time))
+        self.SetFields(self.driver, time)
         self.driver.SetTime(time)
         target = KM.Vector(self.strain_size)
         for i in range(self.strain_size):
             target[i] = self.targets[i](time)
         return self.driver.SolveStep(self.stress_factors, self.strain_factors, target)
+
+    def SetFields(self, driver, time):
+        """Temperature and the rest of the nodal variables."""
+        if self.temperature is not None:
+            driver.SetTemperature(self.temperature(time))
+        for name, control in self.nodal_variables.items():
+            driver.SetNodalVariable(KM.KratosGlobals.GetVariable(name), control(time))
 
     def _AdvanceTo(self, time, available_cuts):
         if self.SolveStepWithoutFinalizing(time):

@@ -12,6 +12,7 @@
 // Application includes
 #include "custom_constitutive/small_strains/explicit/small_strain_explicit_law.h"
 #include "custom_constitutive/small_strains/explicit/models/mazars_damage_model.h"
+#include "custom_constitutive/small_strains/explicit/models/concrete_creep_model.h"
 #include "custom_constitutive/small_strains/explicit/models/mu_damage_model.h"
 #include "custom_constitutive/small_strains/implicit/implicit_model_utilities.h"
 #include "custom_utilities/dual_number.h"
@@ -194,6 +195,10 @@ double& SmallStrainExplicitLaw<TModel, TVoigtSize>::CalculateValue(
         StrainType stress;
         StateType state;
         model.CalculateStress(strain, mState, r_process_info.Has(DELTA_TIME) ? r_process_info[DELTA_TIME] : 0.0, stress, state);
+        if constexpr (requires { model.CalculateStrainEnergy(stress, state); }) {
+            rValue = model.CalculateStrainEnergy(stress, state);
+            return rValue;
+        }
         rValue = 0.0;
         for (std::size_t i = 0; i < 6; ++i) rValue += 0.5 * stress[i] * strain[i];
     }
@@ -242,6 +247,18 @@ void SmallStrainExplicitLaw<TModel, TVoigtSize>::load(Serializer& rSerializer)
 template class SmallStrainExplicitLaw<MazarsDamageModel, 3>;
 template class SmallStrainExplicitLaw<MazarsDamageModel, 4>;
 template class SmallStrainExplicitLaw<MazarsDamageModel, 6>;
+template class SmallStrainExplicitLaw<ConcreteCreepModel<KelvinChainCreep>, 3>;
+template class SmallStrainExplicitLaw<ConcreteCreepModel<KelvinChainCreep>, 4>;
+template class SmallStrainExplicitLaw<ConcreteCreepModel<KelvinChainCreep>, 6>;
+template class SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep>, 3>;
+template class SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep>, 4>;
+template class SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep>, 6>;
+template class SmallStrainExplicitLaw<ConcreteCreepModel<KelvinChainCreep, MuDamageModel>, 3>;
+template class SmallStrainExplicitLaw<ConcreteCreepModel<KelvinChainCreep, MuDamageModel>, 4>;
+template class SmallStrainExplicitLaw<ConcreteCreepModel<KelvinChainCreep, MuDamageModel>, 6>;
+template class SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep, MuDamageModel>, 3>;
+template class SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep, MuDamageModel>, 4>;
+template class SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep, MuDamageModel>, 6>;
 template class SmallStrainExplicitLaw<MuDamageModel, 3>;
 template class SmallStrainExplicitLaw<MuDamageModel, 4>;
 template class SmallStrainExplicitLaw<MuDamageModel, 6>;

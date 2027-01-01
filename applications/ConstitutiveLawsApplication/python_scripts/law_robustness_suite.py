@@ -33,6 +33,10 @@ STRESS_EXPONENTS = {
     "HYPERELASTIC_C10" : 1, "HYPERELASTIC_C01" : 1, "HYPERELASTIC_C20" : 1, "HYPERELASTIC_C30" : 1, "OGDEN_SHEAR_MODULI" : 1,
     "DAMAGE_ONSET_STRESS_COMPRESSION" : 1, "BIAXIAL_COMPRESSION_MULTIPLIER" : 0, "STIFFNESS_RECOVERY_FACTOR" : 0, "DAMAGE_AT_HALF_TENSILE_STRENGTH" : 0,
     "DAMAGE_AT_COMPRESSIVE_STRENGTH" : 0, "FLOW_POTENTIAL_ECCENTRICITY" : 0, "MERIDIAN_RATIO" : 0,
+    "KELVIN_COMPLIANCES" : -1, "KELVIN_TIMES" : 0, "CREEP_POISSON_RATIO" : 0, "CREEP_AGE_EXPONENT" : 0, "CREEP_AGE_CONSTANT" : 0, "CREEP_REFERENCE_AGE" : 0, "CONCRETE_AGE" : 0,
+    "DRYING_CREEP_VISCOSITY" : 1, "DRYING_SHRINKAGE_COEFFICIENT" : 0, "AUTOGENOUS_SHRINKAGE_COEFFICIENT" : 0, "INITIAL_RELATIVE_HUMIDITY" : 0, "INITIAL_WATER_CONTENT" : 0, "ACTIVATION_TEMPERATURE" : 0,
+    "CREEP_DAMAGE_COUPLING" : 0, "BURGERS_SPHERICAL_STIFFNESS" : 1, "BURGERS_SPHERICAL_VISCOSITY" : 1, "BURGERS_SPHERICAL_PERMANENT_VISCOSITY" : 1, "BURGERS_DEVIATORIC_STIFFNESS" : 1,
+    "BURGERS_DEVIATORIC_VISCOSITY" : 1, "BURGERS_DEVIATORIC_PERMANENT_VISCOSITY" : 1, "BURGERS_CONSOLIDATION_STRAIN" : 0,
     "OGDEN_EXPONENTS" : 0, "OGDEN_POISSON_RATIOS" : 0,
     "KINEMATIC_PLASTICITY_PARAMETERS" : [1, 0, 0]}
 
@@ -140,14 +144,12 @@ class LawRobustnessSuite:
 
     @staticmethod
     def _SetState(analysis, time):
-        if analysis.temperature is not None:
-            analysis.driver.SetTemperature(analysis.temperature(time))
+        analysis.SetFields(analysis.driver, time)
 
     def _ApplyStrain(self, analysis, driver, time, strain, finalize=True):
         """Applies a strain to a driver, which can be the one of the analysis or a copy."""
         size = analysis.strain_size
-        if analysis.temperature is not None:
-            driver.SetTemperature(analysis.temperature(time))
+        analysis.SetFields(driver, time)
         driver.SetTime(time)
         identity, zero = KM.Matrix(size, size, 0.0), KM.Matrix(size, size, 0.0)
         for i in range(size):

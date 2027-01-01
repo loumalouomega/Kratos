@@ -43,6 +43,7 @@
 #include "custom_constitutive/small_strains/plasticity/small_strain_j2_plasticity_3d.h"
 #include "custom_constitutive/small_strains/explicit/small_strain_explicit_law.h"
 #include "custom_constitutive/small_strains/explicit/models/mazars_damage_model.h"
+#include "custom_constitutive/small_strains/explicit/models/concrete_creep_model.h"
 #include "custom_constitutive/small_strains/explicit/models/mu_damage_model.h"
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
 #include "custom_constitutive/small_strains/implicit/models/lee_fenves_model.h"
@@ -371,6 +372,18 @@ private:
     const SmallStrainExplicitLaw<MazarsDamageModel, 4> mSmallStrainMazarsDamageAxisymmetric2D;
     const SmallStrainExplicitLaw<MazarsDamageModel, 3> mSmallStrainMazarsDamagePlaneStrain2D;
     const UniaxialLaw<UniaxialDamageModel<MazarsDamageModel>> mUniaxialMazarsDamage;
+    const SmallStrainExplicitLaw<ConcreteCreepModel<KelvinChainCreep>, 6> mSmallStrainKelvinChainCreep3D;
+    const SmallStrainExplicitLaw<ConcreteCreepModel<KelvinChainCreep>, 4> mSmallStrainKelvinChainCreepAxisymmetric2D;
+    const SmallStrainExplicitLaw<ConcreteCreepModel<KelvinChainCreep>, 3> mSmallStrainKelvinChainCreepPlaneStrain2D;
+    const SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep>, 6> mSmallStrainBurgersCreep3D;
+    const SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep>, 4> mSmallStrainBurgersCreepAxisymmetric2D;
+    const SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep>, 3> mSmallStrainBurgersCreepPlaneStrain2D;
+    const SmallStrainExplicitLaw<ConcreteCreepModel<KelvinChainCreep, MuDamageModel>, 6> mSmallStrainKelvinChainCreepMuDamage3D;
+    const SmallStrainExplicitLaw<ConcreteCreepModel<KelvinChainCreep, MuDamageModel>, 4> mSmallStrainKelvinChainCreepMuDamageAxisymmetric2D;
+    const SmallStrainExplicitLaw<ConcreteCreepModel<KelvinChainCreep, MuDamageModel>, 3> mSmallStrainKelvinChainCreepMuDamagePlaneStrain2D;
+    const SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep, MuDamageModel>, 6> mSmallStrainBurgersCreepMuDamage3D;
+    const SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep, MuDamageModel>, 4> mSmallStrainBurgersCreepMuDamageAxisymmetric2D;
+    const SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep, MuDamageModel>, 3> mSmallStrainBurgersCreepMuDamagePlaneStrain2D;
     const SmallStrainExplicitLaw<MuDamageModel, 6> mSmallStrainMuDamage3D;
     const SmallStrainExplicitLaw<MuDamageModel, 4> mSmallStrainMuDamageAxisymmetric2D;
     const SmallStrainExplicitLaw<MuDamageModel, 3> mSmallStrainMuDamagePlaneStrain2D;

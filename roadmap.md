@@ -205,7 +205,7 @@ Smaller observations:
 | [CL-04](#cl-04) | Cyclic uniaxial steel and concrete laws | CLA | High | S | 1 | [FND-07](#fnd-07) | DONE |
 | [CL-05](#cl-05) | Mazars and mu damage for concrete | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-04](#fnd-04) | DONE |
 | [CL-06](#cl-06) | Lee-Fenves plastic damage | CLA | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08), [FND-09](#fnd-09) | DONE |
-| [CL-07](#cl-07) | Concrete creep and shrinkage | CLA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
+| [CL-07](#cl-07) | Concrete creep and shrinkage | CLA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | DONE |
 | [CL-08](#cl-08) | Alkali-aggregate reaction and delayed ettringite | CLA | Medium | M | 3 | [CL-07](#cl-07) | TODO |
 | [CL-09](#cl-09) | Ductile damage: GTN and Rousselier | CLA | High | L | 3 | [FND-08](#fnd-08), [FND-10](#fnd-10) | TODO |
 | [CL-10](#cl-10) | Metallurgical phases and transformation plasticity | CLA | High | L | 3 | [FND-08](#fnd-08), [CL-01](#cl-01) | TODO |
@@ -2006,7 +2006,7 @@ curves, which are not digitised. The cycle is compared with the closed solution 
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | [TH-01](#th-01) | [CL-08](#cl-08) |
+| DONE | CLA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | [TH-01](#th-01) | [CL-08](#cl-08) |
 
 **Why.** Long-term deflection of bridges, prestress loss and containment vessels are governed by concrete creep and
 shrinkage. Kratos has the hydration heat models in Dam but no creep model for ageing or drying concrete.
@@ -2063,6 +2063,24 @@ Code 2010, EN 1992-1-1 and B4 compliance functions into chain parameters by leas
 
 **Validation.** Code_Aster tests: `ssnv142a` (Granger), `ssnv180a`, `ssnv180b`, `ssnv181a` and `ssnv235a`. Creep tests
 reported in [Granger 1995](#ref-granger1995).
+
+**Implementation.** `ConcreteCreepModel<TBasicCreep, TDamage>` (CLA, `custom_constitutive/small_strains/explicit/models/concrete_creep_model.h`) with
+`KelvinChainCreep` or `BurgersCreep` (`concrete_basic_creep_models.h`), and with or without the mu damage of CL-05. Laws:
+`SmallStrain{KelvinChainCreep,BurgersCreep}[MuDamage]{3D,PlaneStrain2D,Axisymmetric2D}Law`. Fits: `concrete_creep_tools.py`.
+The material point driver and the robustness suite accept `"nodal_variables"`. Tests: `test_concrete_creep_laws.py`. What was learned:
+
+- The elastic law is isotropic, so the mean and the deviatoric parts have one equation each. The chain gives the stress directly.
+  The Burgers model has one scalar equation, always with one solution between 0 and 1. The tangent comes from dual numbers.
+- The dashpot uses the length of the path of the permanent strain, not its norm: both are equal with a proportional load, and the
+  viscosity does not drop when the load is reversed. Then `dt` at constant stress has the closed solution and any step is exact.
+- Ageing multiplies the stress increments by a function of the age at loading. EN 1992-1-1 has this form, so one chain is good for all
+  the ages. The Model Code 2010 and B4 need a fit per age at loading. Eight units give errors below 2 percent from 1 day to 100 years.
+- With the temperature factor on `kappa`, as in R7.01.35, a hotter concrete creeps sooner, but its slope per decade is smaller.
+- With damage the creep ends in failure with a stress below the strength of a fast test. After it the driver can find a meaningless
+  solution (huge strain) with the residual stiffness, so a test must look at the strain and not only at the convergence.
+
+Not done: the comparison with the specimens of Granger and with the numbers of the Code_Aster tests (data not available here; closed
+solutions are used instead), a modulus that changes with the age, and TH-01 as the source of the humidity.
 
 <a id="cl-08"></a>
 ### CL-08 · Alkali-aggregate reaction and delayed ettringite

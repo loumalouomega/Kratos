@@ -35,6 +35,8 @@ namespace Kratos
  *     template<class T> void CalculateStress(const std::array<T, 6>& rStrain, const std::array<double, StateSize>& rPreviousState, double DeltaTime,
  *         std::array<T, 6>& rStress, std::array<T, StateSize>& rState) const;
  *     void CalculateSecantMatrix(const std::array<double, 6>& rStrain, const StateType& rState, std::array<std::array<double, 6>, 6>& rMatrix) const;
+ * It can have, if the unloading does not go to the origin,
+ *     double CalculateStrainEnergy(const std::array<double, 6>& rStress, const StateType& rState) const;
  * @tparam TVoigtSize The size of the strain vector of the element
  */
 template<class TModel, std::size_t TVoigtSize>
