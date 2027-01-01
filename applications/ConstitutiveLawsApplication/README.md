@@ -93,6 +93,9 @@ The application includes tests to check the proper functioning of the applicatio
     * *Laws with implicit integration* (`3D`, `PlaneStrain2D` and `Axisymmetric2D`; the rest with the laws above)
         * `SmallStrainImplicitVonMises3DLaw`: von Mises with linear and exponential isotropic hardening
         * `SmallStrainImplicitLemaitreCreep3DLaw`: creep of metals, `dp/dt = (J / (CREEP_K p^CREEP_M_INVERSE))^CREEP_N`. Without `CREEP_M_INVERSE` it is the law of Norton. `CREEP_THETA` is 1 (backward Euler, default) or 0.5 (midpoint rule, of second order, with steps smaller than the relaxation time)
+    * *Uniaxial laws* for trusses and fibres
+        * `UniaxialMenegottoPintoLaw`: cyclic law of steel bars. Optional isotropic hardening (`MENEGOTTO_PINTO_A3`, `MENEGOTTO_PINTO_A4`), buckling (`BAR_SLENDERNESS`) and rupture (`ULTIMATE_STRAIN`). For a corroded bar use its remaining area and a smaller `ULTIMATE_STRAIN`
+        * `UniaxialKentParkConcreteLaw`: cyclic law of concrete, with softening in tension and compression that depends on the length of the element, so the energy does not depend on the mesh
 
 - **Utilities**
     * *Generic constitutive laws utilities*

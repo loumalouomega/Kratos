@@ -202,7 +202,7 @@ Smaller observations:
 | [CL-01](#cl-01) | Chaboche family (multi back-stress, viscosity, memory) | CLA | High | M | 1 | [FND-03](#fnd-03), [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
 | [CL-02](#cl-02) | Norton and Lemaitre creep | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-08](#fnd-08) | IN PROGRESS |
 | [CL-03](#cl-03) | Creep damage (Kachanov-Rabotnov, Hayhurst) | CLA | Medium | M | 2 | [CL-02](#cl-02) | TODO |
-| [CL-04](#cl-04) | Cyclic uniaxial steel and concrete laws | CLA | High | S | 1 | [FND-07](#fnd-07) | TODO |
+| [CL-04](#cl-04) | Cyclic uniaxial steel and concrete laws | CLA | High | S | 1 | [FND-07](#fnd-07) | DONE |
 | [CL-05](#cl-05) | Mazars and mu damage for concrete | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-04](#fnd-04) | TODO |
 | [CL-06](#cl-06) | Lee-Fenves plastic damage | CLA | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08), [FND-09](#fnd-09) | TODO |
 | [CL-07](#cl-07) | Concrete creep and shrinkage | CLA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
@@ -1712,7 +1712,7 @@ acts on a chosen variable and threshold.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | S | 1 | [FND-07](#fnd-07) | none | [EL-01](#el-01), [EL-05](#el-05) |
+| DONE | CLA | High | S | 1 | [FND-07](#fnd-07) | none | [EL-01](#el-01), [EL-05](#el-05) |
 
 **Why.** Fibre sections ([EL-01](#el-01)) and reinforcement ([EL-05](#el-05)) need cheap uniaxial cyclic laws. Kratos
 trusses have only linear isotropic hardening, and Geo has a truss law with a tabulated backbone curve.
@@ -1756,6 +1756,25 @@ so trusses use them directly.
 
 **Validation.** `s*(2) = 1.0100` for `b = 0.01`, `R = 20`. Compare a symmetric strain history with the published
 curves of [Filippou 1983](#ref-filippou1983). Code_Aster tests: `ssnl112c`, `ssnl112e`, `ssnl112k`.
+
+**Implementation.** `UniaxialMenegottoPintoLaw` and `UniaxialKentParkConcreteLaw` in
+`applications/ConstitutiveLawsApplication/custom_constitutive/small_strains/uniaxial/`. `UniaxialLaw<TModel>` makes a law with
+strain size 1 from a model with a few functions; the truss elements use it directly.
+
+- Steel: isotropic shift of the asymptotes, rupture at `ULTIMATE_STRAIN`, and buckling with the average envelope of Dhakal and
+  Maekawa (2002) as a function of `BAR_SLENDERNESS`; each is off by default. Corrosion is the remaining area plus a lower
+  ultimate strain, both given by the user.
+- Concrete: Kent-Park envelope, plastic strain of Karsan and Jirsa, straight unloading never stiffer than the initial
+  modulus, cracks that close at the plastic strain. Softening from fracture energies and the element length, or from
+  `CRUSHING_STRAIN`.
+- Checks (`tests/test_uniaxial_laws.py`): `s*(2) = 1.0100`; stable and symmetric loop; envelope and reloading stiffness;
+  bars of 1, 5 and 20 elements dissipate the same energy in tension and compression, within 1 %.
+- Partial unloading: the new branch starts again with the full stiffness, so it goes above the original one. In the test
+  (unloading of a quarter of the yield strain at half a cycle) it is between 10 and 100 MPa for a yield stress of 400 MPa.
+
+Not done: comparison with the digitised curves of Filippou 1983, which are not available here. The uniaxial Chaboche law comes
+with [CL-01](#cl-01). Learned: the bar elements read `VOLUME_ACCELERATION` without checking that the model part has it, and then use
+other data as the body force.
 
 <a id="cl-05"></a>
 ### CL-05 · Mazars and mu damage for concrete

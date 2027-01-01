@@ -42,6 +42,9 @@
 #include "custom_constitutive/small_strains/plasticity/small_strain_j2_plasticity_plane_strain_2d.h"
 #include "custom_constitutive/small_strains/plasticity/small_strain_j2_plasticity_3d.h"
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
+#include "custom_constitutive/small_strains/uniaxial/uniaxial_law.h"
+#include "custom_constitutive/small_strains/uniaxial/models/kent_park_concrete_model.h"
+#include "custom_constitutive/small_strains/uniaxial/models/menegotto_pinto_model.h"
 #include "custom_constitutive/small_strains/implicit/models/lemaitre_creep_model.h"
 #include "custom_constitutive/wrappers/dimension_reduction_law.h"
 #include "custom_constitutive/wrappers/logarithmic_strain_law.h"
@@ -322,6 +325,8 @@ private:
     const StressStateReductionLaw<1> mUniaxialReduction1D;
 
     // Laws with the implicit integrator
+    const UniaxialLaw<KentParkConcreteModel> mUniaxialKentParkConcrete;
+    const UniaxialLaw<MenegottoPintoModel> mUniaxialMenegottoPinto;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 6> mSmallStrainImplicitVonMises3D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 4> mSmallStrainImplicitVonMisesAxisymmetric2D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 3> mSmallStrainImplicitVonMisesPlaneStrain2D;

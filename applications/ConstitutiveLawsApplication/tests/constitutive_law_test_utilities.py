@@ -38,9 +38,9 @@ def CreateModelPart(domain_size, nodes, element_name, connectivities, law, param
     model = KM.Model()
     model_part = model.CreateModelPart("Main")
     model_part.ProcessInfo[KM.DOMAIN_SIZE] = domain_size
-    for variable in (KM.DISPLACEMENT, KM.REACTION, SMA.POINT_LOAD):
+    for variable in (KM.DISPLACEMENT, KM.REACTION, KM.VOLUME_ACCELERATION, SMA.POINT_LOAD):
         model_part.AddNodalSolutionStepVariable(variable)
-    model_part.SetBufferSize(2)
+    model_part.SetBufferSize(3)
     constitutive_law, properties = CreateMaterial(law, KM.Parameters(parameters))
     properties[KM.CONSTITUTIVE_LAW] = constitutive_law
     if domain_size == 2 and not properties.Has(KM.THICKNESS): properties[KM.THICKNESS] = 1.0
