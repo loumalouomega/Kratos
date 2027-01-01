@@ -51,11 +51,14 @@ class ReinforcementDesignProcess(KM.Process):
             self.output.ExecuteInitialize()
 
     def ExecuteBeforeSolutionLoop(self):
-        self.utility = SMA.ReinforcementDesignUtility(self.model_part, self.settings["design_settings"])
+        self.utility = self._CreateUtility()
         self.number_of_cases = 0
         self.utility.WriteResults()
         if self.output:
             self.output.ExecuteBeforeSolutionLoop()
+
+    def _CreateUtility(self):
+        return SMA.ReinforcementDesignUtility(self.model_part, self.settings["design_settings"])
 
     def ExecuteFinalizeSolutionStep(self):
         if self.combinations is None:
@@ -69,11 +72,17 @@ class ReinforcementDesignProcess(KM.Process):
         if self.combinations is not None:
             if self.number_of_cases != self.combinations.Size2():
                 raise Exception("The combinations have {} factors, and the analysis had {} steps.".format(self.combinations.Size2(), self.number_of_cases))
-            self.utility.AddCombinations(self.combinations)
+            self._AddCombinations()
             self.utility.WriteResults()
         if self.output:
             self.output.PrintOutput()
             self.output.ExecuteFinalize()
+        self._Report()
+
+    def _AddCombinations(self):
+        self.utility.AddCombinations(self.combinations)
+
+    def _Report(self):
         wrong = sum(1 for element in self.model_part.Elements if element.GetValue(SMA.REINFORCEMENT_STATUS) != 0)
         if wrong > 0:
             KM.Logger.PrintWarning("ReinforcementDesignProcess", "{} elements of {} cannot be designed with this section, see REINFORCEMENT_STATUS.".format(wrong, self.model_part.NumberOfElements()))

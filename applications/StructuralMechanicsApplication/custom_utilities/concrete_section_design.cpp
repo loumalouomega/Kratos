@@ -134,6 +134,39 @@ double ConcreteSectionDesign::SteelStress(const double Strain) const
 /***********************************************************************************/
 /***********************************************************************************/
 
+std::pair<double, double> ConcreteSectionDesign::CalculateLimitStrains(
+    const double Coordinate,
+    const double Height,
+    const double EffectiveDepth) const
+{
+    double compressed, curvature;
+
+    // Equal parts of the curve for: limit of the steel, limit of the compressed face with the steel in tension, the same with the steel in compression, and all the section in compression.
+    // The three first ones go from the pure tension to the pure compression
+    const double limit_curvature = (mSteelLimitStrain + mUltimateStrain) / EffectiveDepth;
+    if (Coordinate < 0.35) {
+        const double x = Coordinate / 0.35;
+        compressed = mSteelLimitStrain - x * (mSteelLimitStrain + mUltimateStrain);
+        curvature = (mSteelLimitStrain - compressed) / EffectiveDepth;
+    } else if (Coordinate < 0.85) {
+        // The depth of the neutral axis changes linearly until the other face
+        const double x = (Coordinate - 0.35) / 0.5;
+        const double first_depth = mUltimateStrain / limit_curvature;
+        compressed = -mUltimateStrain;
+        curvature = mUltimateStrain / (first_depth + x * (Height - first_depth));
+    } else {
+        // The fibre with the strain of the peak stress is the pivot
+        const double x = (Coordinate - 0.85) / 0.15;
+        const double pivot = Height * (1.0 - mPeakStrain / mUltimateStrain);
+        curvature = (1.0 - x) * mUltimateStrain / Height;
+        compressed = -mPeakStrain - curvature * pivot;
+    }
+    return {compressed, curvature};
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 ConcreteSectionDesign::StateData ConcreteSectionDesign::CalculateState(const double Coordinate) const
 {
     // Half of the curve has the compression in the bottom face, and the other half in the top one
@@ -143,28 +176,8 @@ ConcreteSectionDesign::StateData ConcreteSectionDesign::CalculateState(const dou
 
     // z goes from the compressed face, and the distance of the bars in tension to it is d
     const double d = compression_in_bottom ? mTopPosition + half : half - mBottomPosition;
-    double compressed, curvature; // Strain in the compressed face and its derivative
-
-    // Equal parts of the curve for: limit of the steel, limit of the compressed face with the steel in tension, the same with the steel in compression, and all the section in compression.
-    // The three first ones go from the pure tension to the pure compression
-    const double limit_curvature = (mSteelLimitStrain + mUltimateStrain) / d;
-    if (s < 0.35) {
-        const double x = s / 0.35;
-        compressed = mSteelLimitStrain - x * (mSteelLimitStrain + mUltimateStrain);
-        curvature = (mSteelLimitStrain - compressed) / d;
-    } else if (s < 0.85) {
-        // The depth of the neutral axis changes linearly until the other face
-        const double x = (s - 0.35) / 0.5;
-        const double first_depth = mUltimateStrain / limit_curvature;
-        compressed = -mUltimateStrain;
-        curvature = mUltimateStrain / (first_depth + x * (mThickness - first_depth));
-    } else {
-        // The fibre with the strain of the peak stress is the pivot
-        const double x = (s - 0.85) / 0.15;
-        const double pivot = mThickness * (1.0 - mPeakStrain / mUltimateStrain);
-        curvature = (1.0 - x) * mUltimateStrain / mThickness;
-        compressed = -mPeakStrain - curvature * pivot;
-    }
+    const auto limit_strains = CalculateLimitStrains(s, mThickness, d);
+    const double compressed = limit_strains.first, curvature = limit_strains.second;
 
     // In the coordinate z of the section
     StateData state;
@@ -388,6 +401,72 @@ Matrix ConcreteSectionDesign::CalculateInteractionCurve(
         result(i, 3) = state.BottomStrain;
     }
     return result;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+std::pair<double, bool> ConcreteSectionDesign::CalculateUtilisation(
+    const double TopArea,
+    const double BottomArea,
+    const std::array<double, 2>& rPermanentLoad,
+    const std::array<double, 2>& rLoad,
+    const std::size_t Stride) const
+{
+    // Forces of a state from the permanent load
+    auto get_forces = [&](const StateData& rState) {
+        const double top = TopArea * rState.TopStress, bottom = BottomArea * rState.BottomStress;
+        return std::array<double, 2>{rState.ConcreteForce + top + bottom - rPermanentLoad[0], rState.ConcreteMoment + top * mTopPosition + bottom * mBottomPosition - rPermanentLoad[1]};
+    };
+    // Without path, any direction says if the permanent load is inside
+    const double force_scale = mConcreteStrength * mThickness, moment_scale = force_scale * mThickness;
+    std::array<double, 2> path{(rLoad[0] - rPermanentLoad[0]) / force_scale, (rLoad[1] - rPermanentLoad[1]) / moment_scale};
+    const double length = std::hypot(path[0], path[1]);
+    const bool is_still = length < 1.0e-12;
+    if (is_still) path = {1.0, 0.0};
+    auto get_side = [&](const std::array<double, 2>& rForces) { return path[0] * rForces[1] / moment_scale - path[1] * rForces[0] / force_scale; };
+    auto get_distance = [&](const std::array<double, 2>& rForces) { return (path[0] * rForces[0] / force_scale + path[1] * rForces[1] / moment_scale) / (path[0] * path[0] + path[1] * path[1]); };
+
+    // The path meets the curve forwards an odd number of times only if it starts inside
+    std::size_t number_of_crossings = 0;
+    double distance = std::numeric_limits<double>::max();
+    const std::size_t half = mStates.size() / 2;
+    for (std::size_t begin : {std::size_t(0), half}) {
+        // The two halves have the same ends, without the differences of rounding. If not, a path through them could meet the curve two times or never
+        auto forces = get_forces(mStates[0]);
+        double side = get_side(forces);
+        const std::size_t last = begin + half - 1, step = std::max<std::size_t>(Stride, 1);
+        for (std::size_t i = begin; i < last; i += step) {
+            const std::size_t next = std::min(i + step, last);
+            const auto next_forces = get_forces(mStates[next == last ? half - 1 : next]);
+            const double next_side = get_side(next_forces);
+            if ((side >= 0.0) != (next_side >= 0.0)) {
+                auto interpolate = [](const std::array<double, 2>& rA, const double SideA, const std::array<double, 2>& rB, const double SideB) {
+                    const double x = SideA / (SideA - SideB);
+                    return std::array<double, 2>{rA[0] + x * (rB[0] - rA[0]), rA[1] + x * (rB[1] - rA[1])};
+                };
+                double crossing = get_distance(interpolate(forces, side, next_forces, next_side));
+                if (Stride == 0) {
+                    double a = GetDesignStateCoordinate(i), b = GetDesignStateCoordinate(i + 1);
+                    for (std::size_t j = 0; j < 45; ++j) {
+                        const double middle = 0.5 * (a + b);
+                        const auto middle_forces = get_forces(CalculateState(middle));
+                        crossing = get_distance(middle_forces);
+                        if ((get_side(middle_forces) >= 0.0) == (side >= 0.0)) a = middle;
+                        else b = middle;
+                    }
+                }
+                if (crossing > 0.0) {
+                    ++number_of_crossings;
+                    distance = std::min(distance, crossing);
+                }
+            }
+            forces = next_forces;
+            side = next_side;
+        }
+    }
+    if (number_of_crossings % 2 == 0) return {0.0, false};
+    return {is_still ? 0.0 : 1.0 / distance, true};
 }
 
 } // namespace Kratos

@@ -358,40 +358,60 @@ ReinforcementDesignUtility::Result ReinforcementDesignUtility::Calculate(
     };
     calculate_areas(rForces);
 
-    const double shear = std::sqrt(rForces[6] * rForces[6] + rForces[7] * rForces[7]);
-    if (mCheckShear && shear > 0.0) {
-        auto check = [&](const double Cosine, const double Sine) {
-            const double c2 = Cosine * Cosine, s2 = Sine * Sine;
-            const double axial_force = rForces[0] * c2 + rForces[1] * s2 + 2.0 * rForces[2] * Sine * Cosine;
-            const double moment = rForces[3] * c2 + rForces[4] * s2 + 2.0 * rForces[5] * Sine * Cosine;
-            // Bars of the face in tension
-            const std::size_t face = moment >= 0.0 ? 0 : 2;
-            const double ratio = (result.Areas[face] * c2 * c2 + result.Areas[face + 1] * s2 * s2) / rSection.Thickness();
-            return CalculateShear(std::abs(rForces[6] * Cosine + rForces[7] * Sine), axial_force, ratio, rSection, result);
-        };
-        const double c = rForces[6] / shear, s = rForces[7] / shear;
-        const double cotangent = check(c, s);
-        if (!mOnlyPrincipalShear) {
-            for (const auto& r_direction : mDirections) check(r_direction[0], r_direction[1]);
-        }
-        if (cotangent > 0.0) {
-            // The struts need a tension in the direction of the shear
-            ForcesType forces = rForces;
-            forces[0] += shear * cotangent * c * c;
-            forces[1] += shear * cotangent * s * s;
-            forces[2] += shear * cotangent * s * c;
-            const auto areas = result.Areas;
-            calculate_areas(forces);
-            for (std::size_t i = 0; i < 4; ++i) result.Areas[i] = std::max(result.Areas[i], areas[i]);
-        }
+    ForcesType forces = rForces;
+    if (AddShear(forces, rSection, result)) {
+        const auto areas = result.Areas;
+        calculate_areas(forces);
+        for (std::size_t i = 0; i < 4; ++i) result.Areas[i] = std::max(result.Areas[i], areas[i]);
     }
 
     // The facets do not see the inclined compression of the cracked concrete
     if (!mIsSandwich) {
-        const auto membrane = DesignReinforcedMembrane(rForces[0], rForces[1], rForces[2]);
-        if (membrane.IsCracked && membrane.Compression > mCrackedFactor * rSection.DesignConcreteStrength() * rSection.Thickness()) result.Code |= CONCRETE_CRUSHING;
+        if (IsConcreteCrushed(rForces, rSection)) result.Code |= CONCRETE_CRUSHING;
     }
     return result;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+bool ReinforcementDesignUtility::AddShear(
+    ForcesType& rForces,
+    const ConcreteSectionDesign& rSection,
+    Result& rResult) const
+{
+    const double shear = std::sqrt(rForces[6] * rForces[6] + rForces[7] * rForces[7]);
+    if (!mCheckShear || !(shear > 0.0)) return false;
+    auto check = [&](const double Cosine, const double Sine) {
+        const double c2 = Cosine * Cosine, s2 = Sine * Sine;
+        const double axial_force = rForces[0] * c2 + rForces[1] * s2 + 2.0 * rForces[2] * Sine * Cosine;
+        const double moment = rForces[3] * c2 + rForces[4] * s2 + 2.0 * rForces[5] * Sine * Cosine;
+        // Bars of the face in tension
+        const std::size_t face = moment >= 0.0 ? 0 : 2;
+        const double ratio = (rResult.Areas[face] * c2 * c2 + rResult.Areas[face + 1] * s2 * s2) / rSection.Thickness();
+        return CalculateShear(std::abs(rForces[6] * Cosine + rForces[7] * Sine), axial_force, ratio, rSection, rResult);
+    };
+    const double c = rForces[6] / shear, s = rForces[7] / shear;
+    const double cotangent = check(c, s);
+    if (!mOnlyPrincipalShear) {
+        for (const auto& r_direction : mDirections) check(r_direction[0], r_direction[1]);
+    }
+    if (!(cotangent > 0.0)) return false;
+    rForces[0] += shear * cotangent * c * c;
+    rForces[1] += shear * cotangent * s * s;
+    rForces[2] += shear * cotangent * s * c;
+    return true;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+bool ReinforcementDesignUtility::IsConcreteCrushed(
+    const ForcesType& rForces,
+    const ConcreteSectionDesign& rSection) const
+{
+    const auto membrane = DesignReinforcedMembrane(rForces[0], rForces[1], rForces[2]);
+    return membrane.IsCracked && membrane.Compression > mCrackedFactor * rSection.DesignConcreteStrength() * rSection.Thickness();
 }
 
 /***********************************************************************************/

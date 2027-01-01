@@ -835,6 +835,28 @@ void NonLinearTimoshenkoBeamElement3D2N::CalculateOnIntegrationPoints(
             noalias(gen_strain_vector) = CalculateStrainVector(N1, N2, dN1, dN2);
             rOutput[IP] = gen_strain_vector[component];
         }
+    } else {
+        const std::array<const Variable<double>*, 6> forces{&AXIAL_FORCE, &BENDING_MOMENT_X, &BENDING_MOMENT_Y, &BENDING_MOMENT_Z, &SHEAR_FORCE_Y, &SHEAR_FORCE_Z};
+        const auto it_force = std::find_if(forces.begin(), forces.end(), [&rVariable](const Variable<double>* pForce) { return *pForce == rVariable; });
+        if (it_force == forces.end()) return;
+        const IndexType component = it_force - forces.begin();
+
+        const SizeType strain_size = mConstitutiveLawVector[0]->GetStrainSize();
+        ConstitutiveLaw::Parameters cl_values(GetGeometry(), GetProperties(), rCurrentProcessInfo);
+        cl_values.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+        cl_values.GetOptions().Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, false);
+        Vector strain_vector(strain_size), stress_vector(strain_size);
+        Matrix constitutive_matrix(strain_size, strain_size);
+        cl_values.SetStrainVector(strain_vector);
+        cl_values.SetStressVector(stress_vector);
+        cl_values.SetConstitutiveMatrix(constitutive_matrix);
+        const double inverse_length = 1.0 / CalculateReferenceLength();
+        for (SizeType IP = 0; IP < r_integration_points.size(); ++IP) {
+            const double xi = r_integration_points[IP].X();
+            noalias(strain_vector) = CalculateStrainVector(0.5 * (1.0 - xi), 0.5 * (1.0 + xi), -inverse_length, inverse_length);
+            mConstitutiveLawVector[IP]->CalculateMaterialResponseCauchy(cl_values);
+            rOutput[IP] = stress_vector[component];
+        }
     }
 }
 

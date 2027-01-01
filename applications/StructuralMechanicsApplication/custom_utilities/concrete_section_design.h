@@ -12,6 +12,7 @@
 
 // System includes
 #include <array>
+#include <utility>
 #include <vector>
 
 // Project includes
@@ -68,6 +69,30 @@ public:
     Matrix CalculateInteractionCurve(
         const double TopArea,
         const double BottomArea) const;
+
+    /**
+     * @brief Part of the resistance that a load uses, in the straight path from a permanent load
+     * @details |C - C0| / |C_Rd - C0|, where C0 is the permanent load, C the load and C_Rd the point where the path meets the interaction curve. It is 1 when the load is in the curve
+     * @param Stride If it is not zero, the curve is replaced with straight lines between its points with this distance. They are inside of a convex curve, which then gives an upper bound of the value
+     * @return The value and if the permanent load is inside of the curve. If it is not, the value has no meaning
+     */
+    std::pair<double, bool> CalculateUtilisation(
+        const double TopArea,
+        const double BottomArea,
+        const std::array<double, 2>& rPermanentLoad,
+        const std::array<double, 2>& rLoad,
+        const std::size_t Stride = 0) const;
+
+    /**
+     * @brief Strain of the compressed face and its increment with the distance to it, in a limit state
+     * @param Coordinate From 0, the pure tension, to 1, the pure compression
+     * @param Height Distance between the two faces
+     * @param EffectiveDepth Distance from the compressed face to the farthest bars
+     */
+    std::pair<double, double> CalculateLimitStrains(
+        const double Coordinate,
+        const double Height,
+        const double EffectiveDepth) const;
 
     double ConcreteStress(const double Strain) const;
     double SteelStress(const double Strain) const;

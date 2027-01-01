@@ -269,6 +269,12 @@ from test_follower_pressure import TestFollowerPressure as TTestFollowerPressure
 from test_reinforcement_design import TestConcreteSectionDesign as TTestConcreteSectionDesign
 from test_reinforcement_design import TestReinforcementDesign as TTestReinforcementDesign
 from test_reinforcement_design import TestReinforcementDesignInShells as TTestReinforcementDesignInShells
+from test_reinforcement_verification import TestInteractionCurve as TTestInteractionCurve
+from test_reinforcement_verification import TestReinforcementVerification as TTestReinforcementVerification
+from test_reinforcement_verification import TestLoadCombinationEnvelope as TTestLoadCombinationEnvelope
+from test_reinforcement_verification import TestReinforcementVerificationInShells as TTestReinforcementVerificationInShells
+from test_reinforcement_verification import TestConcreteSectionInteraction as TTestConcreteSectionInteraction
+from test_reinforcement_verification import TestConcreteBeamVerification as TTestConcreteBeamVerification
 from test_fiber_sections import TestSectionProperties as TTestSectionProperties
 from test_fiber_sections import TestFiberSectionLaw as TTestFiberSectionLaw
 from test_fiber_sections import TestBeamsWithFiberSections as TTestBeamsWithFiberSections
@@ -516,6 +522,7 @@ def AssembleTestSuites():
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestArcLengthSnapThrough]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestRotatingBodyLoad, TTestFollowerPressure, TTestEnergyBalance, TTestSectionForces, TTestReferenceResidualCriteria, TTestAdaptiveLinearTolerance, TTestEventStepController, TTestCrackFrontGeometry, TTestCrack2D, TTestCrack3D]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestConcreteSectionDesign, TTestReinforcementDesign, TTestReinforcementDesignInShells]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestInteractionCurve, TTestReinforcementVerification, TTestLoadCombinationEnvelope, TTestReinforcementVerificationInShells, TTestConcreteSectionInteraction, TTestConcreteBeamVerification]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestSectionProperties, TTestFiberSectionLaw, TTestBeamsWithFiberSections]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestRainflow, TTestFatigueDamageModel, TTestFatigueAnalysis]))
     smallSuite.addTest(TTestManufacturedSolid("test_field_in_the_space"))

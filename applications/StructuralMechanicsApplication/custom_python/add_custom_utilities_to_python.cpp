@@ -21,6 +21,8 @@
 #include "custom_utilities/element_results_utilities.h"
 #include "custom_utilities/fatigue_analysis_utility.h"
 #include "custom_utilities/reinforcement_design_utility.h"
+#include "custom_utilities/reinforcement_verification_utility.h"
+#include "custom_utilities/concrete_section_interaction.h"
 #include "custom_utilities/section_properties_utility.h"
 #include "custom_utilities/energy_balance_utility.h"
 #include "custom_utilities/section_forces_utility.h"
@@ -181,6 +183,9 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
             return std::make_tuple(result.Top, result.Bottom, result.IsPossible);
         }, py::arg("axial_force"), py::arg("moment"))
         .def("CalculateInteractionCurve", &ConcreteSectionDesign::CalculateInteractionCurve, py::arg("top_area"), py::arg("bottom_area"))
+        .def("CalculateUtilisation", [](const ConcreteSectionDesign& rDesign, const double TopArea, const double BottomArea, const std::array<double, 2>& rPermanentLoad, const std::array<double, 2>& rLoad) {
+            return rDesign.CalculateUtilisation(TopArea, BottomArea, rPermanentLoad, rLoad);
+        }, py::arg("top_area"), py::arg("bottom_area"), py::arg("permanent_load"), py::arg("load"))
         .def("ConcreteStress", &ConcreteSectionDesign::ConcreteStress)
         .def("SteelStress", &ConcreteSectionDesign::SteelStress)
         ;
@@ -240,6 +245,52 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def("AddForces", [](ReinforcementDesignUtility& rUtility, const Matrix& rForces) { rUtility.AddForces(rForces); })
         .def("WriteResults", &ReinforcementDesignUtility::WriteResults)
         .def("Clear", &ReinforcementDesignUtility::Clear)
+        ;
+
+    // Sections with known steel
+    py::class_<ReinforcementVerificationUtility, ReinforcementVerificationUtility::Pointer, ReinforcementDesignUtility>(m, "ReinforcementVerificationUtility")
+        .def(py::init<ModelPart&, Parameters>())
+        .def("Verify", [](const ReinforcementVerificationUtility& rUtility, const std::array<double, 8>& rPermanentForces, const std::array<double, 8>& rForces, const std::array<double, 4>& rAreas, const double Thickness, const double ShearSteel) {
+            ReinforcementDesignUtility::ForcesType permanent_forces, forces;
+            array_1d<double, 4> areas;
+            std::copy(rPermanentForces.begin(), rPermanentForces.end(), permanent_forces.begin());
+            std::copy(rForces.begin(), rForces.end(), forces.begin());
+            std::copy(rAreas.begin(), rAreas.end(), areas.begin());
+            const auto values = rUtility.Verify(permanent_forces, forces, areas, ShearSteel, Thickness);
+            py::dict result;
+            result["margin"] = values.Margin;
+            result["angle"] = values.Angle;
+            result["shear"] = values.ShearSteel;
+            result["status"] = values.Code;
+            return result;
+        }, py::arg("permanent_forces"), py::arg("forces"), py::arg("areas"), py::arg("thickness"), py::arg("shear_steel") = 0.0)
+        .def("SetCurrentPermanentForces", &ReinforcementVerificationUtility::SetCurrentPermanentForces)
+        .def("SetPermanentForces", &ReinforcementVerificationUtility::SetPermanentForces)
+        ;
+
+    py::class_<ConcreteSectionInteraction, ConcreteSectionInteraction::Pointer>(m, "ConcreteSectionInteraction")
+        .def(py::init([](Parameters Settings, const std::string& rLimitState) {
+            KRATOS_ERROR_IF(rLimitState != "ultimate" && rLimitState != "service") << "The limit state can be \"ultimate\" or \"service\"." << std::endl;
+            return Kratos::make_shared<ConcreteSectionInteraction>(Settings, rLimitState == "ultimate" ? ConcreteSectionDesign::LimitState::Ultimate : ConcreteSectionDesign::LimitState::Service);
+        }), py::arg("settings"), py::arg("limit_state") = "ultimate")
+        .def("CalculateForces", &ConcreteSectionInteraction::CalculateForces, py::arg("angle"), py::arg("coordinate"))
+        .def("CalculateUtilisation", [](const ConcreteSectionInteraction& rSection, const array_1d<double, 3>& rPermanentLoad, const array_1d<double, 3>& rLoad) {
+            const auto result = rSection.CalculateUtilisation(rPermanentLoad, rLoad);
+            return std::make_tuple(result.Value, result.IsInside, result.Angle);
+        }, py::arg("permanent_load"), py::arg("load"))
+        // For many loads in parallel. Each row of the result has the value, 1 if the permanent load is inside, and the angle
+        .def("CalculateUtilisations", [](const ConcreteSectionInteraction& rSection, const Matrix& rPermanentLoads, const Matrix& rLoads) {
+            KRATOS_ERROR_IF(rPermanentLoads.size1() != rLoads.size1() || rPermanentLoads.size2() != 3 || rLoads.size2() != 3) << "The loads must be two matrices with the same rows and three columns." << std::endl;
+            Matrix result(rLoads.size1(), 3);
+            IndexPartition<std::size_t>(rLoads.size1()).for_each([&](const std::size_t Index) {
+                const array_1d<double, 3> permanent_load = row(rPermanentLoads, Index), load = row(rLoads, Index);
+                const auto values = rSection.CalculateUtilisation(permanent_load, load);
+                result(Index, 0) = values.Value;
+                result(Index, 1) = values.IsInside;
+                result(Index, 2) = values.Angle;
+            });
+            return result;
+        }, py::arg("permanent_loads"), py::arg("loads"))
         ;
 
     // Fatigue

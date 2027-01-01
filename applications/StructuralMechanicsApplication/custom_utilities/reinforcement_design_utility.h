@@ -69,6 +69,8 @@ public:
         ModelPart& rModelPart,
         Parameters ThisParameters);
 
+    virtual ~ReinforcementDesignUtility() = default;
+
     static Parameters GetDefaultParameters();
 
     /// Design for given forces
@@ -96,12 +98,12 @@ public:
     void AddForces(const Matrix& rForces);
 
     /// Sets the results in the elements
-    void WriteResults() const;
+    virtual void WriteResults() const;
 
     /// Forgets the results and the cases
-    void Clear();
+    virtual void Clear();
 
-private:
+protected:
     struct ElementResult
     {
         Result Values;
@@ -127,8 +129,14 @@ private:
 
     std::vector<std::vector<ForcesType>> GetCurrentForces() const;
 
-    void AddForces(
+    /// Adds the forces of a combination in all the points
+    virtual void AddForces(
         const std::vector<std::vector<ForcesType>>& rForces);
+
+    /// If the membrane forces crush the concrete between the cracks
+    bool IsConcreteCrushed(
+        const ForcesType& rForces,
+        const ConcreteSectionDesign& rSection) const;
 
     double GetThickness(const Element& rElement) const;
 
@@ -142,6 +150,16 @@ private:
 
     void CalculateSandwich(
         const ForcesType& rForces,
+        const ConcreteSectionDesign& rSection,
+        Result& rResult) const;
+
+    /**
+     * @brief Transverse steel, with the longitudinal one of the result
+     * @param rForces If transverse steel is needed, the tension that the struts need in the direction of the shear is added
+     * @return If the forces changed
+     */
+    bool AddShear(
+        ForcesType& rForces,
         const ConcreteSectionDesign& rSection,
         Result& rResult) const;
 

@@ -330,7 +330,7 @@ Smaller observations:
 | ID | Title | Target | Value | Size | Phase | Depends on | Status |
 |---|---|---|---|---|---|---|---|
 | [EN-01](#en-01) | Section-cut forces and moments | SMA | High | S | 1 | none | DONE |
-| [EN-02](#en-02) | Verification of existing reinforcement and load envelopes | SMA | High | S | 2 | [PP-01](#pp-01) | TODO |
+| [EN-02](#en-02) | Verification of existing reinforcement and load envelopes | SMA | High | S | 2 | [PP-01](#pp-01) | DONE |
 | [EN-03](#en-03) | Slope stability by limit equilibrium | Geo | High | M | 2 | none | TODO |
 | [EN-04](#en-04) | Sliding displacement and liquefaction ratio | Geo | Medium | S | 2 | [EN-01](#en-01), [EN-03](#en-03) | TODO |
 | [EN-05](#en-05) | Seismic fragility curves | SMA | Medium | S | 2 | [DY-03](#dy-03) | TODO |
@@ -6084,7 +6084,7 @@ loads through `CalculateLocalSystem` with loads removed; list which elements sup
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | High | S | 2 | [PP-01](#pp-01) | [EL-01](#el-01) | none |
+| DONE | SMA | High | S | 2 | [PP-01](#pp-01) | [EL-01](#el-01) | none |
 
 **Why.** An existing wall has steel already. The question is not how much steel is needed, but how far the structure
 is from its limit, for hundreds of load combinations.
@@ -6125,6 +6125,25 @@ combination.
 5. Beam and column sections with biaxial bending, by the fibre section of [EL-01](#el-01).
 
 **Validation.** Closed loop with PP-01 (step 3) on the plates of that item.
+
+**Implementation.** Shells: `ReinforcementVerificationUtility` (derived from the utility of PP-01) with
+`reinforcement_verification_process.py`. Beams and columns with biaxial bending: `ConcreteSectionInteraction`, for any section of
+fibres, with `concrete_beam_verification_process.py`. `load_combination_envelope.py` has `LoadCombinationEnvelope` for any function of
+the results; the shells form their combinations in C++. Results: `REINFORCEMENT_MARGIN`, `REINFORCEMENT_COMBINATION`,
+`REINFORCEMENT_ANGLE` and `REINFORCEMENT_STATUS`. Tests: `test_reinforcement_verification.py`. What was learned:
+
+- The steel of PP-01 gives margins between -2e-13 and 0.026. They are positive when the facet that is the worst has more steel than
+  it needs, because of other facets.
+- The transverse shear is also checked with the rules of PP-01, and the tension of its struts is added to the path.
+- The interaction curve is not exactly convex (1e-4) where the material that gives the limit changes.
+- A path along the symmetry axis of a section goes exactly through corners of the curve or of the surface. The count of crossings
+  that says if the permanent load is inside needs closed ends and consistent ties.
+- Cost with 1e5 shells of 4 points and 4 threads: 3.2 s for each combination, so about 27 minutes for 500 (extrapolated from 4
+  combinations). Memory: 64 bytes for each point and load case (0.2 GB with 8 cases), and it does not depend on the number of combinations.
+- Defect fixed: `NonLinearTimoshenkoBeamElement3D2N` gave zeros for its section forces. `LinearTimoshenkoBeamElement3D2N`
+  gives `BENDING_MOMENT_Y` with the opposite sign to the other beams. That sign was not changed; the process corrects it.
+
+Not done: shear and torsion of the beams, and sections of beams that change in the same model part (each one needs its process).
 
 <a id="en-03"></a>
 ### EN-03 · Slope stability by limit equilibrium
