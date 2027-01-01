@@ -56,6 +56,7 @@ import test_time_discretization
 import test_serializer
 import test_file_logger
 import test_dofs
+import test_parallel_utilities
 import test_time_averaging
 import test_scipy_conversion_tools
 import test_numpy_export_dense_matrix
@@ -186,6 +187,7 @@ def AssembleTestSuites():
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([test_serializer.TestSerializer]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([test_file_logger.TestFileLogger]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([test_dofs.TestDofs]))
+    smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([test_parallel_utilities.TestParallelUtilities]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([test_time_averaging.TimeAveragingProcessTests]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([test_scipy_conversion_tools.TestScipyConversionTools]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([test_numpy_export_dense_matrix.TestNumpyExportDenseMatrix]))

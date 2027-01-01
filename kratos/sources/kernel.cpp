@@ -213,19 +213,11 @@ void Kernel::SetPythonVersion(std::string pyVersion) {
 
 void Kernel::PrintParallelismSupportInfo() const
 {
+    constexpr auto smp = KRATOS_SMP_BACKEND_NAME;
 #ifdef KRATOS_SMP_NONE
     constexpr bool threading_support = false;
-    constexpr auto smp = "None";
 #else
     constexpr bool threading_support = true;
-    std::string scheduling_str;
-    #if defined(KRATOS_SMP_OPENMP)
-        const auto smp = "OpenMP";
-    #elif defined(KRATOS_SMP_CXX11)
-        constexpr auto smp = "C++11";
-    #else
-        constexpr auto smp = "Unknown";
-    #endif
 #endif
 
 #ifdef KRATOS_USING_MPI

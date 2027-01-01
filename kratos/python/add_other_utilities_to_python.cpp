@@ -590,6 +590,7 @@ void AddOtherUtilitiesToPython(pybind11::module &m)
         .def_static("GetNumThreads", &ParallelUtilities::GetNumThreads)
         .def_static("SetNumThreads", &ParallelUtilities::SetNumThreads)
         .def_static("GetNumProcs",   &ParallelUtilities::GetNumProcs)
+        .def_static("GetBackendName", &ParallelUtilities::GetBackendName)
         ;
 
     // EntitiesUtilities

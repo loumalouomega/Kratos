@@ -27,14 +27,12 @@
 #include <mutex>
 
 // External includes
-#ifdef KRATOS_SMP_OPENMP
-#include <omp.h>
-#endif
 
 // Project includes
 #include "includes/define.h"
 #include "includes/global_variables.h"
 #include "includes/lock_object.h"
+#include "utilities/parallel_backends/parallel_backend.h"
 
 #define KRATOS_CRITICAL_SECTION const std::lock_guard scope_lock(ParallelUtilities::GetGlobalLock());
 
@@ -93,6 +91,11 @@ public:
      * @return number of processors
      */
     [[nodiscard]] static int GetNumProcs();
+
+    /** @brief Returns the name of the shared memory parallelization backend Kratos was compiled with
+     * @return the value of KRATOS_SHARED_MEMORY_PARALLELIZATION that selects the backend
+     */
+    [[nodiscard]] static std::string GetBackendName();
 
     ///@}
 
@@ -183,14 +186,13 @@ public:
     {
         KRATOS_PREPARE_CATCH_THREAD_EXCEPTION
 
-        #pragma omp parallel for
-        for (int i=0; i<mNchunks; ++i) {
+        Internals::ParallelBackend::ExecuteChunks(mNchunks, [&](const int i) {
             KRATOS_TRY
             for (auto it = mBlockPartition[i]; it != mBlockPartition[i+1]; ++it) {
                 f(*it); //note that we pass the value to the function, not the iterator
             }
             KRATOS_CATCH_THREAD_EXCEPTION(i)
-        }
+        });
 
         KRATOS_CHECK_AND_THROW_THREAD_EXCEPTION
     }
@@ -206,8 +208,7 @@ public:
         KRATOS_PREPARE_CATCH_THREAD_EXCEPTION
 
         TReducer global_reducer;
-        #pragma omp parallel for
-        for (int i=0; i<mNchunks; ++i) {
+        Internals::ParallelBackend::ExecuteChunks(mNchunks, [&](const int i) {
             KRATOS_TRY
             TReducer local_reducer;
             for (auto it = mBlockPartition[i]; it != mBlockPartition[i+1]; ++it) {
@@ -215,7 +216,7 @@ public:
             }
             global_reducer.ThreadSafeReduce(local_reducer);
             KRATOS_CATCH_THREAD_EXCEPTION(i)
-        }
+        });
 
         KRATOS_CHECK_AND_THROW_THREAD_EXCEPTION
 
@@ -233,20 +234,13 @@ public:
 
         KRATOS_PREPARE_CATCH_THREAD_EXCEPTION
 
-        #pragma omp parallel
-        {
-            // copy the prototype to create the thread local storage
-            TThreadLocalStorage thread_local_storage(rThreadLocalStoragePrototype);
-
-            #pragma omp for
-            for(int i=0; i<mNchunks; ++i){
-                KRATOS_TRY
-                for (auto it = mBlockPartition[i]; it != mBlockPartition[i+1]; ++it){
-                    f(*it, thread_local_storage); // note that we pass the value to the function, not the iterator
-                }
-                KRATOS_CATCH_THREAD_EXCEPTION(i)
+        Internals::ParallelBackend::ExecuteChunks(mNchunks, rThreadLocalStoragePrototype, [&](const int i, TThreadLocalStorage& thread_local_storage) {
+            KRATOS_TRY
+            for (auto it = mBlockPartition[i]; it != mBlockPartition[i+1]; ++it){
+                f(*it, thread_local_storage); // note that we pass the value to the function, not the iterator
             }
-        }
+            KRATOS_CATCH_THREAD_EXCEPTION(i)
+        });
         KRATOS_CHECK_AND_THROW_THREAD_EXCEPTION
     }
 
@@ -265,22 +259,15 @@ public:
 
         TReducer global_reducer;
 
-        #pragma omp parallel
-        {
-            // copy the prototype to create the thread local storage
-            TThreadLocalStorage thread_local_storage(rThreadLocalStoragePrototype);
-
-            #pragma omp for
-            for (int i=0; i<mNchunks; ++i) {
-                KRATOS_TRY
-                TReducer local_reducer;
-                for (auto it = mBlockPartition[i]; it != mBlockPartition[i+1]; ++it) {
-                    local_reducer.LocalReduce(f(*it, thread_local_storage));
-                }
-                global_reducer.ThreadSafeReduce(local_reducer);
-                KRATOS_CATCH_THREAD_EXCEPTION(i)
+        Internals::ParallelBackend::ExecuteChunks(mNchunks, rThreadLocalStoragePrototype, [&](const int i, TThreadLocalStorage& thread_local_storage) {
+            KRATOS_TRY
+            TReducer local_reducer;
+            for (auto it = mBlockPartition[i]; it != mBlockPartition[i+1]; ++it) {
+                local_reducer.LocalReduce(f(*it, thread_local_storage));
             }
-        }
+            global_reducer.ThreadSafeReduce(local_reducer);
+            KRATOS_CATCH_THREAD_EXCEPTION(i)
+        });
         KRATOS_CHECK_AND_THROW_THREAD_EXCEPTION
         return global_reducer.GetValue();
     }
@@ -519,14 +506,13 @@ public:
     {
         KRATOS_PREPARE_CATCH_THREAD_EXCEPTION
 
-        #pragma omp parallel for
-        for (int i=0; i<mNchunks; ++i) {
+        Internals::ParallelBackend::ExecuteChunks(mNchunks, [&](const int i) {
             KRATOS_TRY
             for (auto k = mBlockPartition[i]; k < mBlockPartition[i+1]; ++k) {
                 f(k); //note that we pass a reference to the value, not the iterator
             }
             KRATOS_CATCH_THREAD_EXCEPTION(i)
-        }
+        });
         KRATOS_CHECK_AND_THROW_THREAD_EXCEPTION
     }
 
@@ -541,8 +527,7 @@ public:
         KRATOS_PREPARE_CATCH_THREAD_EXCEPTION
 
         TReducer global_reducer;
-        #pragma omp parallel for
-        for (int i=0; i<mNchunks; ++i) {
+        Internals::ParallelBackend::ExecuteChunks(mNchunks, [&](const int i) {
             KRATOS_TRY
             TReducer local_reducer;
             for (auto k = mBlockPartition[i]; k < mBlockPartition[i+1]; ++k) {
@@ -550,7 +535,7 @@ public:
             }
             global_reducer.ThreadSafeReduce(local_reducer);
             KRATOS_CATCH_THREAD_EXCEPTION(i)
-        }
+        });
         KRATOS_CHECK_AND_THROW_THREAD_EXCEPTION
         return global_reducer.GetValue();
     }
@@ -567,20 +552,13 @@ public:
 
         KRATOS_PREPARE_CATCH_THREAD_EXCEPTION
 
-        #pragma omp parallel
-        {
-            // copy the prototype to create the thread local storage
-            TThreadLocalStorage thread_local_storage(rThreadLocalStoragePrototype);
-
-            #pragma omp for
-            for (int i=0; i<mNchunks; ++i) {
-                KRATOS_TRY
-                for (auto k = mBlockPartition[i]; k < mBlockPartition[i+1]; ++k) {
-                    f(k, thread_local_storage); //note that we pass a reference to the value, not the iterator
-                }
-                KRATOS_CATCH_THREAD_EXCEPTION(i)
+        Internals::ParallelBackend::ExecuteChunks(mNchunks, rThreadLocalStoragePrototype, [&](const int i, TThreadLocalStorage& thread_local_storage) {
+            KRATOS_TRY
+            for (auto k = mBlockPartition[i]; k < mBlockPartition[i+1]; ++k) {
+                f(k, thread_local_storage); //note that we pass a reference to the value, not the iterator
             }
-        }
+            KRATOS_CATCH_THREAD_EXCEPTION(i)
+        });
         KRATOS_CHECK_AND_THROW_THREAD_EXCEPTION
     }
 
@@ -599,22 +577,15 @@ public:
 
         TReducer global_reducer;
 
-        #pragma omp parallel
-        {
-            // copy the prototype to create the thread local storage
-            TThreadLocalStorage thread_local_storage(rThreadLocalStoragePrototype);
-
-            #pragma omp for
-            for (int i=0; i<mNchunks; ++i) {
-                KRATOS_TRY
-                TReducer local_reducer;
-                for (auto k = mBlockPartition[i]; k < mBlockPartition[i+1]; ++k) {
-                    local_reducer.LocalReduce(f(k, thread_local_storage));
-                }
-                global_reducer.ThreadSafeReduce(local_reducer);
-                KRATOS_CATCH_THREAD_EXCEPTION(i)
+        Internals::ParallelBackend::ExecuteChunks(mNchunks, rThreadLocalStoragePrototype, [&](const int i, TThreadLocalStorage& thread_local_storage) {
+            KRATOS_TRY
+            TReducer local_reducer;
+            for (auto k = mBlockPartition[i]; k < mBlockPartition[i+1]; ++k) {
+                local_reducer.LocalReduce(f(k, thread_local_storage));
             }
-        }
+            global_reducer.ThreadSafeReduce(local_reducer);
+            KRATOS_CATCH_THREAD_EXCEPTION(i)
+        });
         KRATOS_CHECK_AND_THROW_THREAD_EXCEPTION
 
         return global_reducer.GetValue();
