@@ -15,6 +15,7 @@
 
 // Application includes
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
+#include "custom_constitutive/small_strains/implicit/models/lee_fenves_model.h"
 #include "custom_constitutive/small_strains/implicit/models/chaboche_model.h"
 #include "custom_constitutive/small_strains/implicit/models/lemaitre_creep_model.h"
 #include "custom_constitutive/small_strains/implicit/models/von_mises_isotropic_hardening_model.h"
@@ -41,6 +42,7 @@ void SmallStrainImplicitLaw<TModel, TVoigtSize>::ResetMaterial(
     mStrain.fill(0.0);
     mIntegrationFailed = false;
     mOutOfPlaneStress = 0.0;
+    if constexpr (UsesCharacteristicLength) mCharacteristicLength = ImplicitModelUtilities::CalculateRegularizationLength(rMaterialProperties, rElementGeometry);
 }
 
 /***********************************************************************************/
@@ -114,7 +116,7 @@ void SmallStrainImplicitLaw<TModel, TVoigtSize>::CalculateMaterialResponseCauchy
     const bool compute_stress = r_options.Is(ConstitutiveLaw::COMPUTE_STRESS);
     const bool compute_tangent = r_options.Is(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR);
 
-    const TModel model(rValues);
+    const TModel model = CreateModel(rValues);
     const StrainType strain = CalculateStrain(rValues, model);
     if (!compute_stress && !compute_tangent) return;
 
@@ -136,7 +138,7 @@ void SmallStrainImplicitLaw<TModel, TVoigtSize>::FinalizeMaterialResponseCauchy(
 {
     KRATOS_TRY
 
-    const TModel model(rValues);
+    const TModel model = CreateModel(rValues);
     const StrainType strain = CalculateStrain(rValues, model);
     StateType state;
     const auto result = Integrate(rValues, model, strain, state, nullptr);
@@ -211,14 +213,14 @@ double& SmallStrainImplicitLaw<TModel, TVoigtSize>::CalculateValue(
 {
     if (rThisVariable == STRAIN_ENERGY) {
         // The first components of the state are the elastic strain
-        const TModel model(rValues);
+        const TModel model = CreateModel(rValues);
         StateType state;
         Integrate(rValues, model, CalculateStrain(rValues, model), state, nullptr);
         const auto stress = IntegratorType::CalculateStress(model, state);
         rValue = 0.0;
         for (std::size_t i = 0; i < 6; ++i) rValue += 0.5 * stress[i] * state[i];
     } else if (rThisVariable == INELASTIC_STRAIN_INCREMENT || rThisVariable == INELASTIC_STRAIN_RATIO) {
-        const TModel model(rValues);
+        const TModel model = CreateModel(rValues);
         const StrainType strain = CalculateStrain(rValues, model);
         StateType state;
         Integrate(rValues, model, strain, state, nullptr);
@@ -286,6 +288,7 @@ void SmallStrainImplicitLaw<TModel, TVoigtSize>::save(Serializer& rSerializer) c
     rSerializer.save("State", state);
     rSerializer.save("Strain", strain);
     rSerializer.save("OutOfPlaneStress", mOutOfPlaneStress);
+    rSerializer.save("CharacteristicLength", mCharacteristicLength);
 }
 
 template<class TModel, std::size_t TVoigtSize>
@@ -296,6 +299,7 @@ void SmallStrainImplicitLaw<TModel, TVoigtSize>::load(Serializer& rSerializer)
     rSerializer.load("State", state);
     rSerializer.load("Strain", strain);
     rSerializer.load("OutOfPlaneStress", mOutOfPlaneStress);
+    rSerializer.load("CharacteristicLength", mCharacteristicLength);
     std::copy(state.begin(), state.end(), mState.begin());
     std::copy(strain.begin(), strain.end(), mStrain.begin());
 }
@@ -309,6 +313,9 @@ template class SmallStrainImplicitLaw<LemaitreCreepModel, 6>;
 template class SmallStrainImplicitLaw<ChabocheModel, 3>;
 template class SmallStrainImplicitLaw<ChabocheModel, 4>;
 template class SmallStrainImplicitLaw<ChabocheModel, 6>;
+template class SmallStrainImplicitLaw<LeeFenvesModel, 3>;
+template class SmallStrainImplicitLaw<LeeFenvesModel, 4>;
+template class SmallStrainImplicitLaw<LeeFenvesModel, 6>;
 template class SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 3>;
 template class SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 4>;
 template class SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 6>;

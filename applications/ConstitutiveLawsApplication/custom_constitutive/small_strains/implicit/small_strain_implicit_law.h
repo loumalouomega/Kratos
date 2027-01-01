@@ -35,7 +35,7 @@ namespace Kratos
  * until the next successful integration, so the strategy can repeat the step with a smaller increment.
  *
  * @tparam TModel The model. In addition to the interface of ImplicitIntegrator, it must have
- *     explicit TModel(ConstitutiveLaw::Parameters& rValues);
+ *     explicit TModel(ConstitutiveLaw::Parameters& rValues), or TModel(ConstitutiveLaw::Parameters& rValues, double CharacteristicLength) for the laws with softening;
  *     static int Check(const Properties& rMaterialProperties);
  *     static bool GetInternalVariable(const StateType& rState, const Variable<double>& rVariable, double& rValue);
  * @tparam TVoigtSize The size of the strain vector of the element
@@ -97,6 +97,15 @@ private:
     StrainType mStrain{};               /// Strain at the end of the last step, with the contribution of the initial state
     bool mIntegrationFailed = false;
     double mOutOfPlaneStress = 0.0;     /// Only in plane strain, at the end of the last step
+    double mCharacteristicLength = 1.0; /// Only for the models that use it
+
+    static constexpr bool UsesCharacteristicLength = std::is_constructible_v<TModel, ConstitutiveLaw::Parameters&, double>;
+
+    TModel CreateModel(ConstitutiveLaw::Parameters& rValues) const
+    {
+        if constexpr (UsesCharacteristicLength) return TModel(rValues, mCharacteristicLength);
+        else return TModel(rValues);
+    }
 
     /// Strain of the element, with the contribution of the initial strain and the initial stress
     StrainType CalculateStrain(

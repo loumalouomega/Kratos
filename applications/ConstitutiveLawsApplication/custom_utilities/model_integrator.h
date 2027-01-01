@@ -36,7 +36,8 @@ namespace Kratos
  *         StateStrainMatrix* pStateDerivative, std::size_t& rIterations) const;
  *     template<class T> void CalculateElasticStress(const std::array<T, StrainSize>& rElasticStrain, std::array<T, StrainSize>& rStress) const;
  * where Integrate gives the derivative of the state with respect to the strain increment if the pointer is not null, and returns false
- * if it has not found a solution. The first components of the state are the elastic strain.
+ * if it has not found a solution. The first components of the state are the elastic strain. If the stress also depends on the rest of the state, such as with damage, it must have
+ *     template<class T> void CalculateStress(const std::array<T, StateSize>& rState, std::array<T, StrainSize>& rStress) const;
  */
 template<class TModel>
 class ModelIntegrator
@@ -73,8 +74,15 @@ public:
         return result;
     }
 
+    static constexpr bool StressDependsOnState = requires(const TModel& rModel, const StateType& rState, StrainType& rStress) { rModel.CalculateStress(rState, rStress); };
+
     static StrainType CalculateStress(const TModel& rModel, const StateType& rState)
     {
+        if constexpr (StressDependsOnState) {
+            StrainType result;
+            rModel.CalculateStress(rState, result);
+            return result;
+        }
         StrainType elastic_strain, stress;
         for (std::size_t i = 0; i < StrainSize; ++i) elastic_strain[i] = rState[i];
         rModel.CalculateElasticStress(elastic_strain, stress);
@@ -87,6 +95,18 @@ public:
         const StateStrainMatrixType& rStateDerivative)
     {
         using DualType = DualNumber<StrainSize>;
+        if constexpr (StressDependsOnState) {
+            std::array<DualType, StateSize> state;
+            for (std::size_t i = 0; i < StateSize; ++i) {
+                state[i].Value = rState[i];
+                state[i].Derivatives = rStateDerivative[i];
+            }
+            std::array<DualType, StrainSize> dual_stress;
+            rModel.CalculateStress(state, dual_stress);
+            TangentType result;
+            for (std::size_t i = 0; i < StrainSize; ++i) result[i] = dual_stress[i].Derivatives;
+            return result;
+        }
         std::array<DualType, StrainSize> elastic_strain, stress;
         for (std::size_t i = 0; i < StrainSize; ++i) {
             elastic_strain[i].Value = rState[i];

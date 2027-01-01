@@ -45,6 +45,7 @@
 #include "custom_constitutive/small_strains/explicit/models/mazars_damage_model.h"
 #include "custom_constitutive/small_strains/explicit/models/mu_damage_model.h"
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
+#include "custom_constitutive/small_strains/implicit/models/lee_fenves_model.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/hyperelastic_potential_law.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/potentials/invariant_potentials.h"
 #include "custom_constitutive/finite_strains/hyperelasticity/potentials/stretch_potentials.h"
@@ -380,6 +381,9 @@ private:
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 6> mSmallStrainImplicitVonMises3D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 4> mSmallStrainImplicitVonMisesAxisymmetric2D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 3> mSmallStrainImplicitVonMisesPlaneStrain2D;
+    const SmallStrainImplicitLaw<LeeFenvesModel, 6> mSmallStrainImplicitLeeFenves3D;
+    const SmallStrainImplicitLaw<LeeFenvesModel, 4> mSmallStrainImplicitLeeFenvesAxisymmetric2D;
+    const SmallStrainImplicitLaw<LeeFenvesModel, 3> mSmallStrainImplicitLeeFenvesPlaneStrain2D;
     const SmallStrainImplicitLaw<ChabocheModel, 6> mSmallStrainImplicitChaboche3D;
     const SmallStrainImplicitLaw<ChabocheModel, 4> mSmallStrainImplicitChabocheAxisymmetric2D;
     const SmallStrainImplicitLaw<ChabocheModel, 3> mSmallStrainImplicitChabochePlaneStrain2D;

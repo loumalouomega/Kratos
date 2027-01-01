@@ -204,7 +204,7 @@ Smaller observations:
 | [CL-03](#cl-03) | Creep damage (Kachanov-Rabotnov, Hayhurst) | CLA | Medium | M | 2 | [CL-02](#cl-02) | TODO |
 | [CL-04](#cl-04) | Cyclic uniaxial steel and concrete laws | CLA | High | S | 1 | [FND-07](#fnd-07) | DONE |
 | [CL-05](#cl-05) | Mazars and mu damage for concrete | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-04](#fnd-04) | DONE |
-| [CL-06](#cl-06) | Lee-Fenves plastic damage | CLA | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08), [FND-09](#fnd-09) | TODO |
+| [CL-06](#cl-06) | Lee-Fenves plastic damage | CLA | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08), [FND-09](#fnd-09) | DONE |
 | [CL-07](#cl-07) | Concrete creep and shrinkage | CLA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
 | [CL-08](#cl-08) | Alkali-aggregate reaction and delayed ettringite | CLA | Medium | M | 3 | [CL-07](#cl-07) | TODO |
 | [CL-09](#cl-09) | Ductile damage: GTN and Rousselier | CLA | High | L | 3 | [FND-08](#fnd-08), [FND-10](#fnd-10) | TODO |
@@ -1931,7 +1931,7 @@ tangent is not continuous when a principal stress is zero, which is always the c
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08), [FND-09](#fnd-09) | [FND-12](#fnd-12), [CL-21](#cl-21) | none |
+| DONE | CLA | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08), [FND-09](#fnd-09) | [FND-12](#fnd-12), [CL-21](#cl-21) | none |
 
 **Why.** Concrete with permanent strain, stiffness loss in tension and compression, and stiffness recovery. It is the
 basis of the plastic damage law in Abaqus, so users have parameter sets for it.
@@ -1982,6 +1982,24 @@ tests: `ssnv143a`, `ssnp116a` (different model, similar physics).
 
 **Risks.** Convergence after the peak depends on step control and on a path-following method ([FR-07](#fr-07)), or on
 the viscous branch of [CL-21](#cl-21).
+
+**Implementation.** `LeeFenvesModel` (CLA, `custom_constitutive/small_strains/implicit/models/lee_fenves_model.h`) with the laws
+`SmallStrainImplicitLeeFenves{3D,PlaneStrain2D,Axisymmetric2D}Law`. Plane stress is `PlaneStressReduction2DLaw`, and the viscous
+regularisation is the branch of CL-21, which reports its energy. Tests: `test_plastic_damage_concrete.py`. What was learned:
+
+- The state has the equivalent plastic strains, not the dissipated fractions `k`. The rate equations are equivalent, and in uniaxial
+  stress the result is exact for any step.
+- All the unknowns are explicit functions of the plastic multiplier, so the return mapping is one scalar equation, which always
+  has a solution. Its implicit function gives the tangent, without the derivatives of the principal directions.
+- The loss of stiffness also dissipates energy, the integral of `sb^2 / (2E) dD`. With it in the softening rate the dissipation of an
+  element is the fracture energy for any size (error below 0.5 percent). Elements that would have snap-back give an error.
+- Names: `YIELD_STRESS_COMPRESSION` is the strength and `DAMAGE_ONSET_STRESS_COMPRESSION` the onset, as in the masonry law.
+  `STIFFNESS_RECOVERY_FACTOR` is 1 with full recovery, so it is `1 - s_0`.
+- Notched beam in bending, elements of 10 and 5 mm: peaks of 27.2 and 27.4 N/mm, and the same work within 1 percent. The fine mesh
+  needed 80 steps: with 40 one of them did not converge, without line search or step cuts.
+
+Not done: softening given by tables, the Koyna dam (the accelerogram was not available) and the comparison with the published cyclic
+curves, which are not digitised. The cycle is compared with the closed solution instead.
 
 <a id="cl-07"></a>
 ### CL-07 · Concrete creep and shrinkage
