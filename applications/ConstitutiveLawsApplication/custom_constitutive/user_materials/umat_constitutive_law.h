@@ -58,7 +58,7 @@ namespace Kratos
  * }
  * @endcode
  */
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 class KRATOS_API(CONSTITUTIVE_LAWS_APPLICATION) UmatConstitutiveLaw
     : public UserMaterialLaw<THypothesis>
 {

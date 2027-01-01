@@ -245,7 +245,7 @@ protected:
      * @param Pressure The pressure to be applied
      * @param Weight The integration contribution
      */
-    void CalculateAndSubKp(
+    virtual void CalculateAndSubKp(
         Matrix& rK,
         const array_1d<double, 3>& rTangentXi,
         const Matrix& rDN_De,

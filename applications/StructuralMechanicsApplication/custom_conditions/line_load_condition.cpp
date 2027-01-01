@@ -244,7 +244,8 @@ void LineLoadCondition<TDim>::CalculateAll(
         // Adding contributions to the LHS matrix
         if ( CalculateStiffnessMatrixFlag ) {
             if ( gauss_pressure != 0.0 ) {
-                CalculateAndSubKp( rLeftHandSideMatrix, tangent_xi, rDN_De[point_number], row( rNcontainer, point_number ), gauss_pressure, integration_weight );
+                // The tangent already has the length
+                CalculateAndSubKp( rLeftHandSideMatrix, tangent_xi, rDN_De[point_number], row( rNcontainer, point_number ), gauss_pressure, integration_weight / det_j );
             }
         }
         // Adding contributions to the residual vector
@@ -411,11 +412,10 @@ void LineLoadCondition<2>::GetCrossTangentMatrix(
     const array_1d<double, 3>& rTangentXi
     ) const
 {
-    const auto& r_properties = GetProperties();
-    const double h0 = r_properties.Has(THICKNESS) ? r_properties.GetValue(THICKNESS): 1.0;
+    // As in the force, the pressure is per unit of length of the line, without the thickness
     rCrossTangentMatrix( 0, 0 ) =  0.0;
-    rCrossTangentMatrix( 0, 1 ) =  h0;
-    rCrossTangentMatrix( 1, 0 ) = -h0;
+    rCrossTangentMatrix( 0, 1 ) =  1.0;
+    rCrossTangentMatrix( 1, 0 ) = -1.0;
     rCrossTangentMatrix( 1, 1 ) =  0.0;
 }
 

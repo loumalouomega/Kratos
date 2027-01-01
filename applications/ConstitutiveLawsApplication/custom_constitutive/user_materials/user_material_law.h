@@ -16,19 +16,11 @@
 
 // Application includes
 #include "custom_constitutive/small_strains/small_strain_model_law.h"
-#include "custom_utilities/logarithmic_strain_utilities.h"
+#include "custom_utilities/finite_strain_response_utilities.h"
+#include "custom_utilities/law_hypothesis.h"
 
 namespace Kratos
 {
-
-/// Assumptions that a compiled law can work with
-enum class UserMaterialHypothesis
-{
-    ThreeDimensional,
-    PlaneStrain,
-    PlaneStress,
-    Axisymmetric
-};
 
 /**
  * @class UserMaterialLaw
@@ -50,16 +42,16 @@ enum class UserMaterialHypothesis
  *
  * @tparam THypothesis The assumption of the elements that use the law
  */
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 class KRATOS_API(CONSTITUTIVE_LAWS_APPLICATION) UserMaterialLaw
-    : public SmallStrainModelLaw<THypothesis == UserMaterialHypothesis::ThreeDimensional ? 6 : (THypothesis == UserMaterialHypothesis::Axisymmetric ? 4 : 3)>
+    : public SmallStrainModelLaw<THypothesis == LawHypothesis::ThreeDimensional ? 6 : (THypothesis == LawHypothesis::Axisymmetric ? 4 : 3)>
 {
 public:
     ///@name Type Definitions
     ///@{
 
     /// Size of the vectors of the element
-    static constexpr std::size_t VoigtSize = THypothesis == UserMaterialHypothesis::ThreeDimensional ? 6 : (THypothesis == UserMaterialHypothesis::Axisymmetric ? 4 : 3);
+    static constexpr std::size_t VoigtSize = THypothesis == LawHypothesis::ThreeDimensional ? 6 : (THypothesis == LawHypothesis::Axisymmetric ? 4 : 3);
 
     using BaseType = SmallStrainModelLaw<VoigtSize>;
     using VoigtVector = typename BaseType::ModelStrainType;
@@ -203,10 +195,6 @@ protected:
     static VoigtVector PushForwardStress(
         const VoigtVector& rPK2Stress,
         const Tensor& rDeformationGradient);
-
-    static Tensor StressToTensor(const VoigtVector& rStress);
-
-    static VoigtVector TensorToStress(const Tensor& rTensor);
 
     std::vector<Field> mFields;                         /// External fields, in the order of the library
 

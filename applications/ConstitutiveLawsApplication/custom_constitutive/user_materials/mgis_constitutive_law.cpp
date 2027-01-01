@@ -42,12 +42,12 @@ constexpr std::array<std::size_t, 6> tensor_components = {0, 1, 2, 3, 5, 4};
 /// Row and column of the components of the tensors of MFront. In 2D there are only the first five ones
 constexpr std::array<std::array<std::size_t, 2>, 9> full_tensor_components = {{{0, 0}, {1, 1}, {2, 2}, {0, 1}, {1, 0}, {0, 2}, {2, 0}, {1, 2}, {2, 1}}};
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 constexpr mb::Hypothesis GetHypothesis()
 {
-    if constexpr (THypothesis == UserMaterialHypothesis::ThreeDimensional) return mb::Hypothesis::TRIDIMENSIONAL;
-    else if constexpr (THypothesis == UserMaterialHypothesis::PlaneStrain) return mb::Hypothesis::PLANESTRAIN;
-    else if constexpr (THypothesis == UserMaterialHypothesis::PlaneStress) return mb::Hypothesis::PLANESTRESS;
+    if constexpr (THypothesis == LawHypothesis::ThreeDimensional) return mb::Hypothesis::TRIDIMENSIONAL;
+    else if constexpr (THypothesis == LawHypothesis::PlaneStrain) return mb::Hypothesis::PLANESTRAIN;
+    else if constexpr (THypothesis == LawHypothesis::PlaneStress) return mb::Hypothesis::PLANESTRESS;
     else return mb::Hypothesis::AXISYMMETRICAL;
 }
 
@@ -135,7 +135,7 @@ Kratos::Parameters DescribeVariables(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 struct MGISConstitutiveLaw<THypothesis>::Material
 {
     /// Internal variable with the name of a variable of Kratos
@@ -172,13 +172,13 @@ struct MGISConstitutiveLaw<THypothesis>::Material
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 ConstitutiveLaw::Pointer MGISConstitutiveLaw<THypothesis>::Clone() const
 {
     return Kratos::make_shared<MGISConstitutiveLaw>(*this);
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 ConstitutiveLaw::Pointer MGISConstitutiveLaw<THypothesis>::Create(Kratos::Parameters NewParameters) const
 {
     auto p_law = Kratos::make_shared<MGISConstitutiveLaw>();
@@ -186,7 +186,7 @@ ConstitutiveLaw::Pointer MGISConstitutiveLaw<THypothesis>::Create(Kratos::Parame
     return p_law;
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 ConstitutiveLaw::Pointer MGISConstitutiveLaw<THypothesis>::Create(
     Kratos::Parameters NewParameters,
     const Properties& rProperties) const
@@ -197,7 +197,7 @@ ConstitutiveLaw::Pointer MGISConstitutiveLaw<THypothesis>::Create(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 Kratos::Parameters MGISConstitutiveLaw<THypothesis>::GetDefaultParameters()
 {
     return Kratos::Parameters(R"({
@@ -215,7 +215,7 @@ Kratos::Parameters MGISConstitutiveLaw<THypothesis>::GetDefaultParameters()
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 void MGISConstitutiveLaw<THypothesis>::Configure(Kratos::Parameters Settings)
 {
     KRATOS_TRY
@@ -314,7 +314,7 @@ void MGISConstitutiveLaw<THypothesis>::Configure(Kratos::Parameters Settings)
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 Kratos::Parameters MGISConstitutiveLaw<THypothesis>::GetBehaviourInformation(
     const std::string& rLibrary,
     const std::string& rBehaviour)
@@ -346,13 +346,13 @@ Kratos::Parameters MGISConstitutiveLaw<THypothesis>::GetBehaviourInformation(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 bool MGISConstitutiveLaw<THypothesis>::IsFiniteStrain() const
 {
     return mpMaterial && mpMaterial->IsFiniteStrain;
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 std::vector<double> MGISConstitutiveLaw<THypothesis>::GetInitialState() const
 {
     return mpMaterial ? mpMaterial->InitialState : std::vector<double>();
@@ -361,7 +361,7 @@ std::vector<double> MGISConstitutiveLaw<THypothesis>::GetInitialState() const
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 int MGISConstitutiveLaw<THypothesis>::Check(
     const Properties& rMaterialProperties,
     const GeometryType& rElementGeometry,
@@ -379,14 +379,14 @@ int MGISConstitutiveLaw<THypothesis>::Check(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 bool MGISConstitutiveLaw<THypothesis>::Integrate(
     ConstitutiveLaw::Parameters& rValues,
     StepData& rData) const
 {
     namespace Internals = MGISConstitutiveLawInternals;
-    constexpr std::size_t size = THypothesis == UserMaterialHypothesis::ThreeDimensional ? 6 : 4;
-    constexpr std::size_t full_size = THypothesis == UserMaterialHypothesis::ThreeDimensional ? 9 : 5;
+    constexpr std::size_t size = THypothesis == LawHypothesis::ThreeDimensional ? 6 : 4;
+    constexpr std::size_t full_size = THypothesis == LawHypothesis::ThreeDimensional ? 9 : 5;
     const Material& r_material = *mpMaterial;
 
     // Gradients and forces
@@ -470,7 +470,7 @@ bool MGISConstitutiveLaw<THypothesis>::Integrate(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 bool MGISConstitutiveLaw<THypothesis>::GetStateVariable(
     const std::vector<double>& rState,
     const Variable<double>& rVariable,
@@ -485,7 +485,7 @@ bool MGISConstitutiveLaw<THypothesis>::GetStateVariable(
     return false;
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 bool MGISConstitutiveLaw<THypothesis>::GetStateVariable(
     const std::vector<double>& rState,
     const Variable<Vector>& rVariable,
@@ -507,7 +507,7 @@ bool MGISConstitutiveLaw<THypothesis>::GetStateVariable(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 void MGISConstitutiveLaw<THypothesis>::save(Serializer& rSerializer) const
 {
     KRATOS_SERIALIZE_SAVE_BASE_CLASS(rSerializer, BaseType)
@@ -516,7 +516,7 @@ void MGISConstitutiveLaw<THypothesis>::save(Serializer& rSerializer) const
     rSerializer.save("Version", mpMaterial ? mpMaterial->Behaviour.tfel_version : std::string());
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 void MGISConstitutiveLaw<THypothesis>::load(Serializer& rSerializer)
 {
     KRATOS_SERIALIZE_LOAD_BASE_CLASS(rSerializer, BaseType)
@@ -534,10 +534,10 @@ void MGISConstitutiveLaw<THypothesis>::load(Serializer& rSerializer)
 /***********************************************************************************/
 /***********************************************************************************/
 
-template class MGISConstitutiveLaw<UserMaterialHypothesis::ThreeDimensional>;
-template class MGISConstitutiveLaw<UserMaterialHypothesis::PlaneStrain>;
-template class MGISConstitutiveLaw<UserMaterialHypothesis::PlaneStress>;
-template class MGISConstitutiveLaw<UserMaterialHypothesis::Axisymmetric>;
+template class MGISConstitutiveLaw<LawHypothesis::ThreeDimensional>;
+template class MGISConstitutiveLaw<LawHypothesis::PlaneStrain>;
+template class MGISConstitutiveLaw<LawHypothesis::PlaneStress>;
+template class MGISConstitutiveLaw<LawHypothesis::Axisymmetric>;
 
 } // namespace Kratos
 

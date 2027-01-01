@@ -15,6 +15,16 @@ The application includes tests to check the proper functioning of the applicatio
     * *Hyperelastic laws*
         * Neo-Hookean
         * Kirchhoff
+        * Mooney-Rivlin, Yeoh, Ogden and compressible foam: `HyperElastic{MooneyRivlin,Yeoh,Ogden,Foam}{3D,PlaneStrain2D,PlaneStress2D,Axisymmetric2D}Law`. The plane stress ones also work in membranes. A new potential only needs its derivatives (see `finite_strains/hyperelasticity/potentials`). `hyperelastic_fit.py` fits the parameters to tests, and checks the stability of the material
+
+            | Law | Energy | Parameters |
+            |---|---|---|
+            | Mooney-Rivlin | `C10 (I1 - 3) + C01 (I2 - 3) + U(J)` | `HYPERELASTIC_C10`, `HYPERELASTIC_C01` |
+            | Yeoh | `C10 (I1 - 3) + C20 (I1 - 3)^2 + C30 (I1 - 3)^3 + U(J)` | `HYPERELASTIC_C10`, `HYPERELASTIC_C20`, `HYPERELASTIC_C30` |
+            | Ogden | `sum 2 mu/a^2 (l1^a + l2^a + l3^a - 3) + U(J)` | `OGDEN_SHEAR_MODULI`, `OGDEN_EXPONENTS` |
+            | Foam | `sum 2 mu/a^2 (l1^a + l2^a + l3^a - 3 + (J^(-a b) - 1)/b)`, `b = nu/(1 - 2 nu)` | `OGDEN_SHEAR_MODULI`, `OGDEN_EXPONENTS`, `OGDEN_POISSON_RATIOS` |
+
+            `U(J) = K/2 (J - 1)^2`, with `BULK_MODULUS`, or `POISSON_RATIO` and the initial shear modulus. The invariants and stretches are the isochoric ones, except in the foam
     * *Small displacement isotropic plasticity laws (just 3D)*
         * Combining:
             * Yield surfaces:

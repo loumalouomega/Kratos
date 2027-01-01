@@ -110,6 +110,33 @@ double AxisymLineLoadCondition2D::GetIntegrationWeight(
     return AxiSymCoefficient * IntegrationPoints[PointNumber].Weight() * detJ;
 }
 
+/***********************************************************************************/
+/***********************************************************************************/
+
+void AxisymLineLoadCondition2D::CalculateAndSubKp(
+    Matrix& rK,
+    const array_1d<double, 3>& rTangentXi,
+    const Matrix& rDN_De,
+    const Vector& rN,
+    const double Pressure,
+    const double IntegrationWeight
+    ) const
+{
+    LineLoadCondition<2>::CalculateAndSubKp(rK, rTangentXi, rDN_De, rN, Pressure, IntegrationWeight);
+
+    const double radius = StructuralMechanicsMathUtilities::CalculateRadius(rN, GetGeometry());
+    if (radius > 0.0) {
+        const std::size_t number_of_nodes = GetGeometry().size();
+        for (std::size_t i = 0; i < number_of_nodes; ++i) {
+            for (std::size_t j = 0; j < number_of_nodes; ++j) {
+                const double coefficient = Pressure * rN[i] * rN[j] * IntegrationWeight / radius;
+                rK(2 * i, 2 * j) += coefficient * rTangentXi[1];
+                rK(2 * i + 1, 2 * j) -= coefficient * rTangentXi[0];
+            }
+        }
+    }
+}
+
 
 /***********************************************************************************/
 /***********************************************************************************/

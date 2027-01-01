@@ -45,6 +45,9 @@
 #include "custom_constitutive/small_strains/explicit/models/mazars_damage_model.h"
 #include "custom_constitutive/small_strains/explicit/models/mu_damage_model.h"
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/hyperelastic_potential_law.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/potentials/invariant_potentials.h"
+#include "custom_constitutive/finite_strains/hyperelasticity/potentials/stretch_potentials.h"
 #include "custom_constitutive/small_strains/implicit/models/chaboche_model.h"
 #include "custom_constitutive/small_strains/uniaxial/uniaxial_law.h"
 #include "custom_constitutive/small_strains/uniaxial/models/kent_park_concrete_model.h"
@@ -318,20 +321,36 @@ private:
     const HyperElasticIsotropicNeoHookeanPlaneStrain2D  mHyperElasticIsotropicNeoHookeanPlaneStrain2D;
     const HyperElasticSimoTaylorNeoHookean3D mHyperElasticSimoTaylorNeoHookean3D;
     const HyperElasticSimoTaylorNeoHookeanPlaneStrain2D mHyperElasticSimoTaylorNeoHookeanPlaneStrain2D;
+    const InvariantHyperelasticLaw<MooneyRivlinPotential, LawHypothesis::ThreeDimensional> mHyperElasticMooneyRivlin3D;
+    const InvariantHyperelasticLaw<MooneyRivlinPotential, LawHypothesis::PlaneStrain> mHyperElasticMooneyRivlinPlaneStrain2D;
+    const InvariantHyperelasticLaw<MooneyRivlinPotential, LawHypothesis::PlaneStress> mHyperElasticMooneyRivlinPlaneStress2D;
+    const InvariantHyperelasticLaw<MooneyRivlinPotential, LawHypothesis::Axisymmetric> mHyperElasticMooneyRivlinAxisymmetric2D;
+    const InvariantHyperelasticLaw<YeohPotential, LawHypothesis::ThreeDimensional> mHyperElasticYeoh3D;
+    const InvariantHyperelasticLaw<YeohPotential, LawHypothesis::PlaneStrain> mHyperElasticYeohPlaneStrain2D;
+    const InvariantHyperelasticLaw<YeohPotential, LawHypothesis::PlaneStress> mHyperElasticYeohPlaneStress2D;
+    const InvariantHyperelasticLaw<YeohPotential, LawHypothesis::Axisymmetric> mHyperElasticYeohAxisymmetric2D;
+    const StretchHyperelasticLaw<OgdenPotential, LawHypothesis::ThreeDimensional> mHyperElasticOgden3D;
+    const StretchHyperelasticLaw<OgdenPotential, LawHypothesis::PlaneStrain> mHyperElasticOgdenPlaneStrain2D;
+    const StretchHyperelasticLaw<OgdenPotential, LawHypothesis::PlaneStress> mHyperElasticOgdenPlaneStress2D;
+    const StretchHyperelasticLaw<OgdenPotential, LawHypothesis::Axisymmetric> mHyperElasticOgdenAxisymmetric2D;
+    const StretchHyperelasticLaw<FoamPotential, LawHypothesis::ThreeDimensional> mHyperElasticFoam3D;
+    const StretchHyperelasticLaw<FoamPotential, LawHypothesis::PlaneStrain> mHyperElasticFoamPlaneStrain2D;
+    const StretchHyperelasticLaw<FoamPotential, LawHypothesis::PlaneStress> mHyperElasticFoamPlaneStress2D;
+    const StretchHyperelasticLaw<FoamPotential, LawHypothesis::Axisymmetric> mHyperElasticFoamAxisymmetric2D;
     const LinearElasticOrthotropic2DLaw mLinearElasticOrthotropic2DLaw;
 
     const SmallStrainJ2Plasticity3D mSmallStrainJ2Plasticity3D;
 
     // Laws that use a 3D law
-    const UmatConstitutiveLaw<UserMaterialHypothesis::ThreeDimensional> mUmat3D;
-    const UmatConstitutiveLaw<UserMaterialHypothesis::PlaneStrain> mUmatPlaneStrain2D;
-    const UmatConstitutiveLaw<UserMaterialHypothesis::PlaneStress> mUmatPlaneStress2D;
-    const UmatConstitutiveLaw<UserMaterialHypothesis::Axisymmetric> mUmatAxisymmetric2D;
+    const UmatConstitutiveLaw<LawHypothesis::ThreeDimensional> mUmat3D;
+    const UmatConstitutiveLaw<LawHypothesis::PlaneStrain> mUmatPlaneStrain2D;
+    const UmatConstitutiveLaw<LawHypothesis::PlaneStress> mUmatPlaneStress2D;
+    const UmatConstitutiveLaw<LawHypothesis::Axisymmetric> mUmatAxisymmetric2D;
 #ifdef KRATOS_USE_MGIS
-    const MGISConstitutiveLaw<UserMaterialHypothesis::ThreeDimensional> mMGIS3D;
-    const MGISConstitutiveLaw<UserMaterialHypothesis::PlaneStrain> mMGISPlaneStrain2D;
-    const MGISConstitutiveLaw<UserMaterialHypothesis::PlaneStress> mMGISPlaneStress2D;
-    const MGISConstitutiveLaw<UserMaterialHypothesis::Axisymmetric> mMGISAxisymmetric2D;
+    const MGISConstitutiveLaw<LawHypothesis::ThreeDimensional> mMGIS3D;
+    const MGISConstitutiveLaw<LawHypothesis::PlaneStrain> mMGISPlaneStrain2D;
+    const MGISConstitutiveLaw<LawHypothesis::PlaneStress> mMGISPlaneStress2D;
+    const MGISConstitutiveLaw<LawHypothesis::Axisymmetric> mMGISAxisymmetric2D;
 #endif
     const LogarithmicStrainLaw<6> mLogarithmicStrain3D;
     const LogarithmicStrainLaw<4> mLogarithmicStrainAxisymmetric2D;

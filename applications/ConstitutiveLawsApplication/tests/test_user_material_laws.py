@@ -14,7 +14,7 @@ import KratosMultiphysics.ConstitutiveLawsApplication as CLA
 from KratosMultiphysics.ConstitutiveLawsApplication.material_point_analysis import MaterialPointAnalysis, CreateMaterial
 from KratosMultiphysics.ConstitutiveLawsApplication.law_robustness_suite import RunLawRobustnessSuite
 
-from constitutive_law_test_utilities import NewtonResiduals, CreateStrategy, CreateModelPart
+from constitutive_law_test_utilities import NewtonResiduals, CreateStrategy, CreateModelPart, IntegrationPoint
 
 
 def _find_umat_library():
@@ -132,58 +132,14 @@ controls_axisymmetric = """{
     "ZZ" : {"type" : "strain", "table" : [[0.0, 0.0], [0.5, -0.002], [1.0,  0.001]]},
     "XY" : {"type" : "strain", "table" : [[0.0, 0.0], [0.5,  0.003], [1.0,  0.006]]}
 }"""
+
+
+def _point(law, parameters=elastic, temperature=293.15):
+    return IntegrationPoint(law, parameters, temperature)
+
+
 all_controls = {"3D" : controls_3d, "PlaneStrain2D" : controls_2d, "PlaneStress2D" : controls_2d, "Axisymmetric2D" : controls_axisymmetric}
 elastic_laws = {"3D" : "LinearElastic3DLaw", "PlaneStrain2D" : "LinearElasticPlaneStrain2DLaw", "PlaneStress2D" : "LinearElasticPlaneStress2DLaw", "Axisymmetric2D" : "LinearElasticAxisym2DLaw"}
-
-
-class _Point:
-    """One integration point with the parameters that an element gives to the law."""
-
-    def __init__(self, law, parameters=elastic, temperature=293.15):
-        self.model = KM.Model()
-        model_part = self.model.CreateModelPart("Main")
-        model_part.AddNodalSolutionStepVariable(KM.TEMPERATURE)
-        model_part.AddNodalSolutionStepVariable(KM.PRESSURE)
-        coordinates = ((0, 0, 0), (2, 0, 0), (2, 1, 0), (0, 1, 0), (0, 0, 3), (2, 0, 3), (2, 1, 3), (0, 1, 3))
-        for i, x in enumerate(coordinates):
-            model_part.CreateNewNode(i + 1, *map(float, x))
-        self.nodes = model_part.Nodes
-        KM.VariableUtils().SetVariable(KM.TEMPERATURE, temperature, self.nodes)
-        self.geometry = model_part.CreateNewGeometry("Hexahedra3D8", 17, list(range(1, 9)))
-        self.N = KM.Vector(8)
-        shape_functions = self.geometry.ShapeFunctionsValues()
-        for i in range(8):
-            self.N[i] = shape_functions[2, i] # Third integration point
-        self.law, self.properties = CreateMaterial(law, KM.Parameters(parameters))
-        self.process_info = KM.ProcessInfo()
-        self.law.InitializeMaterial(self.properties, self.geometry, self.N)
-
-    def Call(self, F=None, strain=None, function="CalculateMaterialResponsePK2"):
-        self.strain, self.stress, self.tangent, self.F = KM.Vector(6, 0.0), KM.Vector(6, 0.0), KM.Matrix(6, 6, 0.0), KM.Matrix(3, 3, 0.0)
-        options = KM.Flags()
-        options.Set(KM.ConstitutiveLaw.COMPUTE_STRESS, True)
-        options.Set(KM.ConstitutiveLaw.COMPUTE_CONSTITUTIVE_TENSOR, True)
-        options.Set(KM.ConstitutiveLaw.USE_ELEMENT_PROVIDED_STRAIN, strain is not None)
-        F = np.eye(3) if F is None else np.array(F)
-        for i in range(3):
-            for j in range(3):
-                self.F[i, j] = F[i, j]
-        if strain is not None:
-            for i in range(6):
-                self.strain[i] = strain[i]
-        parameters = KM.ConstitutiveLawParameters()
-        parameters.SetOptions(options)
-        parameters.SetDeformationGradientF(self.F)
-        parameters.SetDeterminantF(np.linalg.det(F))
-        parameters.SetStrainVector(self.strain)
-        parameters.SetStressVector(self.stress)
-        parameters.SetConstitutiveMatrix(self.tangent)
-        parameters.SetShapeFunctionsValues(self.N)
-        parameters.SetProcessInfo(self.process_info)
-        parameters.SetMaterialProperties(self.properties)
-        parameters.SetElementGeometry(self.geometry)
-        getattr(self.law, function)(parameters)
-        return np.array(self.stress), np.array(self.tangent)
 
 
 @KratosUnittest.skipIf(_find_umat_library() is None, "The library of the tests is not compiled")
@@ -197,7 +153,7 @@ class TestUmatLaw(KratosUnittest.TestCase):
         return np.array(library.get_record_doubles()[:64]), library.get_record_integers()[:12], library.get_record_name().decode()
 
     def test_arguments(self):
-        point = _Point(_umat("3D", "umat_record", ["YOUNG_MODULUS", 0.3], number_of_state_variables="2", initial_state_variables="[5.0, 7.0]",
+        point = _point(_umat("3D", "umat_record", ["YOUNG_MODULUS", 0.3], number_of_state_variables="2", initial_state_variables="[5.0, 7.0]",
             material_name='"STEEL"', predefined_fields='["PRESSURE", 4.0]'), temperature=300.0)
         for node in point.nodes:
             node.SetSolutionStepValue(KM.TEMPERATURE, 300.0 + 10.0 * node.X)
@@ -279,7 +235,7 @@ class TestUmatLaw(KratosUnittest.TestCase):
     def test_smaller_step(self):
         """The subroutine rejects the step with PNEWDT."""
         law = _umat("3D", "umat_von_mises", [200.0e9, 0.3, 200.0e6, 0.0, 0.1], number_of_state_variables="1")
-        point = _Point(law)
+        point = _point(law)
         point.process_info[KM.DELTA_TIME] = 0.05
         strain = [1.0e-4, 0.0, 0.0, 0.0, 0.0, 0.0]
         stress, tangent = point.Call(strain=strain)
@@ -302,7 +258,7 @@ class TestUmatLaw(KratosUnittest.TestCase):
     def test_rotations(self):
         """The hypoelastic law rotates its stress with the material."""
         law = _umat("3D", "umat_record", [200.0, 0.3], finite_strain="true")
-        point = _Point(law)
+        point = _point(law)
         U = np.eye(3) + 1.0e-3 * np.array([[1.0, 2.0, 3.0], [2.0, -4.0, 5.0], [3.0, 5.0, 6.0]])
         for _ in range(2):
             stress, _ = point.Call(U)
@@ -326,7 +282,7 @@ class TestUmatLaw(KratosUnittest.TestCase):
         solution = mu * np.array([1.0 - np.cos(gamma), np.cos(gamma) - 1.0, 0.0, np.sin(gamma), 0.0, 0.0])
         errors = []
         for steps in (200, 400):
-            point = _Point(_umat("3D", "umat_record", [young, poisson], finite_strain="true"))
+            point = _point(_umat("3D", "umat_record", [young, poisson], finite_strain="true"))
             for step in range(1, steps + 1):
                 F = np.eye(3)
                 F[0, 1] = gamma * step / steps
@@ -341,7 +297,7 @@ class TestUmatLaw(KratosUnittest.TestCase):
         F0 = np.array([[1.2, 0.1, -0.05], [0.05, 0.9, 0.2], [0.1, -0.1, 1.1]])
         direction = np.array([[0.3, -0.2, 0.1], [0.4, 0.1, 0.3], [-0.2, 0.5, -0.1]])
         law = _umat("3D", "umat_record", [200.0, 0.3], finite_strain="true")
-        point = _Point(law)
+        point = _point(law)
         for step in range(1, 101):
             point.Call(np.eye(3) + step / 100.0 * (F0 - np.eye(3)), function="FinalizeMaterialResponsePK2")
         errors = []
@@ -444,7 +400,7 @@ class TestMGISLaw(KratosUnittest.TestCase):
     def test_temperature_and_outputs(self):
         law = _mfront("3D", "KratosThermoElasticity", material_properties='{"YoungModulus" : 200.0e9, "PoissonRatio" : "POISSON_RATIO"}',
             initial_state_variables='{"Steps" : 3.0}', output_variables='{"ACCUMULATED_PLASTIC_STRAIN" : "Steps"}')
-        point = _Point(law)
+        point = _point(law)
         for node in point.nodes:
             node.SetSolutionStepValue(KM.TEMPERATURE, 393.15)
         stress, _ = point.Call(strain=[0.0] * 6)
@@ -453,7 +409,7 @@ class TestMGISLaw(KratosUnittest.TestCase):
         self.assertAlmostEqual(point.law.GetValue(CLA.ACCUMULATED_PLASTIC_STRAIN), 4.0)
 
         law = _mfront("3D", "KratosChaboche", output_variables='{"GREEN_LAGRANGE_STRAIN_VECTOR" : "ElasticStrain"}')
-        point = _Point(law)
+        point = _point(law)
         strain = [1.0e-4, 2.0e-4, 3.0e-4, 4.0e-4, 5.0e-4, 6.0e-4]
         point.Call(strain=strain)
         point.Call(strain=strain, function="FinalizeMaterialResponseCauchy")
@@ -485,7 +441,7 @@ class TestMGISLaw(KratosUnittest.TestCase):
         # When the other material does not exist, its values do not remain
         del other
         for settings, temperature in (({"parameters" : '{"ExpansionReferenceTemperature" : 300.0}'}, 300.0), ({}, 293.15)):
-            point = _Point(_mfront("3D", "KratosThermoElasticity", **settings), temperature=temperature)
+            point = _point(_mfront("3D", "KratosThermoElasticity", **settings), temperature=temperature)
             np.testing.assert_allclose(point.Call(strain=[0.0] * 6)[0], np.zeros(6), atol=1.0e-3)
             del point
 

@@ -265,6 +265,7 @@ from test_crack_front import TestCrack2D as TTestCrack2D
 from test_crack_front import TestCrack3D as TTestCrack3D
 from test_rotating_body_and_energy import TestRotatingBodyLoad as TTestRotatingBodyLoad
 from test_rotating_body_and_energy import TestEnergyBalance as TTestEnergyBalance
+from test_follower_pressure import TestFollowerPressure as TTestFollowerPressure
 from test_reinforcement_design import TestConcreteSectionDesign as TTestConcreteSectionDesign
 from test_reinforcement_design import TestReinforcementDesign as TTestReinforcementDesign
 from test_reinforcement_design import TestReinforcementDesignInShells as TTestReinforcementDesignInShells
@@ -513,7 +514,7 @@ def AssembleTestSuites():
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TDirectHarmonicAnalysisTests]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestStepControllers]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestArcLengthSnapThrough]))
-    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestRotatingBodyLoad, TTestEnergyBalance, TTestSectionForces, TTestReferenceResidualCriteria, TTestAdaptiveLinearTolerance, TTestEventStepController, TTestCrackFrontGeometry, TTestCrack2D, TTestCrack3D]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestRotatingBodyLoad, TTestFollowerPressure, TTestEnergyBalance, TTestSectionForces, TTestReferenceResidualCriteria, TTestAdaptiveLinearTolerance, TTestEventStepController, TTestCrackFrontGeometry, TTestCrack2D, TTestCrack3D]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestConcreteSectionDesign, TTestReinforcementDesign, TTestReinforcementDesignInShells]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestSectionProperties, TTestFiberSectionLaw, TTestBeamsWithFiberSections]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestRainflow, TTestFatigueDamageModel, TTestFatigueAnalysis]))

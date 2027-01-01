@@ -18,6 +18,7 @@ from test_viscous_stabilisation import TestViscousStabilisation
 from test_local_approach_fracture import TestLocalApproachFracture
 from test_rainflow_fatigue_law import TestRainflowFatigueLaw
 from test_user_material_laws import TestUmatLaw, TestMGISLaw
+from test_hyperelastic_potentials import TestHyperelasticPotentials, TestHyperelasticFit
 from test_wrapper_laws import TestLogarithmicStrainLaw, TestDimensionReductionLaw, TestStressStateReductionLaw, TestFiniteStrainPlasticity
 
 from test_factory import SimpleSmallDeformationPlasticityMCTest
@@ -92,6 +93,7 @@ def AssembleTestSuites():
     smallSuite.addTest(PlaneStressJ2Plasticity('test_execution'))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestMaterialPointAnalysis]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestUmatLaw, TestMGISLaw]))
+    smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestHyperelasticPotentials, TestHyperelasticFit]))
 
 
     # Create a test suit with the selected tests (Nightly tests):

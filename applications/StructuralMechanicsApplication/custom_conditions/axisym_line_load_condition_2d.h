@@ -190,6 +190,16 @@ private:
     ///@name Private Operations
     ///@{
 
+    /// The force also changes with the radius
+    void CalculateAndSubKp(
+        Matrix& rK,
+        const array_1d<double, 3>& rTangentXi,
+        const Matrix& rDN_De,
+        const Vector& rN,
+        const double Pressure,
+        const double IntegrationWeight
+        ) const override;
+
     /**
      * This functions computes the integration weight to consider
      * @param IntegrationPoints: The array containing the integration points

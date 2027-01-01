@@ -19,13 +19,13 @@
 namespace Kratos
 {
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 typename ConstitutiveLaw::StressMeasure UserMaterialLaw<THypothesis>::GetStressMeasure()
 {
     return IsFiniteStrain() ? ConstitutiveLaw::StressMeasure_PK2 : ConstitutiveLaw::StressMeasure_Cauchy;
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 typename ConstitutiveLaw::StrainMeasure UserMaterialLaw<THypothesis>::GetStrainMeasure()
 {
     return IsFiniteStrain() ? ConstitutiveLaw::StrainMeasure_GreenLagrange : ConstitutiveLaw::StrainMeasure_Infinitesimal;
@@ -34,11 +34,11 @@ typename ConstitutiveLaw::StrainMeasure UserMaterialLaw<THypothesis>::GetStrainM
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 void UserMaterialLaw<THypothesis>::GetLawFeatures(typename ConstitutiveLaw::Features& rFeatures)
 {
     BaseType::GetLawFeatures(rFeatures);
-    if constexpr (THypothesis == UserMaterialHypothesis::PlaneStress) {
+    if constexpr (THypothesis == LawHypothesis::PlaneStress) {
         rFeatures.mOptions.Set(ConstitutiveLaw::PLANE_STRAIN_LAW, false);
         rFeatures.mOptions.Set(ConstitutiveLaw::PLANE_STRESS_LAW);
     }
@@ -52,7 +52,7 @@ void UserMaterialLaw<THypothesis>::GetLawFeatures(typename ConstitutiveLaw::Feat
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 void UserMaterialLaw<THypothesis>::ResetMaterial(
     const Properties& rMaterialProperties,
     const GeometryType& rElementGeometry,
@@ -71,7 +71,7 @@ void UserMaterialLaw<THypothesis>::ResetMaterial(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 bool UserMaterialLaw<THypothesis>::Integrate(
     ConstitutiveLaw::Parameters& rValues,
     StepData& rData) const
@@ -82,7 +82,7 @@ bool UserMaterialLaw<THypothesis>::Integrate(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 typename UserMaterialLaw<THypothesis>::StepData UserMaterialLaw<THypothesis>::CalculateStep(
     ConstitutiveLaw::Parameters& rValues,
     const bool ComputeTangent,
@@ -153,7 +153,7 @@ typename UserMaterialLaw<THypothesis>::StepData UserMaterialLaw<THypothesis>::Ca
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 typename UserMaterialLaw<THypothesis>::VoigtVector UserMaterialLaw<THypothesis>::CalculateInitialElasticStrain(
     ConstitutiveLaw::Parameters& rValues,
     const VoigtVector& rInitialStress,
@@ -185,7 +185,7 @@ typename UserMaterialLaw<THypothesis>::VoigtVector UserMaterialLaw<THypothesis>:
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 void UserMaterialLaw<THypothesis>::CalculateResponse(
     ConstitutiveLaw::Parameters& rValues,
     const bool IsSpatial,
@@ -210,39 +210,15 @@ void UserMaterialLaw<THypothesis>::CalculateResponse(
     // The element receives the strain of the configuration of the stress
     const Tensor deformation_gradient = GetDeformationGradient3D(rValues);
     if (r_options.IsNot(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN) && rValues.IsSetStrainVector()) {
-        Tensor strain;
-        if (IsSpatial) { // Almansi
-            Tensor inverse;
-            double determinant;
-            MathUtils<double>::InvertMatrix3(deformation_gradient, inverse, determinant);
-            noalias(strain) = IdentityMatrix(3) - prod(trans(inverse), inverse); // Two times the strain, as in the shear components
-        } else { // Green-Lagrange
-            noalias(strain) = prod(trans(deformation_gradient), deformation_gradient) - IdentityMatrix(3);
-        }
-        VoigtVector strain_vector = TensorToStress(strain);
-        for (std::size_t i = 0; i < 3; ++i) strain_vector[i] *= 0.5;
-        this->SetStress(strain_vector, rValues.GetStrainVector());
+        this->SetStress(FiniteStrainResponseUtilities::CalculateStrain(deformation_gradient, IsSpatial), rValues.GetStrainVector());
     }
     if (!compute_stress && !compute_tangent) return;
 
     std::vector<double> field_values;
     StepData data = CalculateStep(rValues, compute_tangent, field_values);
     if (IsSpatial) {
-        const auto push_forward = LogarithmicStrainUtilities::CalculatePushForwardMatrix(deformation_gradient);
         const double factor = DivideByJacobian ? 1.0 / MathUtils<double>::Det3(deformation_gradient) : 1.0;
-        array_1d<double, 6> stress;
-        BoundedMatrix<double, 6, 6> tangent;
-        for (std::size_t i = 0; i < 6; ++i) {
-            stress[i] = data.Stress[i];
-            for (std::size_t j = 0; j < 6; ++j) tangent(i, j) = data.Tangent[i][j];
-        }
-        const array_1d<double, 6> spatial_stress = factor * prod(push_forward, stress);
-        const BoundedMatrix<double, 6, 6> auxiliary = factor * prod(push_forward, tangent);
-        const BoundedMatrix<double, 6, 6> spatial_tangent = prod(auxiliary, trans(push_forward));
-        for (std::size_t i = 0; i < 6; ++i) {
-            data.Stress[i] = spatial_stress[i];
-            for (std::size_t j = 0; j < 6; ++j) data.Tangent[i][j] = spatial_tangent(i, j);
-        }
+        FiniteStrainResponseUtilities::PushForward(deformation_gradient, factor, data.Stress, data.Tangent);
     }
     if (compute_stress) this->SetStress(data.Stress, rValues.GetStressVector());
     if (compute_tangent) this->SetTangent(data.Tangent, rValues.GetConstitutiveMatrix());
@@ -251,25 +227,25 @@ void UserMaterialLaw<THypothesis>::CalculateResponse(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 void UserMaterialLaw<THypothesis>::CalculateMaterialResponsePK2(ConstitutiveLaw::Parameters& rValues)
 {
     CalculateResponse(rValues, false, false);
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 void UserMaterialLaw<THypothesis>::CalculateMaterialResponseKirchhoff(ConstitutiveLaw::Parameters& rValues)
 {
     CalculateResponse(rValues, true, false);
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 void UserMaterialLaw<THypothesis>::CalculateMaterialResponseCauchy(ConstitutiveLaw::Parameters& rValues)
 {
     CalculateResponse(rValues, true, true);
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 void UserMaterialLaw<THypothesis>::CalculateMaterialResponsePK1(ConstitutiveLaw::Parameters& rValues)
 {
     CalculateMaterialResponsePK2(rValues);
@@ -281,7 +257,7 @@ void UserMaterialLaw<THypothesis>::CalculateMaterialResponsePK1(ConstitutiveLaw:
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 void UserMaterialLaw<THypothesis>::FinalizeMaterialResponseCauchy(ConstitutiveLaw::Parameters& rValues)
 {
     std::vector<double> field_values;
@@ -299,34 +275,34 @@ void UserMaterialLaw<THypothesis>::FinalizeMaterialResponseCauchy(ConstitutiveLa
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 bool UserMaterialLaw<THypothesis>::Has(const Variable<bool>& rVariable)
 {
     return rVariable == LOCAL_INTEGRATION_FAILED;
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 bool UserMaterialLaw<THypothesis>::Has(const Variable<double>& rVariable)
 {
     double value;
     return rVariable == STRAIN_ENERGY || rVariable == DISSIPATION || GetStateVariable(mState, rVariable, value);
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 bool UserMaterialLaw<THypothesis>::Has(const Variable<Vector>& rVariable)
 {
     Vector value;
     return rVariable == INTERNAL_VARIABLES || GetStateVariable(mState, rVariable, value);
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 bool& UserMaterialLaw<THypothesis>::GetValue(const Variable<bool>& rVariable, bool& rValue)
 {
     rValue = rVariable == LOCAL_INTEGRATION_FAILED && mIntegrationFailed;
     return rValue;
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 double& UserMaterialLaw<THypothesis>::GetValue(const Variable<double>& rVariable, double& rValue)
 {
     if (GetStateVariable(mState, rVariable, rValue)) return rValue;
@@ -334,7 +310,7 @@ double& UserMaterialLaw<THypothesis>::GetValue(const Variable<double>& rVariable
     return rValue;
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 Vector& UserMaterialLaw<THypothesis>::GetValue(const Variable<Vector>& rVariable, Vector& rValue)
 {
     if (rVariable == INTERNAL_VARIABLES) {
@@ -346,7 +322,7 @@ Vector& UserMaterialLaw<THypothesis>::GetValue(const Variable<Vector>& rVariable
     return rValue;
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 void UserMaterialLaw<THypothesis>::SetValue(
     const Variable<Vector>& rVariable,
     const Vector& rValue,
@@ -360,7 +336,7 @@ void UserMaterialLaw<THypothesis>::SetValue(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 double& UserMaterialLaw<THypothesis>::CalculateValue(
     ConstitutiveLaw::Parameters& rValues,
     const Variable<double>& rVariable,
@@ -376,7 +352,7 @@ double& UserMaterialLaw<THypothesis>::CalculateValue(
     return rValue;
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 Vector& UserMaterialLaw<THypothesis>::CalculateValue(
     ConstitutiveLaw::Parameters& rValues,
     const Variable<Vector>& rVariable,
@@ -396,14 +372,14 @@ Vector& UserMaterialLaw<THypothesis>::CalculateValue(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 int UserMaterialLaw<THypothesis>::Check(
     const Properties& rMaterialProperties,
     const GeometryType& rElementGeometry,
     const ProcessInfo& rCurrentProcessInfo) const
 {
     KRATOS_ERROR_IF_NOT(IsConfigured()) << "The constitutive law does not have any library. Give its settings in \"constitutive_law\"." << std::endl;
-    KRATOS_ERROR_IF(THypothesis == UserMaterialHypothesis::PlaneStress && IsFiniteStrain())
+    KRATOS_ERROR_IF(THypothesis == LawHypothesis::PlaneStress && IsFiniteStrain())
         << "The plane stress laws of a library only work in small strain. Use a three-dimensional law and a wrapper of plane stress." << std::endl;
     return 0;
 }
@@ -411,12 +387,12 @@ int UserMaterialLaw<THypothesis>::Check(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 const std::vector<std::size_t>& UserMaterialLaw<THypothesis>::GetActiveComponents()
 {
     static const std::vector<std::size_t> components = [] {
-        if constexpr (THypothesis == UserMaterialHypothesis::ThreeDimensional) return std::vector<std::size_t>{0, 1, 2, 3, 4, 5};
-        else if constexpr (THypothesis == UserMaterialHypothesis::PlaneStress) return std::vector<std::size_t>{0, 1, 3};
+        if constexpr (THypothesis == LawHypothesis::ThreeDimensional) return std::vector<std::size_t>{0, 1, 2, 3, 4, 5};
+        else if constexpr (THypothesis == LawHypothesis::PlaneStress) return std::vector<std::size_t>{0, 1, 3};
         else return std::vector<std::size_t>{0, 1, 2, 3};
     }();
     return components;
@@ -425,7 +401,7 @@ const std::vector<std::size_t>& UserMaterialLaw<THypothesis>::GetActiveComponent
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 typename UserMaterialLaw<THypothesis>::Field UserMaterialLaw<THypothesis>::ReadField(
     const std::string& rName,
     const Kratos::Parameters Value)
@@ -446,7 +422,7 @@ typename UserMaterialLaw<THypothesis>::Field UserMaterialLaw<THypothesis>::ReadF
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 std::vector<double> UserMaterialLaw<THypothesis>::CalculateFields(
     const Properties& rMaterialProperties,
     const GeometryType& rGeometry,
@@ -477,40 +453,18 @@ std::vector<double> UserMaterialLaw<THypothesis>::CalculateFields(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 typename UserMaterialLaw<THypothesis>::Tensor UserMaterialLaw<THypothesis>::GetDeformationGradient3D(ConstitutiveLaw::Parameters& rValues)
 {
-    KRATOS_ERROR_IF_NOT(rValues.IsSetDeformationGradientF()) << "The finite strain laws need the deformation gradient." << std::endl;
-    const Matrix& r_F = rValues.GetDeformationGradientF();
-    KRATOS_ERROR_IF(THypothesis == UserMaterialHypothesis::Axisymmetric && r_F.size1() != 3) << "The axisymmetric law needs the deformation gradient with 3 x 3 components." << std::endl;
-    Tensor result = IdentityMatrix(3);
-    for (std::size_t i = 0; i < r_F.size1(); ++i) {
-        for (std::size_t j = 0; j < r_F.size2(); ++j) result(i, j) = r_F(i, j);
-    }
+    const Tensor result = FiniteStrainResponseUtilities::GetDeformationGradient(rValues);
+    KRATOS_ERROR_IF(THypothesis == LawHypothesis::Axisymmetric && rValues.GetDeformationGradientF().size1() != 3) << "The axisymmetric law needs the deformation gradient with 3 x 3 components." << std::endl;
     return result;
 }
 
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
-typename UserMaterialLaw<THypothesis>::Tensor UserMaterialLaw<THypothesis>::StressToTensor(const VoigtVector& rStress)
-{
-    Tensor tensor;
-    for (std::size_t i = 0; i < 3; ++i) tensor(i, i) = rStress[i];
-    tensor(0, 1) = tensor(1, 0) = rStress[3];
-    tensor(1, 2) = tensor(2, 1) = rStress[4];
-    tensor(0, 2) = tensor(2, 0) = rStress[5];
-    return tensor;
-}
-
-template<UserMaterialHypothesis THypothesis>
-typename UserMaterialLaw<THypothesis>::VoigtVector UserMaterialLaw<THypothesis>::TensorToStress(const Tensor& rTensor)
-{
-    return {rTensor(0, 0), rTensor(1, 1), rTensor(2, 2), rTensor(0, 1), rTensor(1, 2), rTensor(0, 2)};
-}
-
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 typename UserMaterialLaw<THypothesis>::VoigtVector UserMaterialLaw<THypothesis>::PullBackStress(
     const VoigtVector& rCauchyStress,
     const Tensor& rDeformationGradient)
@@ -518,23 +472,23 @@ typename UserMaterialLaw<THypothesis>::VoigtVector UserMaterialLaw<THypothesis>:
     Tensor inverse;
     double determinant;
     MathUtils<double>::InvertMatrix3(rDeformationGradient, inverse, determinant);
-    const Tensor auxiliary = determinant * prod(inverse, StressToTensor(rCauchyStress));
-    return TensorToStress(prod(auxiliary, trans(inverse)));
+    const Tensor auxiliary = determinant * prod(inverse, FiniteStrainResponseUtilities::StressToTensor(rCauchyStress));
+    return FiniteStrainResponseUtilities::TensorToStress(prod(auxiliary, trans(inverse)));
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 typename UserMaterialLaw<THypothesis>::VoigtVector UserMaterialLaw<THypothesis>::PushForwardStress(
     const VoigtVector& rPK2Stress,
     const Tensor& rDeformationGradient)
 {
-    const Tensor auxiliary = prod(rDeformationGradient, StressToTensor(rPK2Stress)) / MathUtils<double>::Det3(rDeformationGradient);
-    return TensorToStress(prod(auxiliary, trans(rDeformationGradient)));
+    const Tensor auxiliary = prod(rDeformationGradient, FiniteStrainResponseUtilities::StressToTensor(rPK2Stress)) / MathUtils<double>::Det3(rDeformationGradient);
+    return FiniteStrainResponseUtilities::TensorToStress(prod(auxiliary, trans(rDeformationGradient)));
 }
 
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 void UserMaterialLaw<THypothesis>::save(Serializer& rSerializer) const
 {
     KRATOS_SERIALIZE_SAVE_BASE_CLASS(rSerializer, BaseType)
@@ -552,7 +506,7 @@ void UserMaterialLaw<THypothesis>::save(Serializer& rSerializer) const
     rSerializer.save("IntegrationFailed", mIntegrationFailed);
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 void UserMaterialLaw<THypothesis>::load(Serializer& rSerializer)
 {
     KRATOS_SERIALIZE_LOAD_BASE_CLASS(rSerializer, BaseType)
@@ -574,9 +528,9 @@ void UserMaterialLaw<THypothesis>::load(Serializer& rSerializer)
 /***********************************************************************************/
 /***********************************************************************************/
 
-template class UserMaterialLaw<UserMaterialHypothesis::ThreeDimensional>;
-template class UserMaterialLaw<UserMaterialHypothesis::PlaneStrain>;
-template class UserMaterialLaw<UserMaterialHypothesis::PlaneStress>;
-template class UserMaterialLaw<UserMaterialHypothesis::Axisymmetric>;
+template class UserMaterialLaw<LawHypothesis::ThreeDimensional>;
+template class UserMaterialLaw<LawHypothesis::PlaneStrain>;
+template class UserMaterialLaw<LawHypothesis::PlaneStress>;
+template class UserMaterialLaw<LawHypothesis::Axisymmetric>;
 
 } // namespace Kratos

@@ -128,6 +128,22 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticPlaneStrain2DLaw", mHyperElasticIsotropicNeoHookeanPlaneStrain2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticSimoTaylorNeoHookean3DLaw", mHyperElasticSimoTaylorNeoHookean3D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticSimoTaylorNeoHookeanPlaneStrain2DLaw", mHyperElasticSimoTaylorNeoHookeanPlaneStrain2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticMooneyRivlin3DLaw", mHyperElasticMooneyRivlin3D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticMooneyRivlinPlaneStrain2DLaw", mHyperElasticMooneyRivlinPlaneStrain2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticMooneyRivlinPlaneStress2DLaw", mHyperElasticMooneyRivlinPlaneStress2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticMooneyRivlinAxisymmetric2DLaw", mHyperElasticMooneyRivlinAxisymmetric2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticYeoh3DLaw", mHyperElasticYeoh3D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticYeohPlaneStrain2DLaw", mHyperElasticYeohPlaneStrain2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticYeohPlaneStress2DLaw", mHyperElasticYeohPlaneStress2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticYeohAxisymmetric2DLaw", mHyperElasticYeohAxisymmetric2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticOgden3DLaw", mHyperElasticOgden3D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticOgdenPlaneStrain2DLaw", mHyperElasticOgdenPlaneStrain2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticOgdenPlaneStress2DLaw", mHyperElasticOgdenPlaneStress2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticOgdenAxisymmetric2DLaw", mHyperElasticOgdenAxisymmetric2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticFoam3DLaw", mHyperElasticFoam3D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticFoamPlaneStrain2DLaw", mHyperElasticFoamPlaneStrain2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticFoamPlaneStress2DLaw", mHyperElasticFoamPlaneStress2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("HyperElasticFoamAxisymmetric2DLaw", mHyperElasticFoamAxisymmetric2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainJ2PlasticityPlaneStrain2DLaw", mSmallStrainJ2PlasticityPlaneStrain2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainJ2Plasticity3DLaw", mSmallStrainJ2Plasticity3D);
 
@@ -649,6 +665,13 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_VARIABLE(LOCAL_INTEGRATION_FAILED)
     KRATOS_REGISTER_VARIABLE(OUT_OF_PLANE_STRESS)
     KRATOS_REGISTER_VARIABLE(OUT_OF_PLANE_STRAIN)
+    KRATOS_REGISTER_VARIABLE(OGDEN_POISSON_RATIOS)
+    KRATOS_REGISTER_VARIABLE(OGDEN_EXPONENTS)
+    KRATOS_REGISTER_VARIABLE(OGDEN_SHEAR_MODULI)
+    KRATOS_REGISTER_VARIABLE(HYPERELASTIC_C30)
+    KRATOS_REGISTER_VARIABLE(HYPERELASTIC_C20)
+    KRATOS_REGISTER_VARIABLE(HYPERELASTIC_C01)
+    KRATOS_REGISTER_VARIABLE(HYPERELASTIC_C10)
     KRATOS_REGISTER_VARIABLE(CHABOCHE_TEMPERATURE_TABLE)
     KRATOS_REGISTER_VARIABLE(CHABOCHE_RECOVERY_EXPONENT)
     KRATOS_REGISTER_VARIABLE(CHABOCHE_RECOVERY_STRESS)

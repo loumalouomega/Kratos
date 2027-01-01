@@ -23,13 +23,13 @@
 namespace Kratos
 {
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 ConstitutiveLaw::Pointer UmatConstitutiveLaw<THypothesis>::Clone() const
 {
     return Kratos::make_shared<UmatConstitutiveLaw>(*this);
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 ConstitutiveLaw::Pointer UmatConstitutiveLaw<THypothesis>::Create(Kratos::Parameters NewParameters) const
 {
     auto p_law = Kratos::make_shared<UmatConstitutiveLaw>();
@@ -37,7 +37,7 @@ ConstitutiveLaw::Pointer UmatConstitutiveLaw<THypothesis>::Create(Kratos::Parame
     return p_law;
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 ConstitutiveLaw::Pointer UmatConstitutiveLaw<THypothesis>::Create(
     Kratos::Parameters NewParameters,
     const Properties& rProperties) const
@@ -48,7 +48,7 @@ ConstitutiveLaw::Pointer UmatConstitutiveLaw<THypothesis>::Create(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 Kratos::Parameters UmatConstitutiveLaw<THypothesis>::GetDefaultParameters()
 {
     return Kratos::Parameters(R"({
@@ -68,7 +68,7 @@ Kratos::Parameters UmatConstitutiveLaw<THypothesis>::GetDefaultParameters()
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 void UmatConstitutiveLaw<THypothesis>::Configure(Kratos::Parameters Settings)
 {
     KRATOS_TRY
@@ -117,7 +117,7 @@ void UmatConstitutiveLaw<THypothesis>::Configure(Kratos::Parameters Settings)
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 void UmatConstitutiveLaw<THypothesis>::ResetMaterial(
     const Properties& rMaterialProperties,
     const GeometryType& rElementGeometry,
@@ -141,7 +141,7 @@ void UmatConstitutiveLaw<THypothesis>::ResetMaterial(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 int UmatConstitutiveLaw<THypothesis>::Check(
     const Properties& rMaterialProperties,
     const GeometryType& rElementGeometry,
@@ -159,19 +159,19 @@ int UmatConstitutiveLaw<THypothesis>::Check(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 bool UmatConstitutiveLaw<THypothesis>::Integrate(
     ConstitutiveLaw::Parameters& rValues,
     StepData& rData) const
 {
     // Position of the components of the library in the vectors of Kratos
     const auto components = [] {
-        if constexpr (THypothesis == UserMaterialHypothesis::ThreeDimensional) return std::array<std::size_t, 6>{0, 1, 2, 3, 5, 4};
-        else if constexpr (THypothesis == UserMaterialHypothesis::PlaneStress) return std::array<std::size_t, 3>{0, 1, 3};
+        if constexpr (THypothesis == LawHypothesis::ThreeDimensional) return std::array<std::size_t, 6>{0, 1, 2, 3, 5, 4};
+        else if constexpr (THypothesis == LawHypothesis::PlaneStress) return std::array<std::size_t, 3>{0, 1, 3};
         else return std::array<std::size_t, 4>{0, 1, 2, 3};
     }();
     constexpr int size = decltype(components){}.size();
-    constexpr int number_of_normal_stresses = THypothesis == UserMaterialHypothesis::PlaneStress ? 2 : 3;
+    constexpr int number_of_normal_stresses = THypothesis == LawHypothesis::PlaneStress ? 2 : 3;
     constexpr int number_of_shear_stresses = size - number_of_normal_stresses;
 
     // Kinematics
@@ -191,12 +191,12 @@ bool UmatConstitutiveLaw<THypothesis>::Integrate(
         noalias(rotation) = prod(inverse, right);
 
         const Tensor symmetric = 0.5 * (gradient + trans(gradient));
-        strain_increment = BaseType::TensorToStress(symmetric);
+        strain_increment = FiniteStrainResponseUtilities::TensorToStress(symmetric);
         for (std::size_t i = 3; i < 6; ++i) strain_increment[i] *= 2.0;
 
         const auto rotate = [&rotation](const VoigtVector& rVector) {
-            const Tensor auxiliary = prod(rotation, BaseType::StressToTensor(rVector));
-            return BaseType::TensorToStress(prod(auxiliary, trans(rotation)));
+            const Tensor auxiliary = prod(rotation, FiniteStrainResponseUtilities::StressToTensor(rVector));
+            return FiniteStrainResponseUtilities::TensorToStress(prod(auxiliary, trans(rotation)));
         };
         previous_stress = rotate(BaseType::PushForwardStress(previous_stress, rData.PreviousDeformationGradient));
         for (std::size_t i = 3; i < 6; ++i) previous_strain[i] *= 0.5;
@@ -288,7 +288,7 @@ bool UmatConstitutiveLaw<THypothesis>::Integrate(
 
     // Response in the reference configuration. The Jaumann rate is replaced with the Truesdell rate, which is the push-forward of the rate of the second Piola-Kirchhoff stress
     const auto& r_F = rData.DeformationGradient;
-    const Tensor cauchy = BaseType::StressToTensor(rData.Stress);
+    const Tensor cauchy = FiniteStrainResponseUtilities::StressToTensor(rData.Stress);
     constexpr std::array<std::array<std::size_t, 2>, 6> indices = {{{0, 0}, {1, 1}, {2, 2}, {0, 1}, {1, 2}, {0, 2}}};
     const auto delta = [](const std::size_t i, const std::size_t j) { return i == j ? 1.0 : 0.0; };
     BoundedMatrix<double, 6, 6> tangent;
@@ -317,7 +317,7 @@ bool UmatConstitutiveLaw<THypothesis>::Integrate(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 void UmatConstitutiveLaw<THypothesis>::save(Serializer& rSerializer) const
 {
     KRATOS_SERIALIZE_SAVE_BASE_CLASS(rSerializer, BaseType)
@@ -326,7 +326,7 @@ void UmatConstitutiveLaw<THypothesis>::save(Serializer& rSerializer) const
     rSerializer.save("PointNumber", mPointNumber);
 }
 
-template<UserMaterialHypothesis THypothesis>
+template<LawHypothesis THypothesis>
 void UmatConstitutiveLaw<THypothesis>::load(Serializer& rSerializer)
 {
     KRATOS_SERIALIZE_LOAD_BASE_CLASS(rSerializer, BaseType)
@@ -339,9 +339,9 @@ void UmatConstitutiveLaw<THypothesis>::load(Serializer& rSerializer)
 /***********************************************************************************/
 /***********************************************************************************/
 
-template class UmatConstitutiveLaw<UserMaterialHypothesis::ThreeDimensional>;
-template class UmatConstitutiveLaw<UserMaterialHypothesis::PlaneStrain>;
-template class UmatConstitutiveLaw<UserMaterialHypothesis::PlaneStress>;
-template class UmatConstitutiveLaw<UserMaterialHypothesis::Axisymmetric>;
+template class UmatConstitutiveLaw<LawHypothesis::ThreeDimensional>;
+template class UmatConstitutiveLaw<LawHypothesis::PlaneStrain>;
+template class UmatConstitutiveLaw<LawHypothesis::PlaneStress>;
+template class UmatConstitutiveLaw<LawHypothesis::Axisymmetric>;
 
 } // namespace Kratos

@@ -218,7 +218,7 @@ Smaller observations:
 | [CL-17](#cl-17) | Visco-hyperelasticity | CLA | Medium | S | 2 | [FND-07](#fnd-07) | TODO |
 | [CL-18](#cl-18) | Irradiation creep and swelling | CLA | Low | S | 4 | [CL-02](#cl-02) | TODO |
 | [CL-19](#cl-19) | Local tension-compression damage for reinforced concrete | CLA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
-| [CL-20](#cl-20) | Rubber and foam hyperelasticity | CLA | Medium | S | 1 | [FND-07](#fnd-07) | TODO |
+| [CL-20](#cl-20) | Rubber and foam hyperelasticity | CLA | Medium | S | 1 | [FND-07](#fnd-07) | DONE |
 | [CL-21](#cl-21) | Viscous stabilisation for softening laws | CLA | High | S | 1 | [FND-07](#fnd-07) | DONE |
 | [CL-22](#cl-22) | Two-branch law for polyethylene pipes | CLA | Low | S | 3 | [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
 
@@ -2670,7 +2670,7 @@ spacing is an input, not a result.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | Medium | S | 1 | [FND-07](#fnd-07) | [EL-03](#el-03) | none |
+| DONE | CLA | Medium | S | 1 | [FND-07](#fnd-07) | [EL-03](#el-03) | none |
 
 **Why.** Seals, bearings, tyres and foams need more than a neo-Hookean law. [CL-17](#cl-17) also needs realistic
 elastic laws to wrap.
@@ -2718,6 +2718,16 @@ needs a mixed element ([EL-03](#el-03)).
 - One-term foam in uniaxial load: lateral stretch `l^(-nu)` and `P = 2 mu / (al l) ( l^al - l^(-nu al) )`: `-1.6644
   mu` at `l = 0.6` for `al = 2`, `nu = 0.3`.
 - Code_Aster tests: `ssnv187`, `ssnv520`.
+
+**Implementation.** Done in CLA (`custom_constitutive/finite_strains/hyperelasticity/hyperelastic_potential_law.h` and `potentials/`).
+
+- `HyperElastic{MooneyRivlin,Yeoh,Ogden,Foam}{3D,PlaneStrain2D,PlaneStress2D,Axisymmetric2D}Law`. `InvariantHyperelasticLaw` and `StretchHyperelasticLaw` have the algebra, and a potential only its derivatives. `CalculateIsochoricResponse` and `CalculateVolumetricResponse` give the two parts for [CL-17](#cl-17); the foam has all in the first one and `HasVolumetricPart` is false.
+- Equal stretches: instead of a series, the quotients of differences use `expm1(x)/x`, which is exact for any difference. The tangent agrees with finite differences for two and three equal stretches, and for differences of 1e-9 and 1e-5.
+- Plane stress finds the thickness with Newton iterations, up to a bulk modulus of a million times the shear modulus. The same laws work in membranes, that only give the strain.
+- `hyperelastic_fit.py`: least squares with uniaxial, equibiaxial, planar and simple shear tests, Ogden with the exponents as unknowns, stability in the three loads, and the option of coefficients that are not negative.
+- Checks: 1.1375 MPa of Mooney-Rivlin and -1.6644 mu of the foam, simple shear with its normal stresses, Ogden with exponents 2 and -2 equal to Mooney-Rivlin, equality with the neo-Hookean law of Kratos, quadratic convergence in elements, [FND-07](#fnd-07), and the inflation of a balloon with its maximum and minimum of pressure. Files `tests/test_hyperelastic_potentials.py` and `tests/test_follower_pressure.py` (SMA). The Code_Aster tests were not repeated.
+- **Defect found and corrected.** The stiffness of the pressure in `SurfaceLoadCondition3D` and `LineLoadCondition2D` had the determinant of the Jacobian twice, and the line also had the thickness, which the force does not have. The axisymmetric line did not have the term of the radius. The results were right, but the convergence with follower pressure was linear. Now it is quadratic.
+- Limits: nearly incompressible materials need a mixed element ([EL-03](#el-03)). The fit is for incompressible materials, so not for foams. The laws do not accept an initial state. The copies of these conditions in MPMApplication have their own code and were not changed.
 
 <a id="cl-21"></a>
 ### CL-21 · Viscous stabilisation for softening laws

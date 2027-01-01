@@ -300,7 +300,8 @@ void SurfaceLoadCondition3D::CalculateAll(
         if (std::abs(pressure) > std::numeric_limits<double>::epsilon()) {
             // LEFT HAND SIDE MATRIX
             if (CalculateStiffnessMatrixFlag) {
-                CalculateAndSubKp(rLeftHandSideMatrix, tangent_xi, tangent_eta, DN_DeContainer[point_number], rN, pressure, integration_weight);
+                // The product of the tangents already has the area
+                CalculateAndSubKp(rLeftHandSideMatrix, tangent_xi, tangent_eta, DN_DeContainer[point_number], rN, pressure, integration_weight / detJ);
             }
 
             // RIGHT HAND SIDE VECTOR

@@ -40,10 +40,10 @@ namespace Kratos::Python {
 
 #ifdef KRATOS_USE_MGIS
         m.def("GetMFrontBehaviourInformation", [](const std::string& rLibrary, const std::string& rBehaviour, const std::string& rHypothesis) {
-            if (rHypothesis == "3D") return MGISConstitutiveLaw<UserMaterialHypothesis::ThreeDimensional>::GetBehaviourInformation(rLibrary, rBehaviour);
-            if (rHypothesis == "PlaneStrain2D") return MGISConstitutiveLaw<UserMaterialHypothesis::PlaneStrain>::GetBehaviourInformation(rLibrary, rBehaviour);
-            if (rHypothesis == "PlaneStress2D") return MGISConstitutiveLaw<UserMaterialHypothesis::PlaneStress>::GetBehaviourInformation(rLibrary, rBehaviour);
-            if (rHypothesis == "Axisymmetric2D") return MGISConstitutiveLaw<UserMaterialHypothesis::Axisymmetric>::GetBehaviourInformation(rLibrary, rBehaviour);
+            if (rHypothesis == "3D") return MGISConstitutiveLaw<LawHypothesis::ThreeDimensional>::GetBehaviourInformation(rLibrary, rBehaviour);
+            if (rHypothesis == "PlaneStrain2D") return MGISConstitutiveLaw<LawHypothesis::PlaneStrain>::GetBehaviourInformation(rLibrary, rBehaviour);
+            if (rHypothesis == "PlaneStress2D") return MGISConstitutiveLaw<LawHypothesis::PlaneStress>::GetBehaviourInformation(rLibrary, rBehaviour);
+            if (rHypothesis == "Axisymmetric2D") return MGISConstitutiveLaw<LawHypothesis::Axisymmetric>::GetBehaviourInformation(rLibrary, rBehaviour);
             KRATOS_ERROR << "Unknown hypothesis \"" << rHypothesis << "\". The options are 3D, PlaneStrain2D, PlaneStress2D and Axisymmetric2D." << std::endl;
         }, py::arg("library"), py::arg("behaviour"), py::arg("hypothesis") = "3D");
 #endif
