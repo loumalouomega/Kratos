@@ -14,7 +14,7 @@ This folder contains every `Condition` of the application. All of them couple a 
 | `AugmentedLagrangianMethodFrictionalMortarContactCondition` | `ALM_frictional_mortar_contact_condition.h/.cpp` | `…FRICTIONAL…` | `VECTOR_LAGRANGE_MULTIPLIER` | $d(2 n_s + n_m)$ | yes (largest generated file) |
 | `PenaltyMethodFrictionlessMortarContactCondition` | `penalty_frictionless_mortar_contact_condition.h/.cpp` | `…FRICTIONLESS_PENALTY…` | none | $d(n_s + n_m)$ | yes |
 | `PenaltyMethodFrictionalMortarContactCondition` | `penalty_frictional_mortar_contact_condition.h/.cpp` | `…FRICTIONAL_PENALTY…` | none | $d(n_s + n_m)$ | yes |
-| `…Axisym…` variants of the four ALM/penalty families (2D only) | `*_axisym_condition.h/.cpp` | the corresponding family with `TDim = 2` | as the family | as the family | inherit the generated code, add the coefficient $2\pi r / t$ |
+| `…Axisym…` variants of the five ALM/penalty families (2D only) | `*_axisym_condition.h/.cpp` | the corresponding family with `TDim = 2` | as the family | as the family | inherit the generated code, add the coefficient $2\pi r$ |
 | `MeshTyingMortarCondition<TDim, TNumNodes, TNumNodesMaster>` | `mesh_tying_mortar_condition.h/.cpp` | `PairedCondition` | `SCALAR_LAGRANGE_MULTIPLIER` or `VECTOR_LAGRANGE_MULTIPLIER` (per `TYING_VARIABLE`) | $c(n_s + n_m) + c\,n_s$ ($c$ tied components) | no (hand-written, operators cached) |
 | `MPCMortarContactCondition<TDim, TNumNodes, TNumNodesMaster>` | `mpc_mortar_contact_condition.h/.cpp` | `PairedCondition` | none (writes a `ContactMasterSlaveConstraint`) | $d(n_s + n_m)$ (zero LHS/RHS) | no |
 
@@ -22,7 +22,7 @@ $d$ = dimension, $n_s$ / $n_m$ = slave / master nodes. `TFrictional` is the enum
 
 ## Registered names
 
-68 conditions are registered in `contact_structural_mechanics_application.cpp`. The name decodes as
+70 conditions are registered in `contact_structural_mechanics_application.cpp`. The name decodes as
 
 ```
 [ALM|Penalty][NV][Frictionless|FrictionlessComponents|Frictional][Axisym]MortarContactCondition<geometry>
@@ -30,7 +30,7 @@ MeshTyingMortarCondition<geometry>
 MPCMortarContactCondition<geometry>
 ```
 
-with `<geometry>` one of `2D2N` (line–line), `3D3N` (triangle–triangle), `3D4N` (quadrilateral–quadrilateral), `3D3N4N` (slave triangle, master quadrilateral) and `3D4N3N` (slave quadrilateral, master triangle). The Python processes only provide the stem (e.g. `ALMFrictionlessMortarContact`) and the search process appends the geometry suffix of every pair it creates. Axisymmetric conditions exist only for `2D2N` and not for the components family.
+with `<geometry>` one of `2D2N` (line–line), `3D3N` (triangle–triangle), `3D4N` (quadrilateral–quadrilateral), `3D3N4N` (slave triangle, master quadrilateral) and `3D4N3N` (slave quadrilateral, master triangle). The Python processes only provide the stem (e.g. `ALMFrictionlessMortarContact`) and the search process appends the geometry suffix of every pair it creates. Axisymmetric conditions exist only for `2D2N`.
 
 ## What a contact condition does
 

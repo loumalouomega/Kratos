@@ -82,9 +82,7 @@ bool AugmentedLagrangianMethodFrictionalMortarContactAxisymCondition<TNumNodes,T
 template< std::size_t TNumNodes, bool TNormalVariation >
 double AugmentedLagrangianMethodFrictionalMortarContactAxisymCondition<TNumNodes,TNormalVariation>::GetAxisymmetricCoefficient(const GeneralVariables& rVariables) const
 {
-    const double radius = CalculateRadius(rVariables);
-    const double thickness = this->GetProperties()[THICKNESS];
-    return (2.0 * Globals::Pi * radius/thickness);
+    return 2.0 * Globals::Pi * CalculateRadius(rVariables);
 }
 
 /*************************COMPUTE AXYSIMMETRIC RADIUS*******************************/

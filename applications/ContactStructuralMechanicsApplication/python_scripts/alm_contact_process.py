@@ -333,9 +333,15 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
                     condition_name = "ALMFrictionlessMortarContact"
         elif self.contact_settings["contact_type"].GetString() == "FrictionlessComponents":
             if self.normal_variation == CSMA.NormalDerivativesComputation.NODAL_ELEMENTAL_DERIVATIVES:
-                condition_name = "ALMNVFrictionlessComponentsMortarContact"
+                if self.contact_settings["alternative_formulations"]["axisymmetric"].GetBool():
+                    condition_name = "ALMNVFrictionlessComponentsAxisymMortarContact"
+                else:
+                    condition_name = "ALMNVFrictionlessComponentsMortarContact"
             else:
-                condition_name = "ALMFrictionlessComponentsMortarContact"
+                if self.contact_settings["alternative_formulations"]["axisymmetric"].GetBool():
+                    condition_name = "ALMFrictionlessComponentsAxisymMortarContact"
+                else:
+                    condition_name = "ALMFrictionlessComponentsMortarContact"
         elif self.is_frictional:
             if self.normal_variation == CSMA.NormalDerivativesComputation.NODAL_ELEMENTAL_DERIVATIVES:
                 if self.contact_settings["alternative_formulations"]["axisymmetric"].GetBool():

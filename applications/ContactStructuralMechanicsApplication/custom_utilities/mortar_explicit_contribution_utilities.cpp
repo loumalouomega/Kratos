@@ -81,8 +81,7 @@ typename MortarExplicitContributionUtilities<TDim,TNumNodes,TFrictional, TNormal
         this_mortar_condition_matrices.Initialize();
 
         if (ComputeDualLM) {
-            const double axisymmetric_coefficient = AxisymmetricCase ? AuxiliaryOperationsUtilities::GetAxisymmetricCoefficient(pCondition, kinematic_variables.NSlave) : 1.0;
-            dual_LM = ExplicitCalculateAe(r_slave_geometry, kinematic_variables, conditions_points_slave, Ae, this_integration_method, axisymmetric_coefficient);
+            dual_LM = ExplicitCalculateAe(r_slave_geometry, kinematic_variables, conditions_points_slave, Ae, this_integration_method, AxisymmetricCase);
         }
 
         PointerVector< PointType > points_array(TDim); // The points are stored as local coordinates, we calculate the global coordinates of this points
@@ -233,8 +232,7 @@ typename MortarExplicitContributionUtilities<TDim,TNumNodes,TFrictional, TNormal
         this_mortar_condition_matrices.Initialize();
 
         if (ComputeDualLM) {
-            const double axisymmetric_coefficient = AxisymmetricCase ? AuxiliaryOperationsUtilities::GetAxisymmetricCoefficient(pCondition, kinematic_variables.NSlave) : 1.0;
-            dual_LM = ExplicitCalculateAe(r_slave_geometry, kinematic_variables, conditions_points_slave, Ae, this_integration_method, axisymmetric_coefficient);
+            dual_LM = ExplicitCalculateAe(r_slave_geometry, kinematic_variables, conditions_points_slave, Ae, this_integration_method, AxisymmetricCase);
         }
 
         // Iterate over segmented conditions
@@ -432,8 +430,7 @@ bool MortarExplicitContributionUtilities<TDim,TNumNodes,TFrictional, TNormalVari
         rPreviousMortarOperators.Initialize();
 
         if (ComputeDualLM) {
-            const double axisymmetric_coefficient = AxisymmetricCase ? AuxiliaryOperationsUtilities::GetAxisymmetricCoefficient(pCondition, kinematic_variables.NSlave) : 1.0;
-            dual_LM = ExplicitCalculateAe(r_slave_geometry, kinematic_variables, conditions_points_slave, Ae, this_integration_method, axisymmetric_coefficient);
+            dual_LM = ExplicitCalculateAe(r_slave_geometry, kinematic_variables, conditions_points_slave, Ae, this_integration_method, AxisymmetricCase);
         }
 
         // Iterate over segmented conditions
@@ -503,7 +500,7 @@ bool MortarExplicitContributionUtilities<TDim,TNumNodes,TFrictional, TNormalVari
     const ConditionArrayListType& rConditionsPointsSlave,
     BoundedMatrix<double, TNumNodes, TNumNodes>& rAe,
     const IntegrationMethod& rIntegrationMethod,
-    const double AxiSymCoeff
+    const bool AxisymmetricCase
     )
 {
     // Initialize general variables for the current master element
@@ -545,7 +542,8 @@ bool MortarExplicitContributionUtilities<TDim,TNumNodes,TFrictional, TNormalVari
                 rVariables.DetjSlave = decomp_geom.DeterminantOfJacobian( local_point_decomp );
 
                 // Integrate
-                const double integration_weight = AxiSymCoeff * r_integration_points_slave[point_number].Weight();
+                const double axisymmetric_coefficient = AxisymmetricCase ? 2.0 * Globals::Pi * gp_global.X() : 1.0;
+                const double integration_weight = axisymmetric_coefficient * r_integration_points_slave[point_number].Weight();
 
                 Ae_data.CalculateAeComponents(rVariables, integration_weight);
             }
@@ -672,9 +670,7 @@ double AuxiliaryOperationsUtilities::GetAxisymmetricCoefficient(
     const Vector& rNSlave
     )
 {
-    const double radius = AuxiliaryOperationsUtilities::CalculateRadius(pCondition, rNSlave);
-    const double thickness = pCondition->GetProperties()[THICKNESS];
-    return (2.0 * Globals::Pi * radius/thickness);
+    return 2.0 * Globals::Pi * AuxiliaryOperationsUtilities::CalculateRadius(pCondition, rNSlave);
 }
 
 /***********************************************************************************/

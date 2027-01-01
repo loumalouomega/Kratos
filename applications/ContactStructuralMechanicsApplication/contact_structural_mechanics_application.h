@@ -33,6 +33,7 @@
 #include "custom_conditions/ALM_frictionless_components_mortar_contact_condition.h"
 #include "custom_conditions/penalty_frictionless_mortar_contact_condition.h"
 #include "custom_conditions/ALM_frictionless_mortar_contact_axisym_condition.h"
+#include "custom_conditions/ALM_frictionless_components_mortar_contact_axisym_condition.h"
 #include "custom_conditions/penalty_frictionless_mortar_contact_axisym_condition.h"
 #include "custom_conditions/ALM_frictional_mortar_contact_condition.h"
 #include "custom_conditions/penalty_frictional_mortar_contact_condition.h"
@@ -219,6 +220,8 @@ private:
     const AugmentedLagrangianMethodFrictionlessMortarContactCondition<2, 2, true> mALMNVFrictionlessMortarContactCondition2D2N;
     const AugmentedLagrangianMethodFrictionlessMortarContactAxisymCondition<2, false> mALMFrictionlessAxisymMortarContactCondition2D2N;
     const AugmentedLagrangianMethodFrictionlessMortarContactAxisymCondition<2, true> mALMNVFrictionlessAxisymMortarContactCondition2D2N;
+    const AugmentedLagrangianMethodFrictionlessComponentsMortarContactAxisymCondition<2, false> mALMFrictionlessComponentsAxisymMortarContactCondition2D2N;
+    const AugmentedLagrangianMethodFrictionlessComponentsMortarContactAxisymCondition<2, true> mALMNVFrictionlessComponentsAxisymMortarContactCondition2D2N;
     const AugmentedLagrangianMethodFrictionlessMortarContactCondition<3, 3, false, 3> mALMFrictionlessMortarContactCondition3D3N;
     const AugmentedLagrangianMethodFrictionlessMortarContactCondition<3, 3, true,  3> mALMNVFrictionlessMortarContactCondition3D3N;
     const AugmentedLagrangianMethodFrictionlessMortarContactCondition<3, 4, false, 4> mALMFrictionlessMortarContactCondition3D4N;
