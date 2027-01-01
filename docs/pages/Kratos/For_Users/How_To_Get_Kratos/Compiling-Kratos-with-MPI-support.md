@@ -163,6 +163,29 @@ cmake \
 make -j $(nproc) install
 ```
 
+The previous configuration is the one of Epetra. It does not include the iterative and multigrid solvers of Tpetra (*Belos*, *Ifpack2* and *MueLu*), which is the default backend of the `TrilinosApplication` when it is available.
+
+Epetra was removed in *Trilinos* 17.0. To use a newer version, check out its tag (e.g. `trilinos-release-17-3-0`) and replace the `Trilinos_ENABLE_*` options by these ones:
+
+```bash
+  -D Trilinos_ENABLE_ALL_OPTIONAL_PACKAGES=OFF \
+  -D Trilinos_ENABLE_Teuchos=ON \
+  -D Trilinos_ENABLE_Kokkos=ON \
+  -D Trilinos_ENABLE_KokkosKernels=ON \
+  -D Trilinos_ENABLE_Tpetra=ON \
+  -D Trilinos_ENABLE_Xpetra=ON \
+  -D Trilinos_ENABLE_Belos=ON \
+  -D Trilinos_ENABLE_Ifpack2=ON \
+  -D Trilinos_ENABLE_Amesos2=ON \
+  -D Trilinos_ENABLE_MueLu=ON \
+  -D Belos_ENABLE_Tpetra=ON \
+  -D Belos_ENABLE_Xpetra=ON \
+  -D MueLu_ENABLE_Belos=ON \
+  -D Ifpack2_ENABLE_Amesos2=ON \
+  -D Amesos2_ENABLE_KLU2=ON \
+  -D Tpetra_INST_INT_LONG_LONG=ON \
+```
+
 ---
 
 ## 2. Compiling Kratos with MPI
@@ -247,4 +270,4 @@ Now, you are ready to execute Kratos with MPI:
 
 ```bash
 mpirun -np <number_of_processes> python3 run_simulation.py
-```
+```
