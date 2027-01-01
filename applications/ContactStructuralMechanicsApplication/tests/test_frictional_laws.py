@@ -423,15 +423,16 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
             return
 
         # The traction is in the ellipse, and the slip has the direction given by the potential
-        for potential in ((_MU, 0.5 * _MU), (1.0, 1.0)):
-            analysis = run({"FRICTION_COEFFICIENT" : _MU, "FRICTION_COEFFICIENT_2" : 0.5 * _MU, "SLIP_POTENTIAL_COEFFICIENT_1" : potential[0], "SLIP_POTENTIAL_COEFFICIENT_2" : potential[1], "FRICTION_DIRECTION_X" : 1.0})
+        for potential, material_direction in (((_MU, 0.5 * _MU), (1.0, 0.0, 0.0)), ((1.0, 1.0), (1.0, 0.0, 0.0)), ((_MU, 0.5 * _MU), (0.6, 0.8, 0.0))):
+            analysis = run({"FRICTION_COEFFICIENT" : _MU, "FRICTION_COEFFICIENT_2" : 0.5 * _MU, "SLIP_POTENTIAL_COEFFICIENT_1" : potential[0], "SLIP_POTENTIAL_COEFFICIENT_2" : potential[1], "FRICTION_DIRECTION_X" : material_direction[0], "FRICTION_DIRECTION_Y" : material_direction[1], "FRICTION_DIRECTION_Z" : material_direction[2]})
             if method == "ALM":
                 for node in analysis.SlaveNodes():
                     # The nodes shared by several conditions have the mean of tractions with slightly different directions
                     is_shared = sum(node.Id in [condition_node.Id for condition_node in condition.GetNodes()] for condition in analysis.structure.GetSubModelPart("Contact_Part").Conditions) > 1
                     normal_multiplier, traction = analysis.Multipliers(node)
                     normal = node.GetSolutionStepValue(KM.NORMAL)
-                    first = [(1.0 if i == 0 else 0.0) - normal[0] * normal[i] for i in range(3)]
+                    normal_component = sum(a * b for a, b in zip(material_direction, normal))
+                    first = [material_direction[i] - normal_component * normal[i] for i in range(3)]
                     norm_first = math.sqrt(sum(value**2 for value in first))
                     first = [value/norm_first for value in first]
                     second = [normal[1] * first[2] - normal[2] * first[1], normal[2] * first[0] - normal[0] * first[2], normal[0] * first[1] - normal[1] * first[0]]
@@ -441,8 +442,10 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
                     s1, s2 = (sum(a * b for a, b in zip(slip, direction)) for direction in (first, second))
                     self.assertAlmostEqual((s1 * t2 * potential[0]**2)/(s2 * t1 * potential[1]**2), 1.0, 1 if is_shared else 5)
             else:
-                reaction = [abs(sum(node.GetSolutionStepValue(KM.REACTION)[i] for node in analysis.structure.GetSubModelPart(_MESHES[dim]["bottom"]).Nodes)) for i in range(3)]
-                self.assertAlmostEqual(math.hypot(reaction[0]/_MU, reaction[1]/(0.5 * _MU))/reaction[2], 1.0, 2)
+                reaction = [sum(node.GetSolutionStepValue(KM.REACTION)[i] for node in analysis.structure.GetSubModelPart(_MESHES[dim]["bottom"]).Nodes) for i in range(3)]
+                t1 = material_direction[0] * reaction[0] + material_direction[1] * reaction[1]
+                t2 = material_direction[0] * reaction[1] - material_direction[1] * reaction[0]
+                self.assertAlmostEqual(math.hypot(t1/_MU, t2/(0.5 * _MU))/abs(reaction[2]), 1.0, 2)
 
     def _CheckBristles(self, dim, method):
         """The laws of Dahl and LuGre do not have stick, so the traction depends on all the slip"""

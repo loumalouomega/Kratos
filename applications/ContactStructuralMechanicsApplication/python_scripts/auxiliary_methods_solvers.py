@@ -319,11 +319,12 @@ def  AuxiliaryValidateContactSettings(settings, default_parameters):
 def  AuxiliaryAssignFrictionalLawParameters(prop, law, settings, key):
     # Assigns the parameters of the law to the properties of the pair, the ones already defined in the properties have priority
     variables = {variable.Name() : variable for variable in law.GetParameterVariables()}
+    defined = [name for name, variable in variables.items() if prop.Has(variable)] # NOTE: Before the assignment, as with one component of a vector the properties have all of them
     if settings["frictional_law_parameters"].Has(key):
         for name, value in settings["frictional_law_parameters"][key].items():
             if name not in variables:
                 raise NameError("\"" + name + "\" is not a parameter of " + law.Info() + ". Its parameters are: " + ", ".join(variables))
-            if not prop.Has(variables[name]):
+            if name not in defined:
                 prop[variables[name]] = value.GetDouble()
     for variable, setting in ((KM.FRICTION_COEFFICIENT, "friction_coefficients"), (CSMA.TRESCA_FRICTION_THRESHOLD, "tresca_thresholds"), (CSMA.FRICTION_COHESION, "friction_cohesions")):
         if (variable.Name() in variables or variable.Name() == "FRICTION_COEFFICIENT") and not prop.Has(variable):
