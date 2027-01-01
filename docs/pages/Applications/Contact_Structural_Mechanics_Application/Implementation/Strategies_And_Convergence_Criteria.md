@@ -381,7 +381,8 @@ The residual versions store the norm of the first iteration (`INITIAL_RESIDUAL_I
     "frictional_stick_contact_residual_relative_tolerance" : 1.0e-4,
     "frictional_stick_contact_residual_absolute_tolerance" : 1.0e-9,
     "frictional_slip_contact_residual_relative_tolerance"  : 1.0e-4,
-    "frictional_slip_contact_residual_absolute_tolerance"  : 1.0e-9
+    "frictional_slip_contact_residual_absolute_tolerance"  : 1.0e-9,
+    "ratio_normal_tangent_threshold"                       : 1.0e-4
 }
 ```
 
@@ -400,14 +401,14 @@ The residual versions store the norm of the first iteration (`INITIAL_RESIDUAL_I
     "contact_displacement_relative_tolerance"                  : 1.0e-4,
     "contact_displacement_absolute_tolerance"                  : 1.0e-9,
     "frictional_stick_contact_displacement_relative_tolerance" : 1.0e-4,
-    "frictional_stick_contact_residual_relative_tolerance"     : 1.0e-9,
+    "frictional_stick_contact_displacement_absolute_tolerance" : 1.0e-9,
     "frictional_slip_contact_displacement_relative_tolerance"  : 1.0e-4,
-    "frictional_slip_contact_residual_relative_tolerance"      : 1.0e-9,
+    "frictional_slip_contact_displacement_absolute_tolerance"  : 1.0e-9,
     "ratio_normal_tangent_threshold"                           : 1.0e-4
 }
 ```
 
-Note: in the mixed frictional block the keys `frictional_stick_contact_residual_relative_tolerance` and `frictional_slip_contact_residual_relative_tolerance` play the role of the *absolute* tolerances of the tangential blocks (their default is $$10^{-9}$$); the Python factory maps them accordingly (`FSTCR_AT`, `FSLCR_AT`). In the frictional criteria the convergence of the multiplier block is
+Note: the mixed frictional criterion measures the increment of the multipliers, so its tolerances for the multipliers are the `*_contact_displacement_*` ones. In the frictional criteria the convergence of the multiplier block is
 
 <p align="center">$$\text{conv}_\lambda = \text{conv}(\lambda_n) \;\wedge\; \big[\text{conv}(\lambda_{\tau,stick}) \vee r_{stick}/r_n \le \theta_{nt}\big] \;\wedge\; \big[\text{conv}(\lambda_{\tau,slip}) \vee r_{slip}/r_n \le \theta_{nt}\big]$$</p>
 

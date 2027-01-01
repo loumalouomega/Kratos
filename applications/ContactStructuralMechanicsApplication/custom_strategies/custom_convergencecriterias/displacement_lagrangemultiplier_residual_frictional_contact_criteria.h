@@ -635,7 +635,8 @@ public:
             "frictional_stick_contact_residual_relative_tolerance" : 1.0e-4,
             "frictional_stick_contact_residual_absolute_tolerance" : 1.0e-9,
             "frictional_slip_contact_residual_relative_tolerance"  : 1.0e-4,
-            "frictional_slip_contact_residual_absolute_tolerance"  : 1.0e-9
+            "frictional_slip_contact_residual_absolute_tolerance"  : 1.0e-9,
+            "ratio_normal_tangent_threshold"                       : 1.0e-4
         })");
 
         // Getting base class default parameters
@@ -717,7 +718,7 @@ protected:
         mRotAbsTolerance = ThisParameters["rotation_residual_absolute_tolerance"].GetDouble();
 
         // The normal contact residual
-        mLMNormalRatioTolerance =  ThisParameters["contact_displacement_absolute_tolerance"].GetDouble();
+        mLMNormalRatioTolerance =  ThisParameters["contact_residual_relative_tolerance"].GetDouble();
         mLMNormalAbsTolerance =  ThisParameters["contact_residual_absolute_tolerance"].GetDouble();
 
         // The tangent contact residual

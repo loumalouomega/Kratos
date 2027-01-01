@@ -180,8 +180,8 @@ public:
         // The tangent contact solution
         mLMTangentStickRatioTolerance = LMTangentStickRatioTolerance;
         mLMTangentStickAbsTolerance = LMTangentStickAbsTolerance;
-        mLMTangentStickRatioTolerance = LMTangentSlipRatioTolerance;
-        mLMTangentStickAbsTolerance = LMTangentSlipAbsTolerance;
+        mLMTangentSlipRatioTolerance = LMTangentSlipRatioTolerance;
+        mLMTangentSlipAbsTolerance = LMTangentSlipAbsTolerance;
 
         // We get the  ratio between the normal and tangent that will accepted as converged
         mNormalTangentRatio = NormalTangentRatio;
