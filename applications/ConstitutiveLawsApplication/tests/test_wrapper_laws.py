@@ -731,6 +731,140 @@ class TestStressStateReductionLaw(KratosUnittest.TestCase):
         np.testing.assert_allclose(shell_forces, solid_forces, rtol=0.02)
 
 
+class TestFiniteStrainPlasticity(KratosUnittest.TestCase):
+    """The finite strain laws of plasticity are the small strain ones in the logarithmic space."""
+
+    parameters = """{
+        "YOUNG_MODULUS"   : 200.0e9,
+        "POISSON_RATIO"   : 0.3,
+        "YIELD_STRESS"    : 200.0e6,
+        "FRACTURE_ENERGY" : 1.0e10,
+        "SOFTENING_TYPE"  : 1,
+        "HARDENING_CURVE" : 3
+    }"""
+    kinematic_parameters = """{
+        "KINEMATIC_HARDENING_TYPE"        : 0,
+        "KINEMATIC_PLASTICITY_PARAMETERS" : [1.0e9]
+    }"""
+
+    def _rotation_error(self, name, parameters):
+        """Stretch and shear in the plastic range, and then a rotation of 90 degrees in ten steps. Returns the largest change of R^T sigma R relative to the yield stress."""
+        law, properties = CreateMaterial(name, parameters)
+        dimension, strain_size = law.WorkingSpaceDimension(), law.GetStrainSize()
+        components = {3 : [(0, 0), (1, 1), (0, 1)], 6 : [(0, 0), (1, 1), (2, 2), (0, 1), (1, 2), (0, 2)]}[strain_size]
+        model_part = KM.Model().CreateModelPart("Point")
+        nodes = [model_part.CreateNewNode(i + 1, *x) for i, x in enumerate([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)][:dimension + 1])]
+        geometry = KM.Tetrahedra3D4(*nodes) if dimension == 3 else KM.Triangle2D3(*nodes)
+        N = KM.Vector(len(nodes), 1.0 / len(nodes))
+        law.InitializeMaterial(properties, geometry, N)
+        options = KM.Flags()
+        options.Set(KM.ConstitutiveLaw.COMPUTE_STRESS, True)
+        options.Set(KM.ConstitutiveLaw.COMPUTE_CONSTITUTIVE_TENSOR, True)
+
+        def call(function, F):
+            deformation_gradient = KM.Matrix(F.tolist())
+            strain, stress, tangent = KM.Vector(strain_size, 0.0), KM.Vector(strain_size, 0.0), KM.Matrix(strain_size, strain_size, 0.0)
+            values = KM.ConstitutiveLawParameters()
+            values.SetOptions(options)
+            values.SetElementGeometry(geometry)
+            values.SetMaterialProperties(properties)
+            values.SetProcessInfo(model_part.ProcessInfo)
+            values.SetShapeFunctionsValues(N)
+            values.SetDeformationGradientF(deformation_gradient)
+            values.SetDeterminantF(float(np.linalg.det(F)))
+            values.SetStrainVector(strain)
+            values.SetStressVector(stress)
+            values.SetConstitutiveMatrix(tangent)
+            function(values)
+            tensor = np.zeros((dimension, dimension))
+            for (i, j), value in zip(components, stress): tensor[i, j] = tensor[j, i] = value
+            return tensor
+
+        error = 0.0
+        for step in range(1, 21):
+            model_part.ProcessInfo[KM.STEP] = step
+            model_part.ProcessInfo[KM.NL_ITERATION_NUMBER] = 2
+            stretch = np.eye(dimension)
+            stretch[0, 0] += 0.05 * min(step, 10) / 10
+            stretch[0, 1] += 0.02 * min(step, 10) / 10
+            stretch[1, 1] = 1.0 / stretch[0, 0]
+            angle = 0.5 * math.pi * max(0, step - 10) / 10
+            rotation = np.eye(dimension)
+            rotation[:2, :2] = [[math.cos(angle), -math.sin(angle)], [math.sin(angle), math.cos(angle)]]
+            stress = rotation.T @ call(law.CalculateMaterialResponseCauchy, rotation @ stretch) @ rotation
+            call(law.FinalizeMaterialResponseCauchy, rotation @ stretch)
+            if step == 10: reference = stress
+            if step > 10: error = max(error, np.abs(stress - reference).max() / 200.0e6)
+        self.assertGreater(np.abs(reference).max(), 100.0e6)
+        return error
+
+    def test_rigid_rotation(self):
+        for name in ("IsotropicPlasticity3DVonMisesVonMises", "IsotropicPlasticityPlaneStrainVonMisesVonMises",
+                     "IsotropicPlasticityPlaneStressVonMisesVonMises", "KinematicPlasticity3DVonMisesVonMises"):
+            with self.subTest(law=name):
+                parameters = KM.Parameters(self.parameters)
+                if name.startswith("Kinematic"): parameters.AddMissingParameters(KM.Parameters(self.kinematic_parameters))
+                self.assertLess(self._rotation_error("FiniteStrain" + name, parameters), 1.0e-10)
+        # The previous law keeps the plastic strain in fixed axes
+        self.assertGreater(self._rotation_error("LegacyFiniteStrainIsotropicPlasticity3DVonMisesVonMises", KM.Parameters(self.parameters)), 0.5)
+
+    def test_uniaxial_tension(self):
+        """The Kirchhoff stress is the yield stress up to a stretch of 1.5, and the plastic flow does not change the volume."""
+        settings = _settings("FiniteStrainIsotropicPlasticity3DVonMisesVonMises", "",
+            """{"XX" : {"type" : "strain", "table" : [[0.0, 0.0], [1.0, 0.5]]}}""", self.parameters, 50, True)
+        results = MaterialPointAnalysis(settings).Run()
+        for strain, stress in zip(results["STRAIN"][1:], results["CAUCHY_STRESS_VECTOR"][1:]):
+            jacobian = (1.0 + strain[0]) * (1.0 + strain[1]) * (1.0 + strain[2])
+            self.assertAlmostEqual(math.log(jacobian) / ((1.0 - 2.0 * 0.3) * 200.0e6 / 200.0e9), 1.0, 2)
+            self.assertAlmostEqual(stress[0] * jacobian / 200.0e6, 1.0, 3)
+
+    def test_pure_shear(self):
+        """Stretches with constant axes and volume: the Kirchhoff stress is sigma_y / sqrt(3). It does not depend on the number of steps."""
+        # F = exp([[0, e], [e, 0]]), up to the stretches 2 and 1/2
+        controls = KM.Parameters("""{"ZZ" : {"type" : "strain", "value" : 0.0}}""")
+        for name, function in (("XX", lambda e: math.cosh(e) - 1.0), ("YY", lambda e: math.cosh(e) - 1.0), ("XY", lambda e: 2.0 * math.sinh(e))):
+            controls.AddEmptyValue(name).AddString("type", "strain")
+            controls[name].AddMatrix("table", KM.Matrix([[i / 200.0, function(math.log(2.0) * i / 200.0)] for i in range(201)]))
+        controls = controls.WriteJsonString()
+        stresses = []
+        for number_of_steps in (200, 2000):
+            settings = _settings("FiniteStrainIsotropicPlasticity3DVonMisesVonMises", "", controls, self.parameters, number_of_steps, True)
+            stresses.append(np.array(MaterialPointAnalysis(settings).Run()["CAUCHY_STRESS_VECTOR"][-1]))
+        # The final stretches are 2 and 1/2
+        for stress in stresses: self.assertAlmostEqual(stress[3] / (200.0e6 / math.sqrt(3.0)), 1.0, 3)
+        np.testing.assert_allclose(stresses[0], stresses[1], atol=2.0e-3 * 200.0e6)
+
+    def test_small_strains(self):
+        """With small strains the result is the one of the previous law."""
+        controls = """{
+            "XX" : {"type" : "strain", "table" : [[0.0, 0.0], [1.0, 2.0e-5]]},
+            "YY" : {"type" : "strain", "table" : [[0.0, 0.0], [1.0, -1.0e-5]]},
+            "ZZ" : {"type" : "strain", "value" : 0.0},
+            "XY" : {"type" : "strain", "table" : [[0.0, 0.0], [1.0, 3.0e-5]]},
+            "YZ" : {"type" : "strain", "value" : 0.0},
+            "XZ" : {"type" : "strain", "value" : 0.0}
+        }"""
+        parameters = KM.Parameters(self.parameters)
+        parameters["YIELD_STRESS"].SetDouble(2.0e6)
+        for name in ("IsotropicPlasticity3DVonMisesVonMises", "IsotropicPlasticity3DDruckerPragerVonMises"):
+            if "DruckerPrager" in name: parameters.AddDouble("FRICTION_ANGLE", 30.0)
+            stresses = [np.array(MaterialPointAnalysis(_settings(prefix + "FiniteStrain" + name, "", controls, parameters.WriteJsonString(), 20, True)).Run()["CAUCHY_STRESS_VECTOR"])
+                for prefix in ("", "Legacy")]
+            np.testing.assert_allclose(stresses[0], stresses[1], atol=1.0e-3 * np.abs(stresses[1]).max())
+
+    def test_robustness(self):
+        controls = """{
+            "XX" : {"type" : "strain", "table" : [[0.0, 0.0], [0.5, 0.3], [1.0, 0.1]]},
+            "XY" : {"type" : "strain", "table" : [[0.0, 0.0], [0.5, 0.1], [1.0, 0.5]]}
+        }"""
+        for name in ("3D", "PlaneStrain", "PlaneStress"):
+            settings = KM.Parameters("""{"analysis" : {}, "optional_parameters" : ["SOFTENING_TYPE", "HARDENING_CURVE"]}""")
+            settings["analysis"] = _settings("FiniteStrainIsotropicPlasticity" + name + "VonMisesVonMises", "", controls, self.parameters, 800, True) # With less steps the small strain law is not in the range of linear convergence
+            for result in RunLawRobustnessSuite(settings).values():
+                with self.subTest(law=name, check=result.name):
+                    self.assertTrue(result.passed, msg=str(result))
+
+
 if __name__ == "__main__":
     KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)
     KratosUnittest.main()

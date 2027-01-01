@@ -36,6 +36,8 @@ ConstitutiveLaw::Pointer LogarithmicStrainLaw<TVoigtSize>::Create(
     Kratos::Parameters NewParameters,
     const Properties& rProperties) const
 {
+    // The plane stress law creates its own base law
+    if (IsPlaneStress()) return Kratos::make_shared<LogarithmicStrainLaw>(this->BaseLaw().Create(NewParameters, rProperties));
     return Kratos::make_shared<LogarithmicStrainLaw>(this->CreateBaseLaw(NewParameters, rProperties));
 }
 
@@ -49,6 +51,8 @@ void LogarithmicStrainLaw<TVoigtSize>::GetLawFeatures(ConstitutiveLaw::Features&
         rFeatures.mOptions.Set(ConstitutiveLaw::THREE_DIMENSIONAL_LAW);
     } else if constexpr (TVoigtSize == 4) {
         rFeatures.mOptions.Set(ConstitutiveLaw::AXISYMMETRIC_LAW);
+    } else if (IsPlaneStress()) {
+        rFeatures.mOptions.Set(ConstitutiveLaw::PLANE_STRESS_LAW);
     } else {
         rFeatures.mOptions.Set(ConstitutiveLaw::PLANE_STRAIN_LAW);
     }
@@ -105,7 +109,20 @@ void LogarithmicStrainLaw<TVoigtSize>::ExecuteInLogarithmicSpace(
     values_3d.SetDeterminantF(1.0);
     values_3d.GetOptions().Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, true);
 
-    this->UpdateInitialState();
+    PlaneStressData plane_stress_data;
+    if (IsPlaneStress()) {
+        plane_stress_data.DeformationGradient = subrange(data.DeformationGradient, 0, 2, 0, 2);
+        this->ReduceVector(data.Strain, plane_stress_data.Strain);
+        plane_stress_data.Stress = ZeroVector(3);
+        plane_stress_data.Tangent = ZeroMatrix(3, 3);
+        values_3d.SetDeformationGradientF(plane_stress_data.DeformationGradient);
+        values_3d.SetStrainVector(plane_stress_data.Strain);
+        values_3d.SetStressVector(plane_stress_data.Stress);
+        values_3d.SetConstitutiveMatrix(plane_stress_data.Tangent);
+        if (this->HasInitialState()) this->BaseLaw().SetInitialState(this->pGetInitialState());
+    } else {
+        this->UpdateInitialState();
+    }
     rFunction(values_3d, data, kinematics, deformation_gradient);
 
     KRATOS_CATCH("")
@@ -147,6 +164,12 @@ void LogarithmicStrainLaw<TVoigtSize>::CalculateResponse(
 
         rValues3D.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS, true); // The tangent needs it
         this->BaseLaw().CalculateMaterialResponseCauchy(rValues3D);
+        if (IsPlaneStress()) {
+            for (std::size_t i = 0; i < TVoigtSize; ++i) {
+                rData.Stress[this->GetIndex3D(i)] = rValues3D.GetStressVector()[i];
+                for (std::size_t j = 0; j < TVoigtSize; ++j) rData.Tangent(this->GetIndex3D(i), this->GetIndex3D(j)) = rValues3D.GetConstitutiveMatrix()(i, j);
+            }
+        }
 
         Utilities::VoigtMatrix push_forward;
         if (IsSpatial) push_forward = Utilities::CalculatePushForwardMatrix(rF);

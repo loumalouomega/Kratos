@@ -184,7 +184,7 @@ Smaller observations:
 | [FND-02](#fnd-02) | Arc-length predictor sign and post-peak test | Core | High | S | 0 | none | DONE |
 | [FND-03](#fnd-03) | Kinematic hardening in shear | CLA | High | S | 0 | none | DONE |
 | [FND-04](#fnd-04) | Correct plane-strain and axisymmetric inelastic laws | CLA | High | M | 0 | [FND-07](#fnd-07) | DONE |
-| [FND-05](#fnd-05) | Objective finite-strain generic plasticity | CLA | Medium | S | 0 | [FND-07](#fnd-07), [FND-10](#fnd-10) | TODO |
+| [FND-05](#fnd-05) | Objective finite-strain generic plasticity | CLA | Medium | S | 0 | [FND-07](#fnd-07), [FND-10](#fnd-10) | DONE |
 | [FND-06](#fnd-06) | Damped direct harmonic analysis | SMA | High | S | 0 | none | DONE |
 | [FND-07](#fnd-07) | Material-point driver and constitutive-law robustness suite | CLA | High | M | 0 | none | DONE |
 | [FND-08](#fnd-08) | Shared local implicit integrator with consistent tangent | CLA | High | M | 0 | [FND-07](#fnd-07) | DONE |
@@ -821,7 +821,7 @@ Hertz (81 against 78.6).
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | Medium | S | 0 | [FND-07](#fnd-07), [FND-10](#fnd-10) | none | none |
+| DONE | CLA | Medium | S | 0 | [FND-07](#fnd-07), [FND-10](#fnd-10) | none | none |
 
 **Why.** An isotropic law must give the same response after a rigid rotation. The present finite-strain laws do not
 appear to.
@@ -845,6 +845,27 @@ of the current configuration. The plastic strain is then a material tensor and n
 
 **Validation.** Uniaxial tension to 50 % strain against the exact solution in logarithmic strain, and simple shear
 against a reference integrated with very small steps.
+
+**Implementation.** Confirmed by a test: after a rigid rotation of 90 degrees in the plastic range, `R^T sigma R` of the
+previous 3D law changes by 140 MPa with a yield stress of 200 MPa, and in plane stress by 96 % of the stress. Now it changes by
+less than 1e-12.
+
+- The 48 names `FiniteStrain{Isotropic,Kinematic}Plasticity{3D,PlaneStress}...` are now the small strain laws inside
+  `LogarithmicStrainLaw`, and there are also `PlaneStrain` and `Axisymmetric` versions and all the surfaces in `PlaneStress`.
+  The previous ones have the prefix `Legacy` for one release.
+- New `LogarithmicStrainPlaneStress2DLaw` for any 3D law: it uses `StressStateReductionLaw` ([FND-09](#fnd-09)) in the
+  logarithmic space, where the strains in the plane do not depend on the thickness. As in the other plane stress laws, the
+  determinant is the one in the plane, and the output of the Cauchy stress does not include the change of thickness.
+- Tangent against a numerical derivative: 6e-7 (before, 50 % to 79 % on the same path).
+- Uniaxial tension to 50 % of strain: Kirchhoff stress equal to the yield stress to 1e-3, and only elastic change of volume.
+  Pure shear with stretches 2 and 1/2: `sigma_y / sqrt(3)`, the same with 200 and 2000 steps. Simple shear against a
+  reference with small steps was replaced by this case, which has an exact solution.
+- With strains of 1e-5 the result is the one of the previous law to 1e-3.
+
+The integration is the one of the small strain law, which needs small steps when the direction of the strain changes (with
+strain increments of 3e-3 its error is 10 %).
+
+Changes of results: all the models with these laws.
 
 <a id="fnd-06"></a>
 ### FND-06 · Damped direct harmonic analysis

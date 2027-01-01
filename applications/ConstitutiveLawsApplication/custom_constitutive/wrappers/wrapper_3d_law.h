@@ -144,6 +144,9 @@ protected:
         ConstitutiveLaw::Parameters& rValues,
         Data3D& rData) const;
 
+    /// Number of strain components of the base law
+    virtual SizeType GetBaseStrainSize() const { return 6; }
+
     /// Passes the initial state to the base law
     void UpdateInitialState();
 

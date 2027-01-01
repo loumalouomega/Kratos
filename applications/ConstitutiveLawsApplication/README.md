@@ -85,10 +85,11 @@ The application includes tests to check the proper functioning of the applicatio
             * SmallStrainIsotropicDamage3DSimoJuTresca
 
     * *Plane strain and axisymmetric versions of the laws above*. They use the 3D law, so they include the out of plane stress. The name has `PlaneStrain` or `Axisymmetric` in the place of `3D`, for example `SmallStrainIsotropicPlasticityPlaneStrainVonMisesVonMises`. The isotropic and kinematic plasticity, damage and thermal damage laws have them. The plane strain laws of the previous versions neglected the out of plane stress in the yield surface: they are still available with the prefix `Legacy`, and will be removed
+    * *Finite strain plasticity*. `FiniteStrainIsotropicPlasticity` and `FiniteStrainKinematicPlasticity` with the types `3D`, `PlaneStrain`, `PlaneStress` and `Axisymmetric` and the same surfaces, for example `FiniteStrainIsotropicPlasticity3DVonMisesVonMises`. They are the small strain laws in the logarithmic space. The ones of the previous versions gave a wrong stress when the material rotates: they are still available with the prefix `Legacy`, and will be removed
     * *Laws that use any 3D law*, which is given in the material file with `"constitutive_law" : {"name" : "...", "base_law" : "SmallStrainJ2Plasticity3DLaw"}`
         * `PlaneStrainReduction2DLaw` and `AxisymmetricReduction2DLaw`. The out of plane stress is in `OUT_OF_PLANE_STRESS`
         * `PlaneStressReduction2DLaw` (plane stress elements and layers of shells) and `UniaxialReduction1DLaw` (trusses). The strains of the components with zero stress are computed in each integration point, and the one in the thickness is in `OUT_OF_PLANE_STRAIN`
-        * `LogarithmicStrain3DLaw`, `LogarithmicStrainPlaneStrain2DLaw` and `LogarithmicStrainAxisymmetric2DLaw`: finite strains with a small strain law, for the total and updated Lagrangian elements. The plastic and elastic logarithmic strains are added, which is an approximation with large rotations of the plastic flow or large anisotropic plastic strains
+        * `LogarithmicStrain3DLaw`, `LogarithmicStrainPlaneStrain2DLaw`, `LogarithmicStrainPlaneStress2DLaw` and `LogarithmicStrainAxisymmetric2DLaw`: finite strains with a small strain law, for the total and updated Lagrangian elements. The plastic and elastic logarithmic strains are added, which is an approximation with large rotations of the plastic flow or large anisotropic plastic strains
 
 - **Utilities**
     * *Generic constitutive laws utilities*

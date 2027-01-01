@@ -314,6 +314,7 @@ private:
     const LogarithmicStrainLaw<6> mLogarithmicStrain3D;
     const LogarithmicStrainLaw<4> mLogarithmicStrainAxisymmetric2D;
     const LogarithmicStrainLaw<3> mLogarithmicStrainPlaneStrain2D;
+    const LogarithmicStrainLaw<3> mLogarithmicStrainPlaneStress2D{Kratos::make_shared<StressStateReductionLaw<3>>()};
     const DimensionReductionLaw<4> mAxisymmetricReduction2D;
     const DimensionReductionLaw<3> mPlaneStrainReduction2D;
     const StressStateReductionLaw<3> mPlaneStressReduction2D;
@@ -734,6 +735,7 @@ private:
 
     // The laws that use a 3D one
     std::vector<Kratos::shared_ptr<DimensionReductionLaw<3>>> mPlaneStrainLaws;
+    std::vector<ConstitutiveLaw::Pointer> mFiniteStrainLaws;
     std::vector<Kratos::shared_ptr<DimensionReductionLaw<4>>> mAxisymmetricLaws;
     std::vector<ConstitutiveLaw::Pointer> mRenamedLaws;
 

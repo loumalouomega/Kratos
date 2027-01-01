@@ -211,7 +211,7 @@ KRATOS_TEST_CASE_IN_SUITE(FiniteStrainPlaneStressPlasticitySerialization, Kratos
     for (const auto trace : {Serializer::SERIALIZER_NO_TRACE, Serializer::SERIALIZER_TRACE_ERROR}) {
         for (const bool plastic_history : {true, false}) {
             check_plane_stress_plasticity_serialization<FiniteStrainPlaneStressLaw>(
-                "FiniteStrainIsotropicPlasticityPlaneStressVonMisesVonMises", trace, plastic_history);
+                "LegacyFiniteStrainIsotropicPlasticityPlaneStressVonMisesVonMises", trace, plastic_history);
         }
     }
 }

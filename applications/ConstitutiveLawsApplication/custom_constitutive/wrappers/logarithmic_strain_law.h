@@ -32,6 +32,8 @@ namespace Kratos
  *   multiplicative decomposition for coaxial loading. It is an approximation with large rotations of the plastic flow and with
  *   large anisotropic plastic strains.
  * - The initial strain and stress are the ones of the logarithmic space.
+ * - In plane stress the small strain law solves the thickness strain. As in the other plane stress laws, the determinant of the
+ *   deformation gradient is the one in the plane, and the thickness of the element is the initial one.
  * - The variables of the small strain law, such as PLASTIC_STRAIN_VECTOR, have six components in the logarithmic space.
  */
 template<std::size_t TVoigtSize>
@@ -89,6 +91,20 @@ public:
         const ProcessInfo& rCurrentProcessInfo) const override;
 
 private:
+    /// Strain, stress and tangent of a plane stress law in the logarithmic space
+    struct PlaneStressData
+    {
+        Matrix DeformationGradient;
+        Vector Strain;
+        Vector Stress;
+        Matrix Tangent;
+    };
+
+    /// In plane stress the base law is a plane stress one, because the logarithmic strains in the plane do not depend on the thickness
+    bool IsPlaneStress() const { return TVoigtSize == 3 && this->mpBaseLaw && this->mpBaseLaw->GetStrainSize() == 3; }
+
+    ConstitutiveLaw::SizeType GetBaseStrainSize() const override { return IsPlaneStress() ? 3 : 6; }
+
     /// Calls a function with the parameters of the small strain law
     template<class TFunction>
     void ExecuteInLogarithmicSpace(

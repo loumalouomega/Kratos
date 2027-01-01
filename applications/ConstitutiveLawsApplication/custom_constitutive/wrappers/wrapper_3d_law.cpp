@@ -27,7 +27,7 @@ int Wrapper3DLaw<TVoigtSize>::Check(
     const ProcessInfo& rCurrentProcessInfo) const
 {
     KRATOS_ERROR_IF_NOT(mpBaseLaw) << "The law needs the setting \"base_law\" in the material file, with the name of a three-dimensional law." << std::endl;
-    KRATOS_ERROR_IF(mpBaseLaw->GetStrainSize() != 6) << "The base law must be three-dimensional, but its strain has "
+    KRATOS_ERROR_IF(mpBaseLaw->GetStrainSize() != GetBaseStrainSize()) << "The base law must be three-dimensional, but its strain has "
         << mpBaseLaw->GetStrainSize() << " components." << std::endl;
     return mpBaseLaw->Check(rMaterialProperties, rElementGeometry, rCurrentProcessInfo);
 }
