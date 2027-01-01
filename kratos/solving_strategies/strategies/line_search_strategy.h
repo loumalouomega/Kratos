@@ -149,7 +149,7 @@ public:
         ) : BaseType(rModelPart, pScheme, pNewLinearSolver,pNewConvergenceCriteria,MaxIterations,CalculateReactions,ReformDofSetAtEachStep, MoveMeshFlag)
     {
         Parameters default_settings = this->GetDefaultParameters();
-        OverrideDefaultSettingsWithParameters(default_settings, MaxIterations, ReformDofSetAtEachStep, CalculateReactions);
+        OverrideDefaultSettingsWithParameters(default_settings, MaxIterations, ReformDofSetAtEachStep, CalculateReactions, MoveMeshFlag);
         this->AssignSettings(default_settings);
     }
 
@@ -176,7 +176,7 @@ public:
         ) : BaseType(rModelPart, pScheme, pNewConvergenceCriteria, pNewBuilderAndSolver, MaxIterations, CalculateReactions, ReformDofSetAtEachStep, MoveMeshFlag)
     {
         Parameters default_settings = this->GetDefaultParameters();
-        OverrideDefaultSettingsWithParameters(default_settings, MaxIterations, ReformDofSetAtEachStep, CalculateReactions);
+        OverrideDefaultSettingsWithParameters(default_settings, MaxIterations, ReformDofSetAtEachStep, CalculateReactions, MoveMeshFlag);
         this->AssignSettings(default_settings);
     }
 
@@ -206,7 +206,7 @@ public:
         ) : BaseType(rModelPart, pScheme, pNewLinearSolver,pNewConvergenceCriteria,pNewBuilderAndSolver,MaxIterations,CalculateReactions,ReformDofSetAtEachStep, MoveMeshFlag)
     {
         Parameters default_settings = this->GetDefaultParameters();
-        OverrideDefaultSettingsWithParameters(default_settings, MaxIterations, ReformDofSetAtEachStep, CalculateReactions);
+        OverrideDefaultSettingsWithParameters(default_settings, MaxIterations, ReformDofSetAtEachStep, CalculateReactions, MoveMeshFlag);
         this->AssignSettings(default_settings);
     }
 
@@ -524,17 +524,20 @@ protected:
      * @param MaxIterations The maximum number of non-linear iterations to be considered when solving the problem
      * @param CalculateReactions The flag for the reaction calculation
      * @param ReformDofSetAtEachStep The flag that allows to compute the modification of the DOF
+     * @param MoveMeshFlag The flag that allows to move the mesh
      */
     void OverrideDefaultSettingsWithParameters(
         Parameters& rDefaultSettings,
         const double MaxIterations,
         const bool ReformDofSetAtEachStep,
-        const bool CalculateReactions
+        const bool CalculateReactions,
+        const bool MoveMeshFlag
         )
     {
         rDefaultSettings["max_iteration"].SetInt(MaxIterations);
         rDefaultSettings["reform_dofs_at_each_step"].SetBool(ReformDofSetAtEachStep);
         rDefaultSettings["compute_reactions"].SetBool(CalculateReactions);
+        rDefaultSettings["move_mesh_flag"].SetBool(MoveMeshFlag);
     }
 
     ///@}

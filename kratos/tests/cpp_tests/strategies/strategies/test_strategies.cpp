@@ -340,6 +340,26 @@ namespace Kratos
         }
 
         /**
+         * Checks that the line search strategy keeps the values given to the constructor without parameters
+         */
+        KRATOS_TEST_CASE_IN_SUITE(LineSearchStrategyMoveMeshFlag, KratosCoreFastSuite)
+        {
+            Model current_model;
+
+            ModelPart& r_model_part = current_model.CreateModelPart("Main");
+
+            SchemeType::Pointer p_scheme = SchemeType::Pointer( new ResidualBasedIncrementalUpdateStaticSchemeType() );
+            LinearSolverType::Pointer p_solver = LinearSolverType::Pointer( new SkylineLUFactorizationSolverType() );
+            ConvergenceCriteriaType::Pointer p_criteria = ConvergenceCriteriaType::Pointer( new ResidualCriteriaType(1.0e-4, 1.0e-9) );
+            BuilderAndSolverType::Pointer p_builder_and_solver = BuilderAndSolverType::Pointer( new ResidualBasedBlockBuilderAndSolverType(p_solver) );
+
+            for (const bool move_mesh : {true, false}) {
+                LineSearchStrategyType strategy(r_model_part, p_scheme, p_criteria, p_builder_and_solver, 10, true, false, move_mesh);
+                KRATOS_EXPECT_EQ(strategy.GetMoveMeshFlag(), move_mesh);
+            }
+        }
+
+        /**
          * Checks if the Newton Rapshon strategy performs correctly the resolution of the system
          */
 
