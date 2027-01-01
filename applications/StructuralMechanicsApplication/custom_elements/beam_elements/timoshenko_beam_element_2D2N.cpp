@@ -1061,6 +1061,14 @@ int LinearTimoshenkoBeamElement2D2N::Check(const ProcessInfo& rCurrentProcessInf
 {
     KRATOS_TRY;
 
+    KRATOS_ERROR_IF(mConstitutiveLawVector.empty()) << "The constitutive law of the element " << Id() << " is not initialized." << std::endl;
+    const SizeType strain_size = mConstitutiveLawVector[0]->GetStrainSize();
+    if (GetGeometry().WorkingSpaceDimension() == 3) {
+        KRATOS_ERROR_IF(strain_size != 6) << "The element " << Id() << " needs a constitutive law for three dimensional beams, like TimoshenkoBeamElasticConstitutiveLaw3D." << std::endl;
+    } else {
+        KRATOS_ERROR_IF(strain_size != 3 && strain_size != 5) << "The element " << Id() << " needs a constitutive law for beams in the plane, like TimoshenkoBeamElasticConstitutiveLaw." << std::endl;
+    }
+
     return mConstitutiveLawVector[0]->Check(GetProperties(), GetGeometry(), rCurrentProcessInfo);
 
     KRATOS_CATCH( "" );

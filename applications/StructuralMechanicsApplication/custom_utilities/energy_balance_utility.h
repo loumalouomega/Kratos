@@ -12,6 +12,7 @@
 
 // Project includes
 #include "includes/model_part.h"
+#include "custom_utilities/entity_forces_utilities.h"
 
 namespace Kratos
 {
@@ -72,8 +73,8 @@ public:
 private:
     /// Values of the last step
     struct EntityData
+        : public EntityForcesUtilities::EntityForces
     {
-        Vector Displacement, Force, BodyForce, DampingForce;
         double InternalWork = 0.0;
         double InitialStrainEnergy = 0.0;
     };
@@ -86,13 +87,6 @@ private:
     std::vector<std::vector<std::array<double, 2>>> mReactions; /// Displacement and reaction of the degrees of freedom of each node
     std::vector<int> mIsContact;
     double mInitialKineticEnergy = 0.0;
-
-    template<class TEntity>
-    void CalculateForces(
-        TEntity& rEntity,
-        const bool IsElement,
-        EntityData& rData,
-        double& rKineticEnergy) const;
 
     /// Adds the work from the last step, or only saves the values with IsFirst
     void Advance(const bool IsFirst);

@@ -22,6 +22,7 @@
 #include "custom_utilities/fatigue_analysis_utility.h"
 #include "custom_utilities/reinforcement_design_utility.h"
 #include "custom_utilities/energy_balance_utility.h"
+#include "custom_utilities/section_forces_utility.h"
 #include "custom_utilities/rotating_body_load_utility.h"
 #include "custom_utilities/local_approach_fracture_utility.h"
 #include "custom_utilities/modal_basis_utility.h"
@@ -82,6 +83,21 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def("SetVolumeAcceleration", &RotatingBodyLoadUtility::SetVolumeAcceleration, py::arg("model_part"), py::arg("angular_velocity"), py::arg("angular_acceleration"), py::arg("center"), py::arg("constant_acceleration"))
         .def("CreateConditions", &RotatingBodyLoadUtility::CreateConditions, py::return_value_policy::reference_internal, py::arg("model_part"), py::arg("sub_model_part_name"))
         .def("SetRotation", &RotatingBodyLoadUtility::SetRotation, py::arg("conditions_model_part"), py::arg("angular_velocity"), py::arg("angular_acceleration"), py::arg("center"))
+        ;
+
+    // Forces in a section
+    py::class_<SectionForcesUtility, SectionForcesUtility::Pointer>(m, "SectionForcesUtility")
+        .def(py::init<ModelPart&, ModelPart&, Parameters>(), py::arg("side_model_part"), py::arg("nodes_model_part"), py::arg("settings"))
+        .def(py::init<ModelPart&, Parameters>(), py::arg("model_part"), py::arg("settings"))
+        .def("Calculate", [](const SectionForcesUtility& rUtility) { return Vector(rUtility.Calculate()); })
+        .def("CalculateModes", &SectionForcesUtility::CalculateModes, py::arg("eigenvalues"))
+        .def("CalculateFields", [](const SectionForcesUtility& rUtility, const ModalBasisUtility& rBasis, const Matrix& rDisplacements, const Matrix& rAccelerations) {
+            return rUtility.CalculateFields(rBasis, rDisplacements, rAccelerations); }, py::arg("basis"), py::arg("displacements"), py::arg("accelerations"))
+        .def("NumberOfElements", &SectionForcesUtility::NumberOfElements)
+        .def("NumberOfNodes", &SectionForcesUtility::NumberOfNodes)
+        .def("GetFreeNodeIds", &SectionForcesUtility::GetFreeNodeIds)
+        .def("GetSharedSupportNodeIds", &SectionForcesUtility::GetSharedSupportNodeIds)
+        .def("GetPoint", &SectionForcesUtility::GetPoint)
         ;
 
     // Energy balance

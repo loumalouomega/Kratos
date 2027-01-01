@@ -28,19 +28,6 @@ namespace Kratos
 namespace
 {
 
-/// 0, 1 and 2 for the displacements, 3, 4 and 5 for the rotations, and -1 for any other degree of freedom, whose work is not one of a force
-int GetMechanicalComponent(const Node::DofType& rDof)
-{
-    const auto& r_variable = rDof.GetVariable();
-    if (r_variable == DISPLACEMENT_X) return 0;
-    if (r_variable == DISPLACEMENT_Y) return 1;
-    if (r_variable == DISPLACEMENT_Z) return 2;
-    if (r_variable == ROTATION_X) return 3;
-    if (r_variable == ROTATION_Y) return 4;
-    if (r_variable == ROTATION_Z) return 5;
-    return -1;
-}
-
 /// Work of the mean of two forces
 double CalculateWork(
     const Vector& rOldForce,
@@ -91,82 +78,6 @@ EnergyBalanceUtility::EnergyBalanceUtility(
 /***********************************************************************************/
 /***********************************************************************************/
 
-template<class TEntity>
-void EnergyBalanceUtility::CalculateForces(
-    TEntity& rEntity,
-    const bool IsElement,
-    EntityData& rData,
-    double& rKineticEnergy) const
-{
-    const auto& r_process_info = mrModelPart.GetProcessInfo();
-    typename TEntity::DofsVectorType dofs;
-    rEntity.GetDofList(dofs, r_process_info);
-    const std::size_t size = dofs.size();
-
-    rData.Displacement.resize(size, false);
-    noalias(rData.Displacement) = ZeroVector(size);
-    std::vector<int> components(size);
-    for (std::size_t i = 0; i < size; ++i) {
-        components[i] = GetMechanicalComponent(*dofs[i]);
-        if (components[i] >= 0) rData.Displacement[i] = dofs[i]->GetSolutionStepValue();
-    }
-
-    rEntity.CalculateRightHandSide(rData.Force, r_process_info);
-    KRATOS_ERROR_IF(rData.Force.size() != 0 && rData.Force.size() != size) << rEntity.Info() << " has " << size << " degrees of freedom and " << rData.Force.size() << " forces." << std::endl;
-
-    // The elements give the body forces and the internal ones together. The first ones are the ones of the mass with the acceleration of the field
-    const auto& r_geometry = rEntity.GetGeometry();
-    Vector acceleration = ZeroVector(size), velocity = ZeroVector(size);
-    bool has_acceleration = false, has_velocity = false;
-    if (IsElement) {
-        array_1d<double, 3> constant = ZeroVector(3);
-        if (rEntity.GetProperties().Has(VOLUME_ACCELERATION)) constant = rEntity.GetProperties()[VOLUME_ACCELERATION];
-        const bool has_nodal = r_geometry[0].SolutionStepsDataHas(VOLUME_ACCELERATION);
-        for (std::size_t i = 0; i < size; ++i) {
-            if (components[i] < 0 || components[i] > 2) continue;
-            acceleration[i] = constant[components[i]];
-            if (has_nodal) {
-                for (const auto& r_node : r_geometry) {
-                    if (r_node.Id() == dofs[i]->Id()) acceleration[i] += r_node.FastGetSolutionStepValue(VOLUME_ACCELERATION)[components[i]];
-                }
-            }
-            has_acceleration |= acceleration[i] != 0.0;
-        }
-    }
-    if (mIsDynamic) {
-        for (std::size_t i = 0; i < size; ++i) {
-            if (components[i] < 0) continue;
-            for (const auto& r_node : r_geometry) {
-                if (r_node.Id() != dofs[i]->Id()) continue;
-                if (components[i] < 3) velocity[i] = r_node.FastGetSolutionStepValue(VELOCITY)[components[i]];
-                else if (r_node.SolutionStepsDataHas(ANGULAR_VELOCITY)) velocity[i] = r_node.FastGetSolutionStepValue(ANGULAR_VELOCITY)[components[i] - 3];
-            }
-            has_velocity |= velocity[i] != 0.0;
-        }
-    }
-
-    rData.BodyForce.resize(size, false);
-    rData.DampingForce.resize(size, false);
-    noalias(rData.BodyForce) = ZeroVector(size);
-    noalias(rData.DampingForce) = ZeroVector(size);
-    rKineticEnergy = 0.0;
-    if (has_acceleration || has_velocity) {
-        Matrix matrix;
-        rEntity.CalculateMassMatrix(matrix, r_process_info);
-        if (matrix.size1() == size) {
-            noalias(rData.BodyForce) = prod(matrix, acceleration);
-            rKineticEnergy = 0.5 * inner_prod(velocity, prod(matrix, velocity));
-        }
-        if (has_velocity) {
-            rEntity.CalculateDampingMatrix(matrix, r_process_info);
-            if (matrix.size1() == size) noalias(rData.DampingForce) = prod(matrix, velocity);
-        }
-    }
-}
-
-/***********************************************************************************/
-/***********************************************************************************/
-
 void EnergyBalanceUtility::Advance(const bool IsFirst)
 {
     KRATOS_TRY
@@ -183,7 +94,8 @@ void EnergyBalanceUtility::Advance(const bool IsFirst)
         double kinetic_energy = 0.0, internal_work = 0.0, body_work = 0.0, damping_work = 0.0, strain_energy = 0.0, dissipated_energy = 0.0;
         if (r_element.IsActive()) {
             EntityData data;
-            CalculateForces(r_element, true, data, kinetic_energy);
+            EntityForcesUtilities::CalculateForces(r_element, mIsDynamic, data, r_process_info);
+            kinetic_energy = data.KineticEnergy;
             if (!IsFirst) {
                 body_work = CalculateWork(r_data.BodyForce, data.BodyForce, r_data.Displacement, data.Displacement);
                 internal_work = body_work - CalculateWork(r_data.Force, data.Force, r_data.Displacement, data.Displacement);
@@ -219,7 +131,8 @@ void EnergyBalanceUtility::Advance(const bool IsFirst)
         double kinetic_energy = 0.0, work = 0.0, damping_work = 0.0;
         if (r_condition.IsActive()) {
             EntityData data;
-            CalculateForces(r_condition, false, data, kinetic_energy);
+            EntityForcesUtilities::CalculateForces(r_condition, mIsDynamic, data, r_process_info);
+            kinetic_energy = data.KineticEnergy;
             if (!IsFirst) {
                 work = CalculateWork(r_data.Force, data.Force, r_data.Displacement, data.Displacement);
                 damping_work = CalculateWork(r_data.DampingForce, data.DampingForce, r_data.Displacement, data.Displacement);
@@ -245,7 +158,7 @@ void EnergyBalanceUtility::Advance(const bool IsFirst)
         double work = 0.0;
         for (std::size_t i = 0; i < r_dofs.size(); ++i) {
             const auto& r_dof = *r_dofs[i];
-            if (GetMechanicalComponent(r_dof) < 0) continue;
+            if (EntityForcesUtilities::GetMechanicalComponent(r_dof) < 0) continue;
             const double displacement = r_dof.GetSolutionStepValue();
             const double reaction = r_dof.IsFixed() && r_dof.HasReaction() ? r_dof.GetSolutionStepReactionValue() : 0.0;
             if (!is_new) work += 0.5 * (r_old[i][1] + reaction) * (displacement - r_old[i][0]);

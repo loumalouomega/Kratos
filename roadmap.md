@@ -329,7 +329,7 @@ Smaller observations:
 
 | ID | Title | Target | Value | Size | Phase | Depends on | Status |
 |---|---|---|---|---|---|---|---|
-| [EN-01](#en-01) | Section-cut forces and moments | SMA | High | S | 1 | none | TODO |
+| [EN-01](#en-01) | Section-cut forces and moments | SMA | High | S | 1 | none | DONE |
 | [EN-02](#en-02) | Verification of existing reinforcement and load envelopes | SMA | High | S | 2 | [PP-01](#pp-01) | TODO |
 | [EN-03](#en-03) | Slope stability by limit equilibrium | Geo | High | M | 2 | none | TODO |
 | [EN-04](#en-04) | Sliding displacement and liquefaction ratio | Geo | Medium | S | 2 | [EN-01](#en-01), [EN-03](#en-03) | TODO |
@@ -5868,7 +5868,7 @@ existing fields, so they carry little risk and can be done in any order. Rules f
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | High | S | 1 | none | [DY-01](#dy-01) | [EN-04](#en-04) |
+| DONE | SMA | High | S | 1 | none | [DY-01](#dy-01) | [EN-04](#en-04) |
 
 **Why.** Designers need the force and moment that cross a wall, a weld or a storey. Summing reactions gives it only at
 supports.
@@ -5906,6 +5906,17 @@ loads through `CalculateLocalSystem` with loads removed; list which elements sup
 5. Modes and spectrum. *Check:* all modes kept equals the direct combination of base shear.
 
 **Validation.** As in the checks; they are exact.
+
+**Implementation.** `SectionForcesUtility` and `section_forces_process` in StructuralMechanicsApplication.
+
+- A section is a group of elements of one side and a group of nodes, or a plane that divides a model part. With a plane, the cut goes along the sides of the elements. The conditions of the side are in the balance too, so their loads do not have to be removed by hand.
+- Nothing is asked of the elements: their right hand side, mass and damping are enough, so it works with any element. Checked with solids in 2D and 3D, MITC and old thick shells, thin shells, corotational and Timoshenko beams; the error is the one of the linear solver.
+- `CalculateModes` gives the resultants of each mode, with their signs, and `CalculateFields` the ones of any displacement and acceleration, like the static correction of the spectrum ([DY-01](#dy-01) has to use them). With three modes and the correction, the static force for a uniform acceleration is exact.
+- Two warnings: nodes where no force can cross, and nodes of the cut that are also supports, where the reaction goes to both sides and the result is not the force of the section.
+- In a linear analysis that moves the mesh, a pressure that follows the surface is not the one that was solved, and the balance has an error of the size of the rotation. `"move_mesh_flag" : false` avoids it.
+- Also added: `LinearTimoshenkoBeamElement` checks the strain size of its law.
+- Not done: the nodal forces of the constraints between nodes (master and slave) are not in the balance if the constraint crosses the section.
+- Tests: `test_section_forces.py`.
 
 <a id="en-02"></a>
 ### EN-02 · Verification of existing reinforcement and load envelopes
