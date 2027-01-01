@@ -100,6 +100,18 @@ The application includes tests to check the proper functioning of the applicatio
     * *Uniaxial laws* for trusses and fibres
         * `UniaxialMenegottoPintoLaw`: cyclic law of steel bars. Optional isotropic hardening (`MENEGOTTO_PINTO_A3`, `MENEGOTTO_PINTO_A4`), buckling (`BAR_SLENDERNESS`) and rupture (`ULTIMATE_STRAIN`). For a corroded bar use its remaining area and a smaller `ULTIMATE_STRAIN`
         * `UniaxialKentParkConcreteLaw`: cyclic law of concrete, with softening in tension and compression that depends on the length of the element, so the energy does not depend on the mesh
+    - **Laws compiled by the user**. The library runs its own machine code: only use the ones that you trust
+        * `Umat3DLaw`, `UmatPlaneStrain2DLaw`, `UmatPlaneStress2DLaw` and `UmatAxisymmetric2DLaw`. Libraries with a `UMAT` subroutine (Fortran, C or C++), in small or finite strain. All the arguments have a value. See the settings and the meaning of the arguments in `custom_constitutive/user_materials/umat_constitutive_law.h`
+        * `MGIS3DLaw`, `MGISPlaneStrain2DLaw`, `MGISPlaneStress2DLaw` and `MGISAxisymmetric2DLaw`. Behaviours written with [MFront](https://thelfer.github.io/tfel/web/index.html) and compiled with `mfront --obuild --interface=generic file.mfront`, in small or finite strain. Kratos must be configured with `-DUSE_MGIS=ON`, with [MFrontGenericInterfaceSupport](https://thelfer.github.io/mgis/web/index.html) installed (`-DMGIS_DIR=path` if CMake does not find it). The versions of MGIS and TFEL must be compatible, and the library must be compiled with the same TFEL. `GetMFrontBehaviourInformation(library, behaviour, hypothesis)` gives the names of the variables and parameters. See the settings in `custom_constitutive/user_materials/mgis_constitutive_law.h`
+
+        ```json
+        "constitutive_law" : {
+            "name"                : "MGIS3DLaw",
+            "library"             : "src/libBehaviour.so",
+            "behaviour"           : "Norton",
+            "material_properties" : {"YoungModulus" : "YOUNG_MODULUS", "NortonExponent" : 4.0}
+        }
+        ```
 
 - **Utilities**
     * *Generic constitutive laws utilities*

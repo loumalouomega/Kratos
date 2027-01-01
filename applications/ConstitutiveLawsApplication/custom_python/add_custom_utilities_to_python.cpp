@@ -19,6 +19,7 @@
 #include "custom_python/add_custom_utilities_to_python.h"
 
 // Utilities
+#include "custom_constitutive/user_materials/mgis_constitutive_law.h"
 #include "custom_utilities/material_point_driver.h"
 #include "custom_utilities/material_stability_utility.h"
 
@@ -28,6 +29,24 @@ namespace Kratos::Python {
     void  AddCustomUtilitiesToPython(pybind11::module& m)
     {
         namespace py = pybind11;
+
+        m.def("IsCompiledWithMGIS", []() {
+#ifdef KRATOS_USE_MGIS
+            return true;
+#else
+            return false;
+#endif
+        });
+
+#ifdef KRATOS_USE_MGIS
+        m.def("GetMFrontBehaviourInformation", [](const std::string& rLibrary, const std::string& rBehaviour, const std::string& rHypothesis) {
+            if (rHypothesis == "3D") return MGISConstitutiveLaw<UserMaterialHypothesis::ThreeDimensional>::GetBehaviourInformation(rLibrary, rBehaviour);
+            if (rHypothesis == "PlaneStrain2D") return MGISConstitutiveLaw<UserMaterialHypothesis::PlaneStrain>::GetBehaviourInformation(rLibrary, rBehaviour);
+            if (rHypothesis == "PlaneStress2D") return MGISConstitutiveLaw<UserMaterialHypothesis::PlaneStress>::GetBehaviourInformation(rLibrary, rBehaviour);
+            if (rHypothesis == "Axisymmetric2D") return MGISConstitutiveLaw<UserMaterialHypothesis::Axisymmetric>::GetBehaviourInformation(rLibrary, rBehaviour);
+            KRATOS_ERROR << "Unknown hypothesis \"" << rHypothesis << "\". The options are 3D, PlaneStrain2D, PlaneStress2D and Axisymmetric2D." << std::endl;
+        }, py::arg("library"), py::arg("behaviour"), py::arg("hypothesis") = "3D");
+#endif
 
         py::class_<MaterialStabilityUtility, MaterialStabilityUtility::Pointer>(m, "MaterialStabilityUtility")
             .def(py::init<ModelPart&>())

@@ -1,0 +1,19 @@
+@DSL Implicit;
+@Behaviour KratosChaboche;
+@Description {
+  "Von Mises plasticity with exponential isotropic hardening and one back stress of Armstrong and Frederick, for the comparison"
+  "with the laws of Kratos."
+}
+@ModellingHypotheses {Tridimensional, PlaneStrain, Axisymmetrical};
+@Algorithm NewtonRaphson;
+@Theta 1;
+@Epsilon 1.e-14;
+
+@Brick StandardElastoViscoPlasticity{
+  stress_potential : "Hooke" {},
+  inelastic_flow : "Plastic" {
+    criterion : "Mises",
+    isotropic_hardening : "Voce" {R0 : 200.e6, Rinf : 300.e6, b : 200},
+    kinematic_hardening : "Armstrong-Frederick" {C : 40.e9, D : 300}
+  }
+};

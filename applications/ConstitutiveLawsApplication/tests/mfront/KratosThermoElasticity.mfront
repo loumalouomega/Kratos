@@ -1,0 +1,47 @@
+@DSL DefaultDSL;
+@Behaviour KratosThermoElasticity;
+@Description {
+  "Isotropic linear elasticity with thermal expansion, for the tests of Kratos."
+}
+@ModellingHypotheses {Tridimensional, PlaneStrain, Axisymmetrical, PlaneStress};
+
+@MaterialProperty stress young;
+young.setGlossaryName("YoungModulus");
+@MaterialProperty real nu;
+nu.setGlossaryName("PoissonRatio");
+@Parameter real alpha = 1.e-5;
+alpha.setEntryName("Expansion");
+@Parameter temperature Tref = 293.15;
+Tref.setEntryName("ExpansionReferenceTemperature");
+
+@StateVariable real steps;
+steps.setEntryName("Steps");
+
+@ProvidesSymmetricTangentOperator;
+@Integrator {
+  const auto mu = computeMu(young, nu);
+  const auto ps = getSpaceDimension(hypothesis) == 2u && hypothesis == ModellingHypothesis::PLANESTRESS;
+  const auto l = ps ? 2 * mu * computeLambda(young, nu) / (computeLambda(young, nu) + 2 * mu) : computeLambda(young, nu);
+  auto e = eval(eto + deto);
+  const auto thermal = alpha * (T + dT - Tref);
+  e(0) -= thermal;
+  e(1) -= thermal;
+  e(2) -= thermal;
+  if (ps) e(2) = real(0);
+  sig = l * trace(e) * StrainStensor::Id() + 2 * mu * e;
+  if (ps) sig(2) = stress(0);
+  if (computeTangentOperator_) {
+    Dt = l * Stensor4::IxI() + 2 * mu * Stensor4::Id();
+    if (ps) {
+      for (unsigned short i = 0; i != StensorSize; ++i) {
+        Dt(i, 2) = stress(0);
+        Dt(2, i) = stress(0);
+      }
+    }
+  }
+  steps += 1;
+}
+
+@InternalEnergy {
+  Psi_s = (sig | (eto + deto)) / 2;
+}

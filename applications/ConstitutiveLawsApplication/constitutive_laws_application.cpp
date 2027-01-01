@@ -132,6 +132,16 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainJ2Plasticity3DLaw", mSmallStrainJ2Plasticity3D);
 
     // Laws that use a 3D law
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("Umat3DLaw", mUmat3D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("UmatPlaneStrain2DLaw", mUmatPlaneStrain2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("UmatPlaneStress2DLaw", mUmatPlaneStress2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("UmatAxisymmetric2DLaw", mUmatAxisymmetric2D);
+#ifdef KRATOS_USE_MGIS
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("MGIS3DLaw", mMGIS3D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("MGISPlaneStrain2DLaw", mMGISPlaneStrain2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("MGISPlaneStress2DLaw", mMGISPlaneStress2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("MGISAxisymmetric2DLaw", mMGISAxisymmetric2D);
+#endif
     KRATOS_REGISTER_CONSTITUTIVE_LAW("LogarithmicStrain3DLaw", mLogarithmicStrain3D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("LogarithmicStrainAxisymmetric2DLaw", mLogarithmicStrainAxisymmetric2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("LogarithmicStrainPlaneStrain2DLaw", mLogarithmicStrainPlaneStrain2D);

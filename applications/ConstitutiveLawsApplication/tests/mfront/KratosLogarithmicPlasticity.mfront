@@ -1,0 +1,19 @@
+@DSL Implicit;
+@Behaviour KratosLogarithmicPlasticity;
+@Description {
+  "Von Mises plasticity with exponential isotropic hardening in the logarithmic strain space, for the comparison with the laws"
+  "of Kratos."
+}
+@ModellingHypotheses {Tridimensional, PlaneStrain, Axisymmetrical};
+@StrainMeasure Hencky;
+@Algorithm NewtonRaphson;
+@Theta 1;
+@Epsilon 1.e-14;
+
+@Brick StandardElastoViscoPlasticity{
+  stress_potential : "Hooke" {},
+  inelastic_flow : "Plastic" {
+    criterion : "Mises",
+    isotropic_hardening : "Voce" {R0 : 200.e6, Rinf : 300.e6, b : 20}
+  }
+};

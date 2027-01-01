@@ -53,6 +53,8 @@
 #include "custom_constitutive/small_strains/implicit/models/lemaitre_creep_model.h"
 #include "custom_constitutive/wrappers/dimension_reduction_law.h"
 #include "custom_constitutive/wrappers/logarithmic_strain_law.h"
+#include "custom_constitutive/user_materials/umat_constitutive_law.h"
+#include "custom_constitutive/user_materials/mgis_constitutive_law.h"
 #include "custom_constitutive/wrappers/stress_state_reduction_law.h"
 #include "custom_constitutive/wrappers/viscous_stabilisation_law.h"
 #include "custom_constitutive/small_strains/implicit/models/von_mises_isotropic_hardening_model.h"
@@ -321,6 +323,16 @@ private:
     const SmallStrainJ2Plasticity3D mSmallStrainJ2Plasticity3D;
 
     // Laws that use a 3D law
+    const UmatConstitutiveLaw<UserMaterialHypothesis::ThreeDimensional> mUmat3D;
+    const UmatConstitutiveLaw<UserMaterialHypothesis::PlaneStrain> mUmatPlaneStrain2D;
+    const UmatConstitutiveLaw<UserMaterialHypothesis::PlaneStress> mUmatPlaneStress2D;
+    const UmatConstitutiveLaw<UserMaterialHypothesis::Axisymmetric> mUmatAxisymmetric2D;
+#ifdef KRATOS_USE_MGIS
+    const MGISConstitutiveLaw<UserMaterialHypothesis::ThreeDimensional> mMGIS3D;
+    const MGISConstitutiveLaw<UserMaterialHypothesis::PlaneStrain> mMGISPlaneStrain2D;
+    const MGISConstitutiveLaw<UserMaterialHypothesis::PlaneStress> mMGISPlaneStress2D;
+    const MGISConstitutiveLaw<UserMaterialHypothesis::Axisymmetric> mMGISAxisymmetric2D;
+#endif
     const LogarithmicStrainLaw<6> mLogarithmicStrain3D;
     const LogarithmicStrainLaw<4> mLogarithmicStrainAxisymmetric2D;
     const LogarithmicStrainLaw<3> mLogarithmicStrainPlaneStrain2D;

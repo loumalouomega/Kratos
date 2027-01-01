@@ -11,6 +11,13 @@ kratos_add_dependency(${KRATOS_SOURCE_DIR}/applications/StructuralMechanicsAppli
 include_directories( ${KRATOS_SOURCE_DIR}/kratos )
 include_directories( ${KRATOS_SOURCE_DIR}/applications/StructuralMechanicsApplication )
 
+## Optional laws written with MFront. MFrontGenericInterfaceSupport (MGIS) and TFEL must be installed
+option(USE_MGIS "Use the constitutive laws compiled with MFront, through MFrontGenericInterfaceSupport (MGIS)" OFF)
+if(USE_MGIS)
+    find_package(MFrontGenericInterface REQUIRED HINTS ${MGIS_DIR} $ENV{MGIS_DIR} PATH_SUFFIXES share/mgis/cmake)
+    message(STATUS "MFrontGenericInterface ${MFrontGenericInterface_VERSION} found in ${MFrontGenericInterface_DIR}")
+endif(USE_MGIS)
+
 ## ConstitutiveLaws Core sources
 file(GLOB_RECURSE KRATOS_CONSTITUTIVE_LAWS_APPLICATION_CORE
     ${CMAKE_CURRENT_SOURCE_DIR}/constitutive_laws_application.cpp
@@ -30,14 +37,23 @@ endif(CMAKE_UNITY_BUILD MATCHES ON)
 if(${KRATOS_BUILD_TESTING} MATCHES ON)
     file(GLOB_RECURSE KRATOS_CONSTITUTIVE_LAWS_APPLICATION_TESTING_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp_tests/*.cpp)
     kratos_add_gtests(TARGET KratosConstitutiveLawsCore SOURCES "${KRATOS_CONSTITUTIVE_LAWS_APPLICATION_TESTING_SOURCES}")
+
+    # Library of the tests of the laws that are compiled apart
+    add_library(KratosConstitutiveLawsTestUmat MODULE ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_libraries/test_umat.cpp)
+    set_target_properties(KratosConstitutiveLawsTestUmat PROPERTIES PREFIX "lib" UNITY_BUILD OFF)
+    install(TARGETS KratosConstitutiveLawsTestUmat DESTINATION libs)
 endif(${KRATOS_BUILD_TESTING} MATCHES ON)
 
 ## ConstitutiveLaws python interface sources
 file(GLOB_RECURSE KRATOS_CONSTITUTIVE_LAWS_APPLICATION_PYTHON_INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/custom_python/*.cpp)
 
 add_library(KratosConstitutiveLawsCore SHARED ${KRATOS_CONSTITUTIVE_LAWS_APPLICATION_CORE})
-target_link_libraries(KratosConstitutiveLawsCore PUBLIC KratosCore KratosStructuralMechanicsCore)
+target_link_libraries(KratosConstitutiveLawsCore PUBLIC KratosCore KratosStructuralMechanicsCore ${CMAKE_DL_LIBS})
 set_target_properties(KratosConstitutiveLawsCore PROPERTIES COMPILE_DEFINITIONS "CONSTITUTIVE_LAWS_APPLICATION=EXPORT,API")
+if(USE_MGIS)
+    target_link_libraries(KratosConstitutiveLawsCore PUBLIC mgis::MFrontGenericInterface)
+    target_compile_definitions(KratosConstitutiveLawsCore PUBLIC KRATOS_USE_MGIS)
+endif(USE_MGIS)
 
 ## ConstitutiveLaws benchmark sources. Disabled by default
 if(${KRATOS_BUILD_BENCHMARK} MATCHES ON)

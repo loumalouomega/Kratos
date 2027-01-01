@@ -190,7 +190,7 @@ Smaller observations:
 | [FND-08](#fnd-08) | Shared local implicit integrator with consistent tangent | CLA | High | M | 0 | [FND-07](#fnd-07) | DONE |
 | [FND-09](#fnd-09) | Generic plane-stress and 1D wrapper for 3D laws | CLA | High | M | 0 | [FND-07](#fnd-07) | DONE |
 | [FND-10](#fnd-10) | Logarithmic-strain wrapper for small-strain laws | CLA | High | M | 0 | [FND-07](#fnd-07) | DONE |
-| [FND-11](#fnd-11) | MGIS bridge (MFront behaviours) and general UMAT | CLA | High | L | 1 | [FND-07](#fnd-07) | TODO |
+| [FND-11](#fnd-11) | MGIS bridge (MFront behaviours) and general UMAT | CLA | High | L | 1 | [FND-07](#fnd-07) | DONE |
 | [FND-12](#fnd-12) | Reference-based convergence, event-driven steps, inexact Newton | Core, SMA | High | M | 1 | none | DONE |
 | [FND-13](#fnd-13) | `ModalBasis`: participation, effective mass, static modes | SMA | High | M | 0 | none | DONE |
 | [FND-14](#fnd-14) | Absorbing boundary with the undrained wave speed | Geo | High | S | 0 | none | DONE |
@@ -1242,7 +1242,7 @@ models with these elements change. Tests: `tests/test_wrapper_laws.py`, `tests/t
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | L | 1 | [FND-07](#fnd-07) | [FND-10](#fnd-10) | none |
+| DONE | CLA | High | L | 1 | [FND-07](#fnd-07) | [FND-10](#fnd-10) | none |
 
 **Why.** MFront is a widely used way to write constitutive laws. Current code_aster has moved its Cam-Clay, Barcelona,
 CSSM and several concrete laws there. A bridge lets Kratos users run compiled MFront libraries, and gives a second
@@ -1293,6 +1293,17 @@ on the loading paths of [FND-07](#fnd-07), to the local tolerance.
 **Risks.** MGIS and TFEL versions must match (MGIS 3.2 goes with TFEL 5.2). Behaviour libraries run native code from
 the user's machine; document that. MFront files written for Code_Aster are GPL: users may run them, Kratos must not
 ship them.
+
+**Implementation.** Done in CLA (`custom_constitutive/user_materials/`), except the job of continuous integration.
+
+- `UserMaterialLaw` has what is common to the compiled laws: kinematics, stress measures, nodal fields, initial stress, history, restart and the failures with `LOCAL_INTEGRATION_FAILURE_ALLOWED`. A new interface only needs one function.
+- `MGIS{3D,PlaneStrain2D,PlaneStress2D,Axisymmetric2D}Law`, with the CMake option `USE_MGIS` (off by default). Small strain and finite strain behaviours; in finite strain the library gives the second Piola-Kirchhoff stress and its derivative, so the tangent is exact. Properties and external variables are found by name. The restart checks the names and sizes of the variables, and warns if the version of TFEL is other.
+- The parameters of MFront are global variables of the library. Two materials with the same behaviour and different parameters would change each other without notice, so now this is an error while both exist.
+- `Umat{3D,PlaneStrain2D,PlaneStress2D,Axisymmetric2D}Law` give a value to all the arguments of the subroutine. In finite strain, the rotation increment is the one of Hughes and Winget, and the matrix of the Jaumann rate is changed to the one of the elements. This tangent is exact only for small steps, as the convention is.
+- Checks with MGIS 3.2 and MFront 5.2: elasticity in the four assumptions, one back stress and isotropic hardening against [CL-01](#cl-01) (both converge to the same solution with first order, because the time integration is different), plasticity in logarithmic strain against [FND-10](#fnd-10) (same iterations and reactions in a mesh), thermal expansion, and the suite of [FND-07](#fnd-07). UMAT: recorded arguments, plasticity equal to the law of Kratos, rotation, and simple shear with the Jaumann rate (`mu sin(gamma)`). File `tests/test_user_material_laws.py`.
+- Without MGIS, its 9 tests are skipped. With MGIS they need `mfront` in the path, or `KRATOS_MFRONT_TEST_LIBRARY`.
+- Not done: the job of continuous integration, because the images of Kratos do not have MGIS. It needs the packages `mgis` and `mfront` of conda-forge, or to build both.
+- Limits: the cohesive behaviours and the ones with other gradients are rejected. There is no initial state in finite strain, and no native plane stress in finite strain. NOEL of UMAT is the Id of the geometry, as the laws do not know the one of the element. The heat generation of UMAT (RPL) is not used.
 
 <a id="fnd-12"></a>
 ### FND-12 · Reference-based convergence, event-driven steps, inexact Newton
