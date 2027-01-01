@@ -286,16 +286,6 @@ public:
         );
 
     /**
-     * @brief Returns a matrix with the increment of displacements
-     * @param rDeltaPosition The matrix with the increment of displacements
-     * @param ThisGeometry The geometry considered
-     */
-    static inline Matrix& CalculateDeltaPosition(
-        Matrix& rDeltaPosition,
-        const GeometryType& ThisGeometry
-        );
-
-    /**
      * @brief Returns a vector with the increment of displacements
      * @param rDeltaPosition The resulting vector with the increment of position
      * @param rSlaveGeometry The slave geometry
@@ -405,28 +395,6 @@ private:
         );
 
     /**
-     * @brief This method computes the auxiliary matrix used to keep unitary the normal
-     * @param rDiffVector The auxiliary vector of difference of two normal vectors
-     * @param rDeltaNormal The vector containing the delta normal
-     * @return The auxiliary matrix computed
-     */
-    static inline BoundedMatrix<double, 3, 3> ComputeRenormalizerMatrix(
-        const array_1d<double, 3>& rDiffVector,
-        const array_1d<double, 3>& rDeltaNormal
-        );
-
-    /**
-     * @brief This method computes the normal in the previous configuration
-     * @param rThisGeometry The geometry where compute
-     * @param rPointLocal The local coordinates of the point
-     * @return The normal in the previous configuration
-     */
-    static inline array_1d<double, 3> PreviousNormalGeometry(
-        const GeometryType& rThisGeometry,
-        const GeometryType::CoordinatesArrayType& rPointLocal
-        );
-
-    /**
      * @brief This method computes the equivalent indexes to the auxiliary hash
      * @param AuxIndex The auxiliary index to decompose
      * @param riBelongSlaveStart The index of the first/slave segment and first node
@@ -529,75 +497,5 @@ private:
 
     ///@}
 };// class DerivativesUtilities
-
-/**
- * @class ImplementationDerivativesUtilities
- * @brief Auxiliary implementation for DerivativesUtilities
- * @ingroup ContactStructuralMechanicsApplication
- * @details This class is an auxiliary class for DerivativesUtilities
- * @see DerivativesUtilities
- * @author Vicente Mataix Ferrandiz
- */
-class ImplementationDerivativesUtilities
-{
-public:
-    ///@name Type Definitions
-    ///@{
-
-    /// Definition of epsilon
-    static constexpr double ZeroTolerance = std::numeric_limits<double>::epsilon();
-
-    ///@}
-    ///@name Operations
-    ///@{
-
-    /**
-     * @brief This method computes the auxiliary matrix used to keep unitary the normal
-     * @param rDiffMatrix The auxiliary matrix of difference of two normal matrices
-     * @param rDeltaNormal The matrix containing the delta normal
-     * @param iGeometry The index of the node of the geometry computed
-     * @return The auxiliary matrix computed
-     */
-    template<const SizeType TNumNodes1, const SizeType TNumNodes2>
-    static inline BoundedMatrix<double, 3, 3> ComputeRenormalizerMatrix(
-        const BoundedMatrix<double, TNumNodes1, 3>& rDiffMatrix,
-        const BoundedMatrix<double, TNumNodes2, 3>& rDeltaNormal,
-        const IndexType iGeometry
-        )
-    {
-        KRATOS_TRY
-
-        BoundedMatrix<double, 3, 3> aux_matrix;
-        for (IndexType itry = 0; itry < 3; ++itry) {
-            if (rDeltaNormal(iGeometry, itry) > ZeroTolerance) {
-
-                const IndexType aux_index_1 = itry == 2 ? 0 : itry + 1;
-                const IndexType aux_index_2 = itry == 2 ? 1 : (itry == 1 ? 0 : 2);
-
-                const double diff = rDeltaNormal(iGeometry, aux_index_1) + rDeltaNormal(iGeometry, aux_index_2);
-                const double coeff = rDeltaNormal(iGeometry, itry);
-
-                aux_matrix(0, aux_index_1) = 1.0;
-                aux_matrix(0, aux_index_2) = 1.0;
-                aux_matrix(1, aux_index_1) = 1.0;
-                aux_matrix(1, aux_index_2) = 1.0;
-                aux_matrix(2, aux_index_1) = 1.0;
-                aux_matrix(2, aux_index_2) = 1.0;
-
-                aux_matrix(0, itry) = (rDiffMatrix(iGeometry, 0) - diff)/coeff;
-                aux_matrix(1, itry) = (rDiffMatrix(iGeometry, 1) - diff)/coeff;
-                aux_matrix(2, itry) = (rDiffMatrix(iGeometry, 2) - diff)/coeff;
-
-                return aux_matrix;
-            }
-        }
-
-        return IdentityMatrix(3, 3);
-
-        KRATOS_CATCH("")
-    }
-
-    ///@}
-}; // class ImplementationDerivativesUtilities
 
 } // namespace Kratos

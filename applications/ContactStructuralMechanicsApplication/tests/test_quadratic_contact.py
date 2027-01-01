@@ -269,24 +269,74 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             self.assertLess(errors[1], 7.0e-2, msg = str(errors))
             self.assertGreater(errors[0]/errors[1], 5.0, msg = str(errors))
 
-    def _integration_order_test(self, master_element, formulation):
-        """ With a slave of four nodes some overlaps are one single triangle, where the dual shape functions need more than the three integration points of the default order.
-        The conditions without the linearization of the direction of the friction. The master mesh is rotated """
-        def mapping(xi):
-            x, y = (2.4*v - 1.2 for v in xi[:-1])
-            return [0.5 + math.cos(0.5)*x - math.sin(0.5)*y, 0.5 + math.sin(0.5)*x + math.cos(0.5)*y, xi[-1] - 1.0]
-        friction_coefficient = 0.1
-        analysis = self._create_analysis(3, formulation, friction_coefficient = friction_coefficient, solver_parameters = """{"max_iteration" : 15}""", is_linear = True, consistent_friction_direction = False, integration_order = 3)
-        self._create_blocks("3D8N", master_element, (3,3,1), (4,4,1), lambda xi: xi[:], mapping)
+    def _rotated_mapping(self, xi):
+        """ The master mesh is bigger than the slave one and rotated, so the faces do not match """
+        x, y = (2.4*v - 1.2 for v in xi[:-1])
+        return [0.5 + math.cos(0.5)*x - math.sin(0.5)*y, 0.5 + math.sin(0.5)*x + math.cos(0.5)*y, xi[-1] - 1.0]
+
+    def _solve_linear_pairs(self, master_element, slave_divisions, master_divisions, formulation, displacement, max_iteration, **options):
+        """ One step with slave faces of four nodes, and the conditions without the linearization of the direction of the friction. Returns if it converges, and the analysis """
+        analysis = self._create_analysis(3, formulation, solver_parameters = """{"max_iteration" : %d}""" % max_iteration, is_linear = True, consistent_friction_direction = False, **options)
+        self._create_blocks("3D8N", master_element, slave_divisions, master_divisions, lambda xi: xi[:], self._rotated_mapping)
         self._impose_displacement(lambda node: [0.0, 0.0, 0.0])
         analysis.Initialize()
         solver = analysis._GetSolver()
         analysis.time = solver.AdvanceInTime(analysis.time)
         for node in self.slave_exterior:
-            node.SetSolutionStepValue(KM.DISPLACEMENT, [4.0e-3, 2.0e-3, -1.0e-3])
+            node.SetSolutionStepValue(KM.DISPLACEMENT, displacement(node))
         analysis.InitializeSolutionStep()
         solver.Predict()
-        self.assertTrue(solver.SolveSolutionStep())
+        return solver.SolveSolutionStep(), analysis
+
+    def _normal_derivatives_tangent_test(self, formulation):
+        """ The tangent of the pairs is compared with the finite differences of the residual, computing the normals again. With one single face
+        on each side the nodal normals only depend on the nodes of the pair """
+        is_converged, analysis = self._solve_linear_pairs("3D8N", (1,1,1), (1,1,1), formulation, lambda node: [4.0e-3, 2.0e-3, -3.5e-2 + 1.0e-2*node.X0 + 5.0e-3*node.Y0], 15, integration_order = 4)
+        self.assertTrue(is_converged)
+        process_info = self.main_model_part.ProcessInfo
+        pairs = [condition for condition in self.main_model_part.Conditions if "Mortar" in condition.Info()]
+        criteria = CSMA.ALMFrictionlessMortarConvergenceCriteria()
+        def update_normals():
+            criteria.PreCriteria(self.main_model_part, KM.DofsArrayType(), KM.CompressedMatrix(1, 1), KM.Vector(1), KM.Vector(1))
+        update_normals()
+        errors = [0.0]
+        values = [0.0]
+        for pair in pairs:
+            lhs = KM.Matrix()
+            rhs = KM.Vector()
+            pair.CalculateLocalSystem(lhs, rhs, process_info)
+            equation_ids = pair.EquationIdVector(process_info)
+            for node in self.slave_interface + self.master_interface:
+                for variable, component in ((KM.DISPLACEMENT_X, "X"), (KM.DISPLACEMENT_Y, "Y"), (KM.DISPLACEMENT_Z, "Z")):
+                    equation_id = node.GetDof(variable).EquationId
+                    if equation_id not in equation_ids:
+                        continue
+                    displacement = node.GetSolutionStepValue(variable)
+                    coordinate = getattr(node, component)
+                    residuals = []
+                    for perturbation in (1.0e-6, -1.0e-6, 0.0):
+                        node.SetSolutionStepValue(variable, displacement + perturbation)
+                        setattr(node, component, coordinate + perturbation)
+                        update_normals()
+                        residuals.append(KM.Vector())
+                        pair.CalculateRightHandSide(residuals[-1], process_info)
+                    column = list(equation_ids).index(equation_id)
+                    for i in range(len(equation_ids)):
+                        values.append(abs(residuals[1][i] - residuals[0][i])/2.0e-6)
+                        errors.append(abs(lhs[i, column] - (residuals[1][i] - residuals[0][i])/2.0e-6))
+        self.assertLess(max(errors), 1.0e-6*max(values))
+
+    def _normal_derivatives_convergence_test(self, formulation):
+        """ With compression only the increments of the normals are almost zero """
+        is_converged, analysis = self._solve_linear_pairs("3D8N", (3,3,1), (4,4,1), formulation, lambda node: [0.0, 0.0, -1.0e-3], 6, integration_order = 4)
+        self.assertTrue(is_converged)
+
+    def _integration_order_test(self, master_element, formulation):
+        """ With a slave of four nodes some overlaps are one single triangle, where the dual shape functions need more than the three integration points of the default order.
+        The conditions without the linearization of the direction of the friction. The master mesh is rotated """
+        friction_coefficient = 0.1
+        is_converged, analysis = self._solve_linear_pairs(master_element, (3,3,1), (4,4,1), formulation, lambda node: [4.0e-3, 2.0e-3, -1.0e-3], 15, friction_coefficient = friction_coefficient, integration_order = 3)
+        self.assertTrue(is_converged)
         analysis.FinalizeSolutionStep()
 
         reactions = [[sum(node.GetSolutionStepValue(KM.REACTION)[i] for node in nodes) for i in range(3)] for nodes in (self.slave_exterior, self.master_exterior)]
@@ -610,6 +660,18 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             for settings in ("""{"consistent_friction_direction" : true, "consider_quadratic_geometry" : true}""", """{"consistent_friction_direction" : true, "alternative_formulations" : {"axisymmetric" : true}}"""):
                 with self.assertRaisesRegex(Exception, "consistent_friction_direction"):
                     create_process(process_class, settings)
+
+    def test_normal_derivatives_tangent_alm_quad4_quad4(self):
+        self._normal_derivatives_tangent_test("ALM")
+
+    def test_normal_derivatives_tangent_components_quad4_quad4(self):
+        self._normal_derivatives_tangent_test("Components")
+
+    def test_normal_derivatives_convergence_alm_quad4(self):
+        self._normal_derivatives_convergence_test("ALM")
+
+    def test_normal_derivatives_convergence_components_quad4(self):
+        self._normal_derivatives_convergence_test("Components")
 
     def test_integration_order_components_quad4_quad4(self):
         self._integration_order_test("3D8N", "Components")
