@@ -173,7 +173,7 @@ and `penalty_contact_process` as contact process. With the loop active this proc
 
 The absolute value (stress divided by length) can be also imposed with `manual_ALM` and `penalty`.
 
-With friction, `mortar_type` is `PenaltyContactFrictional`, and the `tangent_factor` of the process (the ratio between the tangent and the normal penalty) must be increased. Its default, `1.0e-3`, is too small for the loop: the nodes that stick need many outer iterations. Values between `1.0e-2` and `0.3` are recommended, the smaller ones in 2D, together with `"acceleration" : "nesterov"`.
+**With friction the loop is required.** Without it the friction force of the penalty formulation is almost zero, and a `PENALTY FRICTION` warning is printed (see [the penalty frictional condition](../Theory/Frictional_Contact.html#penalty-frictional-counterpart)). `mortar_type` is `PenaltyContactFrictional`, and the `tangent_factor` of the process (the ratio between the tangent and the normal penalty) must be increased. Its default, `1.0e-3`, is too small for the loop: the nodes that stick need many outer iterations. Values between `1.0e-2` and `0.3` are recommended, the smaller ones in 2D, together with `"acceleration" : "nesterov"`.
 
 Requirements, an error is raised otherwise:
 
@@ -229,7 +229,7 @@ With `correct_friction_direction: true` the tangent multiplier is reversed in th
 | `ALMContactFrictionlessComponents` | ALM, vector multiplier (§4.3.3.2.2) | `VECTOR_LAGRANGE_MULTIPLIER` | user | `ALMFrictionlessComponentsMortarConvergenceCriteria` | yes |
 | `ALMContactFrictional`, `ALMContactFrictionalPureSlip` | ALM frictional (§4.3.4) | `VECTOR_LAGRANGE_MULTIPLIER` | ≥ 3 | `ALMFrictionalMortarConvergenceCriteria` (`pure_slip` for the `PureSlip` suffix) | yes |
 | `PenaltyContactFrictionless` | penalty frictionless | none | user | `PenaltyFrictionlessMortarConvergenceCriteria` | no |
-| `PenaltyContactFrictional`, `PenaltyContactFrictionalPureSlip` | penalty frictional | none | ≥ 3 | `PenaltyFrictionalMortarConvergenceCriteria` | no |
+| `PenaltyContactFrictional`, `PenaltyContactFrictionalPureSlip` | penalty frictional, the friction is almost zero without [`uzawa_settings`](#uzawa_settings-uzawa-outer-loop) | none | ≥ 3 | `PenaltyFrictionalMortarConvergenceCriteria` | no |
 | `ScalarMeshTying` | mesh tying of a scalar variable | `SCALAR_LAGRANGE_MULTIPLIER` | user | `MeshTyingMortarConvergenceCriteria` | no |
 | `ComponentsMeshTying` | mesh tying of a vector variable | `VECTOR_LAGRANGE_MULTIPLIER` | user | `MeshTyingMortarConvergenceCriteria` | no |
 

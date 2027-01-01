@@ -387,7 +387,7 @@ void PenaltyMethodFrictionalMortarContactCondition<2,2, false, 2>::CalculateLoca
     // The penalty parameters
     const array_1d<double, 2> DynamicFactor = MortarUtilities::GetVariableVector<2>(r_geometry, DYNAMIC_FACTOR);
     const array_1d<double, 2>& PenaltyParameter = rDerivativeData.PenaltyParameter;
-    const double TangentFactor = rDerivativeData.TangentFactor;
+    const double TangentFactor = r_geometry[0].SolutionStepsDataHas(UZAWA_NORMAL_MULTIPLIER) ? 0.0 : rDerivativeData.TangentFactor; // The friction of the Uzawa loop is computed in AddAdditionalLocalContributions
 
     // Mortar operators
     const BoundedMatrix<double, 2, 2>& MOperator = rMortarConditionMatrices.MOperator;
@@ -1208,7 +1208,7 @@ void PenaltyMethodFrictionalMortarContactCondition<3,3, false, 3>::CalculateLoca
     // The penalty parameters
     const array_1d<double, 3> DynamicFactor = MortarUtilities::GetVariableVector<3>(r_geometry, DYNAMIC_FACTOR);
     const array_1d<double, 3>& PenaltyParameter = rDerivativeData.PenaltyParameter;
-    const double TangentFactor = rDerivativeData.TangentFactor;
+    const double TangentFactor = r_geometry[0].SolutionStepsDataHas(UZAWA_NORMAL_MULTIPLIER) ? 0.0 : rDerivativeData.TangentFactor; // The friction of the Uzawa loop is computed in AddAdditionalLocalContributions
 
     // Mortar operators
     const BoundedMatrix<double, 3, 3>& MOperator = rMortarConditionMatrices.MOperator;
@@ -6120,7 +6120,7 @@ void PenaltyMethodFrictionalMortarContactCondition<3,4, false, 4>::CalculateLoca
     // The penalty parameters
     const array_1d<double, 4> DynamicFactor = MortarUtilities::GetVariableVector<4>(r_geometry, DYNAMIC_FACTOR);
     const array_1d<double, 4>& PenaltyParameter = rDerivativeData.PenaltyParameter;
-    const double TangentFactor = rDerivativeData.TangentFactor;
+    const double TangentFactor = r_geometry[0].SolutionStepsDataHas(UZAWA_NORMAL_MULTIPLIER) ? 0.0 : rDerivativeData.TangentFactor; // The friction of the Uzawa loop is computed in AddAdditionalLocalContributions
 
     // Mortar operators
     const BoundedMatrix<double, 4, 4>& MOperator = rMortarConditionMatrices.MOperator;
@@ -16819,7 +16819,7 @@ void PenaltyMethodFrictionalMortarContactCondition<3,3, false, 4>::CalculateLoca
     // The penalty parameters
     const array_1d<double, 3> DynamicFactor = MortarUtilities::GetVariableVector<3>(r_geometry, DYNAMIC_FACTOR);
     const array_1d<double, 3>& PenaltyParameter = rDerivativeData.PenaltyParameter;
-    const double TangentFactor = rDerivativeData.TangentFactor;
+    const double TangentFactor = r_geometry[0].SolutionStepsDataHas(UZAWA_NORMAL_MULTIPLIER) ? 0.0 : rDerivativeData.TangentFactor; // The friction of the Uzawa loop is computed in AddAdditionalLocalContributions
 
     // Mortar operators
     const BoundedMatrix<double, 3, 4>& MOperator = rMortarConditionMatrices.MOperator;
@@ -22811,7 +22811,7 @@ void PenaltyMethodFrictionalMortarContactCondition<3,4, false, 3>::CalculateLoca
     // The penalty parameters
     const array_1d<double, 4> DynamicFactor = MortarUtilities::GetVariableVector<4>(r_geometry, DYNAMIC_FACTOR);
     const array_1d<double, 4>& PenaltyParameter = rDerivativeData.PenaltyParameter;
-    const double TangentFactor = rDerivativeData.TangentFactor;
+    const double TangentFactor = r_geometry[0].SolutionStepsDataHas(UZAWA_NORMAL_MULTIPLIER) ? 0.0 : rDerivativeData.TangentFactor; // The friction of the Uzawa loop is computed in AddAdditionalLocalContributions
 
     // Mortar operators
     const BoundedMatrix<double, 4, 3>& MOperator = rMortarConditionMatrices.MOperator;
@@ -30598,7 +30598,7 @@ void PenaltyMethodFrictionalMortarContactCondition<2,2, true, 2>::CalculateLocal
     // The penalty parameters
     const array_1d<double, 2> DynamicFactor = MortarUtilities::GetVariableVector<2>(r_geometry, DYNAMIC_FACTOR);
     const array_1d<double, 2>& PenaltyParameter = rDerivativeData.PenaltyParameter;
-    const double TangentFactor = rDerivativeData.TangentFactor;
+    const double TangentFactor = r_geometry[0].SolutionStepsDataHas(UZAWA_NORMAL_MULTIPLIER) ? 0.0 : rDerivativeData.TangentFactor; // The friction of the Uzawa loop is computed in AddAdditionalLocalContributions
 
     // Mortar operators
     const BoundedMatrix<double, 2, 2>& MOperator = rMortarConditionMatrices.MOperator;
@@ -31627,7 +31627,7 @@ void PenaltyMethodFrictionalMortarContactCondition<3,3, true, 3>::CalculateLocal
     // The penalty parameters
     const array_1d<double, 3> DynamicFactor = MortarUtilities::GetVariableVector<3>(r_geometry, DYNAMIC_FACTOR);
     const array_1d<double, 3>& PenaltyParameter = rDerivativeData.PenaltyParameter;
-    const double TangentFactor = rDerivativeData.TangentFactor;
+    const double TangentFactor = r_geometry[0].SolutionStepsDataHas(UZAWA_NORMAL_MULTIPLIER) ? 0.0 : rDerivativeData.TangentFactor; // The friction of the Uzawa loop is computed in AddAdditionalLocalContributions
 
     // Mortar operators
     const BoundedMatrix<double, 3, 3>& MOperator = rMortarConditionMatrices.MOperator;
@@ -37717,7 +37717,7 @@ void PenaltyMethodFrictionalMortarContactCondition<3,4, true, 4>::CalculateLocal
     // The penalty parameters
     const array_1d<double, 4> DynamicFactor = MortarUtilities::GetVariableVector<4>(r_geometry, DYNAMIC_FACTOR);
     const array_1d<double, 4>& PenaltyParameter = rDerivativeData.PenaltyParameter;
-    const double TangentFactor = rDerivativeData.TangentFactor;
+    const double TangentFactor = r_geometry[0].SolutionStepsDataHas(UZAWA_NORMAL_MULTIPLIER) ? 0.0 : rDerivativeData.TangentFactor; // The friction of the Uzawa loop is computed in AddAdditionalLocalContributions
 
     // Mortar operators
     const BoundedMatrix<double, 4, 4>& MOperator = rMortarConditionMatrices.MOperator;
@@ -50802,7 +50802,7 @@ void PenaltyMethodFrictionalMortarContactCondition<3,3, true, 4>::CalculateLocal
     // The penalty parameters
     const array_1d<double, 3> DynamicFactor = MortarUtilities::GetVariableVector<3>(r_geometry, DYNAMIC_FACTOR);
     const array_1d<double, 3>& PenaltyParameter = rDerivativeData.PenaltyParameter;
-    const double TangentFactor = rDerivativeData.TangentFactor;
+    const double TangentFactor = r_geometry[0].SolutionStepsDataHas(UZAWA_NORMAL_MULTIPLIER) ? 0.0 : rDerivativeData.TangentFactor; // The friction of the Uzawa loop is computed in AddAdditionalLocalContributions
 
     // Mortar operators
     const BoundedMatrix<double, 3, 4>& MOperator = rMortarConditionMatrices.MOperator;
@@ -58086,7 +58086,7 @@ void PenaltyMethodFrictionalMortarContactCondition<3,4, true, 3>::CalculateLocal
     // The penalty parameters
     const array_1d<double, 4> DynamicFactor = MortarUtilities::GetVariableVector<4>(r_geometry, DYNAMIC_FACTOR);
     const array_1d<double, 4>& PenaltyParameter = rDerivativeData.PenaltyParameter;
-    const double TangentFactor = rDerivativeData.TangentFactor;
+    const double TangentFactor = r_geometry[0].SolutionStepsDataHas(UZAWA_NORMAL_MULTIPLIER) ? 0.0 : rDerivativeData.TangentFactor; // The friction of the Uzawa loop is computed in AddAdditionalLocalContributions
 
     // Mortar operators
     const BoundedMatrix<double, 4, 3>& MOperator = rMortarConditionMatrices.MOperator;
@@ -68393,7 +68393,7 @@ void PenaltyMethodFrictionalMortarContactCondition<2,2, false, 2>::StaticCalcula
     // The penalty parameters
     const array_1d<double, 2> DynamicFactor = MortarUtilities::GetVariableVector<2>(r_geometry, DYNAMIC_FACTOR);
     const array_1d<double, 2>& PenaltyParameter = rDerivativeData.PenaltyParameter;
-    const double TangentFactor = rDerivativeData.TangentFactor;
+    const double TangentFactor = r_geometry[0].SolutionStepsDataHas(UZAWA_NORMAL_MULTIPLIER) ? 0.0 : rDerivativeData.TangentFactor; // The friction of the Uzawa loop is computed in AddAdditionalLocalContributions
 
     // Mortar operators
     const BoundedMatrix<double, 2, 2>& MOperator = rMortarConditionMatrices.MOperator;
@@ -68585,7 +68585,7 @@ void PenaltyMethodFrictionalMortarContactCondition<3,3, false, 3>::StaticCalcula
     // The penalty parameters
     const array_1d<double, 3> DynamicFactor = MortarUtilities::GetVariableVector<3>(r_geometry, DYNAMIC_FACTOR);
     const array_1d<double, 3>& PenaltyParameter = rDerivativeData.PenaltyParameter;
-    const double TangentFactor = rDerivativeData.TangentFactor;
+    const double TangentFactor = r_geometry[0].SolutionStepsDataHas(UZAWA_NORMAL_MULTIPLIER) ? 0.0 : rDerivativeData.TangentFactor; // The friction of the Uzawa loop is computed in AddAdditionalLocalContributions
 
     // Mortar operators
     const BoundedMatrix<double, 3, 3>& MOperator = rMortarConditionMatrices.MOperator;
@@ -69010,7 +69010,7 @@ void PenaltyMethodFrictionalMortarContactCondition<3,4, false, 4>::StaticCalcula
     // The penalty parameters
     const array_1d<double, 4> DynamicFactor = MortarUtilities::GetVariableVector<4>(r_geometry, DYNAMIC_FACTOR);
     const array_1d<double, 4>& PenaltyParameter = rDerivativeData.PenaltyParameter;
-    const double TangentFactor = rDerivativeData.TangentFactor;
+    const double TangentFactor = r_geometry[0].SolutionStepsDataHas(UZAWA_NORMAL_MULTIPLIER) ? 0.0 : rDerivativeData.TangentFactor; // The friction of the Uzawa loop is computed in AddAdditionalLocalContributions
 
     // Mortar operators
     const BoundedMatrix<double, 4, 4>& MOperator = rMortarConditionMatrices.MOperator;
@@ -69680,7 +69680,7 @@ void PenaltyMethodFrictionalMortarContactCondition<3,3, false, 4>::StaticCalcula
     // The penalty parameters
     const array_1d<double, 3> DynamicFactor = MortarUtilities::GetVariableVector<3>(r_geometry, DYNAMIC_FACTOR);
     const array_1d<double, 3>& PenaltyParameter = rDerivativeData.PenaltyParameter;
-    const double TangentFactor = rDerivativeData.TangentFactor;
+    const double TangentFactor = r_geometry[0].SolutionStepsDataHas(UZAWA_NORMAL_MULTIPLIER) ? 0.0 : rDerivativeData.TangentFactor; // The friction of the Uzawa loop is computed in AddAdditionalLocalContributions
 
     // Mortar operators
     const BoundedMatrix<double, 3, 4>& MOperator = rMortarConditionMatrices.MOperator;
@@ -70126,7 +70126,7 @@ void PenaltyMethodFrictionalMortarContactCondition<3,4, false, 3>::StaticCalcula
     // The penalty parameters
     const array_1d<double, 4> DynamicFactor = MortarUtilities::GetVariableVector<4>(r_geometry, DYNAMIC_FACTOR);
     const array_1d<double, 4>& PenaltyParameter = rDerivativeData.PenaltyParameter;
-    const double TangentFactor = rDerivativeData.TangentFactor;
+    const double TangentFactor = r_geometry[0].SolutionStepsDataHas(UZAWA_NORMAL_MULTIPLIER) ? 0.0 : rDerivativeData.TangentFactor; // The friction of the Uzawa loop is computed in AddAdditionalLocalContributions
 
     // Mortar operators
     const BoundedMatrix<double, 4, 3>& MOperator = rMortarConditionMatrices.MOperator;

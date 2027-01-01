@@ -517,11 +517,10 @@ protected:
      */
     IndexType GetActiveInactiveValue(const GeometryType& rCurrentGeometry) const override
     {
-        const bool is_uzawa = IsUzawa(); // Slip without friction coefficient, so the AD contribution is only the normal one
         IndexType value = 0;
         for (IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
             if (rCurrentGeometry[i_node].Is(ACTIVE) == true) {
-                if (is_uzawa || rCurrentGeometry[i_node].Is(SLIP) == true)
+                if (rCurrentGeometry[i_node].Is(SLIP) == true)
                     value += std::pow(3, i_node);
                 else
                     value += 2 * std::pow(3, i_node);

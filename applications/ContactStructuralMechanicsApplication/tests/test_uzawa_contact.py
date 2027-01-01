@@ -7,6 +7,8 @@ from KratosMultiphysics.StructuralMechanicsApplication.structural_mechanics_anal
 # Other imports
 import itertools
 import math
+import os
+import tempfile
 
 class ContactAnalysis(StructuralMechanicsAnalysis):
     """Structural analysis that saves if each step has converged, as the contact solvers do not raise any error otherwise"""
@@ -484,6 +486,32 @@ class TestUzawaContactFriction(TestUzawaContactBlocks):
 
     def test_stick_2D(self):
         self._CheckStick(("SmallDisplacementElement2D4N", (6, 2), (3, 2)), (1.0e-4,), 1.0e-2)
+
+    def test_penalty_friction_warning(self):
+        """Without the loop the friction of the penalty formulation is almost zero, so there must be a warning"""
+        uzawa = ', "uzawa_settings" : {"active" : true}'
+        for solver_type, mortar_type, settings, expected in (
+            ("Static", "PenaltyContactFrictional", "", True),
+            ("Static", "PenaltyContactFrictionalPureSlip", "", True),
+            ("Static", "PenaltyContactFrictional", uzawa, False),
+            ("Static", "PenaltyContactFrictionless", "", False),
+            ("Static", "ALMContactFrictional", "", False),
+            ("Dynamic", "PenaltyContactFrictional", "", True),
+            ("Dynamic", "PenaltyContactFrictional", uzawa, False)):
+            with self.subTest(solver_type = solver_type, mortar_type = mortar_type, settings = settings), tempfile.TemporaryDirectory() as log_folder:
+                parameters = self._GetParameters(2, '{"mortar_type" : "%s"%s}' % (mortar_type, settings))
+                parameters["solver_settings"]["solver_type"].SetString(solver_type)
+                log_file_name = os.path.join(log_folder, "warnings.log")
+                output = KM.FileLoggerOutput(log_file_name)
+                output.SetSeverity(KM.Logger.Severity.WARNING)
+                KM.Logger.AddOutput(output)
+                try:
+                    StructuralMechanicsAnalysis(KM.Model(), parameters)
+                finally:
+                    KM.Logger.Flush()
+                    KM.Logger.RemoveOutput(output)
+                with open(log_file_name, "r") as log_file:
+                    self.assertEqual("PENALTY FRICTION" in log_file.read(), expected)
 
 class TestUzawaContactPressFit(KratosUnittest.TestCase):
     """A tapered block is pushed with large displacements in a channel with the same material. Only one half is modelled.

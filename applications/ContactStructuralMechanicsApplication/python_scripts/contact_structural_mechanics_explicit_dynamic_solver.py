@@ -32,6 +32,7 @@ class ContactExplicitMechanicalSolver(structural_mechanics_explicit_dynamic_solv
 
         # Setting default configurations true by default
         auxiliary_methods_solvers.AuxiliarySetSettings(self.settings, self.contact_settings)
+        auxiliary_methods_solvers.AuxiliaryCheckPenaltyFriction(self.contact_settings)
 
         # Getting delta_time_factor_for_contact
         self.delta_time_factor_for_contact = self.contact_settings["delta_time_factor_for_contact"].GetDouble()

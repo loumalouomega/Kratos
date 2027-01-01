@@ -34,6 +34,10 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 **The step converges with a `WRONG FRICTION` warning.** The friction pushes some nodes in the direction of the slip, so the solution is not correct even if it has converged.
 - Enable [`correct_friction_direction`](Solver_Settings_Reference.html#correct_friction_direction), with a higher `max_iteration`, or use `ALMContactFrictionalPureSlip` if all the nodes are expected to slip.
 
+**A `PENALTY FRICTION` warning is printed, or the bodies slide as if there was no friction.** The friction of `PenaltyContactFrictional` is almost zero without the Uzawa loop, even if the steps converge.
+- Activate [`uzawa_settings`](Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop), or use the ALM formulation. Increasing the friction coefficient or the `tangent_factor` does not solve it.
+- The loop is not available for `PenaltyContactFrictionalPureSlip` and the explicit solver.
+
 **Residual ratio stalls or diverges.**
 - Large penetrations at the first iteration: reduce `active_check_factor`/`search_factor` only if wrong pairs are created, otherwise reduce the step.
 - Rotating or strongly deforming interfaces: use `normal_variation: "nodal_elemental_derivatives"` (the `NV` conditions include the normal derivatives in the tangent, thesis §4.6) or at least `no_derivatives_computation_with_normal_update`.

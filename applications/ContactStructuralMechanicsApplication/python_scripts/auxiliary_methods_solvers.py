@@ -164,6 +164,16 @@ def  AuxiliaryCheckFrictionDirectionSettings(settings, contact_settings):
     if not convergence_criterion.startswith("contact_"): # The other criteria do not check the direction
         raise ValueError(f'"correct_friction_direction" requires one of the "contact_*" convergence criteria. Current: "{convergence_criterion}"')
 
+def  AuxiliaryCheckPenaltyFriction(contact_settings):
+    """Warns if the frictional penalty formulation is used without the Uzawa outer loop, as its friction is almost zero"""
+    mortar_type = contact_settings["mortar_type"].GetString()
+    if "PenaltyContactFrictional" not in mortar_type:
+        return
+    if contact_settings.Has("uzawa_settings") and contact_settings["uzawa_settings"]["active"].GetBool(): # Not available in the explicit solver
+        return
+
+    KM.Logger.PrintWarning("PENALTY FRICTION", f'The friction force of "mortar_type": "{mortar_type}" is much smaller than the one of the Coulomb law, and it can have the direction of the motion. Use "PenaltyContactFrictional" with "uzawa_settings" active, or the ALM formulation')
+
 def  AuxiliaryMPCSetSettings(settings, contact_settings):
     # Setting the parameters
     if not settings["compute_reactions"].GetBool():

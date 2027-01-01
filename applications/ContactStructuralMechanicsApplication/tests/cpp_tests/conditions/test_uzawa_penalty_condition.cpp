@@ -116,6 +116,7 @@ struct UzawaTestFriction
 {
     double Coefficient = 0.0;                   /// The friction coefficient
     double TangentFactor = 1.0;                 /// The tangent penalty relative to the normal one
+    bool Slip = false;                          /// The SLIP flag of the slave nodes
     array_1d<double, 3> SlaveMotion = ZeroVector(3); /// The displacement of the slave since the previous step
     std::size_t PerturbedDof = 0;               /// The DoF perturbed, in the order of the local system
     double Perturbation = 0.0;                  /// The value of the perturbation
@@ -181,6 +182,7 @@ void CalculateUzawaTestSystem(
             r_node.FastGetSolutionStepValue(LAGRANGE_MULTIPLIER_CONTACT_PRESSURE) = rMultipliers[i]/UzawaTestScaleFactor;
         }
         if (pFriction) {
+            r_node.Set(SLIP, pFriction->Slip);
             r_node.SetValue(FRICTION_COEFFICIENT, pFriction->Coefficient);
             array_1d<double, 3>& r_tangent_multiplier = r_node.FastGetSolutionStepValue(UZAWA_TANGENT_MULTIPLIER);
             r_tangent_multiplier[0] = 2.0 + i;
@@ -343,6 +345,33 @@ KRATOS_TEST_CASE_IN_SUITE(UzawaPenaltyFrictionalConditionWithoutFriction, Kratos
                 KRATOS_EXPECT_VECTOR_NEAR(rhs, rhs_reference, 1.0e-10 * MaximumAbsoluteValue(rhs_reference));
                 KRATOS_EXPECT_MATRIX_NEAR(lhs, lhs_reference, 1.0e-10 * MaximumAbsoluteValue(lhs_reference));
             }
+        }
+    }
+}
+
+/**
+* The stick or slip state is decided inside of the condition, so the flag of the nodes must not modify the system
+*/
+KRATOS_TEST_CASE_IN_SUITE(UzawaPenaltyFrictionalConditionSlipFlag, KratosContactStructuralMechanicsFastSuite)
+{
+    const std::vector<double> multipliers{-150.0, -40.0, -210.0, -75.0};
+    const std::vector<bool> active(4, true);
+
+    for (const auto& r_pair : UzawaTestPairs()) {
+        for (const std::string normal_variation : {"", "NV"}) {
+            // The slave moves, as the friction terms of the penalty condition are zero if the mortar operators do not change
+            UzawaTestFriction stick;
+            stick.Coefficient = 0.02;
+            stick.SlaveMotion[0] = 0.06;
+            UzawaTestFriction slip = stick;
+            slip.Slip = true;
+            Matrix lhs_stick, lhs_slip;
+            Vector rhs_stick, rhs_slip;
+            CalculateUzawaTestSystem(r_pair, "Penalty" + normal_variation + "Frictional", multipliers, active, lhs_stick, rhs_stick, Vector(), &stick);
+            CalculateUzawaTestSystem(r_pair, "Penalty" + normal_variation + "Frictional", multipliers, active, lhs_slip, rhs_slip, Vector(), &slip);
+
+            KRATOS_EXPECT_VECTOR_NEAR(rhs_stick, rhs_slip, 1.0e-10 * MaximumAbsoluteValue(rhs_slip));
+            KRATOS_EXPECT_MATRIX_NEAR(lhs_stick, lhs_slip, 1.0e-10 * MaximumAbsoluteValue(lhs_slip));
         }
     }
 }

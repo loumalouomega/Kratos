@@ -642,7 +642,7 @@ _PENALTY_FRICTIONAL_VALUES = (
     "    // The penalty parameters\n"
     "    const array_1d<double, TNumNodes> DynamicFactor = MortarUtilities::GetVariableVector<TNumNodes>(r_geometry, DYNAMIC_FACTOR);\n"
     "    const array_1d<double, TNumNodes>& PenaltyParameter = rDerivativeData.PenaltyParameter;\n"
-    "    const double TangentFactor = rDerivativeData.TangentFactor;\n"
+    "    const double TangentFactor = r_geometry[0].SolutionStepsDataHas(UZAWA_NORMAL_MULTIPLIER) ? 0.0 : rDerivativeData.TangentFactor; // The friction of the Uzawa loop is computed in AddAdditionalLocalContributions\n"
     "\n"
     "    // Mortar operators\n"
     "    const BoundedMatrix<double, TNumNodes, TNumNodesMaster>& MOperator = rMortarConditionMatrices.MOperator;\n"
