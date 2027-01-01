@@ -11,6 +11,9 @@ the specification: the paper (House, Beckermann and Smith, 1990) could not be ac
   geometries of these model parts are removed from the fluid and added to the thermal arrays, with zero velocity.
 - `thermal_settings.thermal_subcycling` (off by default, `staggered` only): the thermal problem no longer limits the time
   step of the fluid. It subcycles the complete thermal problem, not only the solid.
+- `HEAT_FLUX` is nodal. In the nodes of an interface it acts on the elements of both sides, so a source that is uniform in the
+  solid extends half an element into the fluid (5% more power in the `cylinder_cooling_Re100_Pr2_vectorized` example). To apply
+  the exact power, multiply the values of these nodes by the part of their volume that is solid.
 - Example: `cavity_with_wall_parameters.json` (Sutherland viscosity and conductivity, conducting wall).
 
 ## Results (float64, CPU, SSPRK3)
