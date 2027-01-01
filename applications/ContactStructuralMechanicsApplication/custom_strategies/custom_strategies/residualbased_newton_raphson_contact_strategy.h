@@ -904,7 +904,8 @@ protected:
             return 1.0;
         }
 
-        const int first_iteration = 6;                       // The first iteration where the increment can be relaxed
+        const bool is_uzawa_update = r_model_part.GetProcessInfo()[UZAWA_OUTER_ITERATION] > 1; // The inner problem starts from the solution of the previous one
+        const int first_iteration = is_uzawa_update ? 2 : 3; // The first iteration where the increment can be relaxed
         const double maximum_ratio = 0.3;                    // The ratio between increments that is considered a good convergence
         const double minimum_factor = 0.1;                   // The minimum factor
 

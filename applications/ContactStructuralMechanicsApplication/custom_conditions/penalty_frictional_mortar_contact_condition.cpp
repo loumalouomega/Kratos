@@ -289,7 +289,10 @@ void PenaltyMethodFrictionalMortarContactCondition<TDim,TNumNodes,TNormalVariati
 
     for (IndexType i_lm = 0; i_lm < TNumNodes; ++i_lm) {
         const Node& r_node = r_slave_geometry[i_lm];
-        if (r_node.IsNot(ACTIVE)) continue;
+        const bool is_active = r_node.Is(ACTIVE);
+
+        // With the Uzawa outer loop the friction limit is constant during the inner problem. If the node opens its friction is kept until the multiplier is updated, otherwise the force jumps and the active set can cycle
+        if (!is_active && !(is_uzawa && r_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) < 0.0)) continue;
 
         const double dynamic_factor = r_node.GetValue(DYNAMIC_FACTOR);
         const double mu = r_node.GetValue(FRICTION_COEFFICIENT);
@@ -301,7 +304,7 @@ void PenaltyMethodFrictionalMortarContactCondition<TDim,TNumNodes,TNormalVariati
 
         // The normal traction that is not already in the penalty condition
         const double gap_offset = has_gap_offset ? this->GetValue(UZAWA_PAIR_GAP_OFFSET)[i_lm] : 0.0;
-        const double multiplier = is_uzawa ? r_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) - epsilon * gap_offset : 0.0;
+        const double multiplier = is_uzawa && is_active ? r_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) - epsilon * gap_offset : 0.0;
 
         // The trial tangent traction of the pair. Without the Uzawa loop the stored traction is the one of the previous step
         array_1d<double, 3> stored_traction = ZeroVector(3);

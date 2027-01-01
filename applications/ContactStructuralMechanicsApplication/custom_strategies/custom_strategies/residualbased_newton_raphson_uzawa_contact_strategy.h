@@ -19,6 +19,7 @@
 // Project includes
 #include "contact_structural_mechanics_application_variables.h"
 #include "custom_strategies/custom_strategies/residualbased_newton_raphson_contact_strategy.h"
+#include "custom_utilities/active_set_utilities.h"
 #include "custom_utilities/uzawa_utilities.h"
 
 namespace Kratos {
@@ -323,7 +324,9 @@ private:
             KRATOS_INFO_IF("UzawaContactStrategy", mUzawaEchoLevel > 1) << "\tMEAN PENETRATION: " << measures.MeanPenetration << "\tMAX PRESSURE: " << measures.MaximumPressure << "\tACTIVE NODES: " << measures.NumberOfActiveNodes << std::endl;
 
             // The solution is only valid if the inner problem has been solved with its actual tolerance and active set
-            const bool outer_is_converged = measures.MultiplierRelativeChange <= mMultiplierRelativeTolerance && measures.MaximumPenetration <= penetration_tolerance;
+            // The nodes kept in contact with a small tension (see ActiveSetUtilities::ComputePenaltyFrictionalActiveSet) are only accepted in the intermediate solutions
+            const bool has_tension = is_frictional && ActiveSetUtilities::NumberOfPenaltyFrictionalNodesInTension(r_model_part) > 0;
+            const bool outer_is_converged = !has_tension && measures.MultiplierRelativeChange <= mMultiplierRelativeTolerance && measures.MaximumPenetration <= penetration_tolerance;
             if (outer_is_converged && inner_tolerance_factor <= 1.0 && !r_process_info[ACTIVE_SET_IS_FROZEN]) {
                 return true;
             }

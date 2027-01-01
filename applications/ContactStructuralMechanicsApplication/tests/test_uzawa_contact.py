@@ -485,6 +485,25 @@ class TestUzawaContactFriction(TestUzawaContactBlocks):
             with self.subTest(friction_coefficient = friction_coefficient):
                 self._CheckSlip(mesh, friction_coefficient, (1.0e-3, 5.0e-4), 0.3)
 
+    def test_reversals_2D(self):
+        """With a large coefficient the nodes that open must keep their friction until the multiplier is updated, otherwise the active set of the inner problem cycles"""
+        friction_coefficient = 0.4
+        limit = friction_coefficient * self.pressure
+        for divisions, tangent_factor, factors in (
+            (((6, 2), (3, 2)), 1.0e-2, (0, 1, 2, 1.5)),
+            (((6, 2), (3, 2)), 1.0e-1, (0, 0.7, 1.4, 1.2, 1.0)),
+            (((6, 2), (3, 2)), None, (0, 1, 2, 1.99, 1.98, 1.9)),
+            (((4, 2), (4, 2)), 1.0e-1, (0, 0.7, 1.4, 1.2, 1.0))):
+            with self.subTest(divisions = divisions, tangent_factor = tangent_factor, factors = factors):
+                forces, _ = self._RunFriction(("SmallDisplacementElement2D4N", *divisions), "PenaltyContactFrictional", friction_coefficient, (1.0e-3,), tangent_factor, factors = factors)
+                for force in forces:
+                    self.assertAlmostEqual(force[-1], - self.pressure, delta = 1.0e-6 * self.pressure)
+                for force in forces[1:3]: # The blocks slide
+                    self.assertAlmostEqual(force[0], limit, delta = 1.0e-3 * limit)
+                for force, previous_force in zip(forces[3:], forces[2:]): # The motion is the opposite one
+                    self.assertLess(force[0], previous_force[0])
+                    self.assertGreater(force[0], - limit * (1.0 + 1.0e-3))
+
     def test_stick_2D(self):
         self._CheckStick(("SmallDisplacementElement2D4N", (6, 2), (3, 2)), 10.0, (1.0e-4,), 1.0e-2)
 
@@ -537,15 +556,19 @@ class TestUzawaContactFriction(TestUzawaContactBlocks):
             (0.3, 1.0e-2, (0, 1, 2, 1.99, 1.98, 1.9)),
             (0.4, 1.0e-1, (0, 1, 2, 1.5)),
             (0.4, 1.0e-2, (0, 1, 2, 1.5)),
-            (0.4, 1.0e-1, (0, 1, 2, 1.99, 1.98, 1.9))):
+            (0.4, 1.0e-1, (0, 1, 2, 1.99, 1.98, 1.9)),
+            (0.4, 1.0e-1, (0, 1, 0.5, 1, 0.5))):
             with self.subTest(friction_coefficient = friction_coefficient, tangent_factor = tangent_factor, factors = factors):
                 forces, _ = self._RunFriction(mesh, "PenaltyContactFrictional", friction_coefficient, (1.0e-3,), tangent_factor, uzawa = False, factors = factors)
                 limit = friction_coefficient * self.pressure
                 for force in forces[1:]:
                     self.assertAlmostEqual(force[-1], - self.pressure, delta = 1.0e-6 * self.pressure)
                     self.assertLessEqual(abs(force[0]), limit * (1.0 + 1.0e-3))
-                for force, previous_force in zip(forces[3:], forces[2:]): # The motion is the opposite one
-                    self.assertLess(force[0], previous_force[0])
+                for i in range(2, len(factors)):
+                    if factors[i] < factors[i - 1]: # The motion is the opposite one
+                        self.assertLess(forces[i][0], forces[i - 1][0])
+                    elif factors[i - 1] < factors[i - 2]: # The initial direction again
+                        self.assertGreater(forces[i][0], forces[i - 1][0])
 
     def test_penalty_stick(self):
         """The stick is regularized without the loop, so the force is close to the one of ALM but not the same"""

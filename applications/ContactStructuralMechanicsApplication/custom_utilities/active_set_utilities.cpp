@@ -184,11 +184,11 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
 
         // The maximum pressure of the active nodes, to know if the tension of a node is small
         double maximum_pressure = 0.0;
-        if (has_pairs && !consider_uzawa_multiplier) {
+        if (has_pairs) {
             maximum_pressure = block_for_each<MaxReduction<double>>(rModelPart.GetSubModelPart("Contact").GetCommunicator().LocalMesh().Nodes(), [&](Node& rNode) {
                 if (rNode.IsNot(SLAVE) || rNode.IsNot(ACTIVE) || rNode.GetValue(NODAL_AREA) <= 0.0) return 0.0;
                 const double epsilon = rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_epsilon;
-                return - epsilon * rNode.GetValue(NODAL_PAUX);
+                return - (consider_uzawa_multiplier ? UzawaAugmentedNormalPressure(rNode, epsilon) : epsilon * rNode.GetValue(NODAL_PAUX));
             });
             maximum_pressure = std::max(0.0, rModelPart.GetCommunicator().GetDataCommunicator().MaxAll(maximum_pressure));
         }
@@ -202,10 +202,22 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
                 const bool has_resultants = has_pairs && rNode.GetValue(NODAL_AREA) > 0.0;
                 const double augmented_normal_pressure = consider_uzawa_multiplier ? UzawaAugmentedNormalPressure(rNode, epsilon) : epsilon * (has_resultants ? rNode.GetValue(NODAL_PAUX) : rNode.FastGetSolutionStepValue(WEIGHTED_GAP));
 
+                // The force of a node with pairs in compression and in tension jumps when its state changes. Then it can be in compression if it is not active, and in a small tension if it is active, so there is no solution and the iterations cycle. After some openings in the same step the node is kept in contact, without friction, if the tension is negligible. In the Uzawa outer loop the openings are the ones of the inner problem, and the friction is the one of the stored multiplier
+                bool is_kept_active = false;
+                if (has_pairs) {
+                    const double maximum_relative_tension = 1.0e-2;
+                    int openings = r_process_info[NL_ITERATION_NUMBER] <= 1 ? 0 : rNode.GetValue(CONTACT_OPENINGS);
+                    if (rNode.Is(ACTIVE) && augmented_normal_pressure >= 0.0) {
+                        is_kept_active = openings >= MaximumContactOpenings && augmented_normal_pressure < maximum_relative_tension * maximum_pressure;
+                        if (!is_kept_active) ++openings;
+                    }
+                    rNode.SetValue(CONTACT_OPENINGS, openings);
+                }
+
                 // In the Uzawa outer loop the slip/stick state is decided inside of the conditions, and the SLIP flag is assigned when the multiplier is updated
                 if (consider_uzawa_multiplier) {
                     rNode.SetValue(AUGMENTED_NORMAL_CONTACT_PRESSURE, augmented_normal_pressure);
-                    const bool is_active = augmented_normal_pressure < 0.0;
+                    const bool is_active = augmented_normal_pressure < 0.0 || is_kept_active;
                     if (rNode.Is(ACTIVE) != is_active) {
                         rNode.Set(ACTIVE, is_active);
                         AtomicAdd(is_converged_0, aux_1_index);
@@ -218,18 +230,6 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
 //                 // END Adding debugging value of NORMAL_GAP
 
                 rNode.SetValue(AUGMENTED_NORMAL_CONTACT_PRESSURE, augmented_normal_pressure);
-
-                // The force of a node with pairs in compression and in tension jumps when its state changes. Then it can be in compression if it is not active, and in a small tension if it is active, so there is no solution and the iterations cycle. After some openings in the same step the node is kept in contact, without friction, if the tension is negligible
-                bool is_kept_active = false;
-                if (has_pairs) {
-                    const double maximum_relative_tension = 1.0e-2;
-                    int openings = r_process_info[NL_ITERATION_NUMBER] <= 1 ? 0 : rNode.GetValue(CONTACT_OPENINGS);
-                    if (rNode.Is(ACTIVE) && augmented_normal_pressure >= 0.0) {
-                        is_kept_active = openings >= MaximumContactOpenings && augmented_normal_pressure < maximum_relative_tension * maximum_pressure;
-                        if (!is_kept_active) ++openings;
-                    }
-                    rNode.SetValue(CONTACT_OPENINGS, openings);
-                }
 
                 if (augmented_normal_pressure < 0.0 || is_kept_active) { // NOTE: This could be conflictive (< or <=)
                     // The friction coefficient

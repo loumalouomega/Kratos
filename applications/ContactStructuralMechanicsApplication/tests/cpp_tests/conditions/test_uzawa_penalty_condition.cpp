@@ -482,6 +482,51 @@ KRATOS_TEST_CASE_IN_SUITE(UzawaPenaltyFrictionalConditionTraction, KratosContact
 }
 
 /**
+* The friction limit is constant in the inner problem, so a node that opens keeps its friction (but not its normal traction) until the multiplier is updated
+*/
+KRATOS_TEST_CASE_IN_SUITE(UzawaPenaltyFrictionalConditionOpenNodes, KratosContactStructuralMechanicsFastSuite)
+{
+    const std::vector<double> multipliers{-150.0, -40.0, -210.0, -75.0};
+    const std::vector<bool> all_active(4, true), one_open{false, true, true, true}, all_open(4, false);
+
+    for (const auto& r_pair : UzawaTestPairs()) {
+        for (const double coefficient : {0.02, 1.0e3}) { // Slip and stick
+            UzawaTestFriction friction, without_friction;
+            friction.Coefficient = coefficient;
+            friction.SlaveMotion[0] = without_friction.SlaveMotion[0] = 0.06;
+
+            const auto calculate_friction = [&](const std::vector<bool>& rActive, Matrix& rLHS, Vector& rRHS, Matrix& rLHSFrictionless, Vector& rRHSFrictionless) {
+                CalculateUzawaTestSystem(r_pair, "PenaltyFrictional", multipliers, rActive, rLHS, rRHS, Vector(), &friction);
+                CalculateUzawaTestSystem(r_pair, "PenaltyFrictional", multipliers, rActive, rLHSFrictionless, rRHSFrictionless, Vector(), &without_friction);
+                rLHS -= rLHSFrictionless;
+                rRHS -= rRHSFrictionless;
+            };
+
+            // The reference (see UzawaPenaltyFrictionalConditionTraction)
+            Matrix reference_lhs, lhs, lhs_frictionless;
+            Vector reference_rhs, rhs, rhs_frictionless;
+            calculate_friction(all_active, reference_lhs, reference_rhs, lhs_frictionless, rhs_frictionless);
+            const double tolerance_lhs = 1.0e-10 * (MaximumAbsoluteValue(reference_lhs) + MaximumAbsoluteValue(lhs_frictionless));
+            const double tolerance_rhs = 1.0e-10 * (MaximumAbsoluteValue(reference_rhs) + MaximumAbsoluteValue(rhs_frictionless));
+            KRATOS_EXPECT_GT(MaximumAbsoluteValue(reference_rhs), 1.0e3 * tolerance_rhs);
+
+            for (const auto& r_active : {one_open, all_open}) {
+                calculate_friction(r_active, lhs, rhs, lhs_frictionless, rhs_frictionless);
+                KRATOS_EXPECT_VECTOR_NEAR(rhs, reference_rhs, tolerance_rhs);
+                KRATOS_EXPECT_MATRIX_NEAR(lhs, reference_lhs, tolerance_lhs);
+            }
+
+            // There is no normal traction if all the nodes are open, and no traction without multiplier
+            KRATOS_EXPECT_EQ(MaximumAbsoluteValue(rhs_frictionless), 0.0);
+            KRATOS_EXPECT_EQ(MaximumAbsoluteValue(lhs_frictionless), 0.0);
+            CalculateUzawaTestSystem(r_pair, "PenaltyFrictional", std::vector<double>(4, 0.0), all_open, lhs, rhs, Vector(), &friction);
+            KRATOS_EXPECT_EQ(MaximumAbsoluteValue(rhs), 0.0);
+            KRATOS_EXPECT_EQ(MaximumAbsoluteValue(lhs), 0.0);
+        }
+    }
+}
+
+/**
 * The friction without the Uzawa loop, with and without the traction of the previous step: its resultant, the Coulomb limit and the consistency of the tangent matrix
 */
 KRATOS_TEST_CASE_IN_SUITE(PenaltyFrictionalConditionTraction, KratosContactStructuralMechanicsFastSuite)
