@@ -199,7 +199,7 @@ Smaller observations:
 
 | ID | Title | Target | Value | Size | Phase | Depends on | Status |
 |---|---|---|---|---|---|---|---|
-| [CL-01](#cl-01) | Chaboche family (multi back-stress, viscosity, memory) | CLA | High | M | 1 | [FND-03](#fnd-03), [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
+| [CL-01](#cl-01) | Chaboche family (multi back-stress, viscosity, memory) | CLA | High | M | 1 | [FND-03](#fnd-03), [FND-07](#fnd-07), [FND-08](#fnd-08) | DONE |
 | [CL-02](#cl-02) | Norton and Lemaitre creep | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-08](#fnd-08) | DONE |
 | [CL-03](#cl-03) | Creep damage (Kachanov-Rabotnov, Hayhurst) | CLA | Medium | M | 2 | [CL-02](#cl-02) | TODO |
 | [CL-04](#cl-04) | Cyclic uniaxial steel and concrete laws | CLA | High | S | 1 | [FND-07](#fnd-07) | DONE |
@@ -1562,7 +1562,7 @@ includes the robustness suite of [FND-07](#fnd-07), which is not repeated below.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | M | 1 | [FND-03](#fnd-03), [FND-07](#fnd-07), [FND-08](#fnd-08) | [FND-09](#fnd-09) | [CL-10](#cl-10) |
+| DONE | CLA | High | M | 1 | [FND-03](#fnd-03), [FND-07](#fnd-07), [FND-08](#fnd-08) | [FND-09](#fnd-09) | [CL-10](#cl-10) |
 
 **Why.** It is the reference model for metals under cyclic load: ratcheting, mean-stress relaxation and hold-time
 effects. Kratos has one back stress and hardens through dissipated energy, which cannot be fitted to a usual Chaboche
@@ -1637,6 +1637,30 @@ History: `eps_p` (6), `p`, `X_i` (6 each), and memory data if active.
 
 **Risks.** Two conventions exist for `C` (with or without the factor 2/3). State the convention in the documentation
 and give the uniaxial formula above.
+
+**Implementation.** `SmallStrainImplicitChaboche{3D,PlaneStrain2D,Axisymmetric2D}Law` and `UniaxialChabocheLaw` in
+`applications/ConstitutiveLawsApplication`. Both use `custom_constitutive/small_strains/implicit/models/chaboche_equations.h`,
+which documents the equations, the parameters and the convention of `C` (with the factor 2/3).
+
+- There are up to five back stresses. The recovery is applied first with its exact solution, and the equations of the back
+  stresses and the isotropic hardening are integrated with exponentials and a constant direction of flow. So `dp` is the
+  only unknown with all the options, including the non-proportional term, and it is found with a Newton method inside an
+  interval. There are no substeps and no local failures in the tests. This replaces the backward Euler rule of the
+  formulation above: with proportional loads and constant coefficients there is no error.
+- Models that solve their own equations now use `custom_utilities/model_integrator.h` in `SmallStrainImplicitLaw`. A
+  response with the tangent takes 2.4 microseconds with three back stresses, and 1.0 with isotropic hardening.
+- `C_i` and `g_i` depend on the temperature with `CHABOCHE_TEMPERATURE_TABLE`; the scalar parameters, with accessors.
+- The values of the memory surface use `CHABOCHE_MEMORY_ETA`. For `eta = 1/2` its radius is half of the largest range.
+- The restoration of the hardening is a rate (`HARDENING_RESTORATION_RATE`, an inverse of time), so that the result does
+  not depend on the number of steps. The recovery of the isotropic hardening alone is not included.
+- Checks (`tests/test_chaboche_laws.py`, `ChabocheModelReducedEquations`): 231.18 MPa and 242.42 MPa; ratcheting with the
+  closed form of one back stress, to 1e-6; stresses and tangent equal to the ones of a full system of 14 equations to
+  1e-10; viscosity, with its limits and the relaxation; no strain when only the temperature changes; memory, recovery and
+  non-proportional loads; robustness suite with seven sets of parameters; plane stress and uniaxial wrappers.
+- After a reversal the error is of first order, but with large steps the measured order is smaller (0.45 with increments
+  of strain of 0.04 %).
+- Not done: a test with the logarithmic strain wrapper, and the comparison with the tests of Code_Aster, whose data are in
+  a repository with another license.
 
 <a id="cl-02"></a>
 ### CL-02 · Norton and Lemaitre creep

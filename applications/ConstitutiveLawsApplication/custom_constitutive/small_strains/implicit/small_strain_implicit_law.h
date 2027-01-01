@@ -18,7 +18,7 @@
 // Application includes
 #include "constitutive_laws_application_variables.h"
 #include "custom_constitutive/small_strains/small_strain_model_law.h"
-#include "custom_utilities/implicit_integrator.h"
+#include "custom_utilities/model_integrator.h"
 
 namespace Kratos
 {
@@ -26,7 +26,7 @@ namespace Kratos
 /**
  * @class SmallStrainImplicitLaw
  * @ingroup ConstitutiveLawsApplication
- * @brief Constitutive law for any model written for ImplicitIntegrator
+ * @brief Constitutive law for any model written for ImplicitIntegrator or ModelIntegrator
  * @details The model always works with the six components of the strain. The law gives the ones that are not zero, for
  * three-dimensional (6), axisymmetric (4) and plane strain (3) elements.
  *
@@ -49,7 +49,7 @@ public:
 
     using BaseType = SmallStrainModelLaw<TVoigtSize>;
     using GeometryType = ConstitutiveLaw::GeometryType;
-    using IntegratorType = ImplicitIntegrator<TModel>;
+    using IntegratorType = typename IntegratorSelector<TModel>::Type;
     using StrainType = typename IntegratorType::StrainType;
     using StateType = typename IntegratorType::StateType;
     using StateStrainMatrixType = typename IntegratorType::StateStrainMatrixType;

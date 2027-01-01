@@ -15,6 +15,7 @@
 #include "custom_constitutive/small_strains/uniaxial/uniaxial_law.h"
 #include "custom_constitutive/small_strains/uniaxial/models/kent_park_concrete_model.h"
 #include "custom_constitutive/small_strains/uniaxial/models/menegotto_pinto_model.h"
+#include "custom_constitutive/small_strains/uniaxial/models/uniaxial_chaboche_model.h"
 #include "structural_mechanics_application_variables.h"
 
 namespace Kratos
@@ -222,6 +223,7 @@ void UniaxialLaw<TModel>::load(Serializer& rSerializer)
 
 template class UniaxialLaw<KentParkConcreteModel>;
 template class UniaxialLaw<MenegottoPintoModel>;
+template class UniaxialLaw<UniaxialChabocheModel>;
 template class UniaxialLaw<UniaxialDamageModel<MazarsDamageModel>>;
 template class UniaxialLaw<UniaxialDamageModel<MuDamageModel>>;
 

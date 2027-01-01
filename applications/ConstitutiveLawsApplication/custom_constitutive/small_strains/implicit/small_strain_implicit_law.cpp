@@ -15,6 +15,7 @@
 
 // Application includes
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
+#include "custom_constitutive/small_strains/implicit/models/chaboche_model.h"
 #include "custom_constitutive/small_strains/implicit/models/lemaitre_creep_model.h"
 #include "custom_constitutive/small_strains/implicit/models/von_mises_isotropic_hardening_model.h"
 
@@ -305,6 +306,9 @@ void SmallStrainImplicitLaw<TModel, TVoigtSize>::load(Serializer& rSerializer)
 template class SmallStrainImplicitLaw<LemaitreCreepModel, 3>;
 template class SmallStrainImplicitLaw<LemaitreCreepModel, 4>;
 template class SmallStrainImplicitLaw<LemaitreCreepModel, 6>;
+template class SmallStrainImplicitLaw<ChabocheModel, 3>;
+template class SmallStrainImplicitLaw<ChabocheModel, 4>;
+template class SmallStrainImplicitLaw<ChabocheModel, 6>;
 template class SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 3>;
 template class SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 4>;
 template class SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 6>;
