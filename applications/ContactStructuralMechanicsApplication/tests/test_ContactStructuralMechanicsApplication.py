@@ -21,6 +21,7 @@ from test_process_factory import TestProcessFactory                          as 
 from test_check_normals_process import TestCheckNormals                      as TTestCheckNormals
 from test_symbolic_generation import TestSymbolicGeneration                   as TTestSymbolicGeneration
 from test_frictional_laws import TestFrictionalLaws                          as TTestFrictionalLaws
+from test_tribology import TestTribology                                     as TTestTribology
 from test_contact_thermo_mechanical import TestContactThermoMechanical       as TTestContactThermoMechanical
 from test_double_curvature_integration import TestDoubleCurvatureIntegration as TTestDoubleCurvatureIntegration
 from test_dynamic_search import TestDynamicSearch                            as TTestDynamicSearch
@@ -244,6 +245,20 @@ def AssembleTestSuites():
         smallSuite.addTest(TTestFrictionalLaws('test_orthotropic_penalty_2D'))
         smallSuite.addTest(TTestFrictionalLaws('test_bristles_penalty_2D'))
         smallSuite.addTest(TTestFrictionalLaws('test_wrong_parameters'))
+
+        # Friction between materials
+        smallSuite.addTest(TTestTribology('test_contact_pair_alm_2D'))
+        smallSuite.addTest(TTestTribology('test_contact_pair_alm_3D'))
+        smallSuite.addTest(TTestTribology('test_contact_pair_penalty_2D'))
+        smallSuite.addTest(TTestTribology('test_contact_pair_penalty_3D'))
+        smallSuite.addTest(TTestTribology('test_sliding_alm_2D'))
+        smallSuite.addTest(TTestTribology('test_sliding_alm_3D'))
+        smallSuite.addTest(TTestTribology('test_sliding_penalty_2D'))
+        smallSuite.addTest(TTestTribology('test_sliding_penalty_3D'))
+        smallSuite.addTest(TTestTribology('test_sliding_strip_slave_alm_2D'))
+        smallSuite.addTest(TTestTribology('test_sliding_strip_slave_alm_3D'))
+        smallSuite.addTest(TTestTribology('test_friction_defined_twice'))
+        smallSuite.addTest(TTestTribology('test_missing_pair'))
         smallSuite.addTest(TTestContactThermoMechanical('test_heat_alm_2D'))
         smallSuite.addTest(TTestContactThermoMechanical('test_heat_alm_3D'))
         smallSuite.addTest(TTestContactThermoMechanical('test_heat_penalty_2D'))
@@ -477,6 +492,7 @@ def AssembleTestSuites():
               TTestProcessFactory,
               TTestSymbolicGeneration,
               TTestFrictionalLaws,
+              TTestTribology,
               TTestDoubleCurvatureIntegration,
               TTestDynamicSearch,
               TTestMortarMapperCore,

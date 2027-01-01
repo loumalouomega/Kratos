@@ -36,6 +36,7 @@
 #include "custom_processes/mpc_contact_search_process.h"
 #include "custom_processes/mpc_contact_search_wrapper_process.h"
 #include "custom_processes/assign_parent_element_conditions_process.h"
+#include "custom_processes/assign_tribological_properties_process.h"
 #include "custom_processes/prepare_linear_constraints_for_quadratic_contact_process.h"
 
 namespace Kratos::Python
@@ -212,6 +213,12 @@ void  AddCustomProcessesToPython(pybind11::module& m)
     py::class_<AssignParentElementConditionsProcess, AssignParentElementConditionsProcess::Pointer, Process>(m,"AssignParentElementConditionsProcess")
     .def(py::init<ModelPart&,ModelPart&>())
     .def(py::init<Model&, Parameters>())
+    ;
+
+    // AssignTribologicalPropertiesProcess
+    py::class_<AssignTribologicalPropertiesProcess, AssignTribologicalPropertiesProcess::Pointer, Process>(m, "AssignTribologicalPropertiesProcess", "Assigns to the slave nodes the frictional law and the parameters defined between the materials in contact.")
+    .def(py::init<ModelPart&, Parameters>(), py::arg("model_part"), py::arg("parameters"))
+    .def("IsFrictionless", &AssignTribologicalPropertiesProcess::IsFrictionless, "Tells if there cannot be friction between any of the materials.")
     ;
 
     // PrepareLinearConstraintsForQuadraticContactProcess

@@ -118,6 +118,7 @@ class _Analysis(structural_mechanics_analysis.StructuralMechanicsAnalysis):
             materials_file.write(materials.PrettyPrintJsonString())
         super().__init__(KM.Model(), parameters)
         self.converged = []
+        self.iterations = []
         self.step = 1
         self.states = []
         self.slips = []
@@ -131,6 +132,7 @@ class _Analysis(structural_mechanics_analysis.StructuralMechanicsAnalysis):
     def FinalizeSolutionStep(self):
         if self.step == 1 or self.time > 1.0: # Without a change of the displacement imposed there is nothing to solve, and the relative criterion compares rounding errors
             self.converged.append(self.model["Structure"].ProcessInfo[KM.NL_ITERATION_NUMBER] < 30)
+        self.iterations.append(self.model["Structure"].ProcessInfo[KM.NL_ITERATION_NUMBER])
         self.step += 1
         super().FinalizeSolutionStep()
         self.slips.append(self.MeanSlip())

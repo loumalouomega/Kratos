@@ -71,6 +71,7 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
             "normal_variation"              : "no_derivatives_computation",
             "frictional_law"                : "Coulomb",
             "frictional_law_parameters"     : {},
+            "tribology"                     : {"filename" : "", "materials_filename" : "StructuralMaterials.json"},
             "tangent_factor"                : 1.0,
             "operator_threshold"            : 1.0e-3,
             "slip_augmentation_coefficient" : 1.0,
@@ -185,9 +186,13 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
 
         # If we compute a frictional contact simulation we do an additional check
         contact_type = self.contact_settings["contact_type"].GetString()
+        self.tribology = None
         if "Frictional" in contact_type:
+            self.tribology = auxiliary_methods_solvers.AuxiliaryCreateTribologicalProcess(self.main_model_part, self.contact_settings)
             if "PureSlip" in contact_type:
                 self.pure_slip = True
+            elif self.tribology is not None:
+                self.pure_slip = self.tribology.IsFrictionless()
             else:
                 self.pure_slip = False
                 # It is pure slip if there is no friction in the settings nor in the properties
@@ -227,6 +232,10 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
 
         # We call to the base process
         super().ExecuteInitializeSolutionStep()
+
+        # Update the friction between materials, as the pairs have changed
+        if self.tribology is not None:
+            self.tribology.ExecuteInitializeSolutionStep()
 
         # Reset slip flag
         self._reset_slip_flag()
@@ -483,6 +492,9 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
                         sub_search_model_part = self._get_process_model_part().GetSubModelPart(sub_search_model_part_name)
                     else:
                         sub_search_model_part = self._get_process_model_part().CreateSubModelPart(sub_search_model_part_name)
+                    if self.tribology is not None:
+                        auxiliary_methods_solvers.AuxiliaryRemoveFrictionOfProperties(sub_search_model_part)
+                        continue
                     for prop in sub_search_model_part.GetProperties():
                         if prop.Has(KM.FRICTION_COEFFICIENT):
                             KM.Logger.PrintWarning("FRICTION_COEFFICIENT: ", "{:.2e}".format(prop[KM.FRICTION_COEFFICIENT]), " already defined in Properties, please define it as a condition pair property")
@@ -495,6 +507,10 @@ class ALMContactProcess(search_base_process.SearchBaseProcess):
         # Initialize the ALM parameters
         alm_init_var = CSMA.ALMFastInit(self._get_process_model_part())
         alm_init_var.Execute()
+
+        # Assign the friction between materials, which has priority as it is stored in the nodes
+        if self.tribology is not None:
+            self.tribology.ExecuteInitialize()
 
     def _reset_slip_flag(self):
         """ This method resets the SLIP flag

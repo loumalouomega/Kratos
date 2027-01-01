@@ -5,6 +5,10 @@ from KratosMultiphysics import python_linear_solver_factory
 
 # Import sys
 import sys
+import weakref
+
+# The processes which assign the friction between materials, by model and name of the root model part. The contact process creates them, and the solvers need them
+_tribological_processes = weakref.WeakKeyDictionary()
 
 def  AuxiliaryContactSettings():
     contact_settings = KM.Parameters("""
@@ -330,7 +334,55 @@ def  AuxiliaryAssignFrictionalLawParameters(prop, law, settings, key):
         if (variable.Name() in variables or variable.Name() == "FRICTION_COEFFICIENT") and not prop.Has(variable):
             prop[variable] = settings[setting][key].GetDouble()
 
+def  AuxiliaryCreateTribologicalProcess(model_part, settings):
+    # Creates the process which assigns the friction defined between materials, None if it is defined by contact pairs
+    processes = _tribological_processes.setdefault(model_part.GetModel(), {})
+    processes.pop(model_part.GetRootModelPart().Name, None)
+    filename = settings["tribology"]["filename"].GetString()
+    if filename == "":
+        return None
+
+    # The friction cannot be defined twice
+    defined = [name for name in ("friction_coefficients", "tresca_thresholds", "friction_cohesions") if settings.Has(name) and any(value.GetDouble() != 0.0 for value in settings[name].values())]
+    if len(settings["frictional_law_parameters"].keys()) > 0:
+        defined.append("frictional_law_parameters")
+    if settings["frictional_law"].GetString() not in ("Coulomb", "CoulombFrictionalLaw"):
+        defined.append("frictional_law")
+    if len(defined) > 0:
+        raise Exception("The friction is defined twice, by materials (\"tribology\") and by contact pairs (\"{}\")".format("\", \"".join(defined)))
+
+    with open(filename, "r") as tribology_file:
+        tribology = KM.Parameters(tribology_file.read())
+    with open(settings["tribology"]["materials_filename"].GetString(), "r") as materials_file:
+        materials = KM.Parameters(materials_file.read())
+
+    # NOTE: The tribology can be in the file of the materials, so the other contents are not considered
+    parameters = KM.Parameters("""{}""")
+    parameters.AddValue("materials", materials["properties"])
+    for name in ("surface_states", "tribological_pairs", "default_pair"):
+        if tribology.Has(name):
+            parameters.AddValue(name, tribology[name])
+    process = CSMA.AssignTribologicalPropertiesProcess(model_part, parameters)
+    processes[model_part.GetRootModelPart().Name] = process
+    return process
+
+def  AuxiliaryGetTribologicalProcess(model_part):
+    # Returns the process which assigns the friction defined between materials, None if it is defined by contact pairs
+    return _tribological_processes.get(model_part.GetModel(), {}).get(model_part.GetRootModelPart().Name)
+
+def  AuxiliaryRemoveFrictionOfProperties(model_part):
+    # If the friction is defined between materials, the properties of the pair must not have any
+    for prop in model_part.GetProperties():
+        if prop.Has(CSMA.FRICTIONAL_LAW) or (prop.Has(KM.FRICTION_COEFFICIENT) and prop[KM.FRICTION_COEFFICIENT] != 0.0):
+            raise Exception("The friction is defined twice, by materials (\"tribology\") and in the properties {}".format(prop.Id))
+        prop[KM.FRICTION_COEFFICIENT] = 0.0
+
 def  AuxiliaryPureSlipCheck(model_part, default_law_name = "CoulombFrictionalLaw"):
+    # If the friction is defined between materials there is not any in the properties
+    tribology = AuxiliaryGetTribologicalProcess(model_part)
+    if tribology is not None:
+        return tribology.IsFrictionless()
+
     # It is pure slip if there is no friction in any of the properties, being the law the default one if there is not any assigned
     default_law = CSMA.CreateFrictionalLaw(default_law_name)
     for prop in model_part.GetProperties():
