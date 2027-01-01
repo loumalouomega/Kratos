@@ -912,7 +912,7 @@ namespace Kratos::Testing
         TrilinosCPPTestExperimentalUtilities::CheckSparseMatrix(rA, row_indexes, column_indexes, values);
 
         // Check that the couplings of the fixed DoF (the equation 0) with the free ones are removed
-        for (std::size_t i = 0; i < Detail::GetNumLocalRows(rA); ++i) {
+        for (int i = 0; i < Detail::GetNumLocalRows(rA); ++i) {
             const auto row = rA.getRowMap()->getGlobalElement(i);
             TrilinosSparseSpaceType::MatrixType::local_inds_host_view_type columns;
             TrilinosSparseSpaceType::MatrixType::values_host_view_type row_values;

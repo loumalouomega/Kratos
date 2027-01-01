@@ -124,16 +124,16 @@ KRATOS_DISTRIBUTED_TEST_CASE_IN_SUITE(TrilinosExperimentalBuildMappingMatrix, Kr
     local_matrix_1(0, 0) = 0.6;
     local_matrix_1(0, 1) = 0.4;
     mapper_local_systems.push_back(Kratos::make_unique<StubMapperLocalSystem>(
-        MapperLocalSystem::EquationIdVectorType{static_cast<std::size_t>(first_id), static_cast<std::size_t>(first_id + 1)},
-        MapperLocalSystem::EquationIdVectorType{static_cast<std::size_t>(first_id)},
+        MapperLocalSystem::EquationIdVectorType{first_id, first_id + 1},
+        MapperLocalSystem::EquationIdVectorType{first_id},
         local_matrix_1));
 
     Matrix local_matrix_2(1, 1);
     local_matrix_2(0, 0) = 1.0;
     const int remote_row = (first_id + 2) % global_size;
     mapper_local_systems.push_back(Kratos::make_unique<StubMapperLocalSystem>(
-        MapperLocalSystem::EquationIdVectorType{static_cast<std::size_t>(first_id + 1)},
-        MapperLocalSystem::EquationIdVectorType{static_cast<std::size_t>(remote_row)},
+        MapperLocalSystem::EquationIdVectorType{first_id + 1},
+        MapperLocalSystem::EquationIdVectorType{remote_row},
         local_matrix_2));
 
     // Build the mapping matrix and interface vectors
@@ -156,7 +156,6 @@ KRATOS_DISTRIBUTED_TEST_CASE_IN_SUITE(TrilinosExperimentalBuildMappingMatrix, Kr
 
     // Fill the origin vector with x[gid] = gid
     using LO = typename ExperimentalSparseSpaceType::LO;
-    using GO = typename ExperimentalSparseSpaceType::GO;
     for (int i = 0; i < num_local; ++i) {
         p_vector_origin->replaceLocalValue(static_cast<LO>(i), std::size_t(0), static_cast<double>(first_id + i));
     }
