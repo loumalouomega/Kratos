@@ -312,12 +312,8 @@ public:
                 return std::make_tuple(0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0,0,0,0,0);
             });
 
-            if (disp_increase_norm < Tolerance) disp_increase_norm = 1.0;
-            if (rot_increase_norm < Tolerance) rot_increase_norm = 1.0;
-            if (normal_lm_increase_norm < Tolerance) normal_lm_increase_norm = 1.0;
-            if (tangent_lm_stick_increase_norm < Tolerance) tangent_lm_stick_increase_norm = 1.0;
-            if (tangent_lm_slip_increase_norm < Tolerance) tangent_lm_slip_increase_norm = 1.0;
             if (disp_solution_norm < Tolerance) disp_solution_norm = 1.0;
+            if (rot_solution_norm < Tolerance) rot_solution_norm = 1.0;
 
             KRATOS_ERROR_IF(mOptions.Is(DisplacementLagrangeMultiplierFrictionalContactCriteria::ENSURE_CONTACT) && normal_lm_solution_norm < Tolerance) << "WARNING::CONTACT LOST::ARE YOU SURE YOU ARE SUPPOSED TO HAVE CONTACT?" << std::endl;
 
