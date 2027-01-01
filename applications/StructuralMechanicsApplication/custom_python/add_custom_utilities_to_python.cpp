@@ -19,6 +19,7 @@
 
 //Utilities
 #include "custom_utilities/element_results_utilities.h"
+#include "custom_utilities/fatigue_analysis_utility.h"
 #include "custom_utilities/local_approach_fracture_utility.h"
 #include "custom_utilities/modal_basis_utility.h"
 #include "custom_utilities/notch_energy_utility.h"
@@ -72,6 +73,43 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         ;
 
     m.def("CalculateNotchEnergy", &NotchEnergyUtility::CalculateNotchEnergy);
+
+    // Fatigue
+    const auto get_residue = [](const std::string& rResidue) {
+        KRATOS_ERROR_IF(rResidue != "half_cycles" && rResidue != "repeat") << "The residue is \"half_cycles\" or \"repeat\", not \"" << rResidue << "\"." << std::endl;
+        return rResidue == "repeat" ? RainflowCounter::Residue::Repeat : RainflowCounter::Residue::HalfCycles;
+    };
+    m.def("CountRainflowCycles", [get_residue](const std::vector<double>& rHistory, const std::string& rResidue, const double MinimumRange) {
+        std::vector<std::tuple<double, double, double>> cycles;
+        const auto add_cycle = [&cycles](const RainflowCounter::Cycle& rCycle) { cycles.emplace_back(rCycle.Minimum, rCycle.Maximum, rCycle.Count); };
+        RainflowCounter counter(MinimumRange);
+        for (const double value : rHistory) counter.AddValue(value, add_cycle);
+        counter.CountResidue(get_residue(rResidue), add_cycle);
+        return cycles;
+    }, py::arg("history"), py::arg("residue") = "half_cycles", py::arg("minimum_range") = 0.0, "Returns the minimum, the maximum and the count (1 or 0.5) of each cycle");
+
+    py::class_<FatigueDamageModel, FatigueDamageModel::Pointer>(m, "FatigueDamageModel")
+        .def(py::init<Parameters>())
+        .def_static("GetDefaultParameters", &FatigueDamageModel::GetDefaultParameters)
+        .def("CalculateCyclesToFailure", &FatigueDamageModel::CalculateCyclesToFailure, py::arg("minimum"), py::arg("maximum"))
+        .def("CalculateDamage", [](const FatigueDamageModel& rModel, const std::vector<std::tuple<double, double, double>>& rCycles) {
+            double state = 0.0;
+            for (const auto& [minimum, maximum, count] : rCycles) rModel.AddCycle(RainflowCounter::Cycle{minimum, maximum, count}, state);
+            return rModel.CalculateDamage(state);
+        }, py::arg("cycles"), "Damage of a list of cycles (minimum, maximum, count), in order")
+        ;
+
+    py::class_<FatigueAnalysisUtility, FatigueAnalysisUtility::Pointer>(m, "FatigueAnalysisUtility")
+        .def(py::init<ModelPart&, Parameters>())
+        .def_static("GetDefaultParameters", &FatigueAnalysisUtility::GetDefaultParameters)
+        .def("Update", &FatigueAnalysisUtility::Update)
+        .def("StoreUnitCase", &FatigueAnalysisUtility::StoreUnitCase)
+        .def("AddCombinations", &FatigueAnalysisUtility::AddCombinations)
+        .def("CalculateDamage", &FatigueAnalysisUtility::CalculateDamage)
+        .def("CalculateSafeVibrationAmplitude", &FatigueAnalysisUtility::CalculateSafeVibrationAmplitude, py::arg("modal_ratios"), py::arg("fatigue_limit"), py::arg("ultimate_stress"), py::arg("rule") = "goodman")
+        .def("NumberOfPoints", &FatigueAnalysisUtility::NumberOfPoints)
+        .def("GetResidue", [](const FatigueAnalysisUtility& rUtility, const std::size_t Index) { return rUtility.GetCounter(Index).GetResidue(); })
+        ;
 
     py::class_<ProjectVectorOnSurfaceUtility>(m,"ProjectVectorOnSurfaceUtility")
         .def_static("Execute",&ProjectVectorOnSurfaceUtility::Execute);

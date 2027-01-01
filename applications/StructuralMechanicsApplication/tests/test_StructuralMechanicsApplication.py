@@ -256,6 +256,9 @@ from structural_mechanics_test_factory import ShellT3AndQ4NonLinearDynamicUnstru
 from restart_tests import TestSmallDisplacement2D4N  as TTestSmallDisplacement2D4N
 from restart_tests import TestTotalLagrangian2D3N    as TTestTotalLagrangian2D3N
 from restart_tests import TestUpdatedLagrangian3D8N  as TTestUpdatedLagrangian3D8N
+from test_fatigue import TestRainflow as TTestRainflow
+from test_fatigue import TestFatigueDamageModel as TTestFatigueDamageModel
+from test_fatigue import TestFatigueAnalysis as TTestFatigueAnalysis
 from test_modal_basis import TestModalBasis as TTestModalBasis
 from test_modal_basis import TestModalBasisProcess as TTestModalBasisProcess
 from test_arc_length_snap_through import TestArcLengthSnapThrough as TTestArcLengthSnapThrough
@@ -483,6 +486,7 @@ def AssembleTestSuites():
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TDirectHarmonicAnalysisTests]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestStepControllers]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestArcLengthSnapThrough]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestRainflow, TTestFatigueDamageModel, TTestFatigueAnalysis]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestModalBasis]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestModalBasisProcess]))
 

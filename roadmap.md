@@ -234,7 +234,7 @@ Smaller observations:
 | [FR-06](#fr-06) | Gradient damage | SMA, CLA | Medium | L | 3 | [FND-08](#fnd-08), [FR-05](#fr-05) | TODO |
 | [FR-07](#fr-07) | Path-following framework and IMPL-EX | Core | High | M | 2 | [FND-02](#fnd-02) | TODO |
 | [FR-08](#fr-08) | Local approach to fracture: Beremin, Rice-Tracey, Bordet | SMA | High | S | 1 | none | DONE |
-| [FR-09](#fr-09) | Uniaxial fatigue post-processing | SMA, CLA | High | S | 1 | none | TODO |
+| [FR-09](#fr-09) | Uniaxial fatigue post-processing | SMA, CLA | High | S | 1 | none | DONE |
 | [FR-10](#fr-10) | Multiaxial and critical-plane fatigue | SMA, CLA | Medium | M | 2 | [FR-09](#fr-09) | TODO |
 | [FR-11](#fr-11) | XFEM for solids | SMA | Medium | XL | 4 | [FR-01](#fr-01), [FR-03](#fr-03) | TODO |
 | [FR-12](#fr-12) | Dam joints with hydro-mechanical coupling | Dam, Poro | Medium | M | 3 | [FR-03](#fr-03) | TODO |
@@ -3266,7 +3266,7 @@ Not done: blocks across MPI partitions; the history is not in the restart files.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA, CLA | High | S | 1 | none | none | [FR-10](#fr-10) |
+| DONE | SMA, CLA | High | S | 1 | none | none | [FR-10](#fr-10) |
 
 **Why.** Every design office checks fatigue from stress histories. CLA has a fatigue law inside the material, but
 Kratos has no cycle counting or damage sum for a computed history.
@@ -3316,6 +3316,24 @@ cases with load histories. Output `FATIGUE_DAMAGE` and life. Allowable curves ar
 0.5. Repeated-residue option: `0, 40, -10, 60, 20, 50, 30, 80, -70, 30, -50, 20, -30, 25, 0` gives 7 cycles
 (R7.04.01). Vibration: `s_stat` = 307.71, `s_mode` = 9.80, `S_l` = 500, `S_u` = 1000 MPa give 35.32 (Goodman) and
 46.18 (Gerber). Code_Aster tests: `szlz101a`, `szlz105a`, `szlz108a`, `szlz109a`, `sdlv129a` (vibration).
+
+**Implementation.** In `applications/StructuralMechanicsApplication`: `RainflowCounter` (header only), `FatigueDamageModel`,
+`FatigueAnalysisUtility` and `fatigue_process`. Results `FATIGUE_DAMAGE`, `FATIGUE_LIFE` and `VIBRATION_SAFE_AMPLITUDE`. Tests in
+`tests/test_fatigue.py`.
+
+- Step 1: ASTM example, 7 cycles in the repeated residue, 50 random histories equal to a direct implementation of the standard,
+  invariance to refinement. A cycle is closed with the four-point condition, and the residue is counted at the end, so both options use the same
+  counter. `minimum_range` removes noise.
+- Steps 2 and 3: closed forms. Published worked examples were not available here. With a notch factor in strain life, the largest stress of a
+  cycle comes from the cyclic curve, which is exact for constant amplitude and an approximation for the cycles inside others.
+- The nonlinear option is the one of Chaboche, checked with the closed form of two load levels.
+- Step 4: one million points need 176 MB and 0.02 s per step with 4 threads. Equal to counting outside.
+- Step 5: `StoreUnitCase` and `AddCombinations` give the same damage as the direct history.
+- Step 6: 35.32 and 46.18. For the modes, [DY-02](#dy-02) only has to store them as unit cases.
+- Step 7: `RAINFLOW_COUNTING` in the high cycle fatigue laws of ConstitutiveLawsApplication. In a history with small cycles
+  inside large ones, the detection with three points loses the large cycles, and the loss of strength is less than half.
+
+Not done: the history in the restart files for the process (the counter itself can be saved).
 
 <a id="fr-10"></a>
 ### FR-10 · Multiaxial and critical-plane fatigue

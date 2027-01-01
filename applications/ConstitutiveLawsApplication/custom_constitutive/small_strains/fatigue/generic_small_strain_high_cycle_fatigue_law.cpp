@@ -390,13 +390,28 @@ void GenericSmallStrainHighCycleFatigueLaw<TConstLawIntegratorType>::FinalizeMat
         bool min_indicator = mMinDetected;
         double fatigue_reduction_factor = mFatigueReductionFactor;
 
-        HighCycleFatigueLawIntegrator<6>::CalculateMaximumAndMinimumStresses(
-            uniaxial_stress,
-            max_stress,
-            min_stress,
-            mPreviousStresses,
-            max_indicator,
-            min_indicator);
+        const Properties& r_properties = rValues.GetMaterialProperties();
+        if (r_properties.Has(RAINFLOW_COUNTING) && r_properties[RAINFLOW_COUNTING]) {
+            // The cycles are the ones closed by the rainflow method, also if the amplitude changes in each one
+            mRainflowCounter.AddValue(uniaxial_stress, [this](const RainflowCounter::Cycle& rCycle) {
+                mClosedCycles.push_back(rCycle.Maximum);
+                mClosedCycles.push_back(rCycle.Minimum);
+            });
+            if (!(max_indicator && min_indicator) && !mClosedCycles.empty()) {
+                max_stress = mClosedCycles[0];
+                min_stress = mClosedCycles[1];
+                max_indicator = min_indicator = true;
+                mClosedCycles.erase(mClosedCycles.begin(), mClosedCycles.begin() + 2);
+            }
+        } else {
+            HighCycleFatigueLawIntegrator<6>::CalculateMaximumAndMinimumStresses(
+                uniaxial_stress,
+                max_stress,
+                min_stress,
+                mPreviousStresses,
+                max_indicator,
+                min_indicator);
+        }
         mMaxStress = max_stress;
         mMinStress = min_stress;
         mMaxDetected = max_indicator;

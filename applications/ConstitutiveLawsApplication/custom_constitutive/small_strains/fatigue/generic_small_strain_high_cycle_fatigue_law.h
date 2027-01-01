@@ -20,6 +20,7 @@
 
 // Project includes
 #include "custom_constitutive/small_strains/damage/generic_small_strain_isotropic_damage.h"
+#include "custom_utilities/rainflow_counter.h"
 
 namespace Kratos
 {
@@ -149,6 +150,8 @@ public:
             mReferenceDamage(rOther.mReferenceDamage),
             mPreviousCycleDamage(rOther.mPreviousCycleDamage),
             mFirstCycleOfANewLoad(rOther.mFirstCycleOfANewLoad),
+            mRainflowCounter(rOther.mRainflowCounter),
+            mClosedCycles(rOther.mClosedCycles),
             mCFactor(rOther.mCFactor)
     {
     }
@@ -464,6 +467,8 @@ private:
     double mPreviousCycleDamage = 0.0; // Damage level at the previous cycle.
     bool mFirstCycleOfANewLoad = false; // Variable used to identify the first cycle after a new load block. This is used in the Nlocal calculation and to compute the C factor.
     double mCFactor = 1.0;
+    RainflowCounter mRainflowCounter; // Only with RAINFLOW_COUNTING. In place of the detection of the maximum and the minimum with three points
+    std::vector<double> mClosedCycles; // Maximum and minimum of the closed cycles that have not been applied yet. One is applied in each step
     ///@}
     ///@name Private Operators
     ///@{
@@ -507,6 +512,8 @@ private:
         rSerializer.save("PreviousCycleDamage", mPreviousCycleDamage);
         rSerializer.save("FirstCycleOfANewLoad", mFirstCycleOfANewLoad);
         rSerializer.save("CFactor", mCFactor);
+        rSerializer.save("RainflowCounter", mRainflowCounter);
+        rSerializer.save("ClosedCycles", mClosedCycles);
     }
 
     void load(Serializer &rSerializer) override
@@ -536,6 +543,8 @@ private:
         rSerializer.load("PreviousCycleDamage", mPreviousCycleDamage);
         rSerializer.load("FirstCycleOfANewLoad", mFirstCycleOfANewLoad);
         rSerializer.load("CFactor", mCFactor);
+        rSerializer.load("RainflowCounter", mRainflowCounter);
+        rSerializer.load("ClosedCycles", mClosedCycles);
     }
     ///@}
 

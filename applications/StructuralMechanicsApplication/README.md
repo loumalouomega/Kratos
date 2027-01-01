@@ -74,6 +74,7 @@ The application includes tests to check the proper functioning of the applicatio
     * *A process to post-process eigenvalues*
     * *A *GiDIO* utility for eigen values*
     * *Process to compute the global mass of the system*
+    * *Fatigue*: `fatigue_process` counts the cycles of any stress of the elements, or of a nodal variable, with the rainflow method, and gives the damage and the life. It has S-N curves (also with several slopes or a table), strain life curves with the rule of Neuber for notches, corrections of the mean stress, and linear or nonlinear accumulation, see `FatigueDamageModel`. `FatigueAnalysisUtility` also combines unit load cases or modes with load histories, and computes the largest safe amplitude of a vibration
     * *Local approach to fracture*: `local_approach_fracture_process` gives the probability of cleavage (Beremin and Bordet), the growth of voids (Rice and Tracey) and the energy criterion for notches from the results of an elastoplastic analysis. `weibull_parameters_fit` fits the Weibull parameters to tests
     * *Process to identify the neighbours in a prismatic mesh*
     * *Process to transform a pure shell mesh (local dimension equal to 2), to solid-shell mesh (pure 3D mesh)*
