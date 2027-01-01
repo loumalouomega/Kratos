@@ -212,7 +212,7 @@ Smaller observations:
 | [CL-11](#cl-11) | Crystal plasticity and polycrystals | CLA | Medium | L | 3 | [FND-08](#fnd-08) | TODO |
 | [CL-12](#cl-12) | Modified Cam-Clay and Barcelona Basic Model | CLA, Geo | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08) | DONE |
 | [CL-13](#cl-13) | Hoek-Brown | CLA, Geo | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08) | DONE |
-| [CL-14](#cl-14) | Small-strain cyclic soil laws: Iwan, CSSM, HS-small | CLA, Geo | High | M | 2 | [FND-08](#fnd-08), [CL-12](#cl-12) | TODO |
+| [CL-14](#cl-14) | Small-strain cyclic soil laws: Iwan, CSSM, HS-small | CLA, Geo | High | M | 2 | [FND-08](#fnd-08), [CL-12](#cl-12) | DONE |
 | [CL-15](#cl-15) | Advanced cyclic soil: SANISAND, PM4Sand, Hujeux | CLA, Geo | Medium | XL | 4 | [CL-14](#cl-14) | TODO |
 | [CL-16](#cl-16) | Global laws for reinforced-concrete plates | CLA, SMA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | TODO |
 | [CL-17](#cl-17) | Visco-hyperelasticity | CLA | Medium | S | 2 | [FND-07](#fnd-07) | TODO |
@@ -2472,7 +2472,7 @@ number of iterations with the old law of Geo.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA, Geo | High | M | 2 | [FND-08](#fnd-08), [CL-12](#cl-12) | none | [CL-15](#cl-15) |
+| DONE | CLA, Geo | High | M | 2 | [FND-08](#fnd-08), [CL-12](#cl-12) | none | [CL-15](#cl-15) |
 
 **Why.** Soil stiffness falls and damping grows with strain already at 0.01 %. Seismic response and settlement near
 excavations depend on it.
@@ -2518,6 +2518,24 @@ or from a table of `G/G0`.
 
 **Validation.** Masing damping for `x` = 0.1, 1 and 10: 2.02 %, 14.48 %, 42.81 %. Code_Aster tests: `ssnv205b`,
 `ssnv207b` (small unloading loops); CSSM in `ssnv160f`, `ssnv205c`, `ssnv207c`.
+
+**Implementation.** Three laws in CLA, which Geo uses with `GeoSolidLawAdapter` ([CL-12](#cl-12)): `SmallStrainImplicitIwan...Law`, `SmallStrainImplicitCamClayIwan...Law`
+(`multi_surface_model.h`) and `SmallStrainImplicitHardeningSoilSmall...Law` (`hardening_soil_model.h`). Tests: `test_small_strain_soil_laws.py`.
+
+- Error against the backbone, divided by `G0 g_ref`: below 11 %, 3 % and 0.7 % with 5, 10 and 20 surfaces. Masing damping within 2 % of the three values, with
+  closed cycles. Symmetric shear does not accumulate strain. With a static axial load there is an accumulation that tends to a limit.
+- `G0` and `g_ref` depend on the initial pressure only, so an elastic cycle does not produce energy. An initial shear stress is taken as monotonic loading.
+- Cam-Clay and Iwan: as in R7.01.44, `CRITICAL_STATE_SHEAR_RATIO` divides the shear modulus. Different from it, the elements do not have plastic volume and
+  there is no second isotropic hardening. Both limits are checked: modified Cam-Clay with 1, and Iwan with a small ratio. The critical state is `q = M p + sqrt(3) tau_max`, so
+  the strength of the elements is also there with zero pressure. A table with a low `tau_max` is needed for weak soils.
+- HS-small: `alpha` and the hardening of the cap are computed in closed form from the oedometer modulus and the coefficient of earth pressure, without the usual iteration;
+  both come back within 0.5 %. The hyperbola of the triaxial test is exact.
+- HS-small is not the commercial one: the corners are replaced by the Lode function of Willam and Warnke, and the factor of the hardening with small strains is written from
+  memory of the thesis, which could not be read. So there is no comparison with its curves, only with closed solutions. Calibrate it with own tests.
+- In tension the cap must not act on the volume; otherwise it softens and the integration fails. Random paths with large increments are in the tests.
+- The plane strain laws with 3 components cannot receive the initial stress `ZZ`. Use the ones with 4.
+
+Not done: the soil column of step 6, which is left for [DY-12](#dy-12), and the Code_Aster tests.
 
 <a id="cl-15"></a>
 ### CL-15 · Advanced cyclic soil: SANISAND, PM4Sand, Hujeux

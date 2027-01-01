@@ -47,6 +47,8 @@
 #include "custom_constitutive/small_strains/explicit/models/mu_damage_model.h"
 #include "custom_constitutive/small_strains/explicit/models/swelling_clay_model.h"
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
+#include "custom_constitutive/small_strains/implicit/models/hardening_soil_model.h"
+#include "custom_constitutive/small_strains/implicit/models/multi_surface_model.h"
 #include "custom_constitutive/small_strains/implicit/models/principal_stress_plasticity_model.h"
 #include "custom_constitutive/small_strains/implicit/models/critical_state_model.h"
 #include "custom_constitutive/small_strains/implicit/models/critical_state_model.h"
@@ -401,6 +403,15 @@ private:
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 6> mSmallStrainImplicitVonMises3D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 4> mSmallStrainImplicitVonMisesAxisymmetric2D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 3> mSmallStrainImplicitVonMisesPlaneStrain2D;
+    const SmallStrainImplicitLaw<HardeningSoilSmallModel, 6> mSmallStrainImplicitHardeningSoilSmall3D;
+    const SmallStrainImplicitLaw<HardeningSoilSmallModel, 4> mSmallStrainImplicitHardeningSoilSmallAxisymmetric2D;
+    const SmallStrainImplicitLaw<HardeningSoilSmallModel, 3> mSmallStrainImplicitHardeningSoilSmallPlaneStrain2D;
+    const SmallStrainImplicitLaw<CamClayIwanModel, 6> mSmallStrainImplicitCamClayIwan3D;
+    const SmallStrainImplicitLaw<CamClayIwanModel, 4> mSmallStrainImplicitCamClayIwanAxisymmetric2D;
+    const SmallStrainImplicitLaw<CamClayIwanModel, 3> mSmallStrainImplicitCamClayIwanPlaneStrain2D;
+    const SmallStrainImplicitLaw<IwanModel, 6> mSmallStrainImplicitIwan3D;
+    const SmallStrainImplicitLaw<IwanModel, 4> mSmallStrainImplicitIwanAxisymmetric2D;
+    const SmallStrainImplicitLaw<IwanModel, 3> mSmallStrainImplicitIwanPlaneStrain2D;
     const SmallStrainImplicitLaw<SmoothMohrCoulombModel, 6> mSmallStrainImplicitSmoothMohrCoulomb3D;
     const SmallStrainImplicitLaw<SmoothMohrCoulombModel, 4> mSmallStrainImplicitSmoothMohrCoulombAxisymmetric2D;
     const SmallStrainImplicitLaw<SmoothMohrCoulombModel, 3> mSmallStrainImplicitSmoothMohrCoulombPlaneStrain2D;

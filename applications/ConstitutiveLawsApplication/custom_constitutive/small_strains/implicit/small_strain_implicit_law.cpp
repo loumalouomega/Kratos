@@ -15,6 +15,8 @@
 
 // Application includes
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
+#include "custom_constitutive/small_strains/implicit/models/hardening_soil_model.h"
+#include "custom_constitutive/small_strains/implicit/models/multi_surface_model.h"
 #include "custom_constitutive/small_strains/implicit/models/principal_stress_plasticity_model.h"
 #include "custom_constitutive/small_strains/implicit/models/critical_state_model.h"
 #include "custom_constitutive/small_strains/implicit/models/lee_fenves_model.h"
@@ -378,6 +380,15 @@ template class SmallStrainImplicitLaw<MohrCoulombModel, 6>;
 template class SmallStrainImplicitLaw<SmoothMohrCoulombModel, 3>;
 template class SmallStrainImplicitLaw<SmoothMohrCoulombModel, 4>;
 template class SmallStrainImplicitLaw<SmoothMohrCoulombModel, 6>;
+template class SmallStrainImplicitLaw<IwanModel, 3>;
+template class SmallStrainImplicitLaw<IwanModel, 4>;
+template class SmallStrainImplicitLaw<IwanModel, 6>;
+template class SmallStrainImplicitLaw<CamClayIwanModel, 3>;
+template class SmallStrainImplicitLaw<CamClayIwanModel, 4>;
+template class SmallStrainImplicitLaw<CamClayIwanModel, 6>;
+template class SmallStrainImplicitLaw<HardeningSoilSmallModel, 3>;
+template class SmallStrainImplicitLaw<HardeningSoilSmallModel, 4>;
+template class SmallStrainImplicitLaw<HardeningSoilSmallModel, 6>;
 template class SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 3>;
 template class SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 4>;
 template class SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 6>;

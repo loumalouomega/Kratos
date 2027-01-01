@@ -176,6 +176,12 @@ public:
         return true;
     }
 
+    /// For the models that have this one in parallel with another one
+    void ScaleShearModulus(const double Factor)
+    {
+        mShearModulus *= Factor;
+    }
+
     void SetSuction(const double Suction)
     {
         mSuction = std::max(Suction, 0.0);
