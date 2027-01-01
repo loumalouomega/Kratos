@@ -227,7 +227,9 @@ int LaplacianElement::Check(const ProcessInfo& rCurrentProcessInfo) const
 //************************************************************************************
 Element::IntegrationMethod LaplacianElement::GetIntegrationMethod() const
 {
-    return GeometryData::IntegrationMethod::GI_GAUSS_1;
+    // One point is enough only if the gradient is constant. In the rest of the elements the matrix would have zero eigenvalues that are not the constant field
+    const auto& r_geometry = GetGeometry();
+    return r_geometry.size() == r_geometry.LocalSpaceDimension() + 1 ? GeometryData::IntegrationMethod::GI_GAUSS_1 : r_geometry.GetDefaultIntegrationMethod();
 }
 
 } // Namespace Kratos

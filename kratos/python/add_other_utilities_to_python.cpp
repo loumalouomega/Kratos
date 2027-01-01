@@ -27,6 +27,7 @@
 #include "includes/kratos_filesystem.h"
 
 //Other utilities
+#include "utilities/field_sampling_utility.h"
 #include "utilities/function_parser_utility.h"
 #include "utilities/apply_function_to_nodes_utility.h"
 #include "utilities/python_function_callback_utility.h"
@@ -195,6 +196,17 @@ void AddOtherUtilitiesToPython(pybind11::module &m)
     namespace py = pybind11;
 
     using LocalSpaceType = DefaultLocalSpaceType;
+
+    py::class_<FieldSamplingUtility, FieldSamplingUtility::Pointer>(m, "FieldSamplingUtility")
+        .def(py::init<const ModelPart&>())
+        .def(py::init<const ModelPart&, const std::size_t>())
+        .def("GetPoints", &FieldSamplingUtility::GetPoints)
+        .def("GetWeights", &FieldSamplingUtility::GetWeights)
+        .def("CalculateValues", py::overload_cast<const Variable<double>&>(&FieldSamplingUtility::CalculateValues, py::const_))
+        .def("CalculateValues", py::overload_cast<const Variable<array_1d<double, 3>>&>(&FieldSamplingUtility::CalculateValues, py::const_))
+        .def("CalculateGradients", py::overload_cast<const Variable<double>&>(&FieldSamplingUtility::CalculateGradients, py::const_))
+        .def("CalculateGradients", py::overload_cast<const Variable<array_1d<double, 3>>&>(&FieldSamplingUtility::CalculateGradients, py::const_))
+        ;
 
     py::class_<BasicGenericFunctionUtility,  BasicGenericFunctionUtility::Pointer >(m,"BasicGenericFunctionUtility")
         .def(py::init<const std::string&>() )

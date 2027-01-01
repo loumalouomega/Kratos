@@ -894,6 +894,23 @@ void SmallDisplacementBbar::CalculateAndAddResidualVector(
 //************************************************************************************
 //************************************************************************************
 
+int SmallDisplacementBbar::Check(const ProcessInfo& rCurrentProcessInfo) const
+{
+    KRATOS_TRY
+
+    const int check = BaseSolidElement::Check(rCurrentProcessInfo);
+    const SizeType expected_size = GetGeometry().WorkingSpaceDimension() == 3 ? 6 : 4;
+    const SizeType strain_size = GetProperties()[CONSTITUTIVE_LAW]->GetStrainSize();
+    KRATOS_ERROR_IF(strain_size != expected_size) << "The element " << Id() << " needs a constitutive law of " << expected_size << " strain components (xx, yy, zz, xy in the plane problems), and the law has "
+        << strain_size << "." << std::endl;
+    return check;
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 void SmallDisplacementBbar::FinalizeSolutionStep( const ProcessInfo& rCurrentProcessInfo )
 {
     bool required = false;

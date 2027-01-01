@@ -259,6 +259,9 @@ from restart_tests import TestUpdatedLagrangian3D8N  as TTestUpdatedLagrangian3D
 from test_fatigue import TestRainflow as TTestRainflow
 from test_fatigue import TestFatigueDamageModel as TTestFatigueDamageModel
 from test_fatigue import TestFatigueAnalysis as TTestFatigueAnalysis
+from test_manufactured_solutions import TestManufacturedSolid as TTestManufacturedSolid
+from test_manufactured_solutions import TestManufacturedDynamics as TTestManufacturedDynamics
+from test_manufactured_solutions import TestManufacturedFiniteStrain as TTestManufacturedFiniteStrain
 from test_seismic import TestAccelerogram as TTestAccelerogram
 from test_seismic import TestResponseSpectrum as TTestResponseSpectrum
 from test_seismic import TestAccelerogramGenerator as TTestAccelerogramGenerator
@@ -491,6 +494,11 @@ def AssembleTestSuites():
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestStepControllers]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestArcLengthSnapThrough]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestRainflow, TTestFatigueDamageModel, TTestFatigueAnalysis]))
+    smallSuite.addTest(TTestManufacturedSolid("test_field_in_the_space"))
+    smallSuite.addTest(TTestManufacturedSolid("test_orders_2d"))
+    smallSuite.addTest(TTestManufacturedDynamics("test_time_integrators"))
+    for name in ("test_orders_3d", "test_serendipity", "test_incompressible"): nightSuite.addTest(TTestManufacturedSolid(name))
+    for name in ("test_finite_strain_2d", "test_finite_strain_3d"): nightSuite.addTest(TTestManufacturedFiniteStrain(name))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestAccelerogram, TTestResponseSpectrum, TTestAccelerogramGenerator, TTestSeismicBaseMotionProcess]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestModalBasis]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestModalBasisProcess]))

@@ -517,7 +517,7 @@ public:
 
         if ( (rResult[0] >= (0.0 - Tolerance)) && (rResult[0] <= (1.0 + Tolerance)) )
             if ( (rResult[1] >= (0.0 - Tolerance)) && (rResult[1] <= (1.0 + Tolerance)) )
-                if ( (rResult[2] >= (-1.0 - Tolerance)) && (rResult[2] <= (1.0 + Tolerance)) )
+                if ( (rResult[2] >= (0.0 - Tolerance)) && (rResult[2] <= (1.0 + Tolerance)) )
                     if ((( 1.0 - ( rResult[0] + rResult[1] ) ) >= (0.0 - Tolerance) ) && (( 1.0 - ( rResult[0] + rResult[1] ) ) <= (1.0 + Tolerance) ) )
                         return true;
 
@@ -801,26 +801,28 @@ private:
         const CoordinatesArrayType& rPoint
         )
     {
+        // Serendipity functions, which contain all the quadratic polynomials and agree with the ones of Triangle3D6 and Quadrilateral3D8 in the faces
         const double x = rPoint[0];
         const double y = rPoint[1];
         const double z = rPoint[2];
+        const double l = 1.0 - x - y;
         switch ( ShapeFunctionIndex )
         {
-            case 0 : return  (1.0/2.0)*(2*z - 2.0)*(2*z - 1)*(-2.0*x - 2.0*y + 1.0)*(-x - y + 1.0) ;
-            case 1 : return  (1.0/2.0)*x*(2.0*x - 1.0)*(2*z - 2.0)*(2*z - 1) ;
-            case 2 : return  (1.0/2.0)*y*(2.0*y - 1.0)*(2*z - 2.0)*(2*z - 1) ;
-            case 3 : return  z*(2*z - 1)*(-2.0*x - 2.0*y + 1.0)*(-x - y + 1.0) ;
-            case 4 : return  x*z*(2.0*x - 1.0)*(2*z - 1) ;
-            case 5 : return  y*z*(2.0*y - 1.0)*(2*z - 1) ;
-            case 6 : return  (1.0/2.0)*x*(2*z - 2.0)*(2*z - 1)*(-4.0*x - 4.0*y + 4.0) ;
-            case 7 : return  2.0*x*y*(2*z - 2.0)*(2*z - 1) ;
-            case 8 : return  2.0*y*(2*z - 2.0)*(2*z - 1)*(-x - y + 1.0) ;
-            case 9 : return  (1.0 - std::pow(2*z - 1, 2))*(-x - y + 1.0) ;
-            case 10 : return  x*(1.0 - std::pow(2*z - 1, 2)) ;
-            case 11 : return  y*(1.0 - std::pow(2*z - 1, 2)) ;
-            case 12 : return  x*z*(2*z - 1)*(-4.0*x - 4.0*y + 4.0) ;
-            case 13 : return  4.0*x*y*z*(2*z - 1) ;
-            case 14 : return  4.0*y*z*(2*z - 1)*(-x - y + 1.0) ;
+            case 0 : return l*(1.0 - z)*(2.0*l - 1.0 - 2.0*z);
+            case 1 : return x*(1.0 - z)*(2.0*x - 1.0 - 2.0*z);
+            case 2 : return y*(1.0 - z)*(2.0*y - 1.0 - 2.0*z);
+            case 3 : return l*z*(2.0*l - 3.0 + 2.0*z);
+            case 4 : return x*z*(2.0*x - 3.0 + 2.0*z);
+            case 5 : return y*z*(2.0*y - 3.0 + 2.0*z);
+            case 6 : return 4.0*l*x*(1.0 - z);
+            case 7 : return 4.0*x*y*(1.0 - z);
+            case 8 : return 4.0*y*l*(1.0 - z);
+            case 9 : return 4.0*l*z*(1.0 - z);
+            case 10 : return 4.0*x*z*(1.0 - z);
+            case 11 : return 4.0*y*z*(1.0 - z);
+            case 12 : return 4.0*l*x*z;
+            case 13 : return 4.0*x*y*z;
+            case 14 : return 4.0*y*l*z;
             default:
                 KRATOS_ERROR << "Wrong index of shape function!" << ShapeFunctionIndex << std::endl;
         }
@@ -839,31 +841,8 @@ private:
         const CoordinatesArrayType& rCoordinates
         ) const override
     {
-        // Ensure size is correct
-        rResult.resize(15, false);
-
-        // Get the coordinates
-        const double x = rCoordinates[0];
-        const double y = rCoordinates[1];
-        const double z = rCoordinates[2];
-
-        // Fill shape function vector
-        rResult(  0  ) = (1.0/2.0)*(2*z - 2.0)*(2*z - 1)*(-2.0*x - 2.0*y + 1.0)*(-x - y + 1.0) ;
-        rResult(  1  ) = (1.0/2.0)*x*(2.0*x - 1.0)*(2*z - 2.0)*(2*z - 1) ;
-        rResult(  2  ) = (1.0/2.0)*y*(2.0*y - 1.0)*(2*z - 2.0)*(2*z - 1) ;
-        rResult(  3  ) = z*(2*z - 1)*(-2.0*x - 2.0*y + 1.0)*(-x - y + 1.0) ;
-        rResult(  4  ) = x*z*(2.0*x - 1.0)*(2*z - 1) ;
-        rResult(  5  ) = y*z*(2.0*y - 1.0)*(2*z - 1) ;
-        rResult(  6  ) = (1.0/2.0)*x*(2*z - 2.0)*(2*z - 1)*(-4.0*x - 4.0*y + 4.0) ;
-        rResult(  7  ) = 2.0*x*y*(2*z - 2.0)*(2*z - 1) ;
-        rResult(  8  ) = 2.0*y*(2*z - 2.0)*(2*z - 1)*(-x - y + 1.0) ;
-        rResult(  9  ) = (1.0 - std::pow(2*z - 1, 2))*(-x - y + 1.0) ;
-        rResult(  10  ) = x*(1.0 - std::pow(2*z - 1, 2)) ;
-        rResult(  11  ) = y*(1.0 - std::pow(2*z - 1, 2)) ;
-        rResult(  12  ) = x*z*(2*z - 1)*(-4.0*x - 4.0*y + 4.0) ;
-        rResult(  13  ) = 4.0*x*y*z*(2*z - 1) ;
-        rResult(  14  ) = 4.0*y*z*(2*z - 1)*(-x - y + 1.0) ;
-
+        if (rResult.size() != 15) rResult.resize(15, false);
+        for (IndexType i = 0; i < 15; ++i) rResult[i] = CalculateShapeFunctionValue(i, rCoordinates);
         return rResult;
     }
 
@@ -882,51 +861,51 @@ private:
         const double z = rPoint[2];
         DN.resize(15,3,false);
 
-        DN( 0 , 0 )= (1.0/2.0)*(2*z - 2.0)*(2*z - 1)*(4.0*x + 4.0*y - 3.0) ;
-        DN( 0 , 1 )= (1.0/2.0)*(2*z - 2.0)*(2*z - 1)*(4.0*x + 4.0*y - 3.0) ;
-        DN( 0 , 2 )= (4*z - 3.0)*(x + y - 1.0)*(2.0*x + 2.0*y - 1.0) ;
-        DN( 1 , 0 )= (1.0/2.0)*(4.0*x - 1.0)*(2*z - 2.0)*(2*z - 1) ;
-        DN( 1 , 1 )= 0 ;
-        DN( 1 , 2 )= x*(2.0*x - 1.0)*(4*z - 3.0) ;
-        DN( 2 , 0 )= 0 ;
-        DN( 2 , 1 )= (1.0/2.0)*(4.0*y - 1.0)*(2*z - 2.0)*(2*z - 1) ;
-        DN( 2 , 2 )= y*(2.0*y - 1.0)*(4*z - 3.0) ;
-        DN( 3 , 0 )= z*(2*z - 1)*(4.0*x + 4.0*y - 3.0) ;
-        DN( 3 , 1 )= z*(2*z - 1)*(4.0*x + 4.0*y - 3.0) ;
-        DN( 3 , 2 )= (4*z - 1)*(x + y - 1.0)*(2.0*x + 2.0*y - 1.0) ;
-        DN( 4 , 0 )= z*(4.0*x - 1.0)*(2*z - 1) ;
-        DN( 4 , 1 )= 0 ;
-        DN( 4 , 2 )= x*(2.0*x - 1.0)*(4*z - 1) ;
-        DN( 5 , 0 )= 0 ;
-        DN( 5 , 1 )= z*(4.0*y - 1.0)*(2*z - 1) ;
-        DN( 5 , 2 )= y*(2.0*y - 1.0)*(4*z - 1) ;
-        DN( 6 , 0 )= 2.0*(2*z - 2.0)*(2*z - 1)*(-2*x - y + 1) ;
-        DN( 6 , 1 )= x*(-8.0*std::pow(z, 2) + 12.0*z - 4.0) ;
-        DN( 6 , 2 )= 4.0*x*(3.0 - 4*z)*(x + y - 1) ;
-        DN( 7 , 0 )= y*(8.0*std::pow(z, 2) - 12.0*z + 4.0) ;
-        DN( 7 , 1 )= x*(8.0*std::pow(z, 2) - 12.0*z + 4.0) ;
-        DN( 7 , 2 )= x*y*(16.0*z - 12.0) ;
-        DN( 8 , 0 )= y*(-8.0*std::pow(z, 2) + 12.0*z - 4.0) ;
-        DN( 8 , 1 )= -(2*z - 2.0)*(2.0*y*(2*z - 1) + (4.0*z - 2.0)*(x + y - 1.0)) ;
-        DN( 8 , 2 )= 4.0*y*(3.0 - 4*z)*(x + y - 1.0) ;
-        DN( 9 , 0 )= 4*z*(z - 1) ;
-        DN( 9 , 1 )= 4*z*(z - 1) ;
-        DN( 9 , 2 )= 4*(2*z - 1)*(x + y - 1.0) ;
-        DN( 10 , 0 )= 4*z*(1 - z) ;
-        DN( 10 , 1 )= 0 ;
-        DN( 10 , 2 )= 4*x*(1 - 2*z) ;
-        DN( 11 , 0 )= 0 ;
-        DN( 11 , 1 )= 4*z*(1 - z) ;
-        DN( 11 , 2 )= 4*y*(1 - 2*z) ;
-        DN( 12 , 0 )= 4.0*z*(2*z - 1)*(-2*x - y + 1) ;
-        DN( 12 , 1 )= x*z*(4.0 - 8.0*z) ;
-        DN( 12 , 2 )= x*(4.0 - 16.0*z)*(x + y - 1) ;
-        DN( 13 , 0 )= y*z*(8.0*z - 4.0) ;
-        DN( 13 , 1 )= x*z*(8.0*z - 4.0) ;
-        DN( 13 , 2 )= x*y*(16.0*z - 4.0) ;
-        DN( 14 , 0 )= y*z*(4.0 - 8.0*z) ;
-        DN( 14 , 1 )= 4.0*z*(2*z - 1)*(-x - 2*y + 1.0) ;
-        DN( 14 , 2 )= y*(4.0 - 16.0*z)*(x + y - 1.0) ;
+        DN( 0 , 0 ) = -(z - 1.0)*(4.0*x + 4.0*y + 2.0*z - 3.0);
+        DN( 0 , 1 ) = -(z - 1.0)*(4.0*x + 4.0*y + 2.0*z - 3.0);
+        DN( 0 , 2 ) = -(x + y - 1.0)*(2.0*x + 2.0*y + 4.0*z - 3.0);
+        DN( 1 , 0 ) = -(z - 1.0)*(4.0*x - 2.0*z - 1.0);
+        DN( 1 , 1 ) = 0.0;
+        DN( 1 , 2 ) = -x*(2.0*x - 4.0*z + 1.0);
+        DN( 2 , 0 ) = 0.0;
+        DN( 2 , 1 ) = -(z - 1.0)*(4.0*y - 2.0*z - 1.0);
+        DN( 2 , 2 ) = -y*(2.0*y - 4.0*z + 1.0);
+        DN( 3 , 0 ) = z*(4.0*x + 4.0*y - 2.0*z - 1.0);
+        DN( 3 , 1 ) = z*(4.0*x + 4.0*y - 2.0*z - 1.0);
+        DN( 3 , 2 ) = (x + y - 1.0)*(2.0*x + 2.0*y - 4.0*z + 1.0);
+        DN( 4 , 0 ) = z*(4.0*x + 2.0*z - 3.0);
+        DN( 4 , 1 ) = 0.0;
+        DN( 4 , 2 ) = x*(2.0*x + 4.0*z - 3.0);
+        DN( 5 , 0 ) = 0.0;
+        DN( 5 , 1 ) = z*(4.0*y + 2.0*z - 3.0);
+        DN( 5 , 2 ) = y*(2.0*y + 4.0*z - 3.0);
+        DN( 6 , 0 ) = 4.0*(z - 1.0)*(2.0*x + y - 1.0);
+        DN( 6 , 1 ) = 4.0*x*(z - 1.0);
+        DN( 6 , 2 ) = 4.0*x*(x + y - 1.0);
+        DN( 7 , 0 ) = -4.0*y*(z - 1.0);
+        DN( 7 , 1 ) = -4.0*x*(z - 1.0);
+        DN( 7 , 2 ) = -4.0*x*y;
+        DN( 8 , 0 ) = 4.0*y*(z - 1.0);
+        DN( 8 , 1 ) = 4.0*(z - 1.0)*(x + 2.0*y - 1.0);
+        DN( 8 , 2 ) = 4.0*y*(x + y - 1.0);
+        DN( 9 , 0 ) = 4.0*z*(z - 1.0);
+        DN( 9 , 1 ) = 4.0*z*(z - 1.0);
+        DN( 9 , 2 ) = 4.0*(2.0*z - 1.0)*(x + y - 1.0);
+        DN( 10 , 0 ) = -4.0*z*(z - 1.0);
+        DN( 10 , 1 ) = 0.0;
+        DN( 10 , 2 ) = -4.0*x*(2.0*z - 1.0);
+        DN( 11 , 0 ) = 0.0;
+        DN( 11 , 1 ) = -4.0*z*(z - 1.0);
+        DN( 11 , 2 ) = -4.0*y*(2.0*z - 1.0);
+        DN( 12 , 0 ) = -4.0*z*(2.0*x + y - 1.0);
+        DN( 12 , 1 ) = -4.0*x*z;
+        DN( 12 , 2 ) = -4.0*x*(x + y - 1.0);
+        DN( 13 , 0 ) = 4.0*y*z;
+        DN( 13 , 1 ) = 4.0*x*z;
+        DN( 13 , 2 ) = 4.0*x*y;
+        DN( 14 , 0 ) = -4.0*y*z;
+        DN( 14 , 1 ) = -4.0*z*(x + 2.0*y - 1.0);
+        DN( 14 , 2 ) = -4.0*y*(x + y - 1.0);
 
         return DN;
     }
@@ -951,28 +930,9 @@ private:
         Matrix shape_function_values( integration_points_number, 15 );
 
         // Loop over all integration points
-        double x, y, z;
         for ( std::size_t pnt = 0; pnt < integration_points_number; pnt++ ) {
             const auto& r_point = integration_points[pnt];
-            x = r_point[0];
-            y = r_point[1];
-            z = r_point[2];
-
-            shape_function_values( pnt,  0  ) = (1.0/2.0)*(2*z - 2.0)*(2*z - 1)*(-2.0*x - 2.0*y + 1.0)*(-x - y + 1.0) ;
-            shape_function_values( pnt,  1  ) = (1.0/2.0)*x*(2.0*x - 1.0)*(2*z - 2.0)*(2*z - 1) ;
-            shape_function_values( pnt,  2  ) = (1.0/2.0)*y*(2.0*y - 1.0)*(2*z - 2.0)*(2*z - 1) ;
-            shape_function_values( pnt,  3  ) = z*(2*z - 1)*(-2.0*x - 2.0*y + 1.0)*(-x - y + 1.0) ;
-            shape_function_values( pnt,  4  ) = x*z*(2.0*x - 1.0)*(2*z - 1) ;
-            shape_function_values( pnt,  5  ) = y*z*(2.0*y - 1.0)*(2*z - 1) ;
-            shape_function_values( pnt,  6  ) = (1.0/2.0)*x*(2*z - 2.0)*(2*z - 1)*(-4.0*x - 4.0*y + 4.0) ;
-            shape_function_values( pnt,  7  ) = 2.0*x*y*(2*z - 2.0)*(2*z - 1) ;
-            shape_function_values( pnt,  8  ) = 2.0*y*(2*z - 2.0)*(2*z - 1)*(-x - y + 1.0) ;
-            shape_function_values( pnt,  9  ) = (1.0 - std::pow(2*z - 1, 2))*(-x - y + 1.0) ;
-            shape_function_values( pnt,  10  ) = x*(1.0 - std::pow(2*z - 1, 2)) ;
-            shape_function_values( pnt,  11  ) = y*(1.0 - std::pow(2*z - 1, 2)) ;
-            shape_function_values( pnt,  12  ) = x*z*(2*z - 1)*(-4.0*x - 4.0*y + 4.0) ;
-            shape_function_values( pnt,  13  ) = 4.0*x*y*z*(2*z - 1) ;
-            shape_function_values( pnt,  14  ) = 4.0*y*z*(2*z - 1)*(-x - y + 1.0) ;
+            for ( std::size_t i = 0; i < 15; ++i ) shape_function_values( pnt, i ) = CalculateShapeFunctionValue( i, r_point );
         }
 
         return shape_function_values;

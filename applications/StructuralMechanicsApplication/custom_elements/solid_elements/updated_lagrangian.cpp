@@ -266,6 +266,9 @@ void UpdatedLagrangian::CalculateAll(
         // Compute element kinematics B, F, DN_DX ...
         this->CalculateKinematicVariables(this_kinematic_variables, point_number, this->GetIntegrationMethod());
 
+        // The density is the one without deformation and the integral is in the current volume, so the mass is conserved with the current density, density / detF
+        body_force /= this_kinematic_variables.detF;
+
         // Compute material response
         this->CalculateConstitutiveVariables(this_kinematic_variables, this_constitutive_variables, Values, point_number, integration_points, this->GetStressMeasure(), is_rotated);
 

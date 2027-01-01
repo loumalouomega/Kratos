@@ -295,4 +295,42 @@ KRATOS_TEST_CASE_IN_SUITE(Prism3D15ShapeFunctionsSanityCheckGauss5, KratosCoreGe
     ShapeFunctionSanityCheck(GenerateRegularPrism3D15(), GeometryData::IntegrationMethod::GI_GAUSS_5, true);
 }
 
+/** The functions contain the quadratic polynomials, and x^2 z and x z^2, which with them are the functions of the quadrilateral of 8 nodes in the faces.
+ */
+KRATOS_TEST_CASE_IN_SUITE(Prism3D15ShapeFunctionsReproducePolynomials, KratosCoreGeometriesFastSuite) {
+    const Geometry<Node>::Pointer p_geometry = GenerateRegularPrism3D15();
+    Vector N;
+    Matrix DN_De;
+    for (const auto& r_exponents : std::vector<std::array<int, 3>>{{2,0,0}, {0,2,0}, {0,0,2}, {1,1,0}, {0,1,1}, {1,0,1}, {2,0,1}, {1,0,2}, {0,2,1}, {1,1,1}}) {
+        auto function = [&r_exponents](const array_1d<double, 3>& rX) { return std::pow(rX[0], r_exponents[0]) * std::pow(rX[1], r_exponents[1]) * std::pow(rX[2], r_exponents[2]); };
+        for (const array_1d<double, 3>& r_point : std::vector<array_1d<double, 3>>{Point(0.2, 0.3, 0.1), Point(0.6, 0.1, 0.8), Point(0.25, 0.0, 0.45)}) {
+            p_geometry->ShapeFunctionsValues(N, r_point);
+            p_geometry->ShapeFunctionsLocalGradients(DN_De, r_point);
+            double value = 0.0;
+            array_1d<double, 3> gradient = ZeroVector(3);
+            for (std::size_t i = 0; i < 15; ++i) {
+                const double nodal_value = function((*p_geometry)[i].Coordinates());
+                KRATOS_EXPECT_NEAR(N[i], p_geometry->ShapeFunctionValue(i, r_point), TOLERANCE);
+                value += N[i] * nodal_value;
+                noalias(gradient) += nodal_value * row(DN_De, i);
+            }
+            KRATOS_EXPECT_NEAR(value, function(r_point), TOLERANCE);
+            for (std::size_t d = 0; d < 3; ++d) {
+                array_1d<double, 3> forward = r_point, backward = r_point;
+                forward[d] += 1.0e-5;
+                backward[d] -= 1.0e-5;
+                KRATOS_EXPECT_NEAR(gradient[d], (function(forward) - function(backward)) / 2.0e-5, 1.0e-9);
+            }
+        }
+    }
+}
+
+/** A point under the prism is not inside
+ */
+KRATOS_TEST_CASE_IN_SUITE(Prism3D15IsInsideUnderTheBase, KratosCoreGeometriesFastSuite) {
+    const Geometry<Node>::Pointer p_geometry = GenerateRegularPrism3D15();
+    Point local_coordinates;
+    KRATOS_EXPECT_FALSE(p_geometry->IsInside(Point(0.2, 0.2, -0.5), local_coordinates, EPSILON));
+}
+
 }  // namespace Kratos::Testing.

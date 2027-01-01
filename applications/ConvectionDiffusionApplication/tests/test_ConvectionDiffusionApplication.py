@@ -4,6 +4,7 @@ import KratosMultiphysics.ConvectionDiffusionApplication
 
 # Import Kratos "wrapper" for unittests
 import KratosMultiphysics.KratosUnittest as KratosUnittest
+from test_manufactured_heat import TestManufacturedHeat
 
 ##### SELF-CONTAINED TESTS #####
 from test_discontinuity_propagation import DiscontinuityPropagationUnitSquareTest
@@ -77,6 +78,7 @@ def AssembleTestSuites():
 
     # Create a test suite with the selected tests plus all small tests
     nightSuite.addTests(smallSuite)
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestManufacturedHeat]))
 
     # For very long tests that should not be in nighly and you can use to validate
     validationSuite = suites['validation']

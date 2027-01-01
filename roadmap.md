@@ -313,7 +313,7 @@ Smaller observations:
 | [NU-05](#nu-05) | Limit analysis by regularisation | SMA | Medium | S | 3 | [CL-02](#cl-02), [EL-03](#el-03) | TODO |
 | [NU-06](#nu-06) | Homogenised periodic cells and plates with local recovery | SMA | High | M | 2 | none | TODO |
 | [NU-07](#nu-07) | Stability check during nonlinear runs | SMA | High | M | 2 | none | TODO |
-| [NU-08](#nu-08) | Manufactured-solution tests for solids and heat | SMA, ConvDiff | High | S | 1 | none | TODO |
+| [NU-08](#nu-08) | Manufactured-solution tests for solids and heat | SMA, ConvDiff | High | S | 1 | none | DONE |
 
 **Post-processing and tools**
 
@@ -5586,7 +5586,7 @@ and 4.318 MPa after. Code_Aster tests: `ssnl126a`, `ssll105d`.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA, ConvDiff | High | S | 1 | none | none | none |
+| DONE | SMA, ConvDiff | High | S | 1 | none | none | none |
 
 **Why.** Choose a displacement field, compute the load that belongs to it, and compare. This tests any element and law
 on any mesh, with a known rate of convergence.
@@ -5622,6 +5622,34 @@ expected order.
 the order drops.
 
 ---
+
+**Implementation.** `kratos/python_scripts/manufactured_solutions.py` (loads from the exact field with SymPy, meshes of the unit square or cube for all the
+solid elements, errors and orders) and `kratos/utilities/field_sampling_utility.{h,cpp}` (values and gradients of a nodal field in the
+points of a high order rule). Tests in `tests/test_manufactured_solutions.py` of SMA and `tests/test_manufactured_heat.py` of
+ConvectionDiffusion.
+
+Defects found and corrected:
+
+- `Prism3D15` had the functions of the prism of 18 nodes without the nodes of the faces. They do not contain `x^2` and `x y`, so the element was of first
+  order, and the faces did not agree with `Quadrilateral3D8`. Now it has the serendipity functions. `IsInside` accepted points under the base.
+- `LaplacianElement3D8N` and `3D27N` had only one integration point: the matrix had zero eigenvalues and the element of 27 nodes did not converge.
+- `UpdatedLagrangianElement` integrated the body force in the current volume with the initial density, so the weight of the body changed with its
+  volume. Now it has the same solution as `TotalLagrangianElement`.
+- `SmallDisplacementBbarElement2D4N` gave wrong results without any message with laws of 3 strain components. Now `Check` stops.
+
+Seen and not changed:
+
+- `EulerianConvDiff` uses the source of the end of the step in all the step. With `theta` = 0.5 it is of second order only if the source
+  is given at the instant `n + theta` (both cases in the tests). The gradient in the quadrilateral and the hexahedron is the one of the centre.
+- `SmallDisplacementMixedVolumetricStrainElement` is dynamic if the nodes have `ACCELERATION`, and gives NaN if `DELTA_TIME` is zero.
+- The points of the 4 point rule of the tetrahedron have 8 digits, which limits the precision to 1e-9. With more digits, 14 tests of
+  FluidDynamics that compare with a tolerance of 1e-7 fail, so the values stay.
+- The prism rules of more than 9 points have always the same 3 points in the triangle (exact to degree 2).
+- `SmallDisplacementElement2D8N` loses one order in the gradients in meshes that are always trapezia, which is a known property of the serendipity
+  elements (the one of 9 nodes does not). It is in the tests.
+- The Kirchhoff law loses the stability with strong compression, and Newton does not converge with gradients of 0.3.
+
+The wrong factor (5 % in the source) is a test. With it there is not convergence. Shells, beams and mixed conditions of convection are not done.
 
 <a id="track-pp"></a>
 ## 7.9 Post-processing and tools (PP)

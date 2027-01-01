@@ -197,6 +197,9 @@ public:
     */
     void FinalizeSolutionStep(const ProcessInfo& rCurrentProcessInfo) override;
 
+    /// The plane elements need a constitutive law with the normal component, in the order xx, yy, zz, xy
+    int Check(const ProcessInfo& rCurrentProcessInfo) const override;
+
 protected:
 
     ///@name Protected static Member Variables
