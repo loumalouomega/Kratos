@@ -86,6 +86,8 @@ The core line search fits one parabola to the norm of the *whole* residual at th
 
 Note: the signature is `ComputeParabola(double& Xmax, double& Xmin, rf, ro, rh)` but the two calls pass `(XminDisp, XmaxDisp, ...)` and `(XminLM, XmaxLM, ...)`, so the optimum is written into the `Xmin*` variables while the final correction uses `XmaxDisp` / `XmaxLM`, which stay at 1.0 (except in the degenerate branch, where `Xmin` is assigned the value 1.0 of the swapped argument). In practice the final correction is therefore zero and the full Newton step is kept; the split parabola machinery is evaluated but does not alter the update. The member `mRecalculateFactor` is declared but not used by the override. The strategy also exposes `SetMaxIterationNumber`, `GetMaxIterationNumber`, `SetKeepSystemConstantDuringIterations` and `GetKeepSystemConstantDuringIterations` to Python; the Python wrapper `AuxiliaryLineSearch` passes an empty `Parameters` object and ignores the processes lists.
 
+For frictional problems `Predict()` also saves the previous mortar operators before the prediction moves the mesh, as the Newton strategy does.
+
 ### `ResidualBasedNewtonRaphsonMPCContactStrategy`
 
 [Source](https://github.com/KratosMultiphysics/Kratos/blob/master/applications/ContactStructuralMechanicsApplication/custom_strategies/custom_strategies/residualbased_newton_raphson_mpc_contact_strategy.h). This is the strategy of the multi-point-constraint (MPC) contact route, in which the contact constraints are imposed as `ContactMasterSlaveConstraint` objects instead of Lagrange multipliers or penalties (see [Frictional laws and MPC constraint](Frictional_Laws_And_MPC_Constraint.html)). Defaults:

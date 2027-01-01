@@ -25,6 +25,7 @@
 #include "solving_strategies/strategies/line_search_strategy.h"
 #include "utilities/parallel_utilities.h"
 #include "utilities/variable_utils.h"
+#include "utilities/entities_utilities.h"
 #include "utilities/atomic_utilities.h"
 
 /* Convergence criterias */
@@ -251,6 +252,25 @@ public:
         ) const override
     {
         return Kratos::make_shared<ClassType>(rModelPart, ThisParameters);
+    }
+
+    /**
+     * @brief Operation to predict the solution
+     * @details The frictional conditions save the mortar operators of the last converged configuration, this must be done before the prediction moves the mesh. Otherwise the slip is computed from the predicted configuration
+     */
+    void Predict() override
+    {
+        KRATOS_TRY
+
+        ModelPart& r_model_part = StrategyBaseType::GetModelPart();
+        if (r_model_part.Is(SLIP)) {
+            BaseType::Initialize();
+            EntitiesUtilities::InitializeSolutionStepEntities<Condition>(r_model_part.GetSubModelPart("ComputingContact"));
+        }
+
+        BaseType::Predict();
+
+        KRATOS_CATCH("LineSearchContactStrategy::Predict")
     }
 
     /**

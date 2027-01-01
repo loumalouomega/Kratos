@@ -563,13 +563,14 @@ class TestFrictionalLaws(KratosUnittest.TestCase):
         settings = {"law_settings" : {"friction_coefficients" : {"0" : _MU}, "operator_threshold" : 0.0}, "time_step" : 0.25}
         static = self._Run(3, "ALM", **settings)
         self._CheckSlip(static)
-        dynamic = self._Run(3, "ALM", solver_settings={"solver_type" : "Dynamic"}, **settings)
-        self._CheckSlip(dynamic)
-        for dynamic_node, static_node in zip(dynamic.SlaveNodes(), static.SlaveNodes()):
-            static_slip = static_node.GetSolutionStepValue(CSMA.WEIGHTED_SLIP)
-            self.assertVectorAlmostEqual(dynamic_node.GetSolutionStepValue(CSMA.WEIGHTED_SLIP)/static_slip.norm_2(), static_slip/static_slip.norm_2(), 4)
-        for dynamic_force, static_force in zip(dynamic.Forces(), static.Forces()):
-            self.assertAlmostEqual(dynamic_force/static_force, 1.0, 4)
+        for strategy in ("newton_raphson", "line_search"):
+            dynamic = self._Run(3, "ALM", solver_settings={"solver_type" : "Dynamic", "solving_strategy_settings" : {"type" : strategy, "advanced_settings" : {}}}, **settings)
+            self._CheckSlip(dynamic)
+            for dynamic_node, static_node in zip(dynamic.SlaveNodes(), static.SlaveNodes()):
+                static_slip = static_node.GetSolutionStepValue(CSMA.WEIGHTED_SLIP)
+                self.assertVectorAlmostEqual(dynamic_node.GetSolutionStepValue(CSMA.WEIGHTED_SLIP)/static_slip.norm_2(), static_slip/static_slip.norm_2(), 4)
+            for dynamic_force, static_force in zip(dynamic.Forces(), static.Forces()):
+                self.assertAlmostEqual(dynamic_force/static_force, 1.0, 4)
 
     def test_wrong_parameters(self):
         with self.assertRaisesRegex(NameError, "FRICTION_FACTOR.*is not a parameter of CoulombFrictionalLaw"):
