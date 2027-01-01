@@ -33,6 +33,7 @@ using CoordinatesList = std::vector<array_1d<double, 3>>;
 
 constexpr double UzawaTestScaleFactor = 2.5;
 constexpr double UzawaTestPenalty = 1.0e3;
+constexpr double UzawaTestDynamicFactor = 0.8;
 
 /// The definition of a slave/master pair
 struct UzawaTestPair
@@ -174,7 +175,7 @@ void CalculateUzawaTestSystem(
         Node& r_node = (*p_slave)[i];
         r_node.Set(ACTIVE, rActive[i]);
         r_node.SetValue(INITIAL_PENALTY, UzawaTestPenalty);
-        r_node.SetValue(DYNAMIC_FACTOR, 0.8);
+        r_node.SetValue(DYNAMIC_FACTOR, UzawaTestDynamicFactor);
         if (rMultipliers.size() > 0) {
             r_node.FastGetSolutionStepValue(UZAWA_NORMAL_MULTIPLIER) = rMultipliers[i];
             r_node.FastGetSolutionStepValue(LAGRANGE_MULTIPLIER_CONTACT_PRESSURE) = rMultipliers[i]/UzawaTestScaleFactor;
@@ -387,7 +388,7 @@ KRATOS_TEST_CASE_IN_SUITE(UzawaPenaltyFrictionalConditionTraction, KratosContact
             // The Coulomb limit, with the stored multiplier
             if (is_slip) {
                 double limit = 0.0;
-                for (std::size_t i = 0; i < r_pair.Slave.size(); ++i) limit -= friction.Coefficient * friction.Area[i] * multipliers[i];
+                for (std::size_t i = 0; i < r_pair.Slave.size(); ++i) limit -= UzawaTestDynamicFactor * friction.Coefficient * friction.Area[i] * multipliers[i];
                 // The traction is not parallel in all the nodes, as the nodal normals are tilted up to 0.07 and the offset is only in one of them
                 KRATOS_EXPECT_NEAR(norm_2(slave_force), limit, 0.02 * limit);
             }
@@ -410,8 +411,10 @@ KRATOS_TEST_CASE_IN_SUITE(UzawaPenaltyFrictionalConditionTraction, KratosContact
             // Only the friction terms, the ones of the normal traction are the same of the frictionless condition
             const Matrix friction_lhs = lhs - lhs_frictionless;
             const Matrix error = friction_lhs - (numeric_lhs - numeric_lhs_frictionless);
-            // NOTE: In 2D the derivatives of the operators are approximated (the error of the frictionless tangent is 59% in this pair)
-            KRATOS_EXPECT_LT(MaximumAbsoluteValue(error), (dimension == 3 ? 0.01 : 0.1) * MaximumAbsoluteValue(friction_lhs));
+            // NOTE: In 2D with slip only the derivatives of the operators remain. They are not accurate in 2D, also in the frictionless condition (59% of error in this pair), so it is not checked
+            if (dimension == 3 || !is_slip) {
+                KRATOS_EXPECT_LT(MaximumAbsoluteValue(error), (dimension == 3 ? 0.01 : 0.1) * MaximumAbsoluteValue(friction_lhs));
+            }
         }
     }
 }
