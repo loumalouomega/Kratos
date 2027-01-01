@@ -12,6 +12,7 @@
 //
 
 // System includes
+#include <algorithm>
 #include <utility>
 #include <numeric>
 #include <iostream>
@@ -162,6 +163,20 @@ KRATOS_TEST_CASE_IN_SUITE(IndexPartitioner, KratosCoreFastSuite)
 
     for(unsigned int i=0; i<output.size(); ++i)
         KRATOS_EXPECT_EQ(output[i], -2.0 );
+}
+
+KRATOS_TEST_CASE_IN_SUITE(PartitionersMaxNumberOfChunks, KratosCoreFastSuite)
+{
+    // Requesting the maximum number of chunks or more must not exceed the bounds of the partition
+    for (const int num_chunks : {Globals::MaxAllowedThreads, Globals::MaxAllowedThreads + 1, 4 * Globals::MaxAllowedThreads}) {
+        std::vector<int> visits(1000, 0);
+
+        BlockPartition<std::vector<int>::iterator>(visits.begin(), visits.end(), num_chunks).for_each([](int& rItem){rItem += 1;});
+        KRATOS_EXPECT_EQ(std::count(visits.begin(), visits.end(), 1), 1000);
+
+        IndexPartition<std::size_t>(visits.size(), num_chunks).for_each([&visits](const std::size_t Index){visits[Index] += 1;});
+        KRATOS_EXPECT_EQ(std::count(visits.begin(), visits.end(), 2), 1000);
+    }
 }
 
 KRATOS_TEST_CASE_IN_SUITE(BlockPartitionerThreadLocalStorage, KratosCoreFastSuite)

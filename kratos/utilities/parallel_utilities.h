@@ -53,7 +53,7 @@
         err_stream << "Thread #" << ThreadNumber << " caught unknown exception:"; \
     }
 #else
-    #define KRATOS_CATCH_THREAD_EXCEPTION {}
+    #define KRATOS_CATCH_THREAD_EXCEPTION(ThreadNumber) {}
 #endif
 
 #define KRATOS_CHECK_AND_THROW_THREAD_EXCEPTION \
@@ -140,6 +140,7 @@ private:
 /** @param TIterator - type of iterator (must be a random access iterator)
  *  @param MaxThreads - maximum number of threads allowed in the partitioning.
  *                       must be known at compile time to avoid heap allocations in the partitioning
+ *                       (larger numbers of chunks are reduced to this value)
  */
 template<class TIterator, int MaxThreads=Globals::MaxAllowedThreads>
 class BlockPartition
@@ -147,7 +148,7 @@ class BlockPartition
 public:
     /** @param it_begin - iterator pointing at the beginning of the container
      *  @param it_end - iterator pointing to the end of the container
-     *  @param Nchunks - number of threads to be used in the loop (must be lower than TMaxThreads)
+     *  @param Nchunks - number of threads to be used in the loop (at most MaxThreads are used)
      */
     BlockPartition(TIterator it_begin,
                    TIterator it_end,
@@ -161,11 +162,10 @@ public:
 
         const std::ptrdiff_t size_container = it_end-it_begin;
 
-        if (size_container == 0) {
-            mNchunks = Nchunks;
-        } else {
+        mNchunks = std::min(Nchunks, MaxThreads);
+        if (size_container != 0) {
             // in case the container is smaller than the number of chunks
-            mNchunks = std::min(static_cast<int>(size_container), Nchunks);
+            mNchunks = static_cast<int>(std::min<std::ptrdiff_t>(size_container, mNchunks));
         }
         const std::ptrdiff_t block_partition_size = size_container / mNchunks;
         mBlockPartition[0] = it_begin;
@@ -287,7 +287,7 @@ public:
 
 private:
     int mNchunks;
-    std::array<TIterator, MaxThreads> mBlockPartition;
+    std::array<TIterator, MaxThreads + 1> mBlockPartition;
 };
 
 /** @brief Execute a functor on all items of a range in parallel.
@@ -449,6 +449,7 @@ template <class TReducer,
  *  @param TIndexType type of index to be used in the loop
  *  @param TMaxThreads - maximum number of threads allowed in the partitioning.
  *                       must be known at compile time to avoid heap allocations in the partitioning
+ *                       (larger numbers of chunks are reduced to this value)
  */
 template<class TIndexType=std::size_t, int TMaxThreads=Globals::MaxAllowedThreads>
 class IndexPartition
@@ -457,21 +458,20 @@ public:
 
 /** @brief constructor using the size of the partition to be used
  *  @param Size - the size of the partition
- *  @param Nchunks - number of threads to be used in the loop (must be lower than TMaxThreads)
+ *  @param Nchunks - number of threads to be used in the loop (at most TMaxThreads are used)
  */
     IndexPartition(TIndexType Size,
                    int Nchunks = ParallelUtilities::GetNumThreads())
     {
         KRATOS_ERROR_IF(Nchunks < 1) << "Number of chunks must be > 0 (and not " << Nchunks << ")" << std::endl;
 
-        if (Size == 0) {
-            mNchunks = Nchunks;
-        } else {
+        mNchunks = std::min(Nchunks, TMaxThreads);
+        if (Size != 0) {
             // in case the container is smaller than the number of chunks
-            mNchunks = std::min(static_cast<int>(Size), Nchunks);
+            mNchunks = static_cast<int>(std::min<std::size_t>(Size, mNchunks));
         }
 
-        const int block_partition_size = Size / mNchunks;
+        const TIndexType block_partition_size = Size / mNchunks;
         mBlockPartition[0] = 0;
         mBlockPartition[mNchunks] = Size;
         for (int i=1; i<mNchunks; i++) {
@@ -622,7 +622,7 @@ public:
 
 private:
     int mNchunks;
-    std::array<TIndexType, TMaxThreads> mBlockPartition;
+    std::array<TIndexType, TMaxThreads + 1> mBlockPartition;
 };
 
 } // namespace Kratos.
