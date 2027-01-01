@@ -923,7 +923,8 @@ KRATOS_TEST_CASE_IN_SUITE(TrilinosExperimentalAssembleSharedEquations, KratosTri
     TrilinosSparseSpaceType::MatrixPointerType p_A;
     TrilinosSparseSpaceType::VectorPointerType p_b, p_dx, p_reactions;
     auto p_map = TrilinosSparseSpaceType::GetOrCreateMap(tpetra_comm, 1, rank);
-    TrilinosSparseSpaceType::BuildSystemStructure(tpetra_comm, 1, rank, 3, {{rank, next}}, p_A, p_b, p_dx, p_reactions, size, p_map);
+    // NOTE: The guess of the row size is smaller than the actual one on purpose
+    TrilinosSparseSpaceType::BuildSystemStructure(tpetra_comm, 1, rank, 1, {{rank, next}}, p_A, p_b, p_dx, p_reactions, size, p_map);
 
     Matrix lhs_contribution(2, 2);
     lhs_contribution(0, 0) = 1.0;

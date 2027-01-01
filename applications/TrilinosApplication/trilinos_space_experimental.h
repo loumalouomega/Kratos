@@ -13,6 +13,7 @@
 #pragma once
 
 // System includes
+#include <algorithm>
 #include <mutex>
 
 // External includes
@@ -1249,8 +1250,8 @@ public:
         MatrixType& rY
         )
     {
-        // Use a temporary CrsMatrix to allow for dynamic sparsity
-        Teuchos::RCP<CrsMatrixType> aux_Y = Teuchos::rcp(new CrsMatrixType(rY.getRowMap(), 100));
+        // Use a temporary CrsMatrix with enough capacity for both matrices
+        Teuchos::RCP<CrsMatrixType> aux_Y = Teuchos::rcp(new CrsMatrixType(rY.getRowMap(), GetMaxRowSize(rX) + GetMaxRowSize(rY)));
         Tpetra::MatrixMatrix::Add(rX, false, A, rY, false, B, aux_Y);
         aux_Y->fillComplete();
 
@@ -1593,7 +1594,7 @@ public:
      * @param rComm The MPI communicator
      * @param LocalSize The number of locally owned DOFs on this rank
      * @param FirstMyId The first global DOF id owned by this rank
-     * @param GuessRowSize The estimated number of non-zeros per row
+     * @param GuessRowSize The estimated number of non-zeros per row. Not used, as the actual one is computed
      * @param rAllEquationIds The list of lists of equation ids for each element
      * @param rpA The pointer to the system matrix to be created
      * @param rpb The pointer to the RHS vector to be created
@@ -1633,28 +1634,7 @@ public:
         const MapPointerType owned_plus_shared_map = CreateOwnedPlusSharedMap(pMap, LocalSize, FirstMyId, ghost_gids_set);
 
         // Step 3: Build FECrsGraph with (ownedMap, ownedPlusSharedMap).
-        Teuchos::RCP<GraphType> graph =
-            Teuchos::rcp(new GraphType(pMap, owned_plus_shared_map, GuessRowSize));
-        graph->beginAssembly();
-        std::vector<GO> gids;
-        for (const auto& eq_ids : rAllEquationIds) {
-            if (eq_ids.empty()) continue;
-            gids.resize(eq_ids.size());
-            for (std::size_t k = 0; k < eq_ids.size(); ++k)
-                gids[k] = static_cast<GO>(eq_ids[k]);
-            for (std::size_t row = 0; row < gids.size(); ++row) {
-                if (owned_plus_shared_map->getLocalElement(gids[row]) !=
-                        Teuchos::OrdinalTraits<LO>::invalid()) {
-                    graph->insertGlobalIndices(
-                        gids[row],
-                        Teuchos::ArrayView<const GO>(gids.data(),
-                                                     static_cast<int>(gids.size())));
-                }
-            }
-        }
-        // endAssembly: communicates ghost-row structure to owning processes and
-        // switches the active graph from OWNED_PLUS_SHARED to OWNED.
-        graph->endAssembly();
+        const auto graph = CreateGraph(pMap, owned_plus_shared_map, rAllEquationIds, rAllEquationIds);
 
         rpA = Teuchos::rcp(new MatrixType(
             Teuchos::rcp_const_cast<const GraphType>(graph)));
@@ -1681,7 +1661,7 @@ public:
      * @param rComm The MPI communicator
      * @param LocalSize The local size of the system
      * @param FirstMyId The first global id owned by this rank
-     * @param GuessRowSize The guess row size for the graph construction
+     * @param GuessRowSize The guess row size for the graph construction. Not used, as the actual one is computed
      * @param rAllRowEquationIds The list of lists of row equation ids for each element
      * @param rAllColEquationIds The list of lists of column equation ids for each element
      * @param rpA The pointer to the system matrix to be created
@@ -1728,30 +1708,7 @@ public:
         const MapPointerType owned_plus_shared_map = CreateOwnedPlusSharedMap(pMap, LocalSize, FirstMyId, ghost_gids_set);
 
         // Build FECrsGraph inserting row_ids × col_ids blocks
-        Teuchos::RCP<GraphType> graph =
-            Teuchos::rcp(new GraphType(pMap, owned_plus_shared_map, GuessRowSize));
-        graph->beginAssembly();
-        for (std::size_t i_block = 0; i_block < rAllRowEquationIds.size(); ++i_block) {
-            const auto& r_row_ids = rAllRowEquationIds[i_block];
-            const auto& r_col_ids = rAllColEquationIds[i_block];
-            if (r_row_ids.empty() || r_col_ids.empty()) continue;
-            std::vector<GO> row_gids(r_row_ids.size());
-            std::vector<GO> col_gids(r_col_ids.size());
-            for (std::size_t k = 0; k < r_row_ids.size(); ++k)
-                row_gids[k] = static_cast<GO>(r_row_ids[k]);
-            for (std::size_t k = 0; k < r_col_ids.size(); ++k)
-                col_gids[k] = static_cast<GO>(r_col_ids[k]);
-            for (const GO row : row_gids) {
-                if (owned_plus_shared_map->getLocalElement(row) !=
-                        Teuchos::OrdinalTraits<LO>::invalid()) {
-                    graph->insertGlobalIndices(
-                        row,
-                        Teuchos::ArrayView<const GO>(col_gids.data(),
-                                                     static_cast<int>(col_gids.size())));
-                }
-            }
-        }
-        graph->endAssembly();
+        const auto graph = CreateGraph(pMap, owned_plus_shared_map, rAllRowEquationIds, rAllColEquationIds);
 
         rpA = Teuchos::rcp(new MatrixType(
             Teuchos::rcp_const_cast<const GraphType>(graph)));
@@ -1771,7 +1728,7 @@ public:
      * @param rComm The communicator considered
      * @param LocalSize The local size of the system
      * @param FirstMyId The first global id owned by this rank
-     * @param GuessRowSize The guess row size for the graph construction
+     * @param GuessRowSize The guess row size for the graph construction. Not used, as the actual one is computed
      * @param rSlaveEquationIds The list of lists of slave equation ids for each local row
      * @param rMasterEquationIds The list of lists of master equation ids for each local row
      * @param rpT The pointer to the T matrix to be created
@@ -1799,25 +1756,7 @@ public:
         }
         const MapPointerType p_owned_plus_shared_map = CreateOwnedPlusSharedMap(pMap, LocalSize, FirstMyId, shared_slave_ids);
 
-        Teuchos::RCP<GraphType> graph = Teuchos::rcp(new GraphType(pMap, p_owned_plus_shared_map, GuessRowSize));
-        graph->beginAssembly();
-        for (IndexType i = 0; i < LocalSize; ++i) {
-            const GO gid = static_cast<GO>(FirstMyId + static_cast<int>(i));
-            graph->insertGlobalIndices(gid, Teuchos::ArrayView<const GO>(&gid, 1));
-        }
-        for (std::size_t c = 0; c < rSlaveEquationIds.size(); ++c) {
-            const auto& slave_ids = rSlaveEquationIds[c];
-            const auto& master_ids = rMasterEquationIds[c];
-            if (slave_ids.empty() || master_ids.empty()) continue;
-            std::vector<GO> master_gids(master_ids.size());
-            for (std::size_t k = 0; k < master_ids.size(); ++k) master_gids[k] = static_cast<GO>(master_ids[k]);
-            for (int slave_id : slave_ids) {
-                const GO slave_gid = static_cast<GO>(slave_id);
-                graph->insertGlobalIndices(slave_gid,
-                    Teuchos::ArrayView<const GO>(master_gids.data(), static_cast<int>(master_gids.size())));
-            }
-        }
-        graph->endAssembly();
+        const auto graph = CreateGraph(pMap, p_owned_plus_shared_map, rSlaveEquationIds, rMasterEquationIds, true);
         rpT = Teuchos::rcp(new MatrixType(Teuchos::rcp_const_cast<const GraphType>(graph)));
         // Post-construction normalization (same as BuildSystemStructure above).
         if (rpT->isFillActive()) rpT->fillComplete();
@@ -2219,8 +2158,8 @@ public:
         // Getting the maps
         const auto& r_row_map = rA.getRowMap();
 
-        // New graph with large capacity
-        Teuchos::RCP<GraphType> graph = Teuchos::rcp(new GraphType(r_row_map, r_row_map, 100));
+        // New graph with enough capacity for both graphs
+        Teuchos::RCP<GraphType> graph = Teuchos::rcp(new GraphType(r_row_map, r_row_map, GetMaxRowSize(rA) + GetMaxRowSize(rB)));
         // Open the FE graph for insertion (sets fillState_=open)
         graph->beginAssembly();
 
@@ -2723,6 +2662,90 @@ private:
     ///@}
     ///@name Private Operations
     ///@{
+
+    /**
+     * @brief Returns the number of entries of the largest local row
+     * @param rA The matrix to check
+     * @return The number of entries
+     */
+    static std::size_t GetMaxRowSize(const MatrixType& rA)
+    {
+        std::size_t max_row_size = 0;
+        const LO number_of_rows = static_cast<LO>(Detail::GetNumLocalRows(rA));
+        for (LO i = 0; i < number_of_rows; ++i) {
+            max_row_size = std::max(max_row_size, static_cast<std::size_t>(rA.getNumEntriesInLocalRow(i)));
+        }
+        return max_row_size;
+    }
+
+    /**
+     * @brief Creates a graph from blocks of connected rows and columns
+     * @details Contrary to Epetra, Tpetra does not accept more entries than the ones requested at the construction. Hence the exact size of the rows is computed
+     * @param pMap The map of the locally owned rows
+     * @param pOwnedPlusSharedMap The map of the rows with local contributions, created with CreateOwnedPlusSharedMap
+     * @param rRowIds The row ids of each block
+     * @param rColumnIds The column ids of each block
+     * @param AddDiagonal If the diagonal of the locally owned rows is added
+     * @return The graph, already assembled
+     */
+    static Teuchos::RCP<GraphType> CreateGraph(
+        const MapPointerType& pMap,
+        const MapPointerType& pOwnedPlusSharedMap,
+        const std::vector<std::vector<int>>& rRowIds,
+        const std::vector<std::vector<int>>& rColumnIds,
+        const bool AddDiagonal = false
+        )
+    {
+        // Get the blocks that contribute to each row
+        const std::size_t number_of_owned_rows = Detail::GetNumLocalElements(*pMap);
+        const std::size_t number_of_rows = Detail::GetNumLocalElements(*pOwnedPlusSharedMap);
+        std::vector<std::vector<std::size_t>> row_blocks(number_of_rows);
+        for (std::size_t i_block = 0; i_block < rRowIds.size(); ++i_block) {
+            for (const int row_id : rRowIds[i_block]) {
+                const LO local_row = pOwnedPlusSharedMap->getLocalElement(static_cast<GO>(row_id));
+                if (local_row != Teuchos::OrdinalTraits<LO>::invalid()) {
+                    row_blocks[local_row].push_back(i_block);
+                }
+            }
+        }
+
+        // Get the columns of a row without repetitions
+        std::vector<GO> columns;
+        const auto compute_columns = [&](const std::size_t LocalRow) {
+            columns.clear();
+            for (const std::size_t i_block : row_blocks[LocalRow]) {
+                columns.insert(columns.end(), rColumnIds[i_block].begin(), rColumnIds[i_block].end());
+            }
+            if (AddDiagonal && LocalRow < number_of_owned_rows) {
+                columns.push_back(pOwnedPlusSharedMap->getGlobalElement(static_cast<LO>(LocalRow)));
+            }
+            std::sort(columns.begin(), columns.end());
+            columns.erase(std::unique(columns.begin(), columns.end()), columns.end());
+        };
+
+        Kokkos::DualView<std::size_t*, typename GraphType::device_type> row_sizes("row_sizes", number_of_rows);
+        row_sizes.modify_host();
+        const auto row_sizes_host = row_sizes.view_host();
+        for (std::size_t i = 0; i < number_of_rows; ++i) {
+            compute_columns(i);
+            row_sizes_host(i) = columns.size();
+        }
+        row_sizes.sync_device();
+
+        auto p_graph = Teuchos::rcp(new GraphType(pMap, pOwnedPlusSharedMap, row_sizes));
+        p_graph->beginAssembly();
+        for (std::size_t i = 0; i < number_of_rows; ++i) {
+            compute_columns(i);
+            if (!columns.empty()) {
+                p_graph->insertGlobalIndices(pOwnedPlusSharedMap->getGlobalElement(static_cast<LO>(i)), Teuchos::ArrayView<const GO>(columns));
+            }
+        }
+        // endAssembly: communicates ghost-row structure to owning processes and
+        // switches the active graph from OWNED_PLUS_SHARED to OWNED.
+        p_graph->endAssembly();
+
+        return p_graph;
+    }
 
     /**
      * @brief Returns the local index corresponding to a global vector index.

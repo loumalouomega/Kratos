@@ -216,13 +216,25 @@ void MappingMatrixUtilitiesType::BuildMappingMatrix(
         0, tpetra_comm));
 
     // ***** Creating the graph for the MappingMatrix *****
-    const std::size_t num_indices_per_row = 5; // as in the Epetra implementation
+    // Contrary to Epetra, Tpetra does not accept more entries than the ones requested at the construction
+    Kokkos::DualView<std::size_t*, GraphType::device_type> row_sizes("row_sizes", owned_plus_shared_row_gids.size());
+    row_sizes.modify_host();
+    const auto row_sizes_host = row_sizes.view_host();
+    EquationIdVectorType origin_ids;
+    EquationIdVectorType destination_ids;
+    for (auto& rp_local_sys : rMapperLocalSystems) {
+        rp_local_sys->EquationIdVectors(origin_ids, destination_ids);
+        for (const auto destination_id : destination_ids) {
+            row_sizes_host(p_owned_plus_shared_row_map->getLocalElement(static_cast<GO>(destination_id))) += origin_ids.size();
+        }
+    }
+    row_sizes.sync_device();
 
     const Teuchos::RCP<const Tpetra::Import<LO, GO, NT>> p_null_importer; // computed internally by the graph
     auto p_graph = Teuchos::rcp(new GraphType(
         p_range_map,                    // owned row map (the mapping matrix rows live on the destination)
         p_owned_plus_shared_row_map,    // owned plus shared row map
-        num_indices_per_row,
+        row_sizes,
         p_owned_plus_shared_domain_map, // owned plus shared domain map
         p_null_importer,                // importer (computed internally)
         p_domain_map,                   // owned domain map
