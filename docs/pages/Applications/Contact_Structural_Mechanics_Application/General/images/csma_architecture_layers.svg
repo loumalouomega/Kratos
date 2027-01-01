@@ -33,9 +33,10 @@ text{font-family:Helvetica,Arial,sans-serif;fill:#1f2937}
 <text x="70" y="228" class="t">contact_…_explicit_dynamic_solver.py</text>
 <text x="70" y="248" class="t">mpc_contact_structural_mechanics_static_solver.py</text>
 <text x="70" y="268" class="t">mpc_contact_…_implicit_dynamic_solver.py</text>
-<text x="70" y="296" class="s">all derive from the StructuralMechanicsApplication</text>
-<text x="70" y="312" class="s">solvers; selected through solver_settings.solver_type</text>
-<text x="70" y="328" class="s">+ contact_settings / mpc_contact_settings</text>
+<text x="70" y="288" class="t">contact_thermo_mechanical_solver.py</text>
+<text x="70" y="316" class="s">derived from the StructuralMechanicsApplication ones, the</text>
+<text x="70" y="332" class="s">thermal from the ConvectionDiffusionApplication one;</text>
+<text x="70" y="348" class="s">solver_type + contact_settings / mpc_contact_settings</text>
 
 <rect x="432" y="142" width="380" height="212" rx="8" class="box blue"/>
 <text x="446" y="164" class="hd" style="fill:#2563eb">Processes (contact_process_list)</text>
@@ -107,12 +108,13 @@ text{font-family:Helvetica,Arial,sans-serif;fill:#1f2937}
 <text x="736" y="566" class="t">ContactUtilities, SelfContactUtilities,</text>
 <text x="736" y="586" class="t">InterfacePreprocessCondition,</text>
 <text x="736" y="606" class="t">MortarExplicitContributionUtilities</text>
+<text x="736" y="623" class="t">Frictional{Threshold,Heat}Utilities</text>
 
 <rect x="70" y="646" width="300" height="122" rx="8" class="box w"/>
 <text x="84" y="668" class="hd">custom_frictional_laws/</text>
 <rect x="290" y="654" width="72" height="20" rx="8" fill="#0d9488"/><text x="326" y="668" class="tag" style="fill:#fff" text-anchor="middle">compiled</text>
 <text x="84" y="692" class="t">FrictionalLaw</text>
-<text x="84" y="712" class="t">→ Coulomb / Tresca frictional laws</text>
+<text x="84" y="712" class="t">→ Coulomb, Tresca and 13 more laws</text>
 <text x="84" y="736" class="s">selected with the frictional_law key</text>
 
 <rect x="386" y="646" width="320" height="122" rx="8" class="box w"/>

@@ -20,7 +20,7 @@ add_app ${KRATOS_APP_DIR}/ConstitutiveLawsApplication    # optional: hyperelasti
 add_app ${KRATOS_APP_DIR}/MeshingApplication             # optional: adaptive remeshing (needs -DINCLUDE_MMG=ON)
 ```
 
-The build produces the shared library `KratosContactStructuralMechanicsCore` (conditions, processes, utilities, frictional laws, constraints) and the pybind11 module `KratosContactStructuralMechanicsApplication`. Strategies, convergence criteria, builder-and-solvers and the mixed linear solver are header-only and compiled into the Python module. The generated contact conditions are large (`ALM_frictional_mortar_contact_condition.cpp` alone has about 170 000 lines), so they are excluded from unity builds; expect the application to take a few minutes to compile. Testing sources are built when `KRATOS_BUILD_TESTING=ON`, and the test data is installed with `INSTALL_TESTING_FILES=ON`.
+The build produces the shared library `KratosContactStructuralMechanicsCore` (conditions, processes, utilities, frictional laws, constraints) and the pybind11 module `KratosContactStructuralMechanicsApplication`. Strategies, convergence criteria, builder-and-solvers and the mixed linear solver are header-only and compiled into the Python module. The generated contact conditions are large (`ALM_frictional_mortar_contact_condition.cpp` alone has about 147 000 lines), so they are excluded from unity builds; expect the application to take a few minutes to compile. Testing sources are built when `KRATOS_BUILD_TESTING=ON`, and the test data is installed with `INSTALL_TESTING_FILES=ON`.
 
 The application is also distributed as the wheel `KratosContactStructuralMechanicsApplication` (dependencies `KratosMultiphysics` and `KratosStructuralMechanicsApplication` of the same version):
 

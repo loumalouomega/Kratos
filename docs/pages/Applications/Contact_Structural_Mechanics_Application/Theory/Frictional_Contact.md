@@ -532,6 +532,6 @@ Absolute residual of the displacements in each iteration of the slip step of the
 - The MPC frictional variant models stick / frictionless slip, not the Coulomb cone.
 - The thesis equations (4.70)–(4.72) are written with a single tangential penalty $$\varepsilon_\tau$$; in the code $$\varepsilon_\tau = \kappa \varepsilon_n$$ with the nodal $$\varepsilon_n$$ (`INITIAL_PENALTY`, possibly adapted by `AALMAdaptPenaltyValueProcess`), so `tangent_factor` should be understood as a ratio, not as an absolute penalty.
 - Frictional runs need `buffer_size ≥ 3` (enforced automatically) and, for the ALM, the `MixedULMLinearSolver` or a direct solver able to handle the saddle-point structure.
-- The generated `ALM_frictional_mortar_contact_condition.cpp` has about 170 000 lines (20 specialisations × LHS/RHS × 5 branches per node); it is excluded from unity builds in `CMakeLists.txt` and dominates the compile time of the application.
+- The generated `ALM_frictional_mortar_contact_condition.cpp` has about 147 000 lines (20 specialisations × LHS/RHS × 5 branches per node); it is excluded from unity builds in `CMakeLists.txt` and dominates the compile time of the application.
 
 *Thesis figures © Vicente Mataix Ferrándiz, PhD thesis "Innovative mathematical and numerical models for studying the deformation of shells during industrial forming processes with the Finite Element Method", UPC 2020, reproduced by the author. Figures marked "inspired by" are the author's redrawings of the cited sources.*

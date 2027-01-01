@@ -80,7 +80,7 @@ for node in range(nnodes):
     NormalGap[node] = - Dx1Mx2.row(node).dot(NormalSlave.row(node))
 ```
 
-> This is why the scripts need **sympy 1.2**: they rely on calling a `Symbol` with arguments to convert it into a function, a behaviour removed in sympy 1.3 (see the folder [`README.md`](https://github.com/KratosMultiphysics/Kratos/blob/master/applications/ContactStructuralMechanicsApplication/automatic_differentiation/README.md)). Install it in a dedicated environment with `pip install sympy==1.2` before running a generator.
+> The conversion of a symbol into a function of the DoFs is done by `custom_sympy_fe_utilities.py` and works with any modern sympy (tested with 1.14), see the folder [`README.md`](https://github.com/KratosMultiphysics/Kratos/blob/master/applications/ContactStructuralMechanicsApplication/automatic_differentiation/README.md).
 
 **The Galerkin functional of one state.** For the frictionless ALM condition (thesis eqs. 4.13, 4.35), with the augmented pressure $$\bar\lambda_n = k\lambda_n + \varepsilon \tilde g_n$$:
 
@@ -133,7 +133,7 @@ Each generated file holds 2 (normal variation) × 5 (geometry pairs) = 10 specia
 
 ## How to regenerate a condition
 
-1. Create an environment with sympy 1.2 and a Kratos installation whose `PYTHONPATH` exposes `KratosMultiphysics` (the scripts import `KratosMultiphysics.ContactStructuralMechanicsApplication.custom_sympy_fe_utilities`).
+1. Install sympy (any modern version, tested with 1.14). A compiled Kratos is not needed, as the helpers are imported from the source tree when `KratosMultiphysics` is not importable.
 2. `cd applications/ContactStructuralMechanicsApplication/automatic_differentiation/<family>/`.
 3. Edit the functional in `generate_*.py` if the formulation changes; keep the DoF ordering and the symbol names, because the header of the condition (which is *not* generated) expects them.
 4. Run `python3 generate_<family>_mortar_condition.py`. The script prints the DoF vectors and the LHS/RHS shapes for every combination; the frictional generator takes considerably longer than the others because of the five branches per node.

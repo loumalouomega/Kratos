@@ -37,10 +37,12 @@ Requirements: the compiled `StructuralMechanicsApplication` and `ContactStructur
 
 | Level | Added tests | Content | Typical duration |
 |---|---|---|---|
-| `small` | 39 | patch tests of every formulation, normals check, process factory | seconds |
-| `nightly` | +46 (85 total) | complex geometries, non-matching and mixed meshes, Taylor and Hertz sphere, beams, integration, mapping, remeshing | minutes |
-| `validation` | +37 (122 total) | large problems: Hertz complete, large displacements, mesh moving, self-contact, multi-layer, frictional block, explicit dynamics, dynamic search | tens of minutes |
+| `small` | 75 | patch tests of every formulation, frictional laws, thermo-mechanical contact, symbolic generation, normals check, process factory | seconds |
+| `nightly` | +39 (114 total) | complex geometries, non-matching and mixed meshes, Taylor and Hertz sphere, beams, integration, mapping, remeshing | minutes |
+| `validation` | +36 (150 total) | large problems: Hertz complete, large displacements, mesh moving, self-contact, multi-layer, frictional block, explicit dynamics, dynamic search | tens of minutes |
 | `all` | = nightly | alias used by the runner (`validation` also adds `all`) | |
+
+The counts are of different tests, with the `ConstitutiveLawsApplication` compiled. `validation` contains the nightly tests twice, so the runner reports 265. The thermo-mechanical tests are skipped without the `ConvectionDiffusionApplication`.
 
 Five validation tests are registered but commented out: `TALMHertzSphereTestContact` and `TComponentsALMHertzSphereTestContact` (`# FIXME: requires axisymmetric to work (memory error)`), `TALMIroningTestContact`, `TALMIroningDieTestContact` and `TMultiLayerContactTest`. `TComponentsALMHyperSimplePatchTestWithEliminationContact` is skipped on Windows (random failure noted in the source).
 
@@ -91,20 +93,33 @@ Each case has `<name>.mdpa`, `<name>_parameters.json`, `<name>_materials.json` a
 | Dynamic search | – | – | `TestDynamicSearch.test_dynamic_search_triangle/_quad` | velocity-based search (thesis §4.4) |
 | Mortar mapping | – | `TestMortarMapperCore.test_less_basic_/test_simple_curvature_mortar_mapping_triangle` | `test_mortar_mapping_triangle/_quad` | core `SimpleMortarMapperProcess` (thesis App. E; imported from `kratos/tests/test_mortar_mapper.py`) |
 | Self-contact | – | – | `ALMSelfContactContactTest` (+ twin) | thesis §4.4.5 |
+| Frictional laws | `TestFrictionalLaws` (31) | – | – | every [frictional law](../Theory/Frictional_Laws.html) selected by name, with ALM and penalty, in 2D and 3D: transferred force, multipliers and reduction to a simpler law |
+| Thermo-mechanical contact | `TestContactThermoMechanical` (8) | – | – | the heat is equal to the work of the friction, and the same solution starting with any of both solvers |
+| Symbolic generation | `TestSymbolicGeneration` (2) | – | – | the frictionless ALM condition and the thresholds of the frictional laws against their symbolic definition |
+
+### Tests which are sensitive
+
+- **Threads.** Some references depend on the number of threads, e.g. the one of `ALMBlockTestFrictionalContact`. Use `OMP_NUM_THREADS=1`.
+- **`ALMStaticEvolutionLoadFrictionTestContact`** has two solutions in $$t = 2.1$$, which differ in 1.7e-3 in the node 63 (the tolerance is 1e-3). The rounding errors select one of them, so it may fail with other compilers.
+- **`ALMMeshMovingNotMatchingTestFrictionalPureSlipContact`** does not compare $$t = 2.0$$. There is no sliding until then, so the direction of the friction is undetermined in pure slip and the step does not converge.
+- **`ALMHertzTestFrictionalContact`** needs about 10 minutes with one thread.
 
 The mapping between the thesis benchmarks and these classes is given in [Benchmarks](Benchmarks.html).
 
 ## C++ tests (gtest)
 
-91 cases in `KratosContactStructuralMechanicsFastSuite`, registered by `kratos_add_gtests` in the `CMakeLists.txt` and run with `run_cpp_tests.py`.
+120 cases in `KratosContactStructuralMechanicsFastSuite`, registered by `kratos_add_gtests` in the `CMakeLists.txt` and run with `run_cpp_tests.py`.
 
 | File | Cases | Names |
 |---|---|---|
 | `utilities/test_derivatives_utilities.cpp` | 49 | `JacobianDerivatives{Line1-3,Triangle1-6,Quadrilateral1-3}`, `ShapeFunctionDerivatives{Line1-4,Triangle1-6,Quadrilateral1-3}`, `DualShapeFunctionDerivatives{Line1-3,Triangle1-6,Quadrilateral1-3}`, `NormalDerivatives{Line1-3,Triangle1-6,Quadrilateral1-3}` — the numerical counterpart of the convergence studies of thesis §4.6 |
 | `processes/test_weighted_gap.cpp` | 11 | `WeightedGap1` … `WeightedGap9` (+ `3b`, `4b`): weighted gap of pairs of lines, triangles and quadrilaterals |
-| `linear_solvers/test_mixedulm_linear_solver.cpp` | 8 | `MixedULMLinearSolver{SimplestSystem, SimplestWithInactiveSystem, SimplestUnorderedSystem, TwoDoFSystem, TwoDoFUnorderedSystem, ThreeDoFSystem, ThreeDoFUnorderedSystem, RealSystem}` |
+| `frictional_laws/test_frictional_laws.cpp` | 17 | values, derivatives by finite differences, states, `Check`, registration and serialization of the frictional laws |
+| `linear_solvers/test_mixedulm_linear_solver.cpp` | 12 | `MixedULMLinearSolver{SimplestSystem, SimplestWithInactiveSystem, SimplestUnorderedSystem, TwoDoFSystem, TwoDoFUnorderedSystem, ThreeDoFSystem, ThreeDoFUnorderedSystem, RealSystem, ValidDualLM, DetectsBrokenDualLM, BrokenDualLMCheckDisabled, Fallback}` |
 | `utilities/test_active_set_utilities.cpp` | 5 | `ComputePenaltyFrictionlessActiveSet`, `ComputePenaltyFrictionalActiveSet`, `ComputeALMFrictionlessActiveSet`, `ComputeALMFrictionlessComponentsActiveSet`, `ComputeALMFrictionalActiveSet` |
+| `conditions/test_frictional_mortar_condition_tangent.cpp` | 5 | `{ALM,Penalty}FrictionalConditionTangent` (+ `NormalVariation`), `FrictionalConditionTangentZeroSlip`: tangent by finite differences, for the five geometry pairs |
 | `utilities/test_integration_utilities.cpp` | 4 | `MassMatrixIntegrationTriangle`, `MassMatrixIntegrationQuadrilateral`, `MassMatrixIntegrationQuadrilateralDeformed`, `TestCheckRotation` |
+| `frictional_laws/test_frictional_laws_active_set.cpp` | 3 | `PenaltyActiveSetTrescaContributions`, `ALMActiveSetTrescaScaleFactor`, `FrictionalLawFinalizeNodeState` |
 | `processes/test_search_process.cpp` | 3 | `SearchProcessKDTree`, `SearchProcessKDTreeWithOBB`, `SearchProcessOctree` |
 | `utilities/test_selfcontact_utilities.cpp` | 3 | `SelfContactUtilities1-3` (planes and tubular cases of thesis Figs. 4.37–4.39) |
 | `conditions/test_mesh_tying_condition.cpp` | 2 | `MeshTyingCondition1`, `MeshTyingCondition2` |

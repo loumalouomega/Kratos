@@ -29,6 +29,11 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 - Try `simplified_semi_smooth_newton: true` (the sets are frozen during an inner Newton loop) with `inner_loop_iterations` 5–10, or the opposite if you were using it.
 - For frictional problems increase `slip_threshold` (hysteresis of the stick/slip decision) or use `FrictionalPureSlip`.
 - `predict_correct_lagrange_multiplier` (advanced search) gives a better initial multiplier after the search.
+- The laws with `Dahl` or `LuGre` bristles may not converge if the slip of a step is much larger than $$\mu/\sigma_0$$: reduce `BRISTLE_STIFFNESS` or the step. The laws whose friction decreases may need small steps. See the [limitations of the laws](../Theory/Frictional_Laws.html#limitations).
+
+**The frictional ALM fails when the sliding starts.** With a low friction coefficient, the change from stick to slip of the whole interface in one step may end in a singular matrix. It happens with $$\mu \le 0.1$$ in the mesh of `mesh_moving_notmatching_test`. Reduce the step, or use `FrictionalPureSlip` if it is known that the surfaces slide.
+
+**The thermo-mechanical coupling does not converge.** With `ThermalCoulomb` the heat changes the friction. If the temperature increases too much in one step the iterations between both solvers do not converge, and there is a warning. Reduce the step.
 
 **Residual ratio stalls or diverges.**
 - Large penetrations at the first iteration: reduce `active_check_factor`/`search_factor` only if wrong pairs are created, otherwise reduce the step.
@@ -68,7 +73,7 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 
 ## Performance
 
-- Assembly: the generated frictional conditions are large; the frictional ALM `.cpp` alone has ~170 000 lines and dominates the compile time (excluded from unity builds). At run time the cost per pair is the exact segmentation plus the derivative computation; `integration_order: 2` is enough for linear geometries.
+- Assembly: the generated frictional conditions are large; the frictional ALM `.cpp` alone has ~147 000 lines and dominates the compile time (excluded from unity builds). At run time the cost per pair is the exact segmentation plus the derivative computation; `integration_order: 2` is enough for linear geometries.
 - Linear solver: for vector multipliers keep `use_mixed_ulm_solver` and an AMGCL inner solver; for the scalar formulation a direct solver on the mixed (saddle point) system is the safest choice; AMGCL on the mixed system needs the block builder and may struggle with the zero diagonal block.
 - Search: `in_radius_with_obb` is the default trade-off; `octree_with_obb` scales better for very large surfaces; increase `bucket_size` for large KD-trees.
 - Output: `clear_inactive_for_post` removes inactive pairs before writing; `gidio_debug` and `debug_mode` write a file per iteration — disable them in production.
@@ -93,8 +98,8 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 | `custom_python/contact_structural_mechanics_python_application.cpp` | `ACTIVE_CHECK_FACTOR` registered twice; `TANGENT_FACTOR` (a core variable) re-registered; `CONSTRAINT_POINTER`, `PARENT_ELEMENT`, `FRICTIONAL_LAW` not exposed. | Cosmetic; the pointer variables are not usable from Python. |
 | `automatic_differentiation/penalty_frictionless_mortar_condition/README.md` | Names the frictionless-ALM script and output instead of the penalty ones. | Documentation only; the correct files are listed in [Automatic differentiation](../Theory/Automatic_Differentiation.html). |
 | `automatic_differentiation/ALM_frictional_mortar_condition/alm_frictional_mortar_contact_condition.tex` | Unfilled template stub; the components `.tex` is byte-identical to the frictionless one. | Documentation only. |
+| `custom_conditions/penalty_frictional_mortar_contact_condition.cpp` | `AddExplicitContribution` takes the parent geometry also as the master one, instead of the paired one. | Explicit analyses with penalty friction: the forces of the master nodes are added to the slave ones. |
+| `custom_conditions/penalty_frictional_mortar_contact_condition.cpp` | `AddExplicitContribution` passes `false` as integration order. | The weighted gap and slip always use the order 2, `integration_order` is ignored in them. |
 | `tests/test_ContactStructuralMechanicsApplication.py` | `TALMHertzSphereTestContact` / `TComponentsALMHertzSphereTestContact` (axisymmetric, memory), `TALMIroningTestContact`, `TALMIroningDieTestContact`, `TMultiLayerContactTest` are commented out; one Components elimination test is skipped on Windows. | Reduced coverage of the validation suite. |
-| `automatic_differentiation/*` | The generators need sympy 1.2 (symbol-to-function conversion removed in 1.3). | Regeneration requires a dedicated environment. |
-| `README.md` of the application | Advertised test counts are outdated (the runner registers 122 active tests, 91 gtests). | Documentation only. |
 
 Please report new issues on the [Kratos issue tracker](https://github.com/KratosMultiphysics/Kratos/issues) with the label of the application.

@@ -20,7 +20,7 @@ The `CalculateLocalLHS` / `StaticCalculateLocalRHS` methods of the ALM and penal
 |---|---|---|---|
 | `ALM_frictionless_mortar_condition/` | `AugmentedLagrangianMethodFrictionlessMortarContactCondition` (scalar multiplier) | `ALM_frictionless_mortar_contact_condition.cpp` | inactive / active |
 | `ALM_frictionless_components_mortar_condition/` | `AugmentedLagrangianMethodFrictionlessComponentsMortarContactCondition` (vector multiplier, tangential part penalised) | `ALM_frictionless_components_mortar_contact_condition.cpp` | inactive / active |
-| `ALM_frictional_mortar_condition/` | `AugmentedLagrangianMethodFrictionalMortarContactCondition` | `ALM_frictional_mortar_contact_condition.cpp` (~119 k lines) | inactive / slip / stick × objective / non-objective |
+| `ALM_frictional_mortar_condition/` | `AugmentedLagrangianMethodFrictionalMortarContactCondition` | `ALM_frictional_mortar_contact_condition.cpp` (~147 k lines) | inactive / slip / stick × objective / non-objective |
 | `penalty_frictionless_mortar_condition/` | `PenaltyMethodFrictionlessMortarContactCondition` | `penalty_frictionless_mortar_contact_condition.cpp` | inactive / active |
 | `penalty_frictional_mortar_condition/` | `PenaltyMethodFrictionalMortarContactCondition` | `penalty_frictional_mortar_contact_condition.cpp` | inactive / slip / stick |
 | `frictional_laws/` | the laws defined by a threshold | none: it prints the statements and verifies the hand-written `../custom_frictional_laws/*.cpp` | – |

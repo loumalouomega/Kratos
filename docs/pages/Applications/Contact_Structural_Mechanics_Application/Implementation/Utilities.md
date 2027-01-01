@@ -17,6 +17,8 @@ The utilities are the stateless helpers shared by the [conditions](Conditions.ht
 | `ContactUtilities` | `custom_utilities/contact_utilities.{h,cpp}` | static class | `CSMA.ContactUtilities` (8 of 14 functions) | search processes, criteria, strategies, Python processes |
 | `ActiveSetUtilities` | `custom_utilities/active_set_utilities.{h,cpp}` | namespace | submodule `CSMA.ActiveSetUtilities` (2 of 5 functions) | mortar convergence criteria, `ExplicitPenaltyContactProcess` |
 | `SelfContactUtilities` | `custom_utilities/self_contact_utilities.{h,cpp}` | namespace | submodule `CSMA.SelfContactUtilities` (3 of 3) | `BaseContactSearchProcess` |
+| `FrictionalThresholdUtilities<TDim,TNumNodes,TNumNodesMaster>` | `custom_utilities/frictional_threshold_utilities.h` | static template class | none | frictional ALM and penalty conditions |
+| `FrictionalHeatUtilities` | `custom_utilities/frictional_heat_utilities.{h,cpp}` | namespace | submodule `CSMA.FrictionalHeatUtilities` (1 of 1) | `contact_thermo_mechanical_solver.py` |
 | `DerivativesUtilities<TDim,TNumNodes,TFrictional,TNormalVariation,TNumNodesMaster>` | `custom_utilities/derivatives_utilities.{h,cpp}` | static template class | none | mortar contact conditions |
 | `MortarExplicitContributionUtilities<TDim,TNumNodes,TFrictional,TNormalVariation,TNumNodesMaster>`, `AuxiliaryOperationsUtilities` | `custom_utilities/mortar_explicit_contribution_utilities.{h,cpp}` | static template class + namespace | none | `MortarContactCondition::AddExplicitContribution`, penalty conditions |
 | `InterfacePreprocessCondition` | `custom_utilities/interface_preprocess.{h,cpp}` | class | `CSMA.InterfacePreprocessCondition` | `SearchBaseProcess._interface_preprocess` |
@@ -73,7 +75,7 @@ Here $$\varepsilon_i$$ is the nodal penalty, $$k$$ = `SCALE_FACTOR`, $$\tau$$ = 
 
 <p align="center">$$ \bar{\boldsymbol{\lambda}}_t = k\, \boldsymbol{\lambda}_t + c\, \tau\, \varepsilon_i\, \tilde{\mathbf{g}}_{t,i}, \qquad c = \begin{cases} \text{SLIP\_AUGMENTATION\_COEFFICIENT} & \text{node currently } \texttt{SLIP} \\ 1 & \text{node currently stick} \end{cases} $$</p>
 
-The stick/slip threshold is $$\theta = 1 - \text{SLIP\_THRESHOLD}$$ for a node currently in slip and $$\theta = 1$$ otherwise, which introduces a hysteresis that prevents chattering between the two states (`slip_threshold`, default `2.0e-2`, and `slip_augmentation_coefficient`, default `0.0`, of `ALMContactProcess`). A node found in slip gets `AUGMENTED_TANGENT_CONTACT_PRESSURE` $$= \mathscr{F} \, \boldsymbol{\lambda}_t / \Vert \boldsymbol{\lambda}_t \Vert$$ (the threshold along the tangent multiplier direction); in the penalty variant the direction is that of `WEIGHTED_SLIP`. A newly activated node receives $$\boldsymbol{\lambda}_i \leftarrow \mathbf{n}_i \bar{\lambda}_n / k + \bar{\boldsymbol{\lambda}}_t / k$$ (the tangent part only if the law is not frictionless). With `PureSlip = true` the `SLIP` flag is always set and never counted as a change; nodes that should stick are reported with a warning when `EchoLevel > 0`. The frictional convergence criteria pass their `PURE_SLIP` option and echo level (`ALMFrictionalMortarConvergenceCriteria`, `PenaltyFrictionalMortarConvergenceCriteria`).
+The stick/slip threshold is $$\theta = 1 - \text{SLIP\_THRESHOLD}$$ for a node currently in slip and $$\theta = 1$$ otherwise, which introduces a hysteresis that prevents chattering between the two states (`slip_threshold`, default `2.0e-2`, and `slip_augmentation_coefficient`, default `1.0`, of `ALMContactProcess`). A node found in slip gets `AUGMENTED_TANGENT_CONTACT_PRESSURE` $$= \mathscr{F} \, \boldsymbol{\lambda}_t / \Vert \boldsymbol{\lambda}_t \Vert$$ (the threshold along the tangent multiplier direction); in the penalty variant the direction is that of `WEIGHTED_SLIP`. A newly activated node receives $$\boldsymbol{\lambda}_i \leftarrow \mathbf{n}_i \bar{\lambda}_n / k + \bar{\boldsymbol{\lambda}}_t / k$$ (the tangent part only if the law is not frictionless). With `PureSlip = true` the `SLIP` flag is always set and never counted as a change; nodes that should stick are reported with a warning when `EchoLevel > 0`. The frictional convergence criteria pass their `PURE_SLIP` option and echo level (`ALMFrictionalMortarConvergenceCriteria`, `PenaltyFrictionalMortarConvergenceCriteria`).
 
 **Callers.** `ALMFrictionlessMortarConvergenceCriteria`, `ALMFrictionlessComponentsMortarConvergenceCriteria`, `ALMFrictionalMortarConvergenceCriteria`, `PenaltyFrictionlessMortarConvergenceCriteria` and `PenaltyFrictionalMortarConvergenceCriteria` call the matching function in `PostCriteria`; `ExplicitPenaltyContactProcess.ExecuteInitializeSolutionStep` calls the two penalty functions from Python, which is why only those two are exposed.
 
@@ -90,6 +92,23 @@ Tests: `tests/cpp_tests/utilities/test_active_set_utilities.cpp` — `ComputePen
 | `NotPredefinedMasterSlave` | `void (ModelPart&)` | yes | For the current pairing, sets `SLAVE` on the conditions that have entries in their `INDEX_MAP` and `MASTER` on the others, and propagates the flags to the nodes |
 
 `BaseContactSearchProcess::UpdateMortarConditions` calls `NotPredefinedMasterSlave` before the tree search and `ComputeSelfContactPairing` after it when the roles are not predefined. Tests: `tests/cpp_tests/utilities/test_selfcontact_utilities.cpp` (`SelfContactUtilities1`, `SelfContactUtilities2`, `SelfContactUtilities3`: `FullAssignmentOfPairs` followed by `ComputeSelfContactPairing` on 2D and 3D model parts).
+
+## `FrictionalThresholdUtilities`
+
+[`frictional_threshold_utilities.h`](https://github.com/KratosMultiphysics/Kratos/blob/master/applications/ContactStructuralMechanicsApplication/custom_utilities/frictional_threshold_utilities.h) evaluates the [frictional law](Frictional_Laws_And_MPC_Constraint.html) in the slave nodes of a paired condition, in each evaluation of the generated conditions.
+
+| Function | Purpose |
+|---|---|
+| `CalculateSlipWeights` | Weight of the slip of each slave node, the row sum of $$\mathbf{D}$$ of the previous step. The slip (length) is the weighted slip divided by it |
+| `CalculateTraction` | Tangential traction in slip of each slave node, and its derivatives with respect to the normal pressure, the slip, the trial traction and the normal (`TractionData`), which are the inputs of the generated code |
+
+Tests: `tests/cpp_tests/conditions/test_frictional_mortar_condition_tangent.cpp` (tangent of the conditions by finite differences).
+
+## `FrictionalHeatUtilities`
+
+[`frictional_heat_utilities.h`](https://github.com/KratosMultiphysics/Kratos/blob/master/applications/ContactStructuralMechanicsApplication/custom_utilities/frictional_heat_utilities.h) has one function, `ComputeFrictionalHeatFlux(rContactModelPart, rThermalModelPart, SlavePart)`, which computes the heat generated by the friction, stores it as a flux in `FRICTIONAL_HEAT_FLUX` in the nodes of both surfaces, and returns the total power. It is called by the [thermo-mechanical solver](../Usage/Solver_Settings_Reference.html#thermo-mechanical-contact). See the formulation and its limitations in [Frictional laws](../Theory/Frictional_Laws.html#thermo-mechanical-contact-with-frictional-heat).
+
+Tests: `tests/test_contact_thermo_mechanical.py` (the heat is equal to the work of the friction).
 
 ## `DerivativesUtilities`
 
@@ -222,7 +241,7 @@ All C++ tests belong to the suite `KratosContactStructuralMechanicsFastSuite` (`
 ## Notes and limitations
 
 - `ComputeALMFrictionlessActiveSet`, `ComputeALMFrictionlessComponentsActiveSet` and `ComputeALMFrictionalActiveSet` are not exposed to Python; only the convergence criteria call them. Driving an ALM active-set update from a Python script requires the criteria (or a custom binding).
-- The active-set functions read the nodal `FRICTION_COEFFICIENT` written by `ALMFastInit` (an average over the attached conditions), not the `FrictionalLaw` classes described in [Frictional laws and MPC constraint](Frictional_Laws_And_MPC_Constraint.html).
+- The frictional active-set functions evaluate the `FrictionalLaw` of the node, described in [Frictional laws and MPC constraint](Frictional_Laws_And_MPC_Constraint.html), with the parameters written in the nodes by `ALMFastInit` (an average over the attached conditions).
 - `InterfacePreprocessCondition` only generates conditions from element boundaries whose nodes are **all** `INTERFACE`; interfaces described by nodes on curved or coarse meshes may therefore miss faces, which is why supplying conditions is the recommended input.
 - `CleanContactModelParts` identifies paired conditions by the presence of geometry parts (`NumberOfGeometryParts() > 0`); any other condition built on a composite geometry in the same model part would be removed as well.
 - `DerivativesUtilities` and `MortarExplicitContributionUtilities` are compiled for the five geometry pairs only; higher-order interface geometries (`LineCondition2D3N`, `SurfaceCondition3D6N`, …, which `InterfacePreprocessCondition` can create) are not supported by the mortar conditions and must be avoided with `simplify_geometry: true` or by meshing the interface with linear elements.
