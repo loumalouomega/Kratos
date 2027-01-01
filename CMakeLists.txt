@@ -467,6 +467,14 @@ endif(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
 
 ## Find all dependencies
 
+# Kokkos is used by the "Kokkos" shared memory parallelization and by KRATOS_ENABLE_DEVICE
+macro(kratos_find_kokkos)
+  find_package(Kokkos 4.7 CONFIG)
+  if (NOT Kokkos_FOUND)
+    message(FATAL_ERROR "Kokkos (version 4.7 or newer) could not be found! Please install it or set \"Kokkos_DIR\" to the folder that contains \"KokkosConfig.cmake\"")
+  endif ()
+endmacro()
+
 # Select shared memory parallelization
 if(${KRATOS_EXCLUDE_OPENMP} MATCHES ON)
     message(FATAL_ERROR "The option \"KRATOS_EXCLUDE_OPENMP\" was removed, use KRATOS_SHARED_MEMORY_PARALLELIZATION=\"None\" instead")
@@ -511,10 +519,7 @@ elseif (KRATOS_SHARED_MEMORY_PARALLELIZATION STREQUAL "TBB")
   set(KRATOS_SMP_LIBRARIES TBB::tbb)
 
 elseif (KRATOS_SHARED_MEMORY_PARALLELIZATION STREQUAL "Kokkos")
-  find_package(Kokkos 4.7 CONFIG)
-  if (NOT Kokkos_FOUND)
-    message(FATAL_ERROR "Kokkos (version 4.7 or newer) could not be found! Please install it or set \"Kokkos_DIR\" to the folder that contains \"KokkosConfig.cmake\"")
-  endif ()
+  kratos_find_kokkos()
   if (NOT Kokkos_DEVICES MATCHES "OPENMP|THREADS|HPX")
     message(FATAL_ERROR "Kokkos was compiled without a parallel host execution space, please compile it with e.g. \"Kokkos_ENABLE_OPENMP=ON\". Enabled execution spaces: ${Kokkos_DEVICES}")
   endif ()
@@ -534,6 +539,18 @@ if (NOT KRATOS_SHARED_MEMORY_PARALLELIZATION MATCHES "^(OpenMP|None)$")
   include(KratosReportOpenMPUsage)
   kratos_report_openmp_usage("${KRATOS_SOURCE_DIR}/kratos" $ENV{KRATOS_APPLICATIONS})
 endif ()
+
+option(KRATOS_ENABLE_DEVICE "Enable the experimental linear algebra for GPUs, based on Kokkos" OFF)
+
+if(KRATOS_ENABLE_DEVICE)
+  kratos_find_kokkos()
+  add_definitions( -DKRATOS_ENABLE_DEVICE )
+  if (Kokkos_DEVICES MATCHES "CUDA|HIP|SYCL")
+    message(STATUS "Experimental device support enabled, using Kokkos ${Kokkos_VERSION} with: ${Kokkos_DEVICES}")
+  else ()
+    message(WARNING "KRATOS_ENABLE_DEVICE=ON, but Kokkos was compiled without support for GPUs: the device functions will run in the CPU. Enabled execution spaces: ${Kokkos_DEVICES}")
+  endif ()
+endif()
 
 option(KRATOS_USE_TBB "Enable Intel Threading Building Blocks (TBB) support" OFF)
 

@@ -20,6 +20,7 @@
 
 // Project includes
 #include "input_output/logger.h"
+#include "utilities/parallel_backends/kokkos_initialization.h"
 #include "utilities/parallel_backends/threaded_backend.h"
 
 /** Shared memory parallelization with the default host execution space of Kokkos. It never uses the GPU.
@@ -35,26 +36,13 @@ namespace
 
 using ExecutionSpace = Kokkos::DefaultHostExecutionSpace;
 
-/// Kokkos is initialized with the largest number of threads requested so far, which includes the default one of ParallelUtilities
-int max_requested_threads = 1;
-
-/// Finalizes Kokkos at the end of the execution
-struct KokkosFinalizer
-{
-    ~KokkosFinalizer()
-    {
-        if (!Kokkos::is_finalized()) {
-            Kokkos::finalize();
-        }
-    }
-};
-
 } // anonymous namespace
 
 int SetMaxThreads(const int NumThreads)
 {
     if (!Kokkos::is_initialized()) {
-        max_requested_threads = std::max(max_requested_threads, NumThreads);
+        // Kokkos is initialized with the largest value, which includes the default one of ParallelUtilities
+        RequestKokkosThreads(NumThreads);
         return NumThreads;
     }
 
@@ -69,11 +57,7 @@ void RunParticipants(
     const int NumParticipants,
     const ParticipantFunction Function)
 {
-    if (!Kokkos::is_initialized()) {
-        Kokkos::initialize(Kokkos::InitializationSettings().set_num_threads(max_requested_threads));
-        // only finalized if it was initialized here
-        static const KokkosFinalizer finalizer;
-    }
+    InitializeKokkos();
 
     const ExecutionSpace execution_space;
     Kokkos::parallel_for(
