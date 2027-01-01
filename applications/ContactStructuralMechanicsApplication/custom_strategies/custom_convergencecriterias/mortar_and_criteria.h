@@ -216,6 +216,12 @@ public:
             }
         }
 
+        // In the penalty frictional cases the nodes that open and close repeatedly can be accepted with a small tension
+        if (criterion_result && frictional_problem && rModelPart.HasNodalSolutionStepVariable(AUGMENTED_TANGENT_CONTACT_PRESSURE)) {
+            const std::size_t number_of_nodes = ActiveSetUtilities::NumberOfPenaltyFrictionalNodesInTension(rModelPart);
+            KRATOS_WARNING_IF("MortarAndConvergenceCriteria", number_of_nodes > 0) << "CONTACT TENSION:: The step " << r_process_info[STEP] << " has converged with " << number_of_nodes << " nodes in contact with a small tension, less than 1% of the maximum pressure. They open and close repeatedly, so they are kept in contact without friction" << std::endl;
+        }
+
         if (mpConditionNumberUtility != nullptr) {
             TSystemMatrixType copy_A(rA); // NOTE: Can not be const, TODO: Change the solvers to const
             const double condition_number = mpConditionNumberUtility->GetConditionNumber(copy_A);

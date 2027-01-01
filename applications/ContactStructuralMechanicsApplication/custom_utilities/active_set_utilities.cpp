@@ -11,6 +11,7 @@
 //
 
 // System includes
+#include <algorithm>
 #include <limits>
 
 // External includes
@@ -28,6 +29,9 @@ namespace Kratos
 {
 namespace
 {
+
+/// The number of openings of a node in the same step after which a small tension is accepted (penalty frictional)
+constexpr int MaximumContactOpenings = 2;
 
 /**
  * @brief In the Uzawa outer loop the force of a node is the sum of the ones of its pairs, so the node is active if that force is in compression. This is the sign of the updated multiplier, and avoids a jump of the force when the state changes
@@ -178,6 +182,17 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
 
         auto& r_nodes_array = rModelPart.GetSubModelPart("Contact").Nodes();
 
+        // The maximum pressure of the active nodes, to know if the tension of a node is small
+        double maximum_pressure = 0.0;
+        if (has_pairs && !consider_uzawa_multiplier) {
+            maximum_pressure = block_for_each<MaxReduction<double>>(rModelPart.GetSubModelPart("Contact").GetCommunicator().LocalMesh().Nodes(), [&](Node& rNode) {
+                if (rNode.IsNot(SLAVE) || rNode.IsNot(ACTIVE) || rNode.GetValue(NODAL_AREA) <= 0.0) return 0.0;
+                const double epsilon = rNode.Has(INITIAL_PENALTY) ? rNode.GetValue(INITIAL_PENALTY) : common_epsilon;
+                return - epsilon * rNode.GetValue(NODAL_PAUX);
+            });
+            maximum_pressure = std::max(0.0, rModelPart.GetCommunicator().GetDataCommunicator().MaxAll(maximum_pressure));
+        }
+
         block_for_each(r_nodes_array, [&](Node& rNode) {
             if (rNode.Is(SLAVE)) {
                 const bool is_slip = rNode.Is(SLIP);
@@ -204,7 +219,19 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
 
                 rNode.SetValue(AUGMENTED_NORMAL_CONTACT_PRESSURE, augmented_normal_pressure);
 
-                if (augmented_normal_pressure < 0.0) { // NOTE: This could be conflictive (< or <=)
+                // The force of a node with pairs in compression and in tension jumps when its state changes. Then it can be in compression if it is not active, and in a small tension if it is active, so there is no solution and the iterations cycle. After some openings in the same step the node is kept in contact, without friction, if the tension is negligible
+                bool is_kept_active = false;
+                if (has_pairs) {
+                    const double maximum_relative_tension = 1.0e-2;
+                    int openings = r_process_info[NL_ITERATION_NUMBER] <= 1 ? 0 : rNode.GetValue(CONTACT_OPENINGS);
+                    if (rNode.Is(ACTIVE) && augmented_normal_pressure >= 0.0) {
+                        is_kept_active = openings >= MaximumContactOpenings && augmented_normal_pressure < maximum_relative_tension * maximum_pressure;
+                        if (!is_kept_active) ++openings;
+                    }
+                    rNode.SetValue(CONTACT_OPENINGS, openings);
+                }
+
+                if (augmented_normal_pressure < 0.0 || is_kept_active) { // NOTE: This could be conflictive (< or <=)
                     // The friction coefficient
                     const double mu = rNode.GetValue(FRICTION_COEFFICIENT);
 
@@ -218,7 +245,7 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
                     }
 
                     // The penetration of a node that was not active, and then its Coulomb limit, can be several orders of magnitude larger than the converged one, so these nodes have no friction in their first iteration. This does not change the solution, as another iteration is always computed if the active set changes
-                    const double limit = has_pairs && rNode.IsNot(ACTIVE) ? 0.0 : - mu * augmented_normal_pressure;
+                    const double limit = is_kept_active || (has_pairs && rNode.IsNot(ACTIVE)) ? 0.0 : - mu * augmented_normal_pressure;
 
                     // Computing the augmented tangent pressure
                     const array_1d<double,3> augmented_tangent_pressure_components = tangent_epsilon * gt;
@@ -297,6 +324,18 @@ array_1d<std::size_t, 2> ComputePenaltyFrictionalActiveSet(
     }
 
     return is_converged;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+std::size_t NumberOfPenaltyFrictionalNodesInTension(ModelPart& rModelPart)
+{
+    ModelPart& r_contact_model_part = rModelPart.GetSubModelPart("Contact");
+    const std::size_t number_of_nodes = block_for_each<SumReduction<std::size_t>>(r_contact_model_part.GetCommunicator().LocalMesh().Nodes(), [](Node& rNode) -> std::size_t {
+        return rNode.Is(SLAVE) && rNode.Is(ACTIVE) && rNode.GetValue(CONTACT_OPENINGS) >= MaximumContactOpenings && rNode.GetValue(AUGMENTED_NORMAL_CONTACT_PRESSURE) >= 0.0;
+    });
+    return r_contact_model_part.GetCommunicator().GetDataCommunicator().SumAll(static_cast<unsigned long>(number_of_nodes));
 }
 
 /***********************************************************************************/

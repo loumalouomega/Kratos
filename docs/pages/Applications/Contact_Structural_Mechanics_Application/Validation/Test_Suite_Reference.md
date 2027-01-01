@@ -123,6 +123,7 @@ The reference results of `ALMHyperSimplePatchFrictionalTestContact` were obtaine
 - `test_penalty_small_reversal`: a reversed motion that is too small to slide converges, with a force between both Coulomb limits.
 - `test_penalty_stick`: the force of each step is the one of the ALM within 5%, with `tangent_factor` `0.1`.
 - `test_penalty_stick_number_of_steps`: the force of the nodes that stick is the same with 1, 2 and 20 steps (within 1%), and zero when the motion is removed.
+- `test_penalty_contact_openings`: a node without a right state is accepted with a tension smaller than 1% of the maximum pressure, and the `CONTACT TENSION` warning is printed once.
 
 `TestUzawaContactPressFit` pushes a tapered block in a channel with the same material, with large sliding, $$10\,E/h$$ with friction and `active_set_anti_cycling`. The force of each step must be the one of the ALM within 0.1% of the maximum. See [Large sliding](#large-sliding).
 

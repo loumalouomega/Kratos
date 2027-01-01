@@ -403,11 +403,16 @@ $$\mathbf{t}^{t}_j$$ is the traction at the end of the previous step, projected 
 
 **The contribution of the pair.** Each pair $$p$$ applies the traction $$\beta_j \, (\mathbf{t}^{t}_j + \kappa \varepsilon_j \mathbf{s}_{p,j})$$, with its own slip and $$\beta_j = \Vert \mathbf{t}_j \Vert / \Vert \mathbf{t}^{tr}_j \Vert$$, so the sum of the pairs is the force of the node. The slip is measured with the operators of the previous step, $$\mathbf{D}^t$$ and $$\mathbf{M}^t$$, and the traction is applied with the current ones, $$\mathbf{D}$$ and $$\mathbf{M}$$, so both sides are in equilibrium. The tangent matrix contains the derivatives of the slip and, for the nodes in slip, the ones of the Coulomb limit with respect to the normal pressure.
 
-**The iterations.** Four rules are required for the convergence of the active set and the stick/slip state. They do not modify the converged solution of a node in slip:
+**The iterations.** Some rules are required for the convergence of the active set and the stick/slip state. They do not modify the converged solution of a node in slip, except the last one, which accepts a small error:
 - All the nodes start the step in stick, with the traction $$\mathbf{t}^{t}_j$$ (`InitializePenaltyFrictionalTraction`).
 - A node that was not active has no friction in its first iteration, because its first penetration, and then its Coulomb limit, can be several orders of magnitude larger than the converged one.
 - The step is not converged while the traction of a node in slip changes more than $$10^{-4}$$ times the limit, or if the system was solved with that node in stick.
 - If the slip changes four times to the opposite direction in the same step (`SLIP_REVERSALS`) the node is considered in stick. It happens when a node that sticks loses the contact in some iterations, mainly in dynamic cases, and when the motion is reversed and it is too small to slide in the new direction.
+- If a node has lost the contact twice in the same step (`CONTACT_OPENINGS`) and its tension is smaller than 1% of the maximum pressure, it is kept in contact without friction. The pairs of a node in the boundary of the contact can be in compression and in tension at the same time, and all their forces disappear when the node opens. Then the node can be in compression if it is open, and in a small tension if it is in contact, so there is no solution with the right state. When a step converges like this, this warning is always printed:
+
+```
+MortarAndConvergenceCriteria: CONTACT TENSION:: The step 3 has converged with 1 nodes in contact with a small tension, less than 1% of the maximum pressure. They open and close repeatedly, so they are kept in contact without friction
+```
 
 **Limitations:**
 - The slip of a node that sticks is not zero, but the one required to generate the traction. It decreases with the `tangent_factor` of `penalty_contact_process`. The default is `1.0e-3` (versus `2.5e-2` for the ALM process), and values between `1.0e-2` and `1.0e-1` are closer to the ALM solution.
@@ -511,7 +516,7 @@ The corresponding solver-side settings are `mortar_type` (`ALMContactFrictional`
 | `AUGMENTED_NORMAL_CONTACT_PRESSURE`, `AUGMENTED_TANGENT_CONTACT_PRESSURE` (non-historical) | `ComputeALMFrictionalActiveSet` / `ComputePenaltyFrictionalActiveSet` | Coulomb law threshold, post-processing |
 | `TANGENT_XI`, `TANGENT_ETA` (non-historical) | `ComputeNodesTangentModelPart` | `TangentSlave` in the conditions |
 | `TANGENT_SLIP` (non-historical) | `ComputePenaltyFrictionalActiveSet` | The penalty frictional condition |
-| `SLIP_REVERSALS` (non-historical) | `ComputePenaltyFrictionalActiveSet` | The same function, to detect cycles |
+| `SLIP_REVERSALS`, `CONTACT_OPENINGS` (non-historical) | `ComputePenaltyFrictionalActiveSet` | The same function, to detect cycles |
 | `AUGMENTED_TANGENT_CONTACT_PRESSURE` (historical, only in the penalty frictional case) | `ComputePenaltyFrictionalActiveSet` | The same function and the condition, in the next step |
 | `FRICTION_COEFFICIENT` | `ALMContactProcess` | `GetFrictionCoefficient`, active set |
 | flags `ACTIVE`, `SLIP` on nodes | active set (`SLIP` reset by `_reset_slip_flag`) | branch selection in the generated code, DoF split in the criteria |

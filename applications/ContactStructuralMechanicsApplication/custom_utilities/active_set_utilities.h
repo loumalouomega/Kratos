@@ -90,6 +90,14 @@ namespace ActiveSetUtilities
         );
 
     /**
+     * @brief This function counts the nodes in contact with a small tension (penalty frictional cases)
+     * @details ComputePenaltyFrictionalActiveSet keeps in contact, without friction, the nodes that open and close repeatedly in the same step if their tension is smaller than 1% of the maximum pressure
+     * @param rModelPart The modelpart to compute
+     * @return The number of nodes
+     */
+    std::size_t KRATOS_API(CONTACT_STRUCTURAL_MECHANICS_APPLICATION) NumberOfPenaltyFrictionalNodesInTension(ModelPart& rModelPart);
+
+    /**
      * @brief This function computes the active set for penalty frictionless cases
      * @param rThisModelPart The modelpart to compute
      */

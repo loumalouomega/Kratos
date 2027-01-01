@@ -40,6 +40,7 @@ The variables below are declared in `contact_structural_mechanics_application_va
 | `NORMAL_GAP` | `double` | N-val | Geometric (not integrated) normal gap of a slave node, obtained by projection or mapping | `NormalGapProcess`, `BaseContactSearchProcess`, `SimpleContactSearchProcess`, `AdvancedContactSearchProcess` | `ActiveSetUtilities`, `ComputeDynamicFactorProcess`, the search (`check_gap`) |
 | `TANGENT_SLIP` (+ `_X/_Y/_Z`) | `array_1d<double,3>` | N-val | Mean tangential slip of the pairs of the node in the step (penalty frictional) | `ActiveSetUtilities::ComputePenaltyFrictionalActiveSet` | `PenaltyMethodFrictionalMortarContactCondition` |
 | `SLIP_REVERSALS` | `int` | N-val | Number of changes to the opposite slip direction in the iterations of the step (penalty frictional) | `ActiveSetUtilities::ComputePenaltyFrictionalActiveSet` | The same function |
+| `CONTACT_OPENINGS` | `int` | N-val | Number of times that the node has lost the contact in the iterations of the step (penalty frictional) | `ActiveSetUtilities::ComputePenaltyFrictionalActiveSet` | The same function, `NumberOfPenaltyFrictionalNodesInTension` |
 
 ### Weighted (mortar-integrated) quantities
 

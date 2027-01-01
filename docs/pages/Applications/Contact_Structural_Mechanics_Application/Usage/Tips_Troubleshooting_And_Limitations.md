@@ -38,6 +38,9 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 - Increase the `tangent_factor` of the process (`1.0e-2` to `1.0e-1`, the default is `1.0e-3`). With the largest values some steps can need more iterations or not converge.
 - Activate [`uzawa_settings`](Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop), or use the ALM formulation. The loop is not available for `PenaltyContactFrictionalPureSlip` and the explicit solver.
 
+**The step converges with a `CONTACT TENSION` warning.** With `PenaltyContactFrictional` some nodes in the boundary of the contact open and close repeatedly, and there is no solution with the right state. They are accepted in contact if their tension is smaller than 1% of the maximum pressure, see [the theory](../Theory/Frictional_Contact.html#penalty-frictional-counterpart).
+- The effect in the resultants is usually negligible. If the local pressure in these nodes is important, refine the mesh or use the ALM.
+
 **A `PENALTY FRICTION` warning is printed.** The frictional penalty formulation is not available in the explicit solver. `explicit_penalty_contact_process` with friction stops with a `TypeError` in the first step.
 
 **Residual ratio stalls or diverges.**
@@ -93,7 +96,6 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 
 - Uzawa outer loop (`uzawa_settings`): not axisymmetric, only with the Newton–Raphson strategy, and not tested with MPI. It needs about 2 to 4 times the Newton iterations of the ALM, and it does not converge in all the cases where the ALM does, see [Comparison with the ALM](../Validation/Test_Suite_Reference.html#comparison-with-the-alm).
 - `adaptative_strategy` with friction: in some of the [large sliding](../Validation/Test_Suite_Reference.html#large-sliding) cases all the steps are reported as converged but the forces are clearly wrong, with the ALM and with the Uzawa loop. Check the results.
-- Frictional penalty formulation without the Uzawa loop: in a block that slides with $$\mu = 0.1$$ the resultant of the friction is three orders of magnitude smaller than $$\mu N$$. Use the ALM, or the Uzawa loop.
 - Penalty and Uzawa in 2D: the derivatives of the mortar operators are approximated, so the convergence is not quadratic if the pair is tilted. The result is not affected.
 - No MPI / distributed memory support; no higher-order (quadratic) contact geometries; 2D axisymmetry only for the scalar and frictional ALM and the penalty families.
 - Frictional laws: only Coulomb is wired into the conditions; the `frictional_law` key and the `TrescaFrictionalLaw` class exist but are not used by the conditions (`FRICTIONAL_LAW` variable registered, never read).

@@ -549,6 +549,33 @@ class TestUzawaContactFriction(TestUzawaContactBlocks):
                     self.assertAlmostEqual(forces[-2][0], reference, delta = 1.0e-2 * reference)
                     self.assertAlmostEqual(forces[-1][0], 0.0, delta = 2.0e-2 * reference)
 
+    def test_penalty_contact_openings(self):
+        """In the last step a node of the boundary of the contact is in compression if it is open, and in tension if it is closed, so it is accepted with a small tension and a message is printed"""
+        mesh = ("SmallDisplacementElement3D4N", (4, 4, 1), (3, 3, 1))
+        for friction_coefficient, tangent_factor, number_of_nodes in ((1.0, 3.0e-2, 1), (10.0, 1.0e-1, 1), (1.0, 1.0e-1, 0)): # In the last one all the nodes have a right state
+            with self.subTest(friction_coefficient = friction_coefficient, tangent_factor = tangent_factor), tempfile.TemporaryDirectory() as log_folder:
+                log_file_name = os.path.join(log_folder, "warnings.log")
+                output = KM.FileLoggerOutput(log_file_name)
+                output.SetSeverity(KM.Logger.Severity.WARNING)
+                KM.Logger.AddOutput(output)
+                try:
+                    forces, main_model_part = self._RunFriction(mesh, "PenaltyContactFrictional", friction_coefficient, (1.0e-4, 5.0e-5), tangent_factor, uzawa = False)
+                finally:
+                    KM.Logger.Flush()
+                    KM.Logger.RemoveOutput(output)
+                with open(log_file_name, "r") as log_file:
+                    warnings = [line for line in log_file if "CONTACT TENSION" in line]
+                self.assertEqual(len(warnings), number_of_nodes)
+
+                self.assertAlmostEqual(forces[-1][-1], - self.pressure, delta = 1.0e-6 * self.pressure)
+                active_nodes = [node for node in main_model_part.GetSubModelPart("upper_bottom").Nodes if node.Is(KM.ACTIVE)]
+                maximum_pressure = max(- node.GetValue(CSMA.AUGMENTED_NORMAL_CONTACT_PRESSURE) for node in active_nodes)
+                nodes_in_tension = [node for node in active_nodes if node.GetValue(CSMA.AUGMENTED_NORMAL_CONTACT_PRESSURE) >= 0.0]
+                self.assertEqual(len(nodes_in_tension), number_of_nodes)
+                for node in nodes_in_tension:
+                    self.assertLess(node.GetValue(CSMA.AUGMENTED_NORMAL_CONTACT_PRESSURE), 1.0e-2 * maximum_pressure)
+                    self.assertEqual(node.GetValue(CSMA.AUGMENTED_TANGENT_CONTACT_PRESSURE).norm_2(), 0.0)
+
 class TestUzawaContactPressFit(KratosUnittest.TestCase):
     """A tapered block is pushed with large displacements in a channel with the same material. Only one half is modelled.
 
