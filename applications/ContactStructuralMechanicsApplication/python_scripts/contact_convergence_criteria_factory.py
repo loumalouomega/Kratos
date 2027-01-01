@@ -100,8 +100,8 @@ class ContactConvergenceCriteriaFactory:
                     Displacement = CSMA.DisplacementContactCriteria(D_RT, D_AT, RT_RT, RT_AT, self.print_convergence_criterion)
                     Residual = CSMA.DisplacementResidualContactCriteria(R_RT, R_AT, RTR_RT, RTR_AT, self.print_convergence_criterion)
                 else:
-                    Displacement = CSMA.DisplacementLagrangeMultiplierContactCriteria(D_RT, D_AT, CD_RT, CD_AT, ensure_contact, self.print_convergence_criterion)
-                    Residual = CSMA.DisplacementLagrangeMultiplierResidualContactCriteria(R_RT, R_AT, CR_RT, CR_AT, ensure_contact, self.print_convergence_criterion)
+                    Displacement = CSMA.DisplacementLagrangeMultiplierContactCriteria(D_RT, D_AT, RT_RT, RT_AT, CD_RT, CD_AT, ensure_contact, self.print_convergence_criterion)
+                    Residual = CSMA.DisplacementLagrangeMultiplierResidualContactCriteria(R_RT, R_AT, RTR_RT, RTR_AT, CR_RT, CR_AT, ensure_contact, self.print_convergence_criterion)
 
                 Displacement.SetEchoLevel(self.echo_level)
                 Residual.SetEchoLevel(self.echo_level)
@@ -112,8 +112,8 @@ class ContactConvergenceCriteriaFactory:
                     Displacement = CSMA.DisplacementContactCriteria(D_RT, D_AT, RT_RT, RT_AT, self.print_convergence_criterion)
                     Residual = CSMA.DisplacementResidualContactCriteria(R_RT, R_AT, RTR_RT, RTR_AT, self.print_convergence_criterion)
                 else:
-                    Displacement = CSMA.DisplacementLagrangeMultiplierContactCriteria(D_RT, D_AT, CD_RT, CD_AT, ensure_contact, self.print_convergence_criterion)
-                    Residual = CSMA.DisplacementLagrangeMultiplierResidualContactCriteria(R_RT, R_AT, CR_RT, CR_AT, ensure_contact, self.print_convergence_criterion)
+                    Displacement = CSMA.DisplacementLagrangeMultiplierContactCriteria(D_RT, D_AT, RT_RT, RT_AT, CD_RT, CD_AT, ensure_contact, self.print_convergence_criterion)
+                    Residual = CSMA.DisplacementLagrangeMultiplierResidualContactCriteria(R_RT, R_AT, RTR_RT, RTR_AT, CR_RT, CR_AT, ensure_contact, self.print_convergence_criterion)
 
                 Displacement.SetEchoLevel(self.echo_level)
                 Residual.SetEchoLevel(self.echo_level)

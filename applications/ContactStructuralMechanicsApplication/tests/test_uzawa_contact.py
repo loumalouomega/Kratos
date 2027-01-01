@@ -297,6 +297,21 @@ class TestUzawaContactPatch(TestUzawaContactBlocks):
                         for a, b in zip(node.GetSolutionStepValue(KM.DISPLACEMENT), reference_model_part.GetNode(node.Id).GetSolutionStepValue(KM.DISPLACEMENT)):
                             self.assertAlmostEqual(a, b, delta = 1.0e-3 * self.pressure * self.height/self.young_modulus)
 
+    def test_convergence_criteria_alm(self):
+        """The combined criteria must use the tolerances of the multiplier given in the settings"""
+        mesh = ("SmallDisplacementElement2D4N", (4, 2), (3, 2))
+        _, reference_model_part = self._Run(*mesh, '{"mortar_type" : "ALMContactFrictionless"}')
+        reference_pressures = GetSlavePressures(reference_model_part)
+        # NOTE: The problem is linear, so the first iteration is the solution, and the relative increments are one
+        contact_settings = '{"mortar_type" : "ALMContactFrictionless", "contact_displacement_relative_tolerance" : 10.0}'
+        solver_settings = '{"convergence_criterion" : "%s", "displacement_relative_tolerance" : 10.0}'
+        for criterion in ("contact_and_criterion", "contact_or_criterion"):
+            with self.subTest(criterion = criterion):
+                analysis, main_model_part = self._Run(*mesh, contact_settings, solver_settings % criterion)
+                self.assertEqual(analysis.converged, [True])
+                for Id, pressure in GetSlavePressures(main_model_part).items():
+                    self.assertAlmostEqual(pressure, reference_pressures[Id], delta = 1.0e-6 * self.pressure)
+
     def test_disabled_by_default(self):
         analysis, main_model_part = self._Run("SmallDisplacementElement2D4N", (3, 2), (3, 2), '{"mortar_type" : "PenaltyContactFrictionless"}')
         self.assertFalse(main_model_part.HasNodalSolutionStepVariable(CSMA.UZAWA_NORMAL_MULTIPLIER))
