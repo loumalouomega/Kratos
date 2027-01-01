@@ -257,7 +257,7 @@ Smaller observations:
 | [DY-09](#dy-09) | Vibro-acoustics with the symmetric u-p-phi form | SMA | Medium | L | 3 | [FND-06](#fnd-06) | TODO |
 | [DY-10](#dy-10) | Implicit integrators and modal damping | Core, SMA | Medium | M | 2 | [FND-13](#fnd-13) | TODO |
 | [DY-11](#dy-11) | Rotordynamics | SMA | Medium | M | 3 | [DY-05](#dy-05) | TODO |
-| [DY-12](#dy-12) | Equivalent-linear soil column | SMA, Geo | Medium | S | 2 | [DY-03](#dy-03) | TODO |
+| [DY-12](#dy-12) | Equivalent-linear soil column | SMA, Geo | Medium | S | 2 | [DY-03](#dy-03) | DONE |
 | [DY-13](#dy-13) | Test-analysis correlation: MAC and expansion | SMA, SysId | Medium | S | 2 | [FND-13](#fnd-13) | TODO |
 | [DY-14](#dy-14) | Nonlinear normal modes | SMA | Low | L | 4 | [FR-07](#fr-07), [FND-13](#fnd-13) | TODO |
 | [DY-15](#dy-15) | Soil impedance and soil-structure interaction | SMA | Low | XL | 4 | [DY-04](#dy-04), [DY-06](#dy-06) | TODO |
@@ -2535,7 +2535,7 @@ or from a table of `G/G0`.
 - In tension the cap must not act on the volume; otherwise it softens and the integration fails. Random paths with large increments are in the tests.
 - The plane strain laws with 3 components cannot receive the initial stress `ZZ`. Use the ones with 4.
 
-Not done: the soil column of step 6, which is left for [DY-12](#dy-12), and the Code_Aster tests.
+The soil column of step 6 is in [DY-12](#dy-12). Not done: the Code_Aster tests.
 
 <a id="cl-15"></a>
 ### CL-15 · Advanced cyclic soil: SANISAND, PM4Sand, Hujeux
@@ -4516,7 +4516,7 @@ hinge.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA, Geo | Medium | S | 2 | [DY-03](#dy-03) | [CL-14](#cl-14) | none |
+| DONE | SMA, Geo | Medium | S | 2 | [DY-03](#dy-03) | [CL-14](#cl-14) | none |
 
 **Why.** The usual first step for a site: filter the rock motion through soil layers and get strain-compatible
 properties. Also feeds [DY-04](#dy-04).
@@ -4556,6 +4556,17 @@ without accelerogram. *Checks:* value below; surface to base and back recovers t
 **Validation.** Uniform layer, `H` = 30 m, `Vs` = 200 m/s, 5 % damping, rigid base: peak amplification 12.77 near
 `Vs/(4H)` = 1.667 Hz (approximation `2/(pi xi)` = 12.73). Sand with `N` = 10 under uniform cycles of `g` = 0.1 %:
 `r_u` = 0.109, 0.304 and 0.407 after 1, 5 and 10 cycles.
+
+**Implementation.** In `StructuralMechanicsApplication`, `python_scripts/seismic/site_response.py`: `EquivalentLinearColumn`, `SoilLayer` and `SoilCurves`. Only NumPy is needed. Tests in `test_site_response.py`.
+
+- **Transfer functions.** Exact for a layer over a rigid and over an elastic bedrock: 12.77 near 1.667 Hz in the case of the validation. Motions "within" and "outcrop" in any depth, also as the input. From the bedrock to the surface and back gives the record again; the record must have zeros at the end, because the surface still moves.
+- **Iteration.** With strong motions the direct iteration is slow (0.9 in each step), so it is accelerated with the method of Anderson: 9 iterations for 1 % with 3 m/s2, where the direct one needed 15.
+- **Curves.** Tables, and the equations of Darendeli (2001) and of Ishibashi and Zhang (1993), written from memory and checked only with their qualitative behaviour and the reference strain of 0.0352 %. The ones of Seed and Idriss and the ones of Vucetic and Dobry are not there, because their tables could not be confirmed. `Hyperbolic` is the backbone of the Iwan laws of [CL-14](#cl-14), with the damping of Masing.
+- **Water pressure.** The values 0.109, 0.304 and 0.407 of the validation. The reduction of the modulus is inside the iteration.
+- **Without accelerogram.** `RunDensity` has the one-sided power density of the acceleration. Strains within 15 % and peak acceleration within 12 % of the mean of 12 records.
+- **Export.** `ApplyToModelPart` gives the materials to the elements, with the Rayleigh damping of each layer, and `CreateElasticColumn` or `ElasticSoilColumn.FromBoundary` the motion of the boundaries of [DY-04](#dy-04). The surface of a model has the velocity of the frequency domain within 8 %; the Rayleigh damping is only exact in two frequencies.
+- **Nonlinear column (step 6 of [CL-14](#cl-14)).** With the Iwan law in the time domain and an absorbing base: 4 % of difference with small strains, and with a modulus reduced more than 20 %, 6 % in the peak velocity and 25 % in the history.
+- **Not done.** A published example of SHAKE, because its data could not be read, and the tests `sdls128` and `sdls141` of Code_Aster.
 
 <a id="dy-13"></a>
 ### DY-13 · Test-analysis correlation: MAC and expansion

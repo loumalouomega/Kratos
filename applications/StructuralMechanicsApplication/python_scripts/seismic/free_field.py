@@ -77,10 +77,10 @@ class ElasticSoilColumn:
     """
 
     def __init__(self, levels, soils, bedrock, axis=1, use_lumped_mass=False, rayleigh_alpha=0.0, rayleigh_beta=0.0):
-        """The levels are in ascending order, with the soil of each element. The bedrock is the soil below the first level"""
+        """The levels are in ascending order, with the soil of each element. The bedrock is the soil below the first level. The Rayleigh coefficients can be lists, with the ones of each element"""
         self.levels, self.soils, self.bedrock, self.axis = np.array(levels, dtype=float), list(soils), bedrock, axis
         if len(self.levels) < 2 or np.any(np.diff(self.levels) <= 0.0) or len(self.soils) != len(self.levels) - 1: raise ValueError("The column needs levels in ascending order, and one soil for each interval.")
-        self.use_lumped_mass, self.rayleigh_alpha, self.rayleigh_beta = use_lumped_mass, rayleigh_alpha, rayleigh_beta
+        self.use_lumped_mass, self.rayleigh_alpha, self.rayleigh_beta = use_lumped_mass, *(np.broadcast_to(np.array(values, dtype=float), len(self.soils)) for values in (rayleigh_alpha, rayleigh_beta))
 
     @classmethod
     def FromLayers(cls, layers, top, bedrock, element_size, **kwargs):
@@ -98,6 +98,7 @@ class ElasticSoilColumn:
         """With the levels and the materials of the absorbing conditions of a lateral side. By default the bedrock is the soil of the first element"""
         levels = np.array(sorted({round(node.X0 if axis == 0 else (node.Y0 if axis == 1 else node.Z0), 9) for node in model_part.Nodes}))
         soils = [None] * (len(levels) - 1)
+        coefficients = np.zeros((2, len(soils))) # The Rayleigh ones of the materials, as the elements do
         cache = {}
         for condition in model_part.Conditions:
             ends = [[node.X0, node.Y0, node.Z0][axis] for node in condition.GetNodes()]
@@ -105,8 +106,12 @@ class ElasticSoilColumn:
             properties = condition.Properties
             if properties.Id not in cache: cache[properties.Id] = ElasticSoil.FromProperties(properties)
             first, last = np.searchsorted(levels, [min(ends) - 1.0e-8, max(ends) - 1.0e-8])
-            for i in range(first, last): soils[i] = cache[properties.Id]
+            for i in range(first, last):
+                soils[i] = cache[properties.Id]
+                coefficients[:, i] = [properties[variable] if properties.Has(variable) else 0.0 for variable in (SMA.RAYLEIGH_ALPHA, SMA.RAYLEIGH_BETA)]
         if None in soils or len(soils) == 0: raise Exception("The conditions of {} do not give the material of all the levels.".format(model_part.FullName()))
+        for name, values in zip(("rayleigh_alpha", "rayleigh_beta"), coefficients):
+            if np.any(values): kwargs[name] = np.where(values > 0.0, values, kwargs.get(name, 0.0))
         return cls(levels, soils, soils[0] if bedrock is None else bedrock, axis=axis, **kwargs)
 
     def CalculateFrequencies(self, number=3, component=0):
@@ -146,12 +151,15 @@ class ElasticSoilColumn:
 
     def _Matrices(self, is_vertical):
         size = len(self.levels)
-        mass, stiffness = np.zeros((size, size)), np.zeros((size, size))
-        for i, (length, soil) in enumerate(zip(np.diff(self.levels), self.soils)):
+        mass, damping, stiffness = np.zeros((size, size)), np.zeros((size, size)), np.zeros((size, size))
+        for i, (length, soil, alpha, beta) in enumerate(zip(np.diff(self.levels), self.soils, self.rayleigh_alpha, self.rayleigh_beta)):
             modulus = soil.lame + 2.0 * soil.mu if is_vertical else soil.mu
-            mass[i:i + 2, i:i + 2] += soil.density * length * (0.5 * np.eye(2) if self.use_lumped_mass else np.array([[2.0, 1.0], [1.0, 2.0]]) / 6.0)
-            stiffness[i:i + 2, i:i + 2] += modulus / length * np.array([[1.0, -1.0], [-1.0, 1.0]])
-        return mass, self.rayleigh_alpha * mass + self.rayleigh_beta * stiffness, stiffness
+            element_mass = soil.density * length * (0.5 * np.eye(2) if self.use_lumped_mass else np.array([[2.0, 1.0], [1.0, 2.0]]) / 6.0)
+            element_stiffness = modulus / length * np.array([[1.0, -1.0], [-1.0, 1.0]])
+            mass[i:i + 2, i:i + 2] += element_mass
+            stiffness[i:i + 2, i:i + 2] += element_stiffness
+            damping[i:i + 2, i:i + 2] += alpha * element_mass + beta * element_stiffness
+        return mass, damping, stiffness
 
 
 def GetDefaultFreeFieldParameters():

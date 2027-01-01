@@ -112,6 +112,16 @@ The application includes tests to check the proper functioning of the applicatio
                                  "soil" : {"density" : 2000.0, "shear_velocity" : 300.0, "pressure_velocity" : 600.0}}}}
         ```
 
+    * *Site response*: `seismic/site_response.py` takes an earthquake through the layers of a soil with the equivalent linear method, from the bedrock to the surface or the other way, with curves for the modulus and the damping, and optionally the water pressure of the sands. The final materials can go to a model and to its absorbing boundaries
+
+        ```python
+        from KratosMultiphysics.StructuralMechanicsApplication.seismic.site_response import EquivalentLinearColumn, SoilCurves, SoilLayer
+        column = EquivalentLinearColumn([SoilLayer(20.0, soil, SoilCurves.Darendeli(plasticity_index=15.0, mean_stress=1.0e5))], bedrock, maximum_thickness=1.0)
+        column.Run(record)
+        surface = column.CalculateMotion()
+        column.ApplyToModelPart(model_part, surface_level=0.0, rayleigh_frequencies=(2.0, 8.0))
+        ```
+
     * *Response spectrum analysis*: `response_spectrum_process` runs after an eigenvalue analysis, with the spectra of EN 1998-1, ASCE 7 or tables. It has the rules SRSS, CQC, absolute sum, double sum, ten percent, grouping and Gupta for the modes, the missing mass, the quadratic and Newmark rules for the directions, several supports with different motions, results with sign, and the steel of concrete shells with the simultaneous forces. Each mode gives its displacements, reactions, accelerations or any linear result of the elements before the combination. See `python_scripts/seismic/response_spectrum_analysis.py`
     * *Transient analysis on a modal basis*: `modal_transient_process` runs after an eigenvalue analysis, with accelerations of the base, loads, and local nonlinear forces in `"connections"`: shocks in a plane or a hole with friction and wear, `C |v|^a` dampers and the Zener model. The static modes of their nodes are added to the basis. The integrators are an exact one for linear problems, Runge-Kutta 5(4) with error control, and an implicit one for very stiff connections. The results are the histories of nodes and connections, and the contacts with their impulse, duration and work. `modal_transient_analysis.ModalTransientAnalysis` also rebuilds the fields of any time
     * *Prestressing tendons*: `prestressing_tendon_process` meshes a tendon from its points (polyline, spline or parabolas), ties it to the solids or shells around it, calculates the losses by friction, wobble and slip of the anchorages with one or two jacks, and tensions it in stages without a false elastic loss. The elastic losses, creep and shrinkage come from the model, and the relaxation from `UniaxialPrestressingSteelLaw`. The unbonded tendons (`"bonded" : false`) use `UnbondedTendonElement2D3N` or `3D3N`, which slide with friction in their sheath and need the line search of the documentation of the process. `EmbeddedEntityUtility` finds the host elements of any points and ties them

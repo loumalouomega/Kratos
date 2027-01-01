@@ -91,6 +91,7 @@ def _create_strategy(model_part, kind="implicit", alpha=0.0):
         return strategy
     scheme = KM.ResidualBasedIncrementalUpdateStaticScheme() if kind == "static" else KM.ResidualBasedBossakDisplacementScheme(alpha)
     builder = KM.ResidualBasedBlockBuilderAndSolver(ConstructSolver(KM.Parameters("""{"solver_type" : "skyline_lu_factorization"}""")))
+    if kind == "nonlinear": return KM.ResidualBasedNewtonRaphsonStrategy(model_part, scheme, KM.DisplacementCriteria(1.0e-7, 1.0e-12), builder, 20, True, False, True)
     return KM.ResidualBasedLinearStrategy(model_part, scheme, builder, True, False, False, False)
 
 
