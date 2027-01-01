@@ -77,4 +77,17 @@ void ThermalLinearPlaneStress::SubstractThermalStrain(
 /***********************************************************************************/
 /***********************************************************************************/
 
+void ThermalLinearPlaneStress::GetLawFeatures(Features& rFeatures)
+{
+    rFeatures.mOptions.Set(PLANE_STRESS_LAW);
+    rFeatures.mOptions.Set(INFINITESIMAL_STRAINS);
+    rFeatures.mOptions.Set(ISOTROPIC);
+    rFeatures.mStrainMeasures.push_back(StrainMeasure_Infinitesimal);
+    rFeatures.mStrainSize = 3;
+    rFeatures.mSpaceDimension = 2;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 } // Namespace Kratos

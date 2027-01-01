@@ -260,6 +260,9 @@ from test_section_forces import TestSectionForces as TTestSectionForces
 from test_solution_control import TestReferenceResidualCriteria as TTestReferenceResidualCriteria
 from test_solution_control import TestAdaptiveLinearTolerance as TTestAdaptiveLinearTolerance
 from test_solution_control import TestEventStepController as TTestEventStepController
+from test_crack_front import TestCrackFrontGeometry as TTestCrackFrontGeometry
+from test_crack_front import TestCrack2D as TTestCrack2D
+from test_crack_front import TestCrack3D as TTestCrack3D
 from test_rotating_body_and_energy import TestRotatingBodyLoad as TTestRotatingBodyLoad
 from test_rotating_body_and_energy import TestEnergyBalance as TTestEnergyBalance
 from test_reinforcement_design import TestConcreteSectionDesign as TTestConcreteSectionDesign
@@ -502,7 +505,7 @@ def AssembleTestSuites():
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TDirectHarmonicAnalysisTests]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestStepControllers]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestArcLengthSnapThrough]))
-    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestRotatingBodyLoad, TTestEnergyBalance, TTestSectionForces, TTestReferenceResidualCriteria, TTestAdaptiveLinearTolerance, TTestEventStepController]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestRotatingBodyLoad, TTestEnergyBalance, TTestSectionForces, TTestReferenceResidualCriteria, TTestAdaptiveLinearTolerance, TTestEventStepController, TTestCrackFrontGeometry, TTestCrack2D, TTestCrack3D]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestConcreteSectionDesign, TTestReinforcementDesign, TTestReinforcementDesignInShells]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestRainflow, TTestFatigueDamageModel, TTestFatigueAnalysis]))
     smallSuite.addTest(TTestManufacturedSolid("test_field_in_the_space"))

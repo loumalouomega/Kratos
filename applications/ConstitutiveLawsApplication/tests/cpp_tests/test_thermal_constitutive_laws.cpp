@@ -121,6 +121,21 @@ namespace Kratos::Testing
     /**
     * Checks the ThermalLinearPlaneStress
     */
+    KRATOS_TEST_CASE_IN_SUITE(ThermalLinearPlaneLawsFeatures, KratosConstitutiveLawsFastSuite)
+    {
+        const auto check = [](const std::string& rName, const Flags& rOption) {
+            ConstitutiveLaw::Features features;
+            const auto p_law = KratosComponents<ConstitutiveLaw>::Get(rName).Clone();
+            p_law->GetLawFeatures(features);
+            KRATOS_EXPECT_EQ(features.mStrainSize, p_law->GetStrainSize());
+            KRATOS_EXPECT_EQ(features.mSpaceDimension, p_law->WorkingSpaceDimension());
+            KRATOS_EXPECT_TRUE(features.mOptions.Is(rOption));
+            KRATOS_EXPECT_TRUE(features.mOptions.IsNot(ConstitutiveLaw::THREE_DIMENSIONAL_LAW));
+        };
+        check("ThermalLinearPlaneStrain", ConstitutiveLaw::PLANE_STRAIN_LAW);
+        check("ThermalLinearPlaneStress", ConstitutiveLaw::PLANE_STRESS_LAW);
+    }
+
     KRATOS_TEST_CASE_IN_SUITE(SmallDisplacementElement2D3NThermalLinearPlaneStress, KratosConstitutiveLawsWithStructuralElementsSuite)
     {
         Model current_model;

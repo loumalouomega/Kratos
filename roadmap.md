@@ -226,7 +226,7 @@ Smaller observations:
 
 | ID | Title | Target | Value | Size | Phase | Depends on | Status |
 |---|---|---|---|---|---|---|---|
-| [FR-01](#fr-01) | Energy release rate and stress intensity factors | SMA | High | M | 1 | none | TODO |
+| [FR-01](#fr-01) | Energy release rate and stress intensity factors | SMA | High | M | 1 | none | DONE |
 | [FR-02](#fr-02) | Fatigue crack growth with remeshing | SMA, Meshing | High | L | 2 | [FR-01](#fr-01) | TODO |
 | [FR-03](#fr-03) | Interface elements in SMA and a shared cohesive library | SMA, CLA | High | M | 2 | [FND-01](#fnd-01) | TODO |
 | [FR-04](#fr-04) | Mixed interface element with exact initial rigidity | SMA | Medium | L | 3 | [FR-03](#fr-03), [FR-07](#fr-07) | TODO |
@@ -2826,7 +2826,7 @@ elements in Poro, a high-cycle fatigue law in CLA and good remeshing.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | High | M | 1 | none | none | [FR-02](#fr-02), [FR-11](#fr-11), [FR-13](#fr-13) |
+| DONE | SMA | High | M | 1 | none | none | [FR-02](#fr-02), [FR-11](#fr-11), [FR-13](#fr-13) |
 
 **Why.** Energy release rate and stress intensity factors are the first thing asked of a cracked model. They are pure
 post-processing, so they work with every existing solid element.
@@ -2918,6 +2918,37 @@ stops being valid as soon as the lips touch, so the process must check the openi
 | T-stress, remote tension `sigma` | through crack; penny crack | `-sigma`; `-sigma (1 + 2 nu)/2` |
 
 Code_Aster test for the modal route: `sdls114`.
+
+**Implementation.** `CrackFrontUtility` and `compute_energy_release_rate_process` in `applications/StructuralMechanicsApplication`. The
+header of the utility has the equations and the settings.
+
+- The integral is linear in `theta`, so it is computed once for each node, and then used for every ring and function of the
+  front. It has body force, temperature, inertia, and any load in the lips, for `G` and for the intensity factors. In
+  axisymmetric models the result is for each unit of length of the front.
+- The system for `G(s)` uses the functions of the front as the mesh interpolates them. With the exact functions there is an
+  error of 10 % at the ends with polynomials and six elements in the front.
+- In curved fronts the asymptotic solutions are not in equilibrium. The missing terms are added with the curvature of the
+  front: without them `K_I` of the penny crack changes 2 % to 3 % with the ring, and with them it is within 0.3 %.
+- The intensity factors need a surface integral where the front ends, also in the planes of symmetry. Without it the
+  value of `K_II` at the end of a penny crack with shear has an error of 50 %, and now it is about 2 %. `G` does not need it if the end
+  is free or a plane of symmetry. It is not valid with other prescribed displacements in the end.
+- The T-stress uses the interaction integral with a force in the front, instead of the displacement of the lips, and the
+  strain along the front.
+- With `"accumulated_work"` it is the `J` integral, also with large displacements. The indicator of proportionality is an
+  average in the ring weighted with the stress, because the maximum is given by points without stress.
+- Modes: `CalculateModes` gives the intensity factors of each vibration mode, with its inertia, to combine them. The
+  opening is checked with the sign of `K_I`, with a warning in the process.
+- Linear functions in every node of a curved front give oscillations near the ends (4 %). Use polynomials or fewer points.
+- Checks (`tests/test_crack_front.py`): centre crack, 1 %, in linear and quadratic elements; inclined crack, 1 %; penny
+  crack, `G` 1 % and `K_I` 1 % in axisymmetric models, and in 3D `G` 4 % and `K_I` 2 %; penny crack with shear, `K_II` and
+  `K_III` within 2.5 % of the largest one; the three modes in a rotated block; pressure in the lips; temperature, body force and
+  large displacements against the change of energy with the size of the crack; modes against the static solution; `J`
+  in three rings with plasticity, 1 %.
+- Quarter points: with elements of `a / 10` the error of the displacement extrapolation goes from 22 % to 4 %, which is five
+  times and not ten.
+- Defect found and fixed: `ThermalLinearPlaneStrain` and `ThermalLinearPlaneStress` gave the features of a 3D law.
+- Not done: the interface crack, where only `G` has sense, MPI, and the comparison with the tests of Code_Aster other than
+  their published reference values.
 
 <a id="fr-02"></a>
 ### FR-02 · Fatigue crack growth with remeshing

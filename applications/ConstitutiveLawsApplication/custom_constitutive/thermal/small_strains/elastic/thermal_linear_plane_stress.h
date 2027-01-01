@@ -78,6 +78,9 @@ public:
         return Kratos::make_shared<ThermalLinearPlaneStress>(*this);
     }
 
+    /// The ones of the base class are for a three-dimensional law
+    void GetLawFeatures(Features& rFeatures) override;
+
 
     /**
      * @brief Destructor.

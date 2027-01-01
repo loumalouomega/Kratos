@@ -40,6 +40,8 @@ def _settings(end_time, time_step, dynamic=False, nonlinear=False, dimension=2, 
     settings["problem_data"]["end_time"].SetDouble(end_time - 0.5 * time_step)
     solver["time_stepping"]["time_step"].SetDouble(time_step)
     solver["domain_size"].SetInt(dimension)
+    if others.get("temperature"):
+        solver.AddValue("auxiliary_variables_list", KM.Parameters("""["TEMPERATURE"]"""))
     if nonlinear:
         solver["analysis_type"].SetString("non_linear")
     if dynamic:

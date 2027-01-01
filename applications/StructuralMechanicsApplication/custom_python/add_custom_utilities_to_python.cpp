@@ -25,6 +25,7 @@
 #include "custom_utilities/section_forces_utility.h"
 #include "custom_utilities/step_control_utility.h"
 #include "custom_utilities/rotating_body_load_utility.h"
+#include "custom_utilities/crack_front_utility.h"
 #include "custom_utilities/local_approach_fracture_utility.h"
 #include "custom_utilities/modal_basis_utility.h"
 #include "custom_utilities/notch_energy_utility.h"
@@ -61,6 +62,37 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
     auto element_results_utilities = m.def_submodule("ElementResultsUtilities", "Integrals of the results of the elements");
     element_results_utilities.def("CalculateIntegral", &ElementResultsUtilities::CalculateIntegral);
     element_results_utilities.def("CalculateWeights", &ElementResultsUtilities::CalculateWeights);
+
+    // Energy release rate and stress intensity factors
+    const auto get_vectors = [](const CrackFrontUtility& rSelf, const array_1d<double, 3> CrackFrontUtility::FrontPoint::* pMember) {
+        const auto& r_front = rSelf.GetFront();
+        Matrix values(r_front.size(), 3);
+        for (std::size_t i = 0; i < r_front.size(); ++i) for (std::size_t j = 0; j < 3; ++j) values(i, j) = (r_front[i].*pMember)[j];
+        return values;
+    };
+    py::class_<CrackFrontUtility, CrackFrontUtility::Pointer>(m, "CrackFrontUtility")
+        .def(py::init<ModelPart&, Parameters>(), py::arg("model_part"), py::arg("settings"))
+        .def_static("GetDefaultParameters", &CrackFrontUtility::GetDefaultParameters)
+        .def("GetNumberOfRings", &CrackFrontUtility::GetNumberOfRings)
+        .def("GetNodeIds", &CrackFrontUtility::GetNodeIds)
+        .def("GetLength", &CrackFrontUtility::GetLength)
+        .def("IsClosed", &CrackFrontUtility::IsClosed)
+        .def("IsPlaneStress", &CrackFrontUtility::IsPlaneStress)
+        .def("GetAbscissas", [](const CrackFrontUtility& rSelf) {
+            std::vector<double> values;
+            for (const auto& r_point : rSelf.GetFront()) values.push_back(r_point.Abscissa);
+            return values;
+        })
+        .def("GetCoordinates", [get_vectors](const CrackFrontUtility& rSelf) { return get_vectors(rSelf, &CrackFrontUtility::FrontPoint::Coordinates); })
+        .def("GetDirections", [get_vectors](const CrackFrontUtility& rSelf) { return get_vectors(rSelf, &CrackFrontUtility::FrontPoint::Direction); })
+        .def("GetNormals", [get_vectors](const CrackFrontUtility& rSelf) { return get_vectors(rSelf, &CrackFrontUtility::FrontPoint::Normal); })
+        .def("GetTangents", [get_vectors](const CrackFrontUtility& rSelf) { return get_vectors(rSelf, &CrackFrontUtility::FrontPoint::Tangent); })
+        .def("Calculate", &CrackFrontUtility::Calculate, py::arg("ring_index") = 0, py::arg("compute_modes") = true)
+        .def("CalculateModes", &CrackFrontUtility::CalculateModes, py::arg("eigenvalues"), py::arg("ring_index") = 0)
+        .def("CalculateWithDisplacementExtrapolation", &CrackFrontUtility::CalculateWithDisplacementExtrapolation)
+        .def("Update", &CrackFrontUtility::Update)
+        .def("GetNonProportionality", &CrackFrontUtility::GetNonProportionality)
+        .def_static("MoveMidNodesToQuarterPoints", &CrackFrontUtility::MoveMidNodesToQuarterPoints);
 
     // Local approach to fracture
     py::class_<LocalApproachFractureUtility, LocalApproachFractureUtility::Pointer>(m, "LocalApproachFractureUtility")

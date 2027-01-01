@@ -85,4 +85,17 @@ void ThermalLinearPlaneStrain::CalculateCauchyGreenStrain(
     ConstitutiveLawUtilities<3>::CalculateCauchyGreenStrain(rValues, rStrainVector);
 }
 
+void ThermalLinearPlaneStrain::GetLawFeatures(Features& rFeatures)
+{
+    rFeatures.mOptions.Set(PLANE_STRAIN_LAW);
+    rFeatures.mOptions.Set(INFINITESIMAL_STRAINS);
+    rFeatures.mOptions.Set(ISOTROPIC);
+    rFeatures.mStrainMeasures.push_back(StrainMeasure_Infinitesimal);
+    rFeatures.mStrainSize = 3;
+    rFeatures.mSpaceDimension = 2;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 } // Namespace Kratos
