@@ -44,6 +44,7 @@ The application includes tests to check the proper functioning of the applicatio
         * Cable element (3D)
         * Truss element (3D)
         * Corrotational beam element (both 2D/3D)
+        * Force based beam elements with small displacements (`ForceBasedBeamElement2D2N` and `ForceBasedBeamElement3D2N`), exact in equilibrium: one element for each column or beam, also with plastic sections. `INTEGRATION_ORDER` is the number of points of Gauss-Lobatto (5 by default). With `PLASTIC_HINGE_LENGTH` the ends have that weight, so the softening does not depend on the number of points
     * *Two-dimensional elements* :
         * Membrane (pre-stressed)
         * Isotropic shell element
@@ -52,6 +53,7 @@ The application includes tests to check the proper functioning of the applicatio
 
 - **Constitutive laws**:
     * *Isotropic laws (Plane strain, plane stress and 3D)*
+    * *Fibre sections*: `FiberSectionConstitutiveLaw` (3D) and `FiberSectionConstitutiveLaw2D` integrate any uniaxial law in the fibres of a section, for the Timoshenko and the force based beams. `"section"` has `"patches"` (`rectangle`, `quadrilateral` and `circle`), `"bars"` and `"fibers"`, in the local axes y and z of the beam, each one with the `properties_id` of one of the sub properties. The shear and the torsion are elastic. See `tests/test_fiber_sections.py` and `ConstitutiveLawsApplication/tests/fiber_section_frame`
     * *The ones available in [`ConstitutiveLawsApplication`](https://github.com/KratosMultiphysics/Kratos/blob/master/applications/ConstitutiveLawsApplication/README.md)*
 
 - **Adjoint Sensitivity Analysis**:
@@ -83,6 +85,8 @@ The application includes tests to check the proper functioning of the applicatio
     * *Fatigue*: `fatigue_process` counts the cycles of any stress of the elements, or of a nodal variable, with the rainflow method, and gives the damage and the life. It has S-N curves (also with several slopes or a table), strain life curves with the rule of Neuber for notches, corrections of the mean stress, and linear or nonlinear accumulation, see `FatigueDamageModel`. `FatigueAnalysisUtility` also combines unit load cases or modes with load histories, and computes the largest safe amplitude of a vibration
     * *Rotating bodies*: `rotating_body_load_process` applies the centrifugal force, and the one of the angular acceleration, in the initial position for any element, or in the current position with its tangent matrix for solids (`RotatingBodyLoadCondition`), for large displacements and critical speeds
     * *Energy balance*: `energy_balance_process` writes the kinetic, internal, strain, dissipated, damping, external and contact energies of each step, and the residual, for any element
+    * *Constants of beam sections*: `section_properties_solver` gives the area, inertias, torsion constant, shear centre, shear areas and warping constant of any section with one or several materials from a mesh of it, and its fibres
+    * *Temperature of fibre sections*: `fiber_section_temperature_process` takes the temperature of the fibres from a thermal model of the section, or from a function
     * *Forces in sections*: `section_forces_process` gives the force and the moment that cross any section of a model with solids, shells and beams, in exact equilibrium with the loads, and `SectionForcesUtility` also the ones of each mode
     * *Design of reinforced concrete shells*: `reinforcement_design_process` gives the steel in two directions of each face and the transverse steel of any shell, in ultimate or service state, as the envelope of the steps or of combinations of load cases. Two methods: facets (Capra and Maury) and sandwich (EN 1992-2, Annex LL), see `ReinforcementDesignUtility`. `ConcreteSectionDesign` designs one section under axial force and bending
     * *Manufactured solutions*: the core module `manufactured_solutions` derives with SymPy the loads of a chosen displacement or temperature and measures the order of convergence of any solid element. See `tests/test_manufactured_solutions.py`

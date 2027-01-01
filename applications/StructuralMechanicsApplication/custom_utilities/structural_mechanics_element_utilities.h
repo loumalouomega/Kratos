@@ -365,8 +365,15 @@ void InitializeConstitutiveLawValuesForStressCalculation(ConstitutiveLaw::Parame
  * @brief This function builds a Frenet-Serret rotation matrix from global to local in 3D
  * This is valid for STRAIGHT lines
  * @param rGeometry: The geometry of the line element
+ * @param UseCurrentConfiguration: With the current position of the nodes
+ * @param pSecondAxis: The second local axis. By default LOCAL_AXIS_2 of the geometry, or Y without it
  */
-BoundedMatrix<double, 3, 3> GetFrenetSerretMatrix3D(const GeometryType& rGeometry, const bool UseCurrentConfiguration = false);
+BoundedMatrix<double, 3, 3> GetFrenetSerretMatrix3D(const GeometryType& rGeometry, const bool UseCurrentConfiguration = false, const array_1d<double, 3>* pSecondAxis = nullptr);
+
+/**
+ * @brief The same matrix for an element, where the second axis is LOCAL_AXIS_2 of the element, if it has it. This is what the processes of the local axes set
+ */
+BoundedMatrix<double, 3, 3> GetFrenetSerretMatrix3D(const Element& rElement, const bool UseCurrentConfiguration = false);
 
 } // namespace StructuralMechanicsElementUtilities.
 }  // namespace Kratos.

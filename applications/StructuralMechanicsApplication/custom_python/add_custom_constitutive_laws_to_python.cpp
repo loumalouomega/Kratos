@@ -27,6 +27,7 @@
 #include "custom_constitutive/linear_plane_strain.h"
 #include "custom_constitutive/user_provided_linear_elastic_law.h"
 #include "custom_constitutive/timoshenko_beam_elastic_constitutive_law.h"
+#include "custom_constitutive/fiber_section_constitutive_law.h"
 #include "custom_constitutive/timoshenko_plane_strain_beam_elastic_constitutive_law.h"
 #include "custom_constitutive/reissner_mindlin_shell_elastic_constitutive_law.h"
 #include "custom_constitutive/thermal_truss_constitutive_law.h"
@@ -78,6 +79,10 @@ void  AddCustomConstitutiveLawsToPython(pybind11::module& m)
     py::class_< TimoshenkoBeamElasticConstitutiveLaw, typename TimoshenkoBeamElasticConstitutiveLaw::Pointer, ConstitutiveLaw >
     (m, "TimoshenkoBeamElasticConstitutiveLaw").def(py::init<>() )
     ;
+
+    py::class_<FiberSectionConstitutiveLaw<6>, typename FiberSectionConstitutiveLaw<6>::Pointer, ConstitutiveLaw>(m, "FiberSectionConstitutiveLaw").def(py::init<>());
+    py::class_<FiberSectionConstitutiveLaw<3>, typename FiberSectionConstitutiveLaw<3>::Pointer, ConstitutiveLaw>(m, "FiberSectionConstitutiveLaw2D").def(py::init<>());
+
 
     py::class_< TimoshenkoBeamPlaneStrainElasticConstitutiveLaw, typename TimoshenkoBeamPlaneStrainElasticConstitutiveLaw::Pointer, ConstitutiveLaw >
     (m, "TimoshenkoBeamPlaneStrainElasticConstitutiveLaw").def(py::init<>() )

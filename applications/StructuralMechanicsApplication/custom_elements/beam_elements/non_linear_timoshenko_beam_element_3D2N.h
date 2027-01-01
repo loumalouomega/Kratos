@@ -335,6 +335,14 @@ public:
         const ProcessInfo& rCurrentProcessInfo) override;
 
     /**
+     * @brief Constitutive laws of the integration points
+     */
+    void CalculateOnIntegrationPoints(
+        const Variable<ConstitutiveLaw::Pointer>& rVariable,
+        std::vector<ConstitutiveLaw::Pointer>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    /**
      * Returns the value of the Levi-Civita symbol epsilon_ijk.
      * Indices i, j, k are 0-based: {0, 1, 2}.
      */

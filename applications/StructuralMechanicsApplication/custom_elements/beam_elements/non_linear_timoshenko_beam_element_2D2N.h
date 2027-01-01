@@ -135,6 +135,16 @@ public:
     void CalculateMassMatrix(Matrix& rMassMatrix, const ProcessInfo& rCurrentProcessInfo) override;
 
     /**
+     * @brief Axial strain, curvature and shear strain with large rotations
+     */
+    void CalculateGeneralizedStrainsVector(
+        VectorType& rStrain,
+        const double Length,
+        const double Phi,
+        const double xi,
+        const VectorType& rNodalValues) const override;
+
+    /**
      * @brief Calculate a double Variable on the Element Constitutive Law
      * @param rVariable The variable we want to get
      * @param rOutput The values obtained in the integration points

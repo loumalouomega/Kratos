@@ -61,7 +61,7 @@ array_1d<double, 3> LinearTimoshenkoBeamElement3D2N::GetLocalAxesBodyForce(
 {
     const auto body_force = StructuralMechanicsElementUtilities::GetBodyForce(*this, rIntegrationPoints, PointNumber);
     BoundedMatrix<double, 3, 3> T;
-    noalias(T) = StructuralMechanicsElementUtilities::GetFrenetSerretMatrix3D(GetGeometry());
+    noalias(T) = StructuralMechanicsElementUtilities::GetFrenetSerretMatrix3D(*this);
     array_1d<double, 3> local_body_force = prod(T, body_force);
     return local_body_force;
 }
@@ -74,7 +74,7 @@ BoundedMatrix<double, 3, 3> LinearTimoshenkoBeamElement3D2N::GetConsistentFrenet
     ) const
 {
     BoundedMatrix<double, 3, 3> T;
-    noalias(T) = StructuralMechanicsElementUtilities::GetFrenetSerretMatrix3D(rGeometry);
+    noalias(T) = StructuralMechanicsElementUtilities::GetFrenetSerretMatrix3D(*this);
     return T;
 }
 
@@ -345,6 +345,51 @@ void LinearTimoshenkoBeamElement3D2N::CalculateGeneralizedStrainsVector(
 /***********************************************************************************/
 /***********************************************************************************/
 
+void LinearTimoshenkoBeamElement3D2N::AddCoupledStiffness(
+    MatrixType& rLHS,
+    const MatrixType& rConstitutiveMatrix,
+    const double Length,
+    const double PhiRotationZ,
+    const double PhiRotationY,
+    const double xi,
+    const double Weight
+    )
+{
+    Matrix coupling(rConstitutiveMatrix);
+    for (IndexType i = 0; i < 6; ++i) coupling(i, i) = 0.0;
+    if (norm_frobenius(coupling) == 0.0) return;
+
+    // Derivatives of the generalized strains
+    const SizeType mat_size = rLHS.size1();
+    Matrix B(6, mat_size);
+    VectorType global_size_N(mat_size), N_u_derivatives(2), N_theta(4), N_derivatives(4);
+    GetFirstDerivativesNu0ShapeFunctionsValues(N_u_derivatives, Length, 0.0, xi);
+    GlobalSizeAxialVector(global_size_N, N_u_derivatives);
+    noalias(row(B, 0)) = global_size_N;
+    GlobalSizeVectorAxialRotation(global_size_N, N_u_derivatives);
+    noalias(row(B, 1)) = global_size_N;
+    GetFirstDerivativesNThetaShapeFunctionsValues(N_theta, Length, PhiRotationY, xi);
+    GlobalSizeVectorTransversalZ(global_size_N, N_theta);
+    noalias(row(B, 2)) = global_size_N;
+    GetFirstDerivativesNThetaShapeFunctionsValues(N_theta, Length, PhiRotationZ, xi);
+    GlobalSizeVectorTransversalY(global_size_N, N_theta);
+    noalias(row(B, 3)) = global_size_N;
+    GetFirstDerivativesShapeFunctionsValues(N_derivatives, Length, PhiRotationZ, xi);
+    GetNThetaShapeFunctionsValues(N_theta, Length, PhiRotationZ, xi);
+    GlobalSizeVectorTransversalY(global_size_N, N_derivatives - N_theta);
+    noalias(row(B, 4)) = global_size_N;
+    GetFirstDerivativesShapeFunctionsValues(N_derivatives, Length, PhiRotationY, xi);
+    GetNThetaShapeFunctionsValues(N_theta, Length, PhiRotationY, xi);
+    GlobalSizeVectorTransversalZ(global_size_N, N_derivatives - N_theta);
+    noalias(row(B, 5)) = global_size_N;
+
+    const Matrix coupling_B = prod(coupling, B);
+    noalias(rLHS) += Weight * prod(trans(B), coupling_B);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 void LinearTimoshenkoBeamElement3D2N::CalculateLocalSystem(
     MatrixType& rLHS,
     VectorType& rRHS,
@@ -412,7 +457,7 @@ void LinearTimoshenkoBeamElement3D2N::CalculateLocalSystem(
 
         CalculateGeneralizedStrainsVector(strain_vector, length, 0.0, xi, nodal_values);
 
-        mConstitutiveLawVector[IP]->CalculateMaterialResponseCauchy(cl_values);
+        CalculateSectionResponse(IP, cl_values);
         const Vector &r_generalized_stresses = cl_values.GetStressVector();
         const double N  = r_generalized_stresses[0];
         const double Mx = r_generalized_stresses[1];
@@ -428,6 +473,7 @@ void LinearTimoshenkoBeamElement3D2N::CalculateLocalSystem(
         const double dMz_dkappa_z = r_constitutive_matrix(3, 3);
         const double dVy_dgamma_xy = r_constitutive_matrix(4, 4);
         const double dVz_dgamma_xz = r_constitutive_matrix(5, 5);
+        AddCoupledStiffness(rLHS, r_constitutive_matrix, length, Phi_rot_z, Phi_rot_y, xi, jacobian_weight);
 
         // Axial DoFs shape functions (u and theta_x)
         GetFirstDerivativesNu0ShapeFunctionsValues(N_u_derivatives, length, 0.0, xi);
@@ -560,7 +606,7 @@ void LinearTimoshenkoBeamElement3D2N::CalculateInternalAndExternalForcesVector(
         if (ComputeInternalForces) {
             CalculateGeneralizedStrainsVector(strain_vector, length, 0.0, xi, nodal_values);
 
-            mConstitutiveLawVector[IP]->CalculateMaterialResponseCauchy(cl_values);
+            CalculateSectionResponse(IP, cl_values);
             const Vector &r_generalized_stresses = cl_values.GetStressVector();
             const double N  = r_generalized_stresses[0];
             const double Mx = r_generalized_stresses[1];
@@ -776,7 +822,7 @@ void LinearTimoshenkoBeamElement3D2N::CalculateLeftHandSide(
 
         CalculateGeneralizedStrainsVector(strain_vector, length, 0.0, xi, nodal_values);
 
-        mConstitutiveLawVector[IP]->CalculateMaterialResponseCauchy(cl_values);
+        CalculateSectionResponse(IP, cl_values);
 
         const MatrixType& r_constitutive_matrix = cl_values.GetConstitutiveMatrix();
         const double dN_dEl       = r_constitutive_matrix(0, 0);
@@ -785,6 +831,7 @@ void LinearTimoshenkoBeamElement3D2N::CalculateLeftHandSide(
         const double dMz_dkappa_z = r_constitutive_matrix(3, 3);
         const double dVy_dgamma_xy = r_constitutive_matrix(4, 4);
         const double dVz_dgamma_xz = r_constitutive_matrix(5, 5);
+        AddCoupledStiffness(rLHS, r_constitutive_matrix, length, Phi_rot_z, Phi_rot_y, xi, jacobian_weight);
 
         // Axial DoFs shape functions (u and theta_x)
         GetFirstDerivativesNu0ShapeFunctionsValues(N_u_derivatives, length, 0.0, xi);

@@ -470,6 +470,7 @@ void  AddMeshToPython(pybind11::module& m)
     .def("CalculateOnIntegrationPoints", CalculateOnIntegrationPoints<Element, array_1d<double, 9>>)
     .def("CalculateOnIntegrationPoints", CalculateOnIntegrationPoints<Element, Vector>)
     .def("CalculateOnIntegrationPoints", CalculateOnIntegrationPoints<Element, Matrix>)
+    .def("CalculateOnIntegrationPoints", CalculateOnIntegrationPoints<Element, ConstitutiveLaw::Pointer>)
     // GetValuesOnIntegrationPoints
     .def("GetValuesOnIntegrationPoints", GetValuesOnIntegrationPoints<Element>)
     // SetValuesOnIntegrationPoints

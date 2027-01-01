@@ -9,6 +9,7 @@
 //  Main authors:    Alejandro Cornejo
 //
 
+#include <array>
 #include "non_linear_timoshenko_beam_element_3D2N.h"
 #include "structural_mechanics_application_variables.h"
 #include "custom_utilities/structural_mechanics_element_utilities.h"
@@ -149,7 +150,7 @@ BoundedMatrix<double, 3, 3> NonLinearTimoshenkoBeamElement3D2N::CalculateInitial
 )
 {
     BoundedMatrix<double, 3, 3> T, rot_operator;
-    noalias(T) = StructuralMechanicsElementUtilities::GetFrenetSerretMatrix3D(GetGeometry(), UseCurrentConfiguration); // ref conf
+    noalias(T) = StructuralMechanicsElementUtilities::GetFrenetSerretMatrix3D(*this, UseCurrentConfiguration); // ref conf
     // We initialize the rotation operator with the reference local system
     for (IndexType i_node = 0; i_node < 2; ++i_node) {
         // In Romero and Armero, the directors convention is different from Kratos
@@ -293,13 +294,14 @@ void NonLinearTimoshenkoBeamElement3D2N::CalculateGeneralizedResponse(
 
     if (rValues.GetOptions().Is(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR)) {
         auto &r_D = rValues.GetConstitutiveMatrix();
-        Matrix temp_D = r_D; // we make a copy
-        r_D(0, 0) = temp_D(4, 4);
-        r_D(1, 1) = temp_D(5, 5);
-        r_D(2, 2) = temp_D(0, 0);
-        r_D(3, 3) = temp_D(2, 2);
-        r_D(4, 4) = temp_D(3, 3);
-        r_D(5, 5) = temp_D(1, 1);
+        const Matrix temp_D = r_D; // we make a copy
+        // The terms out of the diagonal are also needed, e.g. in fibre sections
+        constexpr std::array<IndexType, 6> order = {4, 5, 0, 2, 3, 1};
+        for (IndexType i = 0; i < 6; ++i) {
+            for (IndexType j = 0; j < 6; ++j) {
+                r_D(i, j) = temp_D(order[i], order[j]);
+            }
+        }
     }
 }
 
@@ -744,8 +746,39 @@ void NonLinearTimoshenkoBeamElement3D2N::FinalizeNonLinearIteration(
 void NonLinearTimoshenkoBeamElement3D2N::FinalizeSolutionStep(
     const ProcessInfo& rCurrentProcessInfo)
 {
+    KRATOS_TRY
+
+    // The state of the material
+    const double dN2 = 1.0 / CalculateReferenceLength();
+    const auto& r_integration_points = GetGeometry().IntegrationPoints(mThisIntegrationMethod);
+    Vector strain_vector(6), stress_vector(6);
+    ConstitutiveLaw::Parameters cl_values(GetGeometry(), GetProperties(), rCurrentProcessInfo);
+    cl_values.GetOptions().Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+    cl_values.SetStrainVector(strain_vector);
+    cl_values.SetStressVector(stress_vector);
+    for (IndexType IP = 0; IP < mConstitutiveLawVector.size(); ++IP) {
+        auto& r_law = *mConstitutiveLawVector[IP];
+        if (!r_law.RequiresFinalizeMaterialResponse()) continue;
+        const double xi = r_integration_points[IP].X();
+        noalias(strain_vector) = CalculateStrainVector(0.5 * (1.0 - xi), 0.5 * (1.0 + xi), -dN2, dN2);
+        r_law.FinalizeMaterialResponse(cl_values, r_law.GetStressMeasure());
+    }
+
     noalias(mOldRotationOperators[0]) = mRotationOperators[0];
     noalias(mOldRotationOperators[1]) = mRotationOperators[1];
+
+    KRATOS_CATCH("FinalizeSolutionStep")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void NonLinearTimoshenkoBeamElement3D2N::CalculateOnIntegrationPoints(
+    const Variable<ConstitutiveLaw::Pointer>& rVariable,
+    std::vector<ConstitutiveLaw::Pointer>& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    if (rVariable == CONSTITUTIVE_LAW) rOutput = mConstitutiveLawVector;
 }
 
 /***********************************************************************************/
@@ -893,7 +926,7 @@ void NonLinearTimoshenkoBeamElement3D2N::CalculateMassMatrix(
     }
 
     BoundedMatrix<double, 3, 3> T;
-    noalias(T) = StructuralMechanicsElementUtilities::GetFrenetSerretMatrix3D(GetGeometry(), false);
+    noalias(T) = StructuralMechanicsElementUtilities::GetFrenetSerretMatrix3D(*this, false);
 
     BoundedMatrix<double, 12, 12> rotation_matrix;
     rotation_matrix.clear();

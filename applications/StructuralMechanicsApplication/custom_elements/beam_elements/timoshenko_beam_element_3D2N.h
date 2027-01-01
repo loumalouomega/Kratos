@@ -255,6 +255,18 @@ public:
     }
 
     /**
+     * @brief Adds the stiffness of the terms of the constitutive matrix out of the diagonal, e.g. between the axial force and the bending
+     */
+    void AddCoupledStiffness(
+        MatrixType& rLHS,
+        const MatrixType& rConstitutiveMatrix,
+        const double Length,
+        const double PhiRotationZ,
+        const double PhiRotationY,
+        const double xi,
+        const double Weight);
+
+    /**
      * @brief Assembles the 3 dimension rotation matrix to a global element size one
      * Tglob = | T  0   0   0  |
      *         | 0  T*  0   0  |

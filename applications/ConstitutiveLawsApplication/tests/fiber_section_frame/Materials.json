@@ -1,0 +1,88 @@
+{
+    "properties": [
+        {
+            "model_part_name": "Structure",
+            "properties_id": 1,
+            "Material": {
+                "constitutive_law": {
+                    "name": "FiberSectionConstitutiveLaw2D",
+                    "section": {
+                        "patches": [
+                            {
+                                "type": "rectangle",
+                                "y": [
+                                    -150.0,
+                                    150.0
+                                ],
+                                "z": [
+                                    -150.0,
+                                    150.0
+                                ],
+                                "divisions": [
+                                    30,
+                                    1
+                                ],
+                                "properties_id": 10
+                            }
+                        ],
+                        "bars": [
+                            {
+                                "y": -110.0,
+                                "z": 0.0,
+                                "area": 628.319,
+                                "properties_id": 11,
+                                "displaced_properties_id": 10
+                            },
+                            {
+                                "y": 110.0,
+                                "z": 0.0,
+                                "area": 628.319,
+                                "properties_id": 11,
+                                "displaced_properties_id": 10
+                            }
+                        ]
+                    }
+                },
+                "Variables": {
+                    "YOUNG_MODULUS": 30000.0,
+                    "POISSON_RATIO": 0.2,
+                    "CROSS_AREA": 90000.0,
+                    "I33": 675000000.0,
+                    "AREA_EFFECTIVE_Y": 75000.0
+                },
+                "Tables": {}
+            },
+            "sub_properties": [
+                {
+                    "properties_id": 10,
+                    "Material": {
+                        "constitutive_law": {
+                            "name": "UniaxialKentParkConcreteLaw"
+                        },
+                        "Variables": {
+                            "YIELD_STRESS_COMPRESSION": 30.0,
+                            "YIELD_STRAIN_COMPRESSION": 0.002,
+                            "RESIDUAL_STRESS_COMPRESSION": 6.0,
+                            "CRUSHING_STRAIN": 0.02
+                        },
+                        "Tables": {}
+                    }
+                },
+                {
+                    "properties_id": 11,
+                    "Material": {
+                        "constitutive_law": {
+                            "name": "UniaxialMenegottoPintoLaw"
+                        },
+                        "Variables": {
+                            "YOUNG_MODULUS": 200000.0,
+                            "YIELD_STRESS": 450.0,
+                            "STRAIN_HARDENING_RATIO": 0.01
+                        },
+                        "Tables": {}
+                    }
+                }
+            ]
+        }
+    ]
+}

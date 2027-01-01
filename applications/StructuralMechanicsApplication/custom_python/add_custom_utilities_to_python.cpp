@@ -21,6 +21,7 @@
 #include "custom_utilities/element_results_utilities.h"
 #include "custom_utilities/fatigue_analysis_utility.h"
 #include "custom_utilities/reinforcement_design_utility.h"
+#include "custom_utilities/section_properties_utility.h"
 #include "custom_utilities/energy_balance_utility.h"
 #include "custom_utilities/section_forces_utility.h"
 #include "custom_utilities/step_control_utility.h"
@@ -182,6 +183,36 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def("CalculateInteractionCurve", &ConcreteSectionDesign::CalculateInteractionCurve, py::arg("top_area"), py::arg("bottom_area"))
         .def("ConcreteStress", &ConcreteSectionDesign::ConcreteStress)
         .def("SteelStress", &ConcreteSectionDesign::SteelStress)
+        ;
+
+    // Constants of beam sections
+    py::class_<SectionPropertiesUtility, SectionPropertiesUtility::Pointer>(m, "SectionPropertiesUtility")
+        .def(py::init<ModelPart&>())
+        .def(py::init<ModelPart&, const double, const double>(), py::arg("model_part"), py::arg("reference_young_modulus"), py::arg("reference_poisson_ratio"))
+        .def("GetResults", [](const SectionPropertiesUtility& rUtility) {
+            const auto& r_results = rUtility.GetResults();
+            py::dict result;
+            result["area"] = r_results.Area;
+            result["area_shear_modulus"] = r_results.ShearAreaSum;
+            result["mass"] = r_results.Mass;
+            result["centroid"] = py::make_tuple(r_results.Centroid[0], r_results.Centroid[1]);
+            result["I22"] = r_results.Iyy;
+            result["I33"] = r_results.Izz;
+            result["I23"] = r_results.Iyz;
+            result["principal_angle"] = r_results.PrincipalAngle;
+            result["largest_inertia"] = r_results.LargestInertia;
+            result["smallest_inertia"] = r_results.SmallestInertia;
+            result["torsion_constant"] = r_results.TorsionConstant;
+            result["shear_center"] = py::make_tuple(r_results.ShearCenter[0], r_results.ShearCenter[1]);
+            result["warping_constant"] = r_results.WarpingConstant;
+            result["shear_area_y"] = r_results.ShearAreaY;
+            result["shear_area_z"] = r_results.ShearAreaZ;
+            result["shear_coupling"] = r_results.ShearCoupling;
+            return result;
+        })
+        .def("GetFibers", &SectionPropertiesUtility::GetFibers, py::arg("order") = 1)
+        .def("GetWarpingFunction", &SectionPropertiesUtility::GetWarpingFunction)
+        .def_static("InterpolateVariable", &SectionPropertiesUtility::InterpolateVariable)
         ;
 
     py::class_<ReinforcementDesignUtility, ReinforcementDesignUtility::Pointer>(m, "ReinforcementDesignUtility")

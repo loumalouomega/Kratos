@@ -135,18 +135,17 @@ public:
         }
 
         double plastic_strain = 0.0;
+        double unloading_modulus = GetYoungModulus();
         if (maximum_strain > 0.0) {
             const double maximum_stress = CalculateCompressiveEnvelope(maximum_strain).Stress;
             plastic_strain = CalculatePlasticStrain(maximum_strain, maximum_stress);
-            if (strain > plastic_strain) {
-                const double modulus = maximum_stress / (maximum_strain - plastic_strain);
-                return {-modulus * (strain - plastic_strain), modulus};
-            }
+            unloading_modulus = maximum_stress / (maximum_strain - plastic_strain);
+            if (strain > plastic_strain) return {-unloading_modulus * (strain - plastic_strain), unloading_modulus};
         }
 
-        // Tension
-        if (mTensileStrength == 0.0) return {0.0, 0.0};
+        // Tension. Without strength, the modulus where the crack closes is the one of compression: the rounding errors of a strain equal to zero must not remove the stiffness of the first iteration
         const double tensile_strain = plastic_strain - strain;
+        if (mTensileStrength == 0.0) return {0.0, tensile_strain < 1.0e-10 * mPeakStrain ? unloading_modulus : 0.0};
         if (tensile_strain >= rPreviousState[TENSILE_STRAIN]) {
             rState[TENSILE_STRAIN] = tensile_strain;
             return CalculateTensileEnvelope(tensile_strain);

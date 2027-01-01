@@ -153,6 +153,20 @@ public:
     virtual double CalculateBendingCurvature(const double Length, const double Phi, const double xi, const VectorType& rNodalValues) const;
 
     /**
+     * @brief Calls the constitutive law of an integration point, with the sign of the curvatures that it needs
+     */
+    void CalculateSectionResponse(
+        const IndexType IntegrationPoint,
+        ConstitutiveLaw::Parameters& rValues);
+
+    /**
+     * @brief Saves the state of the constitutive law of an integration point, with the sign of the curvatures that it needs
+     */
+    void FinalizeSectionResponse(
+        const IndexType IntegrationPoint,
+        ConstitutiveLaw::Parameters& rValues);
+
+    /**
      * @brief Computes the axial strain (El), shear strain (gamma_xy) and bending curvature (kappa) and builds the strain vector
      * @param Length The size of the beam element
      * @param Phi The shear slenderness parameter

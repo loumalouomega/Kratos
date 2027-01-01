@@ -80,6 +80,8 @@ KratosStructuralMechanicsApplication::KratosStructuralMechanicsApplication()
     mNonLinearTimoshenkoBeamElement2D2N(0, Element::GeometryType::Pointer(new Line2D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
     mLinearTimoshenkoBeamElement3D2N(0, Element::GeometryType::Pointer(new Line3D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
     mNonLinearTimoshenkoBeamElement3D2N(0, Element::GeometryType::Pointer(new Line3D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
+    mForceBasedBeamElement2D2N(0, Element::GeometryType::Pointer(new Line2D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
+    mForceBasedBeamElement3D2N(0, Element::GeometryType::Pointer(new Line3D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
       mLinearTimoshenkoBeamElement2D3N(0, Element::GeometryType::Pointer(new Line2D3<NodeType >(Element::GeometryType::PointsArrayType(3)))),
       mLinearTimoshenkoCurvedBeamElement2D3N(0, Element::GeometryType::Pointer(new Line2D3<NodeType >(Element::GeometryType::PointsArrayType(3)))),
       mLinearTimoshenkoCurvedBeamElement3D3N(0, Element::GeometryType::Pointer(new Line3D3<NodeType >(Element::GeometryType::PointsArrayType(3)))),
@@ -347,6 +349,14 @@ void KratosStructuralMechanicsApplication::Register() {
     KRATOS_REGISTER_VARIABLE(STEEL_AREA_Y_BOTTOM)
     KRATOS_REGISTER_VARIABLE(SHEAR_STEEL_RATIO)
     KRATOS_REGISTER_VARIABLE(REINFORCEMENT_ANGLE)
+
+    // Fibre sections and force based beams
+    KRATOS_REGISTER_VARIABLE(RIGHT_HANDED_CURVATURES)
+    KRATOS_REGISTER_VARIABLE(FIBER_STRESS)
+    KRATOS_REGISTER_VARIABLE(FIBER_STRAIN)
+    KRATOS_REGISTER_VARIABLE(FIBER_TEMPERATURE)
+    KRATOS_REGISTER_VARIABLE(FIBER_GEOMETRY)
+    KRATOS_REGISTER_VARIABLE(PLASTIC_HINGE_LENGTH)
     KRATOS_REGISTER_VARIABLE(REINFORCEMENT_STATUS)
     KRATOS_REGISTER_VARIABLE(REINFORCEMENT_COMBINATION)
 
@@ -619,6 +629,8 @@ void KratosStructuralMechanicsApplication::Register() {
     KRATOS_REGISTER_ELEMENT("NonLinearTimoshenkoBeamElement2D2N", mNonLinearTimoshenkoBeamElement2D2N)
     KRATOS_REGISTER_ELEMENT("LinearTimoshenkoBeamElement3D2N", mLinearTimoshenkoBeamElement3D2N)
     KRATOS_REGISTER_ELEMENT("NonLinearTimoshenkoBeamElement3D2N", mNonLinearTimoshenkoBeamElement3D2N)
+    KRATOS_REGISTER_ELEMENT("ForceBasedBeamElement2D2N", mForceBasedBeamElement2D2N)
+    KRATOS_REGISTER_ELEMENT("ForceBasedBeamElement3D2N", mForceBasedBeamElement3D2N)
     KRATOS_REGISTER_ELEMENT("LinearTimoshenkoBeamElement2D3N", mLinearTimoshenkoBeamElement2D3N)
     KRATOS_REGISTER_ELEMENT("LinearTimoshenkoCurvedBeamElement2D3N", mLinearTimoshenkoCurvedBeamElement2D3N)
     KRATOS_REGISTER_ELEMENT("LinearTimoshenkoCurvedBeamElement3D3N", mLinearTimoshenkoCurvedBeamElement3D3N)
@@ -885,6 +897,8 @@ void KratosStructuralMechanicsApplication::Register() {
     KRATOS_REGISTER_CONSTITUTIVE_LAW("TimoshenkoBeamElasticConstitutiveLaw", mTimoshenkoBeamElasticConstitutiveLaw);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("TimoshenkoBeamPlaneStrainElasticConstitutiveLaw", mTimoshenkoBeamPlaneStrainElasticConstitutiveLaw);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("TimoshenkoBeamElasticConstitutiveLaw3D", mTimoshenkoBeamElasticConstitutiveLaw3D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("FiberSectionConstitutiveLaw", mFiberSectionConstitutiveLaw);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("FiberSectionConstitutiveLaw2D", mFiberSectionConstitutiveLaw2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("ReissnerMindlinShellElasticConstitutiveLaw", mReissnerMindlinShellElasticConstitutiveLaw);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("ThermalTrussConstitutiveLaw", mThermalTrussConstitutiveLaw);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("LinearNodalSpringConstitutiveLaw", mLinearNodalSpringConstitutiveLaw);

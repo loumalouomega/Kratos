@@ -288,7 +288,7 @@ void LinearTrussElement<TDimension, TNNodes>::GetFirstDerivativesShapeFunctionsV
 template <SizeType TDimension, SizeType TNNodes>
 BoundedMatrix<double, 3, 3> LinearTrussElement<TDimension, TNNodes>::GetFrenetSerretMatrix() const
 {
-    return StructuralMechanicsElementUtilities::GetFrenetSerretMatrix3D(GetGeometry());
+    return StructuralMechanicsElementUtilities::GetFrenetSerretMatrix3D(*this);
 }
 
 /***********************************************************************************/

@@ -363,6 +363,52 @@ void LinearTimoshenkoBeamElement2D2N::GetNodalValuesVector(VectorType& rNodalVal
 /***********************************************************************************/
 /***********************************************************************************/
 
+void LinearTimoshenkoBeamElement2D2N::CalculateSectionResponse(
+    const IndexType IntegrationPoint,
+    ConstitutiveLaw::Parameters& rValues)
+{
+    auto& r_law = *mConstitutiveLawVector[IntegrationPoint];
+
+    // In 3D the curvature y of these elements is the second derivative of the deflection, with the opposite sign to the derivative of the rotation
+    const bool change_sign = r_law.GetStrainSize() == 6 && r_law.Has(RIGHT_HANDED_CURVATURES);
+    if (!change_sign) {
+        r_law.CalculateMaterialResponseCauchy(rValues);
+        return;
+    }
+
+    auto& r_strain = rValues.GetStrainVector();
+    r_strain[2] *= -1.0;
+    r_law.CalculateMaterialResponseCauchy(rValues);
+    r_strain[2] *= -1.0;
+    if (rValues.GetOptions().Is(ConstitutiveLaw::COMPUTE_STRESS)) rValues.GetStressVector()[2] *= -1.0;
+    if (rValues.GetOptions().Is(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR)) {
+        auto& r_matrix = rValues.GetConstitutiveMatrix();
+        for (IndexType i = 0; i < 6; ++i) {
+            if (i == 2) continue;
+            r_matrix(2, i) *= -1.0;
+            r_matrix(i, 2) *= -1.0;
+        }
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void LinearTimoshenkoBeamElement2D2N::FinalizeSectionResponse(
+    const IndexType IntegrationPoint,
+    ConstitutiveLaw::Parameters& rValues)
+{
+    auto& r_law = *mConstitutiveLawVector[IntegrationPoint];
+    const bool change_sign = r_law.GetStrainSize() == 6 && r_law.Has(RIGHT_HANDED_CURVATURES);
+    auto& r_strain = rValues.GetStrainVector();
+    if (change_sign) r_strain[2] *= -1.0;
+    r_law.FinalizeMaterialResponse(rValues, r_law.GetStressMeasure());
+    if (change_sign) r_strain[2] *= -1.0;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 void LinearTimoshenkoBeamElement2D2N::CalculateGeneralizedStrainsVector(
     VectorType& rStrain,
     const double Length,
@@ -508,7 +554,7 @@ void LinearTimoshenkoBeamElement2D2N::CalculateLocalSystem(
 
         CalculateGeneralizedStrainsVector(strain_vector, length, Phi, xi, nodal_values);
 
-        mConstitutiveLawVector[IP]->CalculateMaterialResponseCauchy(cl_values);
+        CalculateSectionResponse(IP, cl_values);
         const Vector &r_generalized_stresses = cl_values.GetStressVector();
         const double N = r_generalized_stresses[0];
         const double M = r_generalized_stresses[1];
@@ -634,7 +680,7 @@ void LinearTimoshenkoBeamElement2D2N::CalculateLeftHandSide(
 
         CalculateGeneralizedStrainsVector(strain_vector, length, Phi, xi, nodal_values);
 
-        mConstitutiveLawVector[IP]->CalculateMaterialResponseCauchy(cl_values);
+        CalculateSectionResponse(IP, cl_values);
         const MatrixType& r_constitutive_matrix = cl_values.GetConstitutiveMatrix();
         const double dN_dEl    = r_constitutive_matrix(0, 0);
         const double dM_dkappa = r_constitutive_matrix(1, 1);
@@ -778,7 +824,7 @@ void LinearTimoshenkoBeamElement2D2N::CalculateInternalAndExternalForcesVector(
         if (ComputeInternalForces) {
             CalculateGeneralizedStrainsVector(strain_vector, length, Phi, xi, nodal_values);
 
-            mConstitutiveLawVector[IP]->CalculateMaterialResponseCauchy(cl_values);
+            CalculateSectionResponse(IP, cl_values);
             const Vector &r_generalized_stresses = cl_values.GetStressVector();
             const double N = r_generalized_stresses[0];
             const double M = r_generalized_stresses[1];
@@ -922,7 +968,7 @@ void LinearTimoshenkoBeamElement2D2N::CalculateOnIntegrationPoints(
 
             CalculateGeneralizedStrainsVector(strain_vector, length, Phi, xi, nodal_values);
 
-            mConstitutiveLawVector[IP]->CalculateMaterialResponseCauchy(cl_values);
+            CalculateSectionResponse(IP, cl_values);
             const Vector &r_generalized_stresses = cl_values.GetStressVector();
             rOutput[IP] = r_generalized_stresses[0];
         }
@@ -944,7 +990,7 @@ void LinearTimoshenkoBeamElement2D2N::CalculateOnIntegrationPoints(
 
             CalculateGeneralizedStrainsVector(strain_vector, length, Phi, xi, nodal_values);
 
-            mConstitutiveLawVector[IP]->CalculateMaterialResponseCauchy(cl_values);
+            CalculateSectionResponse(IP, cl_values);
             const Vector &r_generalized_stresses = cl_values.GetStressVector();
             rOutput[IP] = r_generalized_stresses[1];
         }
@@ -966,7 +1012,7 @@ void LinearTimoshenkoBeamElement2D2N::CalculateOnIntegrationPoints(
 
             CalculateGeneralizedStrainsVector(strain_vector, length, Phi, xi, nodal_values);
 
-            mConstitutiveLawVector[IP]->CalculateMaterialResponseCauchy(cl_values);
+            CalculateSectionResponse(IP, cl_values);
             const Vector &r_generalized_stresses = cl_values.GetStressVector();
             rOutput[IP] = r_generalized_stresses[2];
         }
@@ -1028,7 +1074,7 @@ void LinearTimoshenkoBeamElement2D2N::CalculateOnIntegrationPoints(
         // Loop over the integration points
         for (SizeType integration_point = 0; integration_point < integration_points.size(); ++integration_point) {
             CalculateGeneralizedStrainsVector(strain_vector, length, phi, integration_points[integration_point].X(), nodal_values);
-            mConstitutiveLawVector[integration_point]->CalculateMaterialResponsePK2(cl_values);
+            CalculateSectionResponse(integration_point, cl_values);
             rOutput[integration_point] = cl_values.GetStressVector();
         }
     }
@@ -1136,7 +1182,7 @@ void LinearTimoshenkoBeamElement2D2N::FinalizeSolutionStep(const ProcessInfo& rC
     for (auto integration_point = std::size_t{0}; integration_point < r_integration_points.size(); ++integration_point) {
         if (!mConstitutiveLawVector[integration_point]->RequiresFinalizeMaterialResponse()) continue;
         CalculateGeneralizedStrainsVector(strain_vector, length, phi, r_integration_points[integration_point].X(), nodal_values);
-        mConstitutiveLawVector[integration_point]->FinalizeMaterialResponse(cl_values, mConstitutiveLawVector[integration_point]->GetStressMeasure());
+        FinalizeSectionResponse(integration_point, cl_values);
     }
 
     KRATOS_CATCH("FinalizeSolutionStep")

@@ -156,6 +156,31 @@ void NonLinearTimoshenkoBeamElement2D2N::GetFirstDerivativesNu0ShapeFunctionsVal
 /***********************************************************************************/
 /***********************************************************************************/
 
+void NonLinearTimoshenkoBeamElement2D2N::CalculateGeneralizedStrainsVector(
+    VectorType& rStrain,
+    const double Length,
+    const double Phi,
+    const double xi,
+    const VectorType& rNodalValues
+    ) const
+{
+    VectorType N(6);
+    GetNThetaShapeFunctionsValues(N, Length, Phi, xi);
+    const double theta = inner_prod(N, rNodalValues);
+    GetFirstDerivativesNu0ShapeFunctionsValues(N, Length, Phi, xi);
+    const double du = inner_prod(N, rNodalValues);
+    GetFirstDerivativesShapeFunctionsValues(N, Length, Phi, xi);
+    const double dv = inner_prod(N, rNodalValues);
+    GetFirstDerivativesNThetaShapeFunctionsValues(N, Length, Phi, xi);
+
+    rStrain[0] = (1.0 + du) * std::cos(theta) + dv * std::sin(theta) - 1.0;
+    rStrain[1] = inner_prod(N, rNodalValues);
+    rStrain[2] = dv * std::cos(theta) - (1.0 + du) * std::sin(theta);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 void NonLinearTimoshenkoBeamElement2D2N::CalculateLocalSystem(
     MatrixType& rLeftHandSideMatrix,
     VectorType& rRightHandSideVector,
@@ -392,7 +417,7 @@ void NonLinearTimoshenkoBeamElement2D2N::CalculateOnIntegrationPoints(
 
             if (rVariable == AXIAL_STRAIN) {
                 rOutput[IP] = strain_vector[0];
-                return;
+                continue;
             }
 
             strain_vector[1] = inner_prod(dNtheta, nodal_values); // curvature
@@ -400,14 +425,14 @@ void NonLinearTimoshenkoBeamElement2D2N::CalculateOnIntegrationPoints(
 
             if (rVariable == BENDING_STRAIN) {
                 rOutput[IP] = strain_vector[1];
-                return;
+                continue;
             }
 
             strain_vector[2] = dv * cos_theta - sin_theta * (1.0 + du); // shear strain
 
             if (rVariable == SHEAR_STRAIN) {
                 rOutput[IP] = strain_vector[2];
-                return;
+                continue;
             }
 
             mConstitutiveLawVector[IP]->CalculateMaterialResponseCauchy(cl_values);

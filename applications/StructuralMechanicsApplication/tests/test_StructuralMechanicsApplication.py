@@ -268,6 +268,9 @@ from test_rotating_body_and_energy import TestEnergyBalance as TTestEnergyBalanc
 from test_reinforcement_design import TestConcreteSectionDesign as TTestConcreteSectionDesign
 from test_reinforcement_design import TestReinforcementDesign as TTestReinforcementDesign
 from test_reinforcement_design import TestReinforcementDesignInShells as TTestReinforcementDesignInShells
+from test_fiber_sections import TestSectionProperties as TTestSectionProperties
+from test_fiber_sections import TestFiberSectionLaw as TTestFiberSectionLaw
+from test_fiber_sections import TestBeamsWithFiberSections as TTestBeamsWithFiberSections
 from test_fatigue import TestRainflow as TTestRainflow
 from test_fatigue import TestFatigueDamageModel as TTestFatigueDamageModel
 from test_fatigue import TestFatigueAnalysis as TTestFatigueAnalysis
@@ -512,6 +515,7 @@ def AssembleTestSuites():
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestArcLengthSnapThrough]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestRotatingBodyLoad, TTestEnergyBalance, TTestSectionForces, TTestReferenceResidualCriteria, TTestAdaptiveLinearTolerance, TTestEventStepController, TTestCrackFrontGeometry, TTestCrack2D, TTestCrack3D]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestConcreteSectionDesign, TTestReinforcementDesign, TTestReinforcementDesignInShells]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestSectionProperties, TTestFiberSectionLaw, TTestBeamsWithFiberSections]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestRainflow, TTestFatigueDamageModel, TTestFatigueAnalysis]))
     smallSuite.addTest(TTestManufacturedSolid("test_field_in_the_space"))
     smallSuite.addTest(TTestManufacturedSolid("test_orders_2d"))

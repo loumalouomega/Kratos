@@ -470,7 +470,14 @@ void LinearTimoshenkoCurvedBeamElement2D3N::CalculateLocalSystem(
         N_forces[1] = V;
 
         C_gamma(0, 0) = dN_dEl;
+        C_gamma(0, 1) = r_constitutive_matrix(0, 2);
+        C_gamma(1, 0) = r_constitutive_matrix(2, 0);
         C_gamma(1, 1) = dV_dgamma;
+
+        // Coupling of the bending with the axial and the shear forces
+        const array_1d<double, SystemSize> B_coupling_1 = r_constitutive_matrix(0, 1) * row(B_s, 0) + r_constitutive_matrix(2, 1) * row(B_s, 1);
+        const array_1d<double, SystemSize> B_coupling_2 = r_constitutive_matrix(1, 0) * row(B_s, 0) + r_constitutive_matrix(1, 2) * row(B_s, 1);
+        noalias(rLHS) += jacobian_weight * (outer_prod(B_coupling_1, B_b) + outer_prod(B_b, B_coupling_2));
 
         noalias(rRHS) -= jacobian_weight * (prod(trans(B_s), N_forces) + M * B_b);
         noalias(rLHS) += jacobian_weight * (prod(trans(B_s), Matrix(prod(C_gamma, B_s))) + dM_dkappa * outer_prod(B_b, B_b));
@@ -564,7 +571,14 @@ void LinearTimoshenkoCurvedBeamElement2D3N::CalculateLeftHandSide(
         const double dV_dgamma = r_constitutive_matrix(2, 2);
 
         C_gamma(0, 0) = dN_dEl;
+        C_gamma(0, 1) = r_constitutive_matrix(0, 2);
+        C_gamma(1, 0) = r_constitutive_matrix(2, 0);
         C_gamma(1, 1) = dV_dgamma;
+
+        // Coupling of the bending with the axial and the shear forces
+        const array_1d<double, SystemSize> B_coupling_1 = r_constitutive_matrix(0, 1) * row(B_s, 0) + r_constitutive_matrix(2, 1) * row(B_s, 1);
+        const array_1d<double, SystemSize> B_coupling_2 = r_constitutive_matrix(1, 0) * row(B_s, 0) + r_constitutive_matrix(1, 2) * row(B_s, 1);
+        noalias(rLHS) += jacobian_weight * (outer_prod(B_coupling_1, B_b) + outer_prod(B_b, B_coupling_2));
 
         noalias(rLHS) += jacobian_weight * (prod(trans(B_s), Matrix(prod(C_gamma, B_s))) + dM_dkappa * outer_prod(B_b, B_b));
 

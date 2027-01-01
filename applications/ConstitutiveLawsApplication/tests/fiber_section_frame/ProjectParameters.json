@@ -1,0 +1,129 @@
+{
+    "problem_data": {
+        "problem_name": "frame",
+        "parallel_type": "OpenMP",
+        "echo_level": 0,
+        "start_time": 0.0,
+        "end_time": 1.995
+    },
+    "solver_settings": {
+        "solver_type": "static",
+        "echo_level": 0,
+        "model_part_name": "Structure",
+        "domain_size": 2,
+        "analysis_type": "non_linear",
+        "rotation_dofs": true,
+        "model_import_settings": {
+            "input_type": "mdpa",
+            "input_filename": "frame"
+        },
+        "material_import_settings": {
+            "materials_filename": "Materials.json"
+        },
+        "time_stepping": {
+            "time_step": 0.01
+        },
+        "convergence_criterion": "residual_criterion",
+        "residual_relative_tolerance": 1e-09,
+        "residual_absolute_tolerance": 0.0001,
+        "max_iteration": 30,
+        "linear_solver_settings": {
+            "solver_type": "skyline_lu_factorization"
+        }
+    },
+    "processes": {
+        "constraints_process_list": [
+            {
+                "python_module": "assign_vector_variable_process",
+                "kratos_module": "KratosMultiphysics",
+                "Parameters": {
+                    "model_part_name": "Structure.Supports",
+                    "variable_name": "DISPLACEMENT",
+                    "value": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "constrained": [
+                        true,
+                        true,
+                        true
+                    ],
+                    "interval": [
+                        0.0,
+                        "End"
+                    ]
+                }
+            },
+            {
+                "python_module": "assign_vector_variable_process",
+                "kratos_module": "KratosMultiphysics",
+                "Parameters": {
+                    "model_part_name": "Structure.Supports",
+                    "variable_name": "ROTATION",
+                    "value": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "constrained": [
+                        true,
+                        true,
+                        true
+                    ],
+                    "interval": [
+                        0.0,
+                        "End"
+                    ]
+                }
+            },
+            {
+                "python_module": "assign_vector_variable_process",
+                "kratos_module": "KratosMultiphysics",
+                "Parameters": {
+                    "model_part_name": "Structure.Top",
+                    "variable_name": "DISPLACEMENT",
+                    "value": [
+                        "20.0*t*sin(6.283185307179586*t)",
+                        null,
+                        null
+                    ],
+                    "constrained": [
+                        true,
+                        false,
+                        false
+                    ],
+                    "interval": [
+                        0.0,
+                        "End"
+                    ]
+                }
+            }
+        ],
+        "loads_process_list": [
+            {
+                "python_module": "assign_vector_variable_process",
+                "kratos_module": "KratosMultiphysics",
+                "Parameters": {
+                    "model_part_name": "Structure.Loads",
+                    "variable_name": "POINT_LOAD",
+                    "value": [
+                        0.0,
+                        -400000.0,
+                        0.0
+                    ],
+                    "constrained": [
+                        false,
+                        false,
+                        false
+                    ],
+                    "interval": [
+                        0.0,
+                        "End"
+                    ]
+                }
+            }
+        ]
+    },
+    "output_processes": {}
+}

@@ -271,7 +271,7 @@ Smaller observations:
 
 | ID | Title | Target | Value | Size | Phase | Depends on | Status |
 |---|---|---|---|---|---|---|---|
-| [EL-01](#el-01) | Fibre section and section solver for beams | SMA, CLA | High | M | 1 | [CL-04](#cl-04) | TODO |
+| [EL-01](#el-01) | Fibre section and section solver for beams | SMA, CLA | High | M | 1 | [CL-04](#cl-04) | DONE |
 | [EL-02](#el-02) | Beam with warping and general section properties | SMA | Medium | M | 3 | [EL-01](#el-01) | TODO |
 | [EL-03](#el-03) | Three-field u-p-theta solid with log strain | SMA | High | L | 3 | [FND-10](#fnd-10) | TODO |
 | [EL-04](#el-04) | Eight-node solid-shell | SMA | Medium | L | 3 | [FND-10](#fnd-10) | TODO |
@@ -4590,7 +4590,7 @@ samples through [DY-02](#dy-02) or the harmonic response, and collects quantiles
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA, CLA | High | M | 1 | [CL-04](#cl-04) | none | [EL-02](#el-02), [EL-10](#el-10) |
+| DONE | SMA, CLA | High | M | 1 | [CL-04](#cl-04) | none | [EL-02](#el-02), [EL-10](#el-10) |
 
 **Why.** Frames in reinforced concrete and steel under earthquake or fire need a section that yields point by point.
 Kratos beams take a generalised law already, so the missing part is the section.
@@ -4654,6 +4654,27 @@ function. It gives the torsion constant, shear centre and shear coefficients.
 - Rectangle, perfect plasticity: `M(k) = M_p ( 1 - (k_y/k)^2 / 3 )`, `M_p = sig_y b h^2 / 4 = 1.5 M_y`.
 - Torsion constant: square 0.14058 `a^4`; 2:1 rectangle 0.22868 `a b^3` with `b` the short side.
 - Code_Aster tests: `ssll107a` (series), `ssnl502c`, `ssnl136`, `ssll104a`.
+
+**Implementation.** **Implementation.** `FiberSectionConstitutiveLaw` and `FiberSectionConstitutiveLaw2D` (SMA) for the Timoshenko beams, with the
+uniaxial laws of the fibres in the sub properties; the elements `ForceBasedBeamElement2D2N` and `ForceBasedBeamElement3D2N`;
+`SectionPropertiesUtility` with `section_properties_solver.py`; and `fiber_section_temperature_process.py`. `"shear"` is next to
+`"section"` in the settings, not inside it. Tests: `test_fiber_sections.py` (SMA) and `test_nonlinear_fiber_sections.py` (CLA),
+which has a frame from project files. What was learned:
+
+- The beams did not use the terms of the section that couple axial force and bending, and the linear 3D element has the opposite
+  sign in the curvature around `y`. The law says that its curvatures follow the right hand rule (`RIGHT_HANDED_CURVATURES`).
+- Defects fixed in the existing 3D beams: `LOCAL_AXIS_2` set by the processes of the local axes was ignored, a beam going along
+  `-Y` gave NaN, and the non-linear beam did not save the state of its laws.
+- The element with forces is solved with Newton and a line search on the potential of the sections: cracks that open and close
+  gave cycles without it. If it does not converge in an iteration, the element continues linear, and the step ends with an error
+  only if it is still like that at the end.
+- A concrete without tensile strength needs the stiffness of compression at zero strain, or the first iteration depends on
+  rounding errors. Changed in `UniaxialKentParkConcreteLaw`.
+- The cyclic column is compared with a mesh of elements with displacements (8 percent of difference), because there are no
+  digitised published tests.
+
+Not done: fibres with 3D stress for the shear, parameters of the fibres that depend on the temperature, and large displacements in
+the element with forces.
 
 <a id="el-02"></a>
 ### EL-02 · Beam with warping and general section properties

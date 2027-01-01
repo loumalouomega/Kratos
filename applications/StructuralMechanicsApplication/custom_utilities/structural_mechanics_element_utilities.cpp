@@ -559,7 +559,8 @@ void InitializeConstitutiveLawValuesForStressCalculation(ConstitutiveLaw::Parame
 
 BoundedMatrix<double, 3, 3> GetFrenetSerretMatrix3D(
     const GeometryType& rGeometry,
-    const bool UseCurrentConfiguration
+    const bool UseCurrentConfiguration,
+    const array_1d<double, 3>* pSecondAxis
     )
 {
     BoundedMatrix<double, 3, 3> T;
@@ -579,17 +580,19 @@ BoundedMatrix<double, 3, 3> GetFrenetSerretMatrix3D(
 
     n.clear();
 
-    if (rGeometry.Has(LOCAL_AXIS_2)) {
+    if (pSecondAxis != nullptr) {
+        noalias(n) = *pSecondAxis;
+    } else if (rGeometry.Has(LOCAL_AXIS_2)) {
         noalias(n) = rGeometry.GetValue(LOCAL_AXIS_2);
     } else {
         // Default
         n[1] = 1.0;
     }
 
-    if (norm_2(t - n) <= 1.0e-8) { // colineal, hence we use another aux vector
+    if (norm_2(MathUtils<double>::CrossProduct(t, n)) <= 1.0e-8 * norm_2(n)) { // colineal, with the same or the opposite direction. Hence we use another aux vector
         n.clear();
         n[2] = 1.0;
-        KRATOS_WARNING("StructuralElementUtilities") << "The LOCAL_AXIS_2 is colineal with the axis of the beam, being modified to [0,0,1]";
+        KRATOS_WARNING_IF("StructuralElementUtilities", pSecondAxis != nullptr || rGeometry.Has(LOCAL_AXIS_2)) << "The LOCAL_AXIS_2 is colineal with the axis of the beam, being modified to [0,0,1]" << std::endl;
     }
 
     // Gram-Schmidt ortogonalization
@@ -605,6 +608,17 @@ BoundedMatrix<double, 3, 3> GetFrenetSerretMatrix3D(
     }
 
     return T;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+BoundedMatrix<double, 3, 3> GetFrenetSerretMatrix3D(
+    const Element& rElement,
+    const bool UseCurrentConfiguration
+    )
+{
+    return GetFrenetSerretMatrix3D(rElement.GetGeometry(), UseCurrentConfiguration, rElement.Has(LOCAL_AXIS_2) ? &rElement.GetValue(LOCAL_AXIS_2) : nullptr);
 }
 
 /***********************************************************************************/
