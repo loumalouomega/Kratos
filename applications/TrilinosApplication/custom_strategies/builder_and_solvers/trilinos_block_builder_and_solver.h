@@ -1495,7 +1495,7 @@ protected:
                 if (i_rank != current_rank) {
                     std::vector<IndexType> receive_slave_ids_vector;
                     r_data_comm.Recv(receive_slave_ids_vector, i_rank, tag_sync_slave_id);
-                    auxiliary_slave_ids[i_rank].insert(receive_slave_ids_vector.begin(), receive_slave_ids_vector.end());
+                    auxiliary_slave_ids[current_rank].insert(receive_slave_ids_vector.begin(), receive_slave_ids_vector.end());
                 } else {
                     for (int j_rank = 0; j_rank < world_size; ++j_rank) {
                         if (j_rank != current_rank) {
@@ -1684,32 +1684,11 @@ protected:
         all_row_equation_ids.reserve(reserve_size);
         all_col_equation_ids.reserve(reserve_size);
 
-        // Build neighbor map: DOF eq-id → sorted list of all DOF eq-ids sharing an element/condition.
-        // This is needed to expand slave DOF neighborhoods into master rows for T'KT graph positions.
-        std::unordered_map<int, std::vector<int>> dof_neighbors;
-
-        auto add_to_neighbor_map = [&](const Element::EquationIdVectorType& ids) {
-            std::vector<int> local_ids;
-            local_ids.reserve(ids.size());
-            for (const auto id : ids) {
-                local_ids.push_back(static_cast<int>(id));
-            }
-            for (const auto row_id : local_ids) {
-                auto& neighbors = dof_neighbors[row_id];
-                for (const auto col_id : local_ids) {
-                    neighbors.push_back(col_id);
-                }
-            }
-        };
-
         // Assemble all elements
         for (auto& r_elem : r_elements_array) {
             pScheme->EquationId(r_elem, equation_ids_vector, r_current_process_info);
 
             if (!equation_ids_vector.empty()) {
-                if constexpr (LinearAlgebraLibrary == TrilinosLinearAlgebraLibrary::TPETRA) {
-                    add_to_neighbor_map(equation_ids_vector);
-                }
                 std::vector<int> local_equation_ids;
                 local_equation_ids.reserve(equation_ids_vector.size());
                 for (const auto equation_id : equation_ids_vector) {
@@ -1725,9 +1704,6 @@ protected:
             pScheme->EquationId(r_cond, equation_ids_vector, r_current_process_info);
 
             if (!equation_ids_vector.empty()) {
-                if constexpr (LinearAlgebraLibrary == TrilinosLinearAlgebraLibrary::TPETRA) {
-                    add_to_neighbor_map(equation_ids_vector);
-                }
                 std::vector<int> local_equation_ids;
                 local_equation_ids.reserve(equation_ids_vector.size());
                 for (const auto equation_id : equation_ids_vector) {
@@ -1775,247 +1751,85 @@ protected:
                 }
             }
         }  else if constexpr (LinearAlgebraLibrary == TrilinosLinearAlgebraLibrary::TPETRA) {
+            // Contrary to Epetra, a Tpetra graph cannot be extended. Hence it must already contain the entries of T'KT, where the
+            // slaves are replaced by their masters. The elements and the constraints of a slave can belong to different processes
             auto sort_unique_ids = [](std::vector<int>& rIds) {
                 std::sort(rIds.begin(), rIds.end());
                 rIds.erase(std::unique(rIds.begin(), rIds.end()), rIds.end());
             };
 
-            // For T'KT correctness: when slave s maps to masters {m_i}, T'KT places
-            // values at positions (m_i, neighbor_of_s) and (neighbor_of_s, m_i) where
-            // neighbor_of_s are the K-graph neighbors of s (DOFs sharing an element).
-            // Additionally, slave row entries and slave↔master connectivity are needed.
-            std::vector<std::vector<int>> local_constraint_row_equation_ids;
-            std::vector<std::vector<int>> local_constraint_col_equation_ids;
-            local_constraint_row_equation_ids.reserve(4 * r_constraints_array.size());
-            local_constraint_col_equation_ids.reserve(4 * r_constraints_array.size());
-            auto append_constraint_block = [&local_constraint_row_equation_ids, &local_constraint_col_equation_ids](
-                const std::vector<int>& rRows,
-                const std::vector<int>& rCols) {
-                if (!rRows.empty() && !rCols.empty()) {
-                    local_constraint_row_equation_ids.push_back(rRows);
-                    local_constraint_col_equation_ids.push_back(rCols);
+            // Merges the lists of ids (e.g. the masters of each slave) of all the processes
+            const auto& r_data_comm = rModelPart.GetCommunicator().GetDataCommunicator();
+            auto gather_ids = [&r_data_comm, &sort_unique_ids](std::unordered_map<int, std::vector<int>>& rIds) {
+                std::vector<int> local_buffer;
+                for (auto& [id, r_ids] : rIds) {
+                    sort_unique_ids(r_ids);
+                    local_buffer.push_back(id);
+                    local_buffer.push_back(static_cast<int>(r_ids.size()));
+                    local_buffer.insert(local_buffer.end(), r_ids.begin(), r_ids.end());
+                }
+                rIds.clear();
+                for (const auto& r_buffer : r_data_comm.AllGatherv(local_buffer)) {
+                    for (std::size_t i = 0; i < r_buffer.size(); i += 2 + r_buffer[i + 1]) {
+                        auto& r_ids = rIds[r_buffer[i]];
+                        r_ids.insert(r_ids.end(), r_buffer.begin() + i + 2, r_buffer.begin() + i + 2 + r_buffer[i + 1]);
+                    }
                 }
             };
+
             std::unordered_map<int, std::vector<int>> slave_to_masters;
-            slave_to_masters.reserve(2 * r_constraints_array.size());
-            const auto& r_data_comm = rModelPart.GetCommunicator().GetDataCommunicator();
-            const int current_rank = r_data_comm.Rank();
-
-            std::vector<int> slave_equation_ids;
-            std::vector<int> master_equation_ids;
-
             for (auto& r_const : r_constraints_array) {
                 r_const.EquationIdVector(slave_equation_ids_vector, master_equation_ids_vector, r_current_process_info);
-
-                slave_equation_ids.clear();
-                slave_equation_ids.reserve(slave_equation_ids_vector.size());
                 for (const auto slave_equation_id : slave_equation_ids_vector) {
-                    slave_equation_ids.push_back(static_cast<int>(slave_equation_id));
+                    auto& r_masters = slave_to_masters[static_cast<int>(slave_equation_id)];
+                    r_masters.insert(r_masters.end(), master_equation_ids_vector.begin(), master_equation_ids_vector.end());
                 }
-
-                master_equation_ids.clear();
-                master_equation_ids.reserve(master_equation_ids_vector.size());
-                for (const auto master_equation_id : master_equation_ids_vector) {
-                    master_equation_ids.push_back(static_cast<int>(master_equation_id));
-                }
-                std::sort(master_equation_ids.begin(), master_equation_ids.end());
-                master_equation_ids.erase(std::unique(master_equation_ids.begin(), master_equation_ids.end()), master_equation_ids.end());
-
-                for (const auto slave_equation_id : slave_equation_ids) {
-                    auto& r_masters = slave_to_masters[slave_equation_id];
-                    r_masters.insert(r_masters.end(), master_equation_ids.begin(), master_equation_ids.end());
-                }
-
-                // Slave diagonal entries (keeps slave rows in graph)
-                for (const auto slave_equation_id : slave_equation_ids) {
-                    local_constraint_row_equation_ids.push_back({slave_equation_id});
-                    local_constraint_col_equation_ids.push_back({slave_equation_id});
-                }
-
-                // slave×master and master×slave blocks
-                append_constraint_block(slave_equation_ids, master_equation_ids);
-                append_constraint_block(master_equation_ids, slave_equation_ids);
-
-                // master×master block (cross-master T'KT entries)
-                append_constraint_block(master_equation_ids, master_equation_ids);
-
             }
+            gather_ids(slave_to_masters);
 
-            for (auto& r_pair : slave_to_masters) {
-                sort_unique_ids(r_pair.second);
-            }
-
-            std::vector<int> constrained_slave_ids;
-            constrained_slave_ids.reserve(slave_to_masters.size());
-            for (const auto& [slave_id, _] : slave_to_masters) {
-                constrained_slave_ids.push_back(slave_id);
-            }
-
-            auto deduplicate_neighbors_for_constrained_slaves = [&dof_neighbors, &constrained_slave_ids, &sort_unique_ids]() {
-                for (const auto slave_id : constrained_slave_ids) {
-                    auto it = dof_neighbors.find(slave_id);
-                    if (it != dof_neighbors.end()) {
-                        sort_unique_ids(it->second);
+            // The equations connected to each slave by the elements and conditions
+            std::unordered_map<int, std::vector<int>> slave_to_neighbors;
+            if (!slave_to_masters.empty()) {
+                for (const auto& r_ids : all_row_equation_ids) {
+                    for (const int id : r_ids) {
+                        if (slave_to_masters.find(id) != slave_to_masters.end()) {
+                            auto& r_neighbors = slave_to_neighbors[id];
+                            r_neighbors.insert(r_neighbors.end(), r_ids.begin(), r_ids.end());
+                        }
                     }
                 }
+                gather_ids(slave_to_neighbors);
+            }
+
+            // All the processes have now all the information, so each one adds only its own rows
+            const int first_id = mFirstMyId;
+            const int last_id = mFirstMyId + static_cast<int>(mLocalSystemSize);
+            auto add_local_rows = [&](const std::vector<int>& rRows, const std::vector<int>& rColumns) {
+                std::vector<int> local_rows;
+                std::copy_if(rRows.begin(), rRows.end(), std::back_inserter(local_rows), [&](const int Id) { return Id >= first_id && Id < last_id; });
+                if (!local_rows.empty()) {
+                    all_row_equation_ids.push_back(std::move(local_rows));
+                    all_col_equation_ids.push_back(rColumns);
+                }
             };
+            for (const auto& [slave_id, r_masters] : slave_to_masters) {
+                std::vector<int> slave_and_masters(r_masters);
+                slave_and_masters.push_back(slave_id);
 
-            // Deduplicate only the constrained slave neighborhood (relevant subset).
-            deduplicate_neighbors_for_constrained_slaves();
-
-            // Complete slave-neighbor map across ranks for constrained slaves.
-            // Some constrained tests miss entries when a slave's neighbors come
-            // from elements assembled on a different partition.
-            auto serialize_slave_neighbors = [&](const std::unordered_map<int, std::vector<int>>& rNeighborMap,
-                                                const std::unordered_map<int, std::vector<int>>& rSlaveToMasters) {
-                std::size_t reserve_size = 1 + 2 * constrained_slave_ids.size();
-                for (const auto slave_id : constrained_slave_ids) {
-                    auto it = rNeighborMap.find(slave_id);
-                    if (it != rNeighborMap.end()) {
-                        reserve_size += it->second.size();
+                // The neighbors can be slaves too
+                std::vector<int> connected_ids(slave_and_masters);
+                for (const int neighbor_id : slave_to_neighbors[slave_id]) {
+                    connected_ids.push_back(neighbor_id);
+                    const auto it_masters = slave_to_masters.find(neighbor_id);
+                    if (it_masters != slave_to_masters.end()) {
+                        connected_ids.insert(connected_ids.end(), it_masters->second.begin(), it_masters->second.end());
                     }
                 }
-                std::vector<int> serialized;
-                serialized.reserve(reserve_size);
-                serialized.push_back(static_cast<int>(constrained_slave_ids.size()));
-                for (const auto slave_id : constrained_slave_ids) {
-                    serialized.push_back(slave_id);
-                    auto it = rNeighborMap.find(slave_id);
-                    if (it == rNeighborMap.end()) {
-                        serialized.push_back(0);
-                        continue;
-                    }
-                    const auto& neighbors = it->second;
-                    serialized.push_back(static_cast<int>(neighbors.size()));
-                    serialized.insert(serialized.end(), neighbors.begin(), neighbors.end());
-                }
-                return serialized;
-            };
+                sort_unique_ids(connected_ids);
 
-            auto merge_serialized_slave_neighbors = [](const std::vector<int>& rSerialized,
-                                                    std::unordered_map<int, std::vector<int>>& rNeighborMap) {
-                if (rSerialized.empty()) return;
-                std::size_t cursor = 0;
-                const std::size_t num_slaves = static_cast<std::size_t>(rSerialized[cursor++]);
-                for (std::size_t i = 0; i < num_slaves; ++i) {
-                    KRATOS_DEBUG_ERROR_IF(cursor + 1 >= rSerialized.size()) << "Invalid serialized slave-neighbor payload" << std::endl;
-                    const int slave_id = rSerialized[cursor++];
-                    const std::size_t num_neighbors = static_cast<std::size_t>(rSerialized[cursor++]);
-                    KRATOS_DEBUG_ERROR_IF(cursor + num_neighbors > rSerialized.size()) << "Invalid serialized slave-neighbor payload" << std::endl;
-                    auto& neighbors = rNeighborMap[slave_id];
-                    neighbors.insert(neighbors.end(), rSerialized.begin() + cursor, rSerialized.begin() + cursor + num_neighbors);
-                    cursor += num_neighbors;
-                }
-                KRATOS_DEBUG_ERROR_IF(cursor != rSerialized.size()) << "Invalid serialized slave-neighbor payload: extra data" << std::endl;
-            };
-
-            const std::vector<int> local_serialized_slave_neighbors = serialize_slave_neighbors(dof_neighbors, slave_to_masters);
-
-            const auto gathered_serialized_slave_neighbors = r_data_comm.AllGatherv(local_serialized_slave_neighbors);
-            for (std::size_t rank_index = 0; rank_index < gathered_serialized_slave_neighbors.size(); ++rank_index) {
-                if (static_cast<int>(rank_index) == current_rank) {
-                    continue;
-                }
-                merge_serialized_slave_neighbors(gathered_serialized_slave_neighbors[rank_index], dof_neighbors);
+                add_local_rows(slave_and_masters, connected_ids);
+                add_local_rows(connected_ids, slave_and_masters);
             }
-
-            deduplicate_neighbors_for_constrained_slaves();
-
-            // Re-apply first-order slave-neighbor closure with the merged global map.
-            for (const auto& [slave_id, masters] : slave_to_masters) {
-                auto it_neighbors = dof_neighbors.find(slave_id);
-                if (it_neighbors == dof_neighbors.end()) continue;
-                append_constraint_block(masters, it_neighbors->second);
-                append_constraint_block(it_neighbors->second, masters);
-            }
-
-            // Second-order constraint closure for T'KT graph:
-            // if s and n are constrained slaves and n is in neighbors(s), then
-            // master(s) × master(n) couplings can appear in T'KT.
-            for (const auto& [slave_id, r_slave_masters] : slave_to_masters) {
-                auto it_neighbors = dof_neighbors.find(slave_id);
-                if (it_neighbors == dof_neighbors.end()) continue;
-
-                for (const auto neighbor_id : it_neighbors->second) {
-                    auto it_neighbor_masters = slave_to_masters.find(neighbor_id);
-                    if (it_neighbor_masters == slave_to_masters.end()) continue;
-
-                    const auto& r_neighbor_masters = it_neighbor_masters->second;
-                    append_constraint_block(r_slave_masters, r_neighbor_masters);
-                    append_constraint_block(r_neighbor_masters, r_slave_masters);
-                }
-            }
-
-            // Constraints may be partition-local; exchange their graph blocks so owners
-            // of remote rows can insert the corresponding structure entries.
-            auto serialize_constraint_blocks = [](const std::vector<std::vector<int>>& rRows,
-                                                const std::vector<std::vector<int>>& rCols) {
-                std::size_t reserve_size = 1;
-                for (std::size_t i = 0; i < rRows.size(); ++i) {
-                    reserve_size += 2 + rRows[i].size() + rCols[i].size();
-                }
-                std::vector<int> serialized;
-                serialized.reserve(reserve_size);
-                serialized.push_back(static_cast<int>(rRows.size()));
-                for (std::size_t i = 0; i < rRows.size(); ++i) {
-                    serialized.push_back(static_cast<int>(rRows[i].size()));
-                    serialized.insert(serialized.end(), rRows[i].begin(), rRows[i].end());
-                    serialized.push_back(static_cast<int>(rCols[i].size()));
-                    serialized.insert(serialized.end(), rCols[i].begin(), rCols[i].end());
-                }
-                return serialized;
-            };
-
-            auto deserialize_and_append_constraint_blocks = [](const std::vector<int>& rSerialized,
-                                                            std::vector<std::vector<int>>& rRows,
-                                                            std::vector<std::vector<int>>& rCols) {
-                std::size_t cursor = 0;
-                KRATOS_DEBUG_ERROR_IF(rSerialized.empty()) << "Invalid serialized constraint blocks: empty payload" << std::endl;
-                const std::size_t num_blocks = static_cast<std::size_t>(rSerialized[cursor++]);
-                for (std::size_t i = 0; i < num_blocks; ++i) {
-                    KRATOS_DEBUG_ERROR_IF(cursor >= rSerialized.size()) << "Invalid serialized constraint blocks: truncated rows size" << std::endl;
-                    const std::size_t row_size = static_cast<std::size_t>(rSerialized[cursor++]);
-                    KRATOS_DEBUG_ERROR_IF(cursor + row_size > rSerialized.size()) << "Invalid serialized constraint blocks: truncated row data" << std::endl;
-                    std::vector<int> row_block(rSerialized.begin() + cursor, rSerialized.begin() + cursor + row_size);
-                    cursor += row_size;
-
-                    KRATOS_DEBUG_ERROR_IF(cursor >= rSerialized.size()) << "Invalid serialized constraint blocks: truncated cols size" << std::endl;
-                    const std::size_t col_size = static_cast<std::size_t>(rSerialized[cursor++]);
-                    KRATOS_DEBUG_ERROR_IF(cursor + col_size > rSerialized.size()) << "Invalid serialized constraint blocks: truncated col data" << std::endl;
-                    std::vector<int> col_block(rSerialized.begin() + cursor, rSerialized.begin() + cursor + col_size);
-                    cursor += col_size;
-
-                    rRows.push_back(std::move(row_block));
-                    rCols.push_back(std::move(col_block));
-                }
-                KRATOS_DEBUG_ERROR_IF(cursor != rSerialized.size()) << "Invalid serialized constraint blocks: extra trailing data" << std::endl;
-            };
-
-            std::vector<int> local_serialized_constraint_blocks =
-                serialize_constraint_blocks(local_constraint_row_equation_ids, local_constraint_col_equation_ids);
-
-            const auto gathered_serialized_constraint_blocks = r_data_comm.AllGatherv(local_serialized_constraint_blocks);
-            for (std::size_t rank_index = 0; rank_index < gathered_serialized_constraint_blocks.size(); ++rank_index) {
-                if (static_cast<int>(rank_index) == current_rank) {
-                    continue;
-                }
-                const auto& r_serialized_constraint_blocks = gathered_serialized_constraint_blocks[rank_index];
-                if (!r_serialized_constraint_blocks.empty()) {
-                    deserialize_and_append_constraint_blocks(
-                        r_serialized_constraint_blocks,
-                        local_constraint_row_equation_ids,
-                        local_constraint_col_equation_ids);
-                }
-            }
-
-            all_row_equation_ids.insert(
-                all_row_equation_ids.end(),
-                local_constraint_row_equation_ids.begin(),
-                local_constraint_row_equation_ids.end());
-            all_col_equation_ids.insert(
-                all_col_equation_ids.end(),
-                local_constraint_col_equation_ids.begin(),
-                local_constraint_col_equation_ids.end());
         }
 
         TSparseSpace::BuildSystemStructure(

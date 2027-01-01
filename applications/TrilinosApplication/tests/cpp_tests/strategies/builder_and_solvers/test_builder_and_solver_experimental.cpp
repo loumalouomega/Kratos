@@ -1345,6 +1345,49 @@ namespace Kratos::Testing
     }
 
     /**
+    * Checks the assembly of a constraint whose slave, and some of the elements connected to it, belong to other process
+    */
+    KRATOS_TEST_CASE_IN_SUITE(TrilinosExperimentalBlockBuilderAndSolverWithSlaveOfOtherProcess, KratosTrilinosApplicationMPITestSuite)
+    {
+        // The data communicator
+        const DataCommunicator& r_comm = Testing::GetDefaultDataCommunicator();
+        if (r_comm.Size() == 1) return;
+        Teuchos::MpiComm<int> tpetra_comm(MPIDataCommunicator::GetMPICommunicator(r_comm));
+
+        // A chain of bars, with one element per process. The second node belongs to the second process
+        Model current_model;
+        ModelPart& r_model_part = current_model.CreateModelPart("Main", 3);
+        DynamicAllocationBasicTestBuilderAndSolverDisplacement(r_model_part, r_comm);
+        r_model_part.GetNode(1).Free(DISPLACEMENT_X);
+
+        // Only the first process knows the constraint
+        const double weight = 0.5;
+        if (r_comm.Rank() == 0) {
+            r_model_part.CreateNewMasterSlaveConstraint("LinearMasterSlaveConstraint", 1, r_model_part.GetNode(1), DISPLACEMENT_X, r_model_part.GetNode(2), DISPLACEMENT_X, weight, 0.0);
+        }
+        ParallelFillCommunicator(r_model_part, r_comm).Execute();
+
+        // Build the system
+        auto p_scheme = TrilinosSchemeType::Pointer( new TrilinosResidualBasedIncrementalUpdateStaticSchemeType() );
+        Parameters parameters = Parameters(R"(
+        {
+            "diagonal_values_for_dirichlet_dofs" : "no_scaling",
+            "guess_row_size"                     : 15,
+            "silent_warnings"                    : false
+        })" );
+        auto p_builder_and_solver = TrilinosBuilderAndSolverType::Pointer( new TrilinosBlockBuilderAndSolverType(tpetra_comm, nullptr, parameters) );
+        const auto pA = BuildSystem(r_model_part, p_scheme, p_builder_and_solver);
+
+        // The third node is now connected to the first one
+        const auto& r_prop = r_model_part.GetProperties(1);
+        const double stiffness = r_prop[YOUNG_MODULUS] * r_prop[NODAL_AREA];
+        const std::vector<int> row_indexes = {0, 0, 2, 4};
+        const std::vector<int> column_indexes = {0, 4, 2, 0};
+        const std::vector<double> values = {stiffness * (1.0 - 2.0 * weight + 2.0 * weight * weight), - weight * stiffness, 1.0, - weight * stiffness};
+        TrilinosCPPTestExperimentalUtilities::CheckSparseMatrix(*pA, row_indexes, column_indexes, values);
+    }
+
+    /**
     * Checks if the block builder and solver with constraints performs correctly the assemble of the system with auxiliary node
     */
     KRATOS_TEST_CASE_IN_SUITE(TrilinosExperimentalBasicDisplacementBlockBuilderAndSolverWithConstraintsAuxiliarNode, KratosTrilinosApplicationMPITestSuite)

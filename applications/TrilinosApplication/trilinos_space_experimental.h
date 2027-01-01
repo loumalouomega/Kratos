@@ -2201,7 +2201,7 @@ public:
 
     /**
      * @brief Copy values from one matrix to another
-     * @details It is assumed that the sparsity of both matrices is compatible
+     * @details It is assumed that the sparsity of both matrices is compatible. An error is raised if a non-zero value does not fit in rA
      * @param rA The matrix where assigning values
      * @param rB The matrix to be copied
      */
@@ -2233,14 +2233,20 @@ public:
             typename MatrixType::values_host_view_type vals;
             rB.getLocalRowView(i, local_cols_b, vals);
 
-            if (vals.extent(0) > 0) {
-                Teuchos::Array<GO> global_cols(local_cols_b.extent(0));
-                for (std::size_t j = 0; j < static_cast<std::size_t>(local_cols_b.extent(0)); ++j) {
-                    global_cols[j] = rB.getColMap()->getGlobalElement(local_cols_b(j));
+            std::vector<GO> global_cols;
+            std::vector<ST> non_zero_values;
+            for (std::size_t j = 0; j < static_cast<std::size_t>(local_cols_b.extent(0)); ++j) {
+                if (vals(j) != static_cast<ST>(0)) {
+                    global_cols.push_back(rB.getColMap()->getGlobalElement(local_cols_b(j)));
+                    non_zero_values.push_back(vals(j));
                 }
+            }
 
+            if (!global_cols.empty()) {
                 // Sum values into global matrix using global row and column indices
-                rA.sumIntoGlobalValues(global_row_index, static_cast<LO>(global_cols.size()), vals.data(), global_cols.data());
+                const LO number_of_values = static_cast<LO>(global_cols.size());
+                const LO number_of_summed_values = rA.sumIntoGlobalValues(global_row_index, number_of_values, non_zero_values.data(), global_cols.data());
+                KRATOS_ERROR_IF(number_of_summed_values != number_of_values) << "The graph of the matrix does not contain all the values to copy in the row " << global_row_index << std::endl;
             }
         }
 
