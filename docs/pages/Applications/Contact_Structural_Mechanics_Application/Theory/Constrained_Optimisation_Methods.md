@@ -208,11 +208,25 @@ The mortar conditions evaluate the pressure in each slave/master pair $$p$$, fro
 
    with $$t = 1$$ at the beginning, and again each time that $$\Vert \hat{\boldsymbol{\lambda}} - \bar{\boldsymbol{\lambda}}^k \Vert$$ increases.
 
+6. **Next penalty**, only with `adaptive_penalty`. If the maximum penetration is larger than 25% of the previous one, $$\varepsilon \leftarrow \min(\beta \varepsilon, \beta_{max} \varepsilon^0)$$. The initial value is recovered at the end of the step.
+
 The loop starts from the multiplier of the previous time step.
 
 **Why the offsets are needed.** The condition of the mortar method is a zero *nodal* gap $$\tilde{g}_j$$, but in a non-matching mesh the gaps of the pairs of the node are not zero one by one: they compensate each other. Without the offsets the penalty acts on each one of them, and the converged solution depends on $$\varepsilon$$. With them, at convergence $$\tilde{g}_j = 0$$ and the pressure of all the pairs of the node is $$\bar{\lambda}_j$$.
 
 **The penalty.** The multiplier is a constant load for the inner problem, so only the penalty provides contact stiffness, and with a small $$\varepsilon$$ a body supported only by the contact can be lost. If $$\varepsilon$$ is too large the inner problem is the one which may not converge. The default is $$100\,E/h$$, between the values of the ALM ($$E/h$$) and of the penalty formulation ($$10^4 E/h$$).
+
+A larger penalty does not always reduce the outer iterations. Each pair is then locked in the gap given by its offset, and the offsets need more iterations to reach their final value. This is why `adaptive_penalty` is only useful if the initial penalty is small.
+
+**Friction.** The frictional penalty conditions store also a tangent multiplier $$\bar{\mathbf{t}}_j$$ (`UZAWA_TANGENT_MULTIPLIER`). With $$\Delta \tilde{\mathbf{g}}_{j,p}$$ the weighted slip of the pair in the step, $$\mathbf{r}_{j,p}$$ its offset (analogous to $$s_{j,p}$$) and $$\tau$$ the `tangent_factor`, the traction of the pair in the inner problem is given by the return mapping
+
+<p align="center">$$ \mathbf{t}^{tr}_{j,p} = \left( \mathbf{I} - \mathbf{n}_j \otimes \mathbf{n}_j \right) \left( \bar{\mathbf{t}}_j^k + \tau \varepsilon \left( \Delta \tilde{\mathbf{g}}_{j,p} - \mathbf{r}_{j,p}^k \right) \right), \qquad \mathbf{t}_{j,p} = \min \left( 1, \; \frac{- \mu \bar{\lambda}_j^k}{\Vert \mathbf{t}^{tr}_{j,p} \Vert} \right) \mathbf{t}^{tr}_{j,p} $$</p>
+
+The Coulomb limit of the inner problem considers the stored normal multiplier, so it is constant. The updated multiplier is the mean of the tractions of the pairs weighted with their areas, with the limit given by the updated normal pressure, and the process is a fixed point iteration on that limit. In the check, the change of both multipliers is considered together, and the slip of the nodes that stick must fulfil the same tolerance as the penetration.
+
+The weighted slip is computed with the mortar operators of the previous step, $$\Delta \tilde{\mathbf{g}} = \mathbf{M}_{old} \mathbf{x}^2 - \mathbf{D}_{old} \mathbf{x}^1$$, whose derivatives are exact.
+
+**Active set.** A node is active if its updated multiplier $$\hat{\lambda}_j$$ is negative, before the projection. This is the force that the pairs really apply, and it has not always the sign of $$\bar{\lambda}_j^k + \varepsilon \tilde{g}_j$$.
 
 ### Applicability to contact problems
 

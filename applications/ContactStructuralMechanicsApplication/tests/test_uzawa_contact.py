@@ -484,9 +484,9 @@ class TestUzawaContactPressFit(KratosUnittest.TestCase):
         for name in ("block_right", "channel_left"):
             contact_model_part.AddNodes([node.Id for node in main_model_part.GetSubModelPart(name).Nodes])
 
-    def _Run(self, number_of_steps, friction_coefficient, is_uzawa, stiffness_factor = 1.0, last_step = None):
+    def _Run(self, friction_coefficient, is_uzawa, process_settings):
         """Returns the vertical force of each step"""
-        last_step = last_step or number_of_steps
+        number_of_steps = 40
         suffix = "Frictional" if friction_coefficient > 0.0 else "Frictionless"
         parameters = KM.Parameters("""{
             "problem_data" : {"problem_name" : "press_fit", "parallel_type" : "OpenMP", "start_time" : 0.0, "end_time" : 1.0, "echo_level" : 0},
@@ -507,25 +507,23 @@ class TestUzawaContactPressFit(KratosUnittest.TestCase):
                 "contact_process_list" : [{
                     "kratos_module" : "KratosMultiphysics.ContactStructuralMechanicsApplication",
                     "Parameters"    : {
-                        "model_part_name"         : "Structure",
-                        "contact_model_part"      : {"0" : ["Contact_Part"]},
-                        "assume_master_slave"     : {"0" : ["block"]},
-                        "advanced_ALM_parameters" : {}
+                        "model_part_name"     : "Structure",
+                        "contact_model_part"  : {"0" : ["Contact_Part"]},
+                        "assume_master_slave" : {"0" : ["block"]}
                     }
                 }]
             }
         }""")
-        parameters["problem_data"]["end_time"].SetDouble((last_step - 0.5)/number_of_steps)
+        parameters["problem_data"]["end_time"].SetDouble(1.0 - 0.5/number_of_steps)
         parameters["solver_settings"]["time_stepping"]["time_step"].SetDouble(1.0/number_of_steps)
         contact_settings = parameters["solver_settings"]["contact_settings"]
         contact_settings.AddString("mortar_type", ("PenaltyContact" if is_uzawa else "ALMContact") + suffix)
         contact_process = parameters["processes"]["contact_process_list"][0]
         contact_process.AddString("python_module", "penalty_contact_process" if is_uzawa else "alm_contact_process")
         contact_process["Parameters"].AddString("contact_type", suffix)
-        contact_process["Parameters"]["advanced_ALM_parameters"].AddDouble("stiffness_factor", stiffness_factor)
+        contact_process["Parameters"].AddMissingParameters(KM.Parameters(process_settings))
         if friction_coefficient > 0.0:
             contact_process["Parameters"].AddValue("friction_coefficients", KM.Parameters('{"0" : %f}' % friction_coefficient))
-            contact_process["Parameters"].AddDouble("tangent_factor", 0.1)
         if is_uzawa:
             contact_settings.AddValue("uzawa_settings", KM.Parameters('{"active" : true, "echo_level" : 0}'))
             contact_settings.AddValue("active_set_anti_cycling", KM.Parameters('{"active" : true}'))
@@ -551,23 +549,24 @@ class TestUzawaContactPressFit(KratosUnittest.TestCase):
             forces.append(- sum(node.GetSolutionStepValue(KM.REACTION_Y) for node in main_model_part.GetSubModelPart("block_top").Nodes))
         analysis.FinalizeSolutionStep = FinalizeSolutionStep
         analysis.Run()
-        self.assertEqual(len(forces), last_step)
+        self.assertEqual(len(forces), number_of_steps)
         return forces
+
+    def _CheckForces(self, forces, alm_forces):
+        for force, alm_force in zip(forces, alm_forces):
+            self.assertAlmostEqual(force, alm_force, delta = 1.0e-3 * max(alm_forces))
 
     @KratosUnittest.skipIfApplicationsNotAvailable("ConstitutiveLawsApplication")
     def test_frictionless(self):
-        # NOTE: The force of the ALM depends linearly on the size of the step, so it is extrapolated
-        alm_forces = [self._Run(number_of_steps, 0.0, False)[-1] for number_of_steps in (40, 80)]
-        extrapolated_force = 2.0 * alm_forces[1] - alm_forces[0]
-        self.assertAlmostEqual(self._Run(40, 0.0, True)[-1], extrapolated_force, delta = 5.0e-3 * extrapolated_force)
+        # NOTE: By default the ALM only updates the normals once per step, and then the force depends on the size of the step. The Uzawa loop updates them in each outer iteration
+        alm_forces = self._Run(0.0, False, '{"normal_variation" : "no_derivatives_computation_with_normal_update"}')
+        self._CheckForces(self._Run(0.0, True, "{}"), alm_forces)
 
     @KratosUnittest.skipIfApplicationsNotAvailable("ConstitutiveLawsApplication")
     def test_frictional(self):
-        # NOTE: The ALM does not converge in the second half, independently of the penalty, the tangent factor and the size of the step
-        alm_force = self._Run(160, 0.2, False, 0.1, last_step = 80)[-1]
-        forces = self._Run(80, 0.2, True, 0.1)
-        self.assertAlmostEqual(forces[39], alm_force, delta = 1.0e-3 * alm_force)
-        self.assertAlmostEqual(self._Run(40, 0.2, True, 0.1)[-1], forces[-1], delta = 1.0e-3 * forces[-1])
+        # NOTE: The ALM does not converge in all the steps with the default tangent factor and slip augmentation
+        alm_forces = self._Run(0.2, False, '{"tangent_factor" : 1.0, "slip_augmentation_coefficient" : 1.0, "advanced_ALM_parameters" : {"stiffness_factor" : 0.1}}')
+        self._CheckForces(self._Run(0.2, True, '{"tangent_factor" : 0.1, "advanced_ALM_parameters" : {"stiffness_factor" : 0.1}}'), alm_forces)
 
 class TestUzawaContactHertz(KratosUnittest.TestCase):
     """Hertz problems of the ALM tests, compared with the ALM and with the analytical solution"""

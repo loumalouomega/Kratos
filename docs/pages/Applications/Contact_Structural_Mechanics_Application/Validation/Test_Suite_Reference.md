@@ -37,9 +37,9 @@ Requirements: the compiled `StructuralMechanicsApplication` and `ContactStructur
 
 | Level | Added tests | Content | Typical duration |
 |---|---|---|---|
-| `small` | 46 | patch tests of every formulation, normals check, process factory | seconds |
-| `nightly` | +39 (85 total) | complex geometries, non-matching and mixed meshes, Taylor and Hertz sphere, beams, integration, mapping, remeshing | minutes |
-| `validation` | +39 (124 total) | large problems: Hertz complete (ALM and Uzawa), large displacements, mesh moving, self-contact, multi-layer, frictional block, explicit dynamics, dynamic search | tens of minutes |
+| `small` | 52 | patch tests of every formulation, normals check, process factory | seconds |
+| `nightly` | +39 (91 total) | complex geometries, non-matching and mixed meshes, Taylor and Hertz sphere, beams, integration, mapping, remeshing | minutes |
+| `validation` | +41 (132 total) | large problems: Hertz complete (ALM and Uzawa), press fit (Uzawa), large displacements, mesh moving, self-contact, multi-layer, frictional block, explicit dynamics, dynamic search | tens of minutes |
 | `all` | = nightly | alias used by the runner (`validation` also adds `all`) | |
 
 Five validation tests are registered but commented out: `TALMHertzSphereTestContact` and `TComponentsALMHertzSphereTestContact` (`# FIXME: requires axisymmetric to work (memory error)`), `TALMIroningTestContact`, `TALMIroningDieTestContact` and `TMultiLayerContactTest`. `TComponentsALMHyperSimplePatchTestWithEliminationContact` is skipped on Windows (random failure noted in the source).
@@ -85,7 +85,7 @@ Each case has `<name>.mdpa`, `<name>_parameters.json`, `<name>_materials.json` a
 | Beams / structures | – | `ALMBeamsTestContact` (+ twin) | – | contact between beam-modelled bodies |
 | ALM frictional | `ALMHyperSimplePatchFrictionalTestContact`, `ALMNoFriction…`, `ALMPerfectStick…`, `ALMThresholdSlip…`, `ALM…FrictionalSlipTest…`, `ALM…FrictionalStickTest…` | `ALMPureFrictionalTestContact`, `ALMBasicFrictionTestContact`, `ALMStaticEvolutionLoadFrictionTestContact` | `ALMEvolutionLoadFrictionTestContact`, `ALMBlockTestFrictionalContact`, `ALMMeshMovingMatching/NotMatchingTestFrictionalPureSlipContact` | Coulomb stick, slip, threshold, zero friction, evolving loads (thesis §4.5.3, §4.5.4.1.2.2) |
 | Penalty | `PenaltyFrictionlessHyperSimplePatchTestContact`, `PenaltyThreeDSimplestPatchMatchingTestContact`, `PenaltyNoFriction…`, `PenaltyPerfectStick…`, `PenaltyThresholdSlip…`, `Penalty…FrictionalSlip/StickTestContact` | – | `ExplicitPenaltyThreeDSimplestPatchMatchingTestContact` | penalty frictionless / frictional, implicit and explicit |
-| Uzawa outer loop | `TestUzawaContactPatch` (11) | – | `TestUzawaContactHertz` (2) | patch tests and Hertz compared with the exact solution and with the ALM, see [below](#uzawa-outer-loop) |
+| Uzawa outer loop | `TestUzawaContactPatch` (14), `TestUzawaContactFriction` (3) | – | `TestUzawaContactHertz` (2), `TestUzawaContactPressFit` (2) | patch tests, friction, Hertz and press fit compared with the exact solution and with the ALM, see [below](#uzawa-outer-loop) |
 | MPC contact | `TwoDSimplestPatchMatchingTestContact`, `TwoDSimplestWithFriction…`, `ThreeDSimplestPatchMatching…`, `ThreeDSimplestWithFriction…`, `ThreeDSimplestPatchMatchingSlope…`, `ThreeDPatchMatching/NotMatchingTestContact` | `BeamAxilSimpleContactTest`, `BeamContactTest`, `BeamContactWithTyingTest`, `BeamContactWithFrictionTest` | `BeamAxilContactTest`, `BeamAxilTetraContactTest`, `PlateTest` | constraint-based contact incl. friction and tying (thesis App. D.5) |
 | Adaptive remeshing | – | `ALMThreeDSimplestPatchMatchingAdaptativeTestContact` (+ twin; needs `MeshingApplication`) | – | error-driven remeshing path (thesis Ch. 6) |
 | Integration | – | `TestDoubleCurvatureIntegration.test_moving_mesh_integration_quad` | `test_double_curvature_integration_triangle/_quad`, `test_moving_mesh_integration_quad` (+ `test_integration_quad_non_matching` in the file) | exact mortar integration on doubly curved and moving meshes (thesis App. A.2) |
@@ -102,7 +102,16 @@ The mapping between the thesis benchmarks and these classes is given in [Benchma
 - `test_patch_2D_matching`, `test_patch_2D_not_matching`, `test_patch_3D_linear` (tetrahedra) and `test_patch_3D_quadratic` (`Tetrahedra3D10`, with the mid-side nodes constrained by `PrepareLinearConstraintsForQuadraticContactProcess`): the pressure of each node must be the applied one and the one of the ALM with a relative tolerance of $$10^{-6}$$, with and without `nesterov`. The outer tolerances are tightened by the test, because the default ones do not reach this accuracy (see the table).
 - `test_patch_3D_aligned_edges`: the same checks with the edges of both sides aligned, where the vertices of the segmentation are almost coincident.
 - `test_patch_3D_hexahedra`: only compared with the ALM. The contact splits the quadrilaterals into triangles, so the nodal pressure is not uniform in any of the formulations (25% below and 50% above the applied one).
-- `test_default_settings`, `test_disabled_by_default`, `test_not_converged`, `test_not_compatible_settings` and `test_not_implemented_settings`: behaviour of the settings.
+- `test_default_settings`, `test_disabled_by_default`, `test_not_converged`, `test_not_compatible_settings` and `test_wrong_settings`: behaviour of the settings.
+- `test_adaptive_penalty` and `test_inexact_inner_solve`: the same solution as without these options, with fewer outer iterations the first one.
+- `test_anti_cycling_settings`: behaviour of [`active_set_anti_cycling`](../Usage/Solver_Settings_Reference.html#active_set_anti_cycling), with the ALM and with the penalty formulation.
+
+`TestUzawaContactFriction` uses the same blocks. The upper one is pressed in the first step and moved in the next two:
+
+- `test_slip_2D`, `test_slip_3D` ($$\mu = 0.1$$ and $$0.3$$): the resultant must be $$\mu N$$ in the direction of the motion, with a tolerance of $$10^{-3}$$.
+- `test_stick_2D` ($$\mu = 10$$ and a small motion): the forces must be the ones of the ALM within 0.5%.
+
+`TestUzawaContactPressFit` pushes a tapered block in a channel with the same material, with large sliding, $$10\,E/h$$ with friction and `active_set_anti_cycling`. The force of each step must be the one of the ALM within 0.1% of the maximum. See [Large sliding](#large-sliding).
 
 `TestUzawaContactHertz` runs `hertz_simple_test` and `hertz_complete_test` with the default Uzawa settings. The nodal pressures must be within 1% of the maximum pressure of the ALM. The half-width, computed from the second moment of the nodal forces, must be within 2% of the analytical one. The maximum pressure is compared with the analytical one (2%) only in `hertz_simple_test`:
 
@@ -140,12 +149,54 @@ Default Uzawa settings. The patch tests use the meshes and the inner tolerance (
 | `hertz_complete_test` | ALM | – | 7 | $$7.0\cdot 10^{-6}$$ | $$3.3\cdot 10^{-7}$$ / $$2.6\cdot 10^{-8}$$ | 8.1459 | 23 | 0.69 |
 |  | Uzawa | 13 | 21 | $$5.6\cdot 10^{-10}$$ | $$7.0\cdot 10^{-8}$$ / $$1.1\cdot 10^{-8}$$ | 8.1461 | 23 | 1.9 |
 |  | Uzawa, `nesterov` | 12 | 20 | $$9.8\cdot 10^{-9}$$ | $$3.9\cdot 10^{-8}$$ / $$1.1\cdot 10^{-8}$$ | 8.1461 | 23 | 1.8 |
+| Slip 2D, $$\mu = 0.3$$ | ALM, `tangent_factor` 1 | – | 20 | < $$10^{-12}$$ | < $$10^{-12}$$ / < $$10^{-12}$$ | 1.6176 | 4 | 0.013 |
+|  | Uzawa, `nesterov`, `tangent_factor` 0.01 | 21 | 42 | < $$10^{-12}$$ | $$3.5\cdot 10^{-8}$$ / $$1.6\cdot 10^{-8}$$ | 1.6102 | 4 | 0.018 |
+| Stick 2D, $$\mu = 10$$ | ALM | – | 6 | $$2.1\cdot 10^{-8}$$ | < $$10^{-12}$$ / < $$10^{-12}$$ | 1.6494 | 4 | 0.005 |
+|  | Uzawa, `nesterov`, `tangent_factor` 0.01 | 39 | 80 | < $$10^{-12}$$ | $$9.1\cdot 10^{-9}$$ / $$4.5\cdot 10^{-9}$$ | 1.6447 | 4 | 0.033 |
+| Slip 3D, $$\mu = 0.3$$ | ALM | – | 13 | $$2.2\cdot 10^{-4}$$ | < $$10^{-12}$$ / < $$10^{-12}$$ | 1.8815 | 15 | 0.17 |
+|  | Uzawa, `nesterov`, `tangent_factor` 0.3 | 41 | 59 | < $$10^{-12}$$ | $$2.5\cdot 10^{-9}$$ / $$7.4\cdot 10^{-10}$$ | 1.8804 | 15 | 0.93 |
+| Press fit, 40 steps | ALM, normals updated in each iteration | – | 204 | $$4.4\cdot 10^{-8}$$ | $$1.7\cdot 10^{-7}$$ / $$3.0\cdot 10^{-8}$$ | 97.14 | 9 | 0.40 |
+|  | Uzawa, anti-cycling | 200 | 420 | $$1.3\cdot 10^{-12}$$ | $$1.6\cdot 10^{-7}$$ / $$6.2\cdot 10^{-8}$$ | 97.22 | 9 | 1.1 |
+| Press fit, 40 steps, $$\mu = 0.2$$ | ALM, `tangent_factor` 1, `slip_augmentation_coefficient` 1 | – | 214 | $$4.0\cdot 10^{-8}$$ | $$5.5\cdot 10^{-10}$$ / $$1.2\cdot 10^{-10}$$ | 97.36 | 9 | 0.64 |
+|  | Uzawa, $$10\,E/h$$, anti-cycling, `tangent_factor` 0.1 | 406 | 781 | $$4.7\cdot 10^{-12}$$ | $$3.1\cdot 10^{-6}$$ / $$4.4\cdot 10^{-7}$$ | 97.37 | 9 | 2.0 |
 
-In all of these cases the ALM needs fewer linear solves and less time. The systems of the Uzawa loop do not have multiplier DoFs, but this does not compensate the additional iterations with these sizes. No case has been found where the Uzawa loop converges and the ALM does not.
+In all of these cases the ALM needs fewer linear solves and less time. The systems of the Uzawa loop do not have multiplier DoFs, but this does not compensate the additional iterations with these sizes.
+
+The next table considers the 16 frictionless ALM cases of the suites with contact, run with the penalty formulation and the Uzawa loop. The Newton iterations are the sum of the cases that converge, with the ones of the ALM in the same cases:
+
+| Penalty | Options | Converge | Newton iterations (ALM) |
+|---|---|---|---|
+| $$100\,E/h$$ (default) | – | 12 | 134 (47) |
+|  | `adaptive_penalty` | 13 | 151 (50) |
+|  | `active_set_anti_cycling` | 13 | 144 (51) |
+| $$10\,E/h$$ | – | 13 | 178 (44) |
+|  | `adaptive_penalty` | 15 | 193 (55) |
+|  | `active_set_anti_cycling` | 13 | 178 (44) |
+
+- With the default options `hyper_simple_patch_triangles_test`, `3D_contact_simplest_patch_matching_triquad_test`, `simple_patch_notmatching_a_test` and `3D_contact_simplest_patch_matching_test` do not converge. The last one does not converge with any option, and the ALM does not converge either with the settings of that test.
+- `adaptive_penalty` can finish too early: in `3D_contact_patch_nonmatching_test` with $$100\,E/h$$ the difference of pressure with the ALM is 2.5%, and 0.13% without it. With $$10\,E/h$$ it is 0.3%.
+
+### Large sliding
+
+These cases have been used to compare the robustness with the ALM: the press fit of `TestUzawaContactPressFit`, a cylinder sliding over a block (ironing) and two thin arches that cross each other. The last two are not in the suites. The table contains the steps completed before the first failure, **with the best of the settings tested for each formulation** (penalty, `tangent_factor`, `slip_augmentation_coefficient`, `nesterov` and anti-cycling), without splitting the steps:
+
+| Case | ALM | Uzawa |
+|---|---|---|
+| Press fit, 40 steps | **40** | **40** |
+| Press fit, $$\mu = 0.2$$, 40 steps | **40** | **40** |
+| Ironing, 100 steps | **100** | 31 |
+| Ironing, $$\mu = 0.2$$, 100 steps | 30 | 35 |
+| Arches, 150 steps | 58 | 43 |
+| Arches, $$\mu = 0.2$$, 150 steps | 26 | 30 |
+
+- **The Uzawa loop is not more robust than the ALM.** Without friction it is worse, and with friction both are similar. No case has been found where it converges and the ALM does not with any settings.
+- **The best penalty** of the loop in most of these cases is $$10\,E/h$$.
+- **The anti-cycling is needed by the loop**: with the default penalty the frictionless press fit stops in the step 13 of 40 without it, and it is completed with it. It does not change the results of the ALM in these cases.
+- **The ALM needs other settings than the default ones in the press fit.** With friction it stops with the default `tangent_factor` and `slip_augmentation_coefficient`, and it is completed with both equal to 1. Without friction the final force depends on the size of the step (1.74, 1.63 and 1.57 with 40, 80 and 160 steps), as the normals are only updated once per step with the default `normal_variation`. With `no_derivatives_computation_with_normal_update` it is 1.518 with any of them. The Uzawa loop updates the normals in each outer iteration, and obtains 1.518 without changing this setting.
 
 ## C++ tests (gtest)
 
-103 cases in `KratosContactStructuralMechanicsFastSuite`, registered by `kratos_add_gtests` in the `CMakeLists.txt` and run with `run_cpp_tests.py`.
+108 cases in `KratosContactStructuralMechanicsFastSuite`, registered by `kratos_add_gtests` in the `CMakeLists.txt` and run with `run_cpp_tests.py`.
 
 | File | Cases | Names |
 |---|---|---|
@@ -153,8 +204,9 @@ In all of these cases the ALM needs fewer linear solves and less time. The syste
 | `processes/test_weighted_gap.cpp` | 11 | `WeightedGap1` … `WeightedGap9` (+ `3b`, `4b`): weighted gap of pairs of lines, triangles and quadrilaterals |
 | `linear_solvers/test_mixedulm_linear_solver.cpp` | 12 | `MixedULMLinearSolver{SimplestSystem, SimplestWithInactiveSystem, SimplestUnorderedSystem, TwoDoFSystem, TwoDoFUnorderedSystem, ThreeDoFSystem, ThreeDoFUnorderedSystem, RealSystem, ValidDualLM, DetectsBrokenDualLM, BrokenDualLMCheckDisabled, Fallback}` |
 | `utilities/test_active_set_utilities.cpp` | 6 | `ComputePenaltyFrictionlessActiveSet`, `ComputePenaltyFrictionlessActiveSetUzawa`, `ComputePenaltyFrictionalActiveSet`, `ComputeALMFrictionlessActiveSet`, `ComputeALMFrictionlessComponentsActiveSet`, `ComputeALMFrictionalActiveSet` |
-| `utilities/test_uzawa_utilities.cpp` | 2 | `UzawaUpdateNormalMultiplier`, `UzawaPairGapOffset`: update and extrapolation of the stored multiplier, convergence measures and gap offsets of a node shared by two pairs |
-| `conditions/test_uzawa_penalty_condition.cpp` | 4 | `UzawaPenaltyConditionMatchesALM` (with the same penalty and multiplier, same displacement residual and tangent as the ALM condition), `UzawaPenaltyConditionZeroMultiplier`, `UzawaPenaltyConditionGapOffset`, `UzawaPenaltyConditionAxisymmetricError` |
+| `utilities/test_uzawa_utilities.cpp` | 4 | `UzawaUpdateNormalMultiplier`, `UzawaPairGapOffset`, `UzawaUpdateTangentMultiplier`, `UzawaPenaltyScaler`: update and extrapolation of the stored multipliers, convergence measures and offsets of a node shared by two pairs, temporary change of the penalty |
+| `utilities/test_active_set_anti_cycling.cpp` | 1 | `ActiveSetAntiCycling`: detection of a cycle, and release of the set |
+| `conditions/test_uzawa_penalty_condition.cpp` | 6 | `UzawaPenaltyConditionMatchesALM` (with the same penalty and multiplier, same displacement residual and tangent as the ALM condition), `UzawaPenaltyConditionZeroMultiplier`, `UzawaPenaltyConditionGapOffset`, `UzawaPenaltyConditionAxisymmetricError`, `UzawaPenaltyFrictionalConditionWithoutFriction` (same as the frictionless one), `UzawaPenaltyFrictionalConditionTraction` (Coulomb limit, and tangent compared with finite differences) |
 | `utilities/test_integration_utilities.cpp` | 4 | `MassMatrixIntegrationTriangle`, `MassMatrixIntegrationQuadrilateral`, `MassMatrixIntegrationQuadrilateralDeformed`, `TestCheckRotation` |
 | `processes/test_search_process.cpp` | 3 | `SearchProcessKDTree`, `SearchProcessKDTreeWithOBB`, `SearchProcessOctree` |
 | `utilities/test_selfcontact_utilities.cpp` | 3 | `SelfContactUtilities1-3` (planes and tubular cases of thesis Figs. 4.37–4.39) |

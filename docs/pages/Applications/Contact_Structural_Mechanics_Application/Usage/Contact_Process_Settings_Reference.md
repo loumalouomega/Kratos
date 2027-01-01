@@ -233,7 +233,7 @@ Same keys as the ALM process (the class derives from `ALMContactProcess`) with t
 | Multiplier DoFs | yes | none | none |
 | `advance_explicit_parameters` | ignored | ignored | sets `MAX_GAP_THRESHOLD`; the process also creates its own `ComputeDynamicFactorProcess` |
 
-The penalty formulation never satisfies the constraint exactly (thesis §4.3.3.2.1.2): with the automatic $$\varepsilon \approx E/h$$ the penetration is of the order of the strain times the element size. Increase `stiffness_factor` for a stiffer contact at the price of conditioning. In the frictionless case the penetration can also be corrected with the [Uzawa outer loop](Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop) of the solver, for which the process considers $$100\,E/h$$ by default, instead of the $$10^4 E/h$$ of the plain penalty.
+The penalty formulation never satisfies the constraint exactly (thesis §4.3.3.2.1.2): with the automatic $$\varepsilon \approx E/h$$ the penetration is of the order of the strain times the element size. Increase `stiffness_factor` for a stiffer contact at the price of conditioning. The penetration can also be corrected with the [Uzawa outer loop](Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop) of the solver, for which the process considers $$100\,E/h$$ by default, instead of the $$10^4 E/h$$ of the plain penalty.
 
 ## `mpc_contact_process`
 

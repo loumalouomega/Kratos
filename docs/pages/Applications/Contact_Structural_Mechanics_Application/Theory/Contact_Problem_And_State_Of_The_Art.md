@@ -219,7 +219,7 @@ The choice of enforcement method is made with the `mortar_type` key of the solve
 Two remarks connect this table with the state of the art above:
 
 - The ALM families use **dual** Lagrange multipliers, i.e. they are simultaneously an ALM and a DLMM. Thanks to the biorthogonality the mortar matrix $$\mathbf{D}$$ is diagonal and the LM DoFs can be **statically condensed**; this is what `MixedULMLinearSolver` does when `use_mixed_ulm_solver` is true for the vector-LM families (see [Builder and solvers and linear solvers](../Implementation/Builder_And_Solvers_And_Linear_Solvers.html)).
-- The ALM families are solved **without Uzawa iterations** (an Uzawa loop is only available as an option of the frictionless penalty formulation, see [Uzawa loop of the application](Constrained_Optimisation_Methods.html#uzawa-loop-of-the-application)): the displacement and the Lagrange multiplier are unknowns of the same Newton–Raphson system, and the active set is updated inside the same loop (semi-smooth Newton), as described in [Frictionless contact](Frictionless_Contact.html).
+- The ALM families are solved **without Uzawa iterations** (an Uzawa loop is only available as an option of the penalty formulation, see [Uzawa loop of the application](Constrained_Optimisation_Methods.html#uzawa-loop-of-the-application)): the displacement and the Lagrange multiplier are unknowns of the same Newton–Raphson system, and the active set is updated inside the same loop (semi-smooth Newton), as described in [Frictionless contact](Frictionless_Contact.html).
 
 ## Frictional models
 

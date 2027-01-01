@@ -75,6 +75,11 @@ Defaults returned by `AuxiliaryContactSettings()` and merged into the structural
         "simplified_semi_smooth_newton"                           : false,
         "rescale_linear_solver"                                   : false,
         "use_mixed_ulm_solver"                                    : true,
+        "active_set_anti_cycling" :
+        {
+            "active"                         : false,
+            "window"                         : 3
+        },
         "uzawa_settings" :
         {
             "active"                         : false,
@@ -124,12 +129,13 @@ Defaults returned by `AuxiliaryContactSettings()` and merged into the structural
 | `simplified_semi_smooth_newton` | bool, `false` | `false`: the computing model part gets the `INTERACTION` flag and displacements, multipliers and active sets converge in one Newton loop (full semi-smooth Newton, thesis Algorithms 2–3). `true`: the sets are frozen during an inner Newton loop and re-checked up to `inner_loop_iterations` times. | `Initialize`, `ResidualBasedNewtonRaphsonContactStrategy` |
 | `rescale_linear_solver` | bool, `false` | Wraps the linear solver in a `ScalingSolver`. | `AuxiliaryCreateLinearSolver` |
 | `use_mixed_ulm_solver` | bool, `true` | Wraps the user linear solver in a `MixedULMLinearSolver` that condenses the dual multipliers. Applied only to vector-multiplier formulations (`ALMContactFrictional*`, `ALMContactFrictionlessComponents`). | `AuxiliaryCreateLinearSolver` |
-| `uzawa_settings` | object | Uzawa outer loop of the frictionless penalty formulation, see [below](#uzawa_settings-uzawa-outer-loop). | `AuxiliaryNewton`, `ResidualBasedNewtonRaphsonUzawaContactStrategy` |
+| `active_set_anti_cycling` | object | Detection of the cycling of the active set, see [below](#active_set_anti_cycling). | `BaseMortarConvergenceCriteria` → `ActiveSetAntiCycling` |
+| `uzawa_settings` | object | Uzawa outer loop of the penalty formulation, see [below](#uzawa_settings-uzawa-outer-loop). | `AuxiliaryNewton`, `ResidualBasedNewtonRaphsonUzawaContactStrategy` |
 | `mixed_ulm_solver_parameters` | object | Settings of the mixed solver (`tolerance`, `max_iteration_number`, `echo_level`). | `MixedULMLinearSolver` |
 
 ### `uzawa_settings` (Uzawa outer loop)
 
-Adds an augmentation loop to the frictionless penalty formulation, so the penetration is corrected without Lagrange multiplier DoFs. The method is described in [Uzawa loop of the application](../Theory/Constrained_Optimisation_Methods.html#uzawa-loop-of-the-application).
+Adds an augmentation loop to the penalty formulation, frictionless or frictional, so the penetration is corrected without Lagrange multiplier DoFs. The method is described in [Uzawa loop of the application](../Theory/Constrained_Optimisation_Methods.html#uzawa-loop-of-the-application).
 
 | Key | Type, default | Meaning |
 |---|---|---|
@@ -139,8 +145,10 @@ Adds an augmentation loop to the frictionless penalty formulation, so the penetr
 | `penetration_relative_tolerance` | double, `1.0e-3` | Tolerance of the maximum nodal penetration, relative to the mean length of the slave conditions. |
 | `acceleration` | string, `"none"` | `"none"` or `"nesterov"`. Useful if the convergence is slow. |
 | `echo_level` | int, `1` | `0` prints only the warnings, `1` one line for each outer iteration, `2` also the mean penetration, the maximum pressure and the number of active nodes. |
-| `inexact_inner_solve`, `adaptive_penalty` | bool, `false` | **Not implemented**, an error is raised if they are `true`. |
-| `penalty_growth_factor`, `max_penalty_factor` | double, `10.0`, `1.0e3` | Reserved for `adaptive_penalty`, without any effect. |
+| `inexact_inner_solve` | bool, `false` | The relative tolerance of the inner problem is 100 times larger in the first outer iteration, 10 in the second one, and the actual one afterwards. The loop only finishes with the actual one. It saves between 0 and 3 Newton iterations in the cases of the test suite. |
+| `adaptive_penalty` | bool, `false` | Increases the penalty if the penetration decreases by a factor smaller than 4 in an outer iteration. |
+| `penalty_growth_factor` | double, `10.0` | Factor applied each time to the penalty. |
+| `max_penalty_factor` | double, `1.0e3` | Maximum penalty, relative to the initial one. |
 
 Minimal configuration, in the solver settings:
 
@@ -153,23 +161,40 @@ Minimal configuration, in the solver settings:
 }
 ```
 
-and `penalty_contact_process` as contact process. With the loop active this process considers a penalty of $$100\,E/h$$ instead of $$10^4 E/h$$. A different value can be set in the parameters of the process. It is an absolute value (stress divided by length), so it must be chosen for each model, taking $$E/h$$ as reference:
+and `penalty_contact_process` as contact process. With the loop active this process considers a penalty of $$100\,E/h$$ instead of $$10^4 E/h$$. It is multiplied by the `stiffness_factor` of the process. This example considers $$10\,E/h$$, which needs more outer iterations but is usually more robust in problems with large sliding:
 
 ```json
 "advanced_ALM_parameters" : {
-    "manual_ALM" : true,
-    "penalty"    : 1.0e12
+    "stiffness_factor" : 0.1
 }
 ```
 
+The absolute value (stress divided by length) can be also imposed with `manual_ALM` and `penalty`.
+
+With friction, `mortar_type` is `PenaltyContactFrictional`, and the `tangent_factor` of the process (the ratio between the tangent and the normal penalty) must be increased. Its default, `1.0e-3`, is too small for the loop: the nodes that stick need many outer iterations. Values between `1.0e-2` and `0.3` are recommended, the smaller ones in 2D, together with `"acceleration" : "nesterov"`.
+
 Requirements, an error is raised otherwise:
 
-- `mortar_type` must be `PenaltyContactFrictionless`, and the conditions not axisymmetric.
+- `mortar_type` must be `PenaltyContactFrictionless` or `PenaltyContactFrictional` (not the `PureSlip` variant), and the conditions not axisymmetric.
 - `analysis_type` must be `non_linear` and the strategy type `newton_raphson`.
 - `convergence_criterion` must be one of the `contact_*` criteria, the other ones do not update the active set of the penalty formulation.
 - `simplified_semi_smooth_newton` and `adapt_penalty` must be `false`.
 
 If the loop, or any of its inner problems, does not converge a `NOT CONVERGED` warning is printed and the strategy returns `false`. **The analysis goes on with the next step**, unless `adaptative_strategy` is enabled, which splits the time step. See also the [troubleshooting](Tips_Troubleshooting_And_Limitations.html#convergence-troubleshooting).
+
+### `active_set_anti_cycling`
+
+The semi-smooth Newton can alternate between a few active sets without converging. With this option the sets (active nodes, and stick or slip state) of the last `window` iterations are saved. If the new set is equal to any of them, but not to the last one, it is kept during `window` iterations at most, and then it is released.
+
+| Key | Type, default | Meaning |
+|---|---|---|
+| `active` | bool, `false` | Enables the detection. |
+| `window` | int, `3` | Number of previous sets considered, and of iterations that the set is kept. At least `2`. |
+
+It is available for the ALM and penalty formulations, not with `simplified_semi_smooth_newton`.
+
+- **A solution with the wrong set is never accepted.** While the set is kept, the criterion still checks if it would change, so the step can only converge if the set is the right one.
+- **With the Uzawa loop** the inner problem can finish with the kept set, as its solution is enough to update the multiplier. The outer loop needs an additional iteration, so the final solution has always the right set. This is where the option is useful, see [Large sliding](../Validation/Test_Suite_Reference.html#large-sliding). With the ALM no case has been found where it helps.
 
 ### Forced settings and side effects
 

@@ -70,23 +70,27 @@ No prediction of the Lagrange multipliers is made here (the corresponding block 
 
 ### `ResidualBasedNewtonRaphsonUzawaContactStrategy`
 
-[Source](https://github.com/KratosMultiphysics/Kratos/blob/master/applications/ContactStructuralMechanicsApplication/custom_strategies/custom_strategies/residualbased_newton_raphson_uzawa_contact_strategy.h). Uzawa outer loop around the Newton loop of the previous strategy, for the frictionless penalty conditions. The algorithm is in [Uzawa loop of the application](../Theory/Constrained_Optimisation_Methods.html#uzawa-loop-of-the-application) and the settings in the [solver settings reference](../Usage/Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop). The constructor receives them as an additional `Parameters` after the ones of the base strategy; `GetDefaultUzawaParameters()` returns the defaults.
+[Source](https://github.com/KratosMultiphysics/Kratos/blob/master/applications/ContactStructuralMechanicsApplication/custom_strategies/custom_strategies/residualbased_newton_raphson_uzawa_contact_strategy.h). Uzawa outer loop around the Newton loop of the previous strategy, for the penalty conditions. The algorithm is in [Uzawa loop of the application](../Theory/Constrained_Optimisation_Methods.html#uzawa-loop-of-the-application) and the settings in the [solver settings reference](../Usage/Solver_Settings_Reference.html#uzawa_settings-uzawa-outer-loop). The constructor receives them as an additional `Parameters` after the ones of the base strategy; `GetDefaultUzawaParameters()` returns the defaults.
 
 ```
 SolveUzawaLoop
   for UZAWA_OUTER_ITERATION = 1 ... max_outer_iterations
       BaseSolveSolutionStep()                             inner problem, UZAWA_NORMAL_MULTIPLIER is constant
       not converged -> warning, return false
+      UzawaUtilities::UpdateTangentMultiplier()           only with friction
       UzawaUtilities::UpdateNormalMultiplier()            multiplier, pair offsets and convergence measures
-      converged -> return true
+      converged -> return true                            not if ACTIVE_SET_IS_FROZEN or the inner tolerance is not the actual one
+      UzawaUtilities::PenaltyScaler::Scale()              only with "adaptive_penalty", if the penetration decreases slowly
       UzawaUtilities::ExtrapolateNormalMultiplier()       only with "nesterov"
   warning, return false
 ```
 
-- **Conditions.** `MortarContactCondition` calls the virtual method `AddAdditionalLocalContributions` after the AD-generated system. It does nothing by default. `PenaltyMethodFrictionlessMortarContactCondition` overrides it to add the residual and the tangent of the stored multiplier, only if `UZAWA_NORMAL_MULTIPLIER` is in the nodal database (scaled by `DYNAMIC_FACTOR`, as the penalty terms). `ActiveSetUtilities::ComputePenaltyFrictionlessActiveSet` follows the same rule.
+- **Conditions.** `MortarContactCondition` calls the virtual method `AddAdditionalLocalContributions` after the AD-generated system. It does nothing by default. `PenaltyMethodFrictionlessMortarContactCondition` and `PenaltyMethodFrictionalMortarContactCondition` override it to add the residual and the tangent of the stored multipliers, only if `UZAWA_NORMAL_MULTIPLIER` is in the nodal database (scaled by `DYNAMIC_FACTOR`, as the penalty terms). In the frictional one the friction of the plain penalty formulation is replaced by the return mapping. `ActiveSetUtilities::ComputePenaltyFrictionlessActiveSet` and `ComputePenaltyFrictionalActiveSet` follow the same rule.
 - **Reference residual.** `DisplacementResidualContactCriteria` keeps the reference residual of the first outer iteration during the whole loop (`UZAWA_OUTER_ITERATION` greater than 1). Otherwise the relative tolerance would be more demanding in each outer iteration, until reaching the round-off error.
+- **Inner tolerance.** With `inexact_inner_solve` the strategy assigns `UZAWA_INNER_TOLERANCE_FACTOR`, which multiplies the relative tolerance of `DisplacementContactCriteria` and `DisplacementResidualContactCriteria`.
+- **Cleaning.** The penalty, `UZAWA_OUTER_ITERATION`, `UZAWA_INNER_TOLERANCE_FACTOR` and `ACTIVE_SET_IS_FROZEN` recover their values when the loop finishes, also if there is an exception.
 - **Time-step splitting.** With `adaptative_strategy` the sub-steps are solved with the outer loop too, through the virtual method `SolveSplitSolutionStep`.
-- **Extra Python methods.** `GetNumberOfOuterIterations` and `GetNumberOfInnerIterations` (Newton iterations accumulated in all the outer iterations) of the last solve.
+- **Extra Python methods.** `GetNumberOfOuterIterations`, `GetNumberOfInnerIterations` (Newton iterations accumulated in all the outer iterations) and `GetPenaltyFactor` (final penalty relative to the initial one) of the last solve.
 
 ### `LineSearchContactStrategy`
 
