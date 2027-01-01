@@ -225,6 +225,8 @@ def AssembleTestSuites():
         smallSuite.addTest(TTestALMFrictionlessComponentsCriteria('test_normal_update_in_iterations'))
         smallSuite.addTest(TTestResidualContactCriteria('test_frictionless_criteria'))
         smallSuite.addTest(TTestResidualContactCriteria('test_frictional_criteria'))
+        smallSuite.addTest(TTestResidualContactCriteria('test_frictionless_criteria_parameters'))
+        smallSuite.addTest(TTestResidualContactCriteria('test_frictional_criteria_parameters'))
         smallSuite.addTest(TTestALMPureSlip('test_pure_slip_matching'))
         smallSuite.addTest(TTestALMPureSlip('test_pure_slip_not_matching'))
 

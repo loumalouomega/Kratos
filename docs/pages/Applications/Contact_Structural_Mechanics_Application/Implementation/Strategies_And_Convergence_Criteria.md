@@ -356,7 +356,8 @@ The residual versions store the norm of the first iteration (`INITIAL_RESIDUAL_I
     "frictional_stick_contact_residual_relative_tolerance" : 1.0e-4,
     "frictional_stick_contact_residual_absolute_tolerance" : 1.0e-9,
     "frictional_slip_contact_residual_relative_tolerance"  : 1.0e-4,
-    "frictional_slip_contact_residual_absolute_tolerance"  : 1.0e-9
+    "frictional_slip_contact_residual_absolute_tolerance"  : 1.0e-9,
+    "ratio_normal_tangent_threshold"                       : 1.0e-4
 }
 ```
 
