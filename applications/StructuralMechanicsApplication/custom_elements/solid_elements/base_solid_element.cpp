@@ -147,7 +147,7 @@ void BaseSolidElement::InitializeNonLinearIteration( const ProcessInfo& rCurrent
 {
     const GeometryType& r_geometry = GetGeometry();
     const Properties& r_properties = GetProperties();
-    const auto& N_values = this->ShapeFunctionsValues(mThisIntegrationMethod);
+    const auto& N_values = this->ConstitutiveLawShapeFunctionsValues();
     for ( IndexType point_number = 0; point_number < mConstitutiveLawVector.size(); ++point_number ) {
         // TODO: Deprecated, remove this
         mConstitutiveLawVector[point_number]->InitializeNonLinearIteration( r_properties, r_geometry, row( N_values, point_number ), rCurrentProcessInfo);
@@ -161,7 +161,7 @@ void BaseSolidElement::FinalizeNonLinearIteration( const ProcessInfo& rCurrentPr
 {
     const GeometryType& r_geometry = GetGeometry();
     const Properties& r_properties = GetProperties();
-    const auto& N_values = this->ShapeFunctionsValues(mThisIntegrationMethod);
+    const auto& N_values = this->ConstitutiveLawShapeFunctionsValues();
     for ( IndexType point_number = 0; point_number < mConstitutiveLawVector.size(); ++point_number ) {
         // TODO: Deprecated, remove this
         mConstitutiveLawVector[point_number]->FinalizeNonLinearIteration( r_properties, r_geometry, row( N_values, point_number ), rCurrentProcessInfo);
@@ -240,7 +240,7 @@ void BaseSolidElement::InitializeMaterial()
     if ( GetProperties()[CONSTITUTIVE_LAW] != nullptr ) {
         const GeometryType& r_geometry = GetGeometry();
         const Properties& r_properties = GetProperties();
-        const auto& N_values = this->ShapeFunctionsValues(mThisIntegrationMethod);
+        const auto& N_values = this->ConstitutiveLawShapeFunctionsValues();
         for ( IndexType point_number = 0; point_number < mConstitutiveLawVector.size(); ++point_number ) {
             mConstitutiveLawVector[point_number] = GetProperties()[CONSTITUTIVE_LAW]->Clone();
             mConstitutiveLawVector[point_number]->InitializeMaterial( r_properties, r_geometry, row(N_values , point_number ));
@@ -277,7 +277,7 @@ void BaseSolidElement::ResetConstitutiveLaw()
     if ( GetProperties()[CONSTITUTIVE_LAW] != nullptr ) {
         const GeometryType& r_geometry = GetGeometry();
         const Properties& r_properties = GetProperties();
-        const auto& N_values = this->ShapeFunctionsValues(mThisIntegrationMethod);
+        const auto& N_values = this->ConstitutiveLawShapeFunctionsValues();
         for ( IndexType point_number = 0; point_number < mConstitutiveLawVector.size(); ++point_number )
             mConstitutiveLawVector[point_number]->ResetMaterial( r_properties,  r_geometry, row( N_values, point_number ) );
     }

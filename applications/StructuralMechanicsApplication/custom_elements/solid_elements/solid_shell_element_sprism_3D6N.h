@@ -882,6 +882,14 @@ protected:
     ///@{
 
     /**
+     * @brief Returns the shape functions in the integration points of the constitutive laws, which are given by INTEGRATION_ORDER
+     */
+    const Matrix& ConstitutiveLawShapeFunctionsValues() const override
+    {
+        return msGeometryData.ShapeFunctionsValues(this->GetIntegrationMethod());
+    }
+
+    /**
      * @brief Check if the node has a neighbour:
      * @param Index The index of the node
      * @param rNeighbourNode The neighbours nodes

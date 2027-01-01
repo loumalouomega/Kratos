@@ -717,6 +717,14 @@ protected:
     virtual void InitializeMaterial();
 
     /**
+     * @brief Returns the shape functions in the integration points of the constitutive laws
+     */
+    virtual const Matrix& ConstitutiveLawShapeFunctionsValues() const
+    {
+        return this->ShapeFunctionsValues(mThisIntegrationMethod);
+    }
+
+    /**
      * @brief Gives the StressMeasure used
      */
     virtual ConstitutiveLaw::StressMeasure GetStressMeasure() const;
