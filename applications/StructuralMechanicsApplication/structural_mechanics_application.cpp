@@ -66,6 +66,12 @@ KratosStructuralMechanicsApplication::KratosStructuralMechanicsApplication()
       mTrussLinearElement3D2N(0, Element::GeometryType::Pointer(new Line3D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
       mCableElement3D2N(0, Element::GeometryType::Pointer(new Line3D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
       mLinearTrussElement2D2N(0, Element::GeometryType::Pointer(new Line2D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
+      mUnbondedTendonElement2D3N(0, Element::GeometryType::Pointer(new Line2D3<NodeType >(Element::GeometryType::PointsArrayType(3)))),
+      mUnbondedTendonElement3D3N(0, Element::GeometryType::Pointer(new Line3D3<NodeType >(Element::GeometryType::PointsArrayType(3)))),
+      mEmbeddedBeamInterfaceElement2D1N(0, Element::GeometryType::Pointer(new Point2D<NodeType >(Element::GeometryType::PointsArrayType(1)))),
+      mEmbeddedBeamInterfaceElement2D2N(0, Element::GeometryType::Pointer(new Line2D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
+      mEmbeddedBeamInterfaceElement3D1N(0, Element::GeometryType::Pointer(new Point3D<NodeType >(Element::GeometryType::PointsArrayType(1)))),
+      mEmbeddedBeamInterfaceElement3D2N(0, Element::GeometryType::Pointer(new Line3D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
       mLinearTrussElement2D3N(0, Element::GeometryType::Pointer(new Line2D3<NodeType >(Element::GeometryType::PointsArrayType(3)))),
       mLinearTrussElement3D2N(0, Element::GeometryType::Pointer(new Line3D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
       mLinearTrussElement3D3N(0, Element::GeometryType::Pointer(new Line3D3<NodeType >(Element::GeometryType::PointsArrayType(3)))),
@@ -610,10 +616,24 @@ void KratosStructuralMechanicsApplication::Register() {
     KRATOS_REGISTER_VARIABLE(IMPOSED_Z_STRAIN_VALUE)
     KRATOS_REGISTER_VARIABLE(IMPOSED_Z_STRAIN_OPTION)
 
+    // Unbonded tendons
+    KRATOS_REGISTER_VARIABLE(TENDON_SLIP)
+    KRATOS_REGISTER_VARIABLE(TENDON_SLIP_REACTION)
+    KRATOS_REGISTER_VARIABLE(TENDON_INTERFACE_FORCE)
+    KRATOS_REGISTER_VARIABLE(TENDON_WOBBLE_COEFFICIENT)
+    KRATOS_REGISTER_VARIABLE(TENDON_SHEATH_STIFFNESS)
+    KRATOS_REGISTER_VARIABLE(TENDON_END_FORCES)
+
     //Register the truss element
     KRATOS_REGISTER_ELEMENT("TrussElement3D2N", mTrussElement3D2N)
     KRATOS_REGISTER_ELEMENT("TrussLinearElement3D2N", mTrussLinearElement3D2N)
     KRATOS_REGISTER_ELEMENT("CableElement3D2N", mCableElement3D2N)
+    KRATOS_REGISTER_ELEMENT("UnbondedTendonElement2D3N", mUnbondedTendonElement2D3N)
+    KRATOS_REGISTER_ELEMENT("UnbondedTendonElement3D3N", mUnbondedTendonElement3D3N)
+    KRATOS_REGISTER_ELEMENT("EmbeddedBeamInterfaceElement2D1N", mEmbeddedBeamInterfaceElement2D1N)
+    KRATOS_REGISTER_ELEMENT("EmbeddedBeamInterfaceElement2D2N", mEmbeddedBeamInterfaceElement2D2N)
+    KRATOS_REGISTER_ELEMENT("EmbeddedBeamInterfaceElement3D1N", mEmbeddedBeamInterfaceElement3D1N)
+    KRATOS_REGISTER_ELEMENT("EmbeddedBeamInterfaceElement3D2N", mEmbeddedBeamInterfaceElement3D2N)
     KRATOS_REGISTER_ELEMENT("LinearTrussElement2D2N", mLinearTrussElement2D2N)
     KRATOS_REGISTER_ELEMENT("LinearTrussElement2D3N", mLinearTrussElement2D3N)
     KRATOS_REGISTER_ELEMENT("LinearTrussElement3D2N", mLinearTrussElement3D2N)

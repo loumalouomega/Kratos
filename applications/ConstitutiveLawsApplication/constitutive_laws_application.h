@@ -51,6 +51,7 @@
 #include "custom_constitutive/interface/models/linear_cohesive_model.h"
 #include "custom_constitutive/interface/models/mixed_mode_bilinear_cohesive_model.h"
 #include "custom_constitutive/interface/models/park_paulino_roesler_model.h"
+#include "custom_constitutive/interface/models/pile_interface_models.h"
 #include "custom_constitutive/small_strains/implicit/models/distributed_cracking_model.h"
 #include "custom_constitutive/small_strains/implicit/models/hardening_soil_model.h"
 #include "custom_constitutive/small_strains/implicit/models/multi_surface_model.h"
@@ -63,6 +64,7 @@
 #include "custom_constitutive/finite_strains/hyperelasticity/potentials/stretch_potentials.h"
 #include "custom_constitutive/small_strains/implicit/models/chaboche_model.h"
 #include "custom_constitutive/small_strains/uniaxial/uniaxial_law.h"
+#include "custom_constitutive/small_strains/uniaxial/models/prestressing_steel_model.h"
 #include "custom_constitutive/small_strains/uniaxial/models/kent_park_concrete_model.h"
 #include "custom_constitutive/small_strains/uniaxial/models/menegotto_pinto_model.h"
 #include "custom_constitutive/small_strains/uniaxial/models/uniaxial_chaboche_model.h"
@@ -405,6 +407,7 @@ private:
     const UniaxialLaw<UniaxialDamageModel<MuDamageModel>> mUniaxialMuDamage;
     const UniaxialLaw<UniaxialChabocheModel> mUniaxialChaboche;
     const UniaxialLaw<KentParkConcreteModel> mUniaxialKentParkConcrete;
+    const UniaxialLaw<PrestressingSteelModel> mUniaxialPrestressingSteel;
     const UniaxialLaw<MenegottoPintoModel> mUniaxialMenegottoPinto;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 6> mSmallStrainImplicitVonMises3D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 4> mSmallStrainImplicitVonMisesAxisymmetric2D;
@@ -415,6 +418,10 @@ private:
     const CohesiveLaw<MixedModeBilinearCohesiveModel, 3> mMixedModeBilinearCohesive3D;
     const CohesiveLaw<ParkPaulinoRoeslerModel, 2> mParkPaulinoRoeslerCohesive2D;
     const CohesiveLaw<ParkPaulinoRoeslerModel, 3> mParkPaulinoRoeslerCohesive3D;
+    const CohesiveLaw<PileShaftModel, 2> mPileShaftInterface2D;
+    const CohesiveLaw<PileShaftModel, 3> mPileShaftInterface3D;
+    const CohesiveLaw<PileTipModel, 2> mPileTipInterface2D;
+    const CohesiveLaw<PileTipModel, 3> mPileTipInterface3D;
     const SmallStrainImplicitLaw<DistributedCrackingModel, 6> mSmallStrainImplicitDistributedCracking3D;
     const SmallStrainImplicitLaw<DistributedCrackingModel, 4> mSmallStrainImplicitDistributedCrackingAxisymmetric2D;
     const SmallStrainImplicitLaw<DistributedCrackingModel, 3> mSmallStrainImplicitDistributedCrackingPlaneStrain2D;

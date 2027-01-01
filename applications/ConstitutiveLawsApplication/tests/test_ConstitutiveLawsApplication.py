@@ -9,7 +9,7 @@ from test_material_point_analysis import TestMaterialPointAnalysis, TestLawRobus
 from test_implicit_laws import TestImplicitLaws
 from test_axisymmetric_finite_strain_elements import TestAxisymmetricFiniteStrainElements
 from test_creep_laws import TestLemaitreCreep
-from test_uniaxial_laws import TestMenegottoPinto, TestKentParkConcrete
+from test_uniaxial_laws import TestMenegottoPinto, TestKentParkConcrete, TestHistoryOfElements, TestPrestressingSteel
 from test_nonlinear_fiber_sections import TestPlasticSections, TestReinforcedConcreteColumn, TestReinforcedConcreteFrame
 from test_concrete_damage_laws import TestConcreteDamage
 from test_concrete_creep_laws import TestConcreteCreep
@@ -18,7 +18,7 @@ from test_principal_stress_laws import TestPrincipalStressLaws
 from test_small_strain_soil_laws import TestSmallStrainSoilLaws
 from test_reinforced_concrete_plate import TestReinforcedConcretePlate
 from test_distributed_cracking import TestDistributedCracking
-from test_cohesive_laws import TestCohesiveLaws
+from test_cohesive_laws import TestCohesiveLaws, TestPileInterfaceLaws
 from test_cohesive_interfaces import TestCohesiveInterfaces
 from test_path_following_laws import TestPathFollowingLaws
 from test_plastic_damage_concrete import TestLeeFenvesPlasticDamage
@@ -114,11 +114,11 @@ def AssembleTestSuites():
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLawRobustnessSuite]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestImplicitLaws]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLemaitreCreep]))
-    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestConcreteDamage, TestLeeFenvesPlasticDamage, TestConcreteCreep, TestCriticalStateLaws, TestPrincipalStressLaws, TestSmallStrainSoilLaws, TestReinforcedConcretePlate, TestDistributedCracking, TestCohesiveLaws, TestCohesiveInterfaces, TestPathFollowingLaws]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestConcreteDamage, TestLeeFenvesPlasticDamage, TestConcreteCreep, TestCriticalStateLaws, TestPrincipalStressLaws, TestSmallStrainSoilLaws, TestReinforcedConcretePlate, TestDistributedCracking, TestCohesiveLaws, TestPileInterfaceLaws, TestCohesiveInterfaces, TestPathFollowingLaws]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestViscousStabilisation, TestAutomaticSteps, TestChabocheLaws]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLocalApproachFracture]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestRainflowFatigueLaw]))
-    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestMenegottoPinto, TestKentParkConcrete]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestMenegottoPinto, TestKentParkConcrete, TestHistoryOfElements, TestPrestressingSteel]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestPlasticSections, TestReinforcedConcreteColumn, TestReinforcedConcreteFrame]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestAxisymmetricFiniteStrainElements]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLogarithmicStrainLaw, TestDimensionReductionLaw, TestStressStateReductionLaw, TestFiniteStrainPlasticity]))

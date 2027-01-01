@@ -50,6 +50,55 @@ void TotalLagrangianTrussElement<TDimension>::Initialize(const ProcessInfo& rCur
 /***********************************************************************************/
 
 template <SizeType TDimension>
+void TotalLagrangianTrussElement<TDimension>::InitializeSolutionStep(const ProcessInfo& rCurrentProcessInfo)
+{
+    UpdateConstitutiveLaws(rCurrentProcessInfo, false);
+}
+
+template <SizeType TDimension>
+void TotalLagrangianTrussElement<TDimension>::FinalizeSolutionStep(const ProcessInfo& rCurrentProcessInfo)
+{
+    UpdateConstitutiveLaws(rCurrentProcessInfo, true);
+}
+
+template <SizeType TDimension>
+void TotalLagrangianTrussElement<TDimension>::UpdateConstitutiveLaws(
+    const ProcessInfo& rCurrentProcessInfo,
+    const bool IsFinalization)
+{
+    KRATOS_TRY
+
+    ConstitutiveLaw::Parameters cl_values(GetGeometry(), GetProperties(), rCurrentProcessInfo);
+    auto& r_cl_options = cl_values.GetOptions();
+    r_cl_options.Set(ConstitutiveLaw::COMPUTE_STRESS             , true);
+    r_cl_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, false);
+    VectorType strain_vector = ZeroVector(1), stress_vector = ZeroVector(1);
+    MatrixType constitutive_matrix = ZeroMatrix(1, 1);
+    cl_values.SetStrainVector(strain_vector);
+    cl_values.SetStressVector(stress_vector);
+    cl_values.SetConstitutiveMatrix(constitutive_matrix);
+
+    const auto& r_geometry = GetGeometry();
+    const array_3 ref_axis = r_geometry[1].GetInitialPosition().Coordinates() - r_geometry[0].GetInitialPosition().Coordinates();
+    const array_3 curr_axis = r_geometry[1].Coordinates() - r_geometry[0].Coordinates();
+    const double green_lagrange_strain = 0.5 * (inner_prod(curr_axis, curr_axis) / inner_prod(ref_axis, ref_axis) - 1.0);
+    for (auto& rp_law : mConstitutiveLawVector) {
+        auto& r_law = *rp_law;
+        strain_vector[0] = green_lagrange_strain;
+        if (IsFinalization) {
+            if (r_law.RequiresFinalizeMaterialResponse()) r_law.FinalizeMaterialResponsePK2(cl_values);
+        } else if (r_law.RequiresInitializeMaterialResponse()) {
+            r_law.InitializeMaterialResponsePK2(cl_values);
+        }
+    }
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template <SizeType TDimension>
 void TotalLagrangianTrussElement<TDimension>::InitializeMaterial()
 {
     KRATOS_TRY

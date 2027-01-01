@@ -29,7 +29,7 @@ namespace Kratos
  *
  * @tparam TModel The model. It must have
  *     static constexpr std::size_t StateSize;        The initial state has zeros
- *     explicit TModel(const Properties& rMaterialProperties);
+ *     explicit TModel(const Properties& rMaterialProperties);      or explicit TModel(ConstitutiveLaw::Parameters& rValues), for parameters with accessors
  *     static int Check(const Properties& rMaterialProperties);
  *     static bool GetInternalVariable(const StateType& rState, const Variable<double>& rVariable, double& rValue);
  *     template<class T> void CalculateTraction(const std::array<T, 3>& rOpening, const std::array<double, StateSize>& rPreviousState, const ProcessInfo& rProcessInfo,
@@ -118,6 +118,8 @@ private:
     static constexpr std::size_t GetModelIndex(const std::size_t Index) { return Index + 1 == TDim ? 2 : Index; }
 
     static OpeningType GetOpening(const ConstitutiveLaw::Parameters& rValues);
+
+    static TModel CreateModel(ConstitutiveLaw::Parameters& rValues);
 
     friend class Serializer;
 

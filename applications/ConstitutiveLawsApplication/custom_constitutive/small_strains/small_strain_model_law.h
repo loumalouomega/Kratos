@@ -18,6 +18,7 @@
 #include "includes/constitutive_law.h"
 
 // Application includes
+#include "custom_utilities/finalized_step_time.h"
 #include "constitutive_laws_application_variables.h"
 
 namespace Kratos
@@ -61,6 +62,7 @@ public:
         const GeometryType& rElementGeometry,
         const Vector& rShapeFunctionsValues) override
     {
+        mStepTime.Reset();
         this->ResetMaterial(rMaterialProperties, rElementGeometry, rShapeFunctionsValues);
     }
 
@@ -77,6 +79,8 @@ public:
     void FinalizeMaterialResponseKirchhoff(ConstitutiveLaw::Parameters& rValues) override { this->FinalizeMaterialResponseCauchy(rValues); }
 
 protected:
+    FinalizedStepTime mStepTime; /// Gives the time increment for the models
+
     /// Position of a component of the element in the vectors of the model
     static constexpr std::size_t GetModelIndex(const std::size_t Index)
     {
@@ -100,11 +104,13 @@ private:
     void save(Serializer& rSerializer) const override
     {
         KRATOS_SERIALIZE_SAVE_BASE_CLASS(rSerializer, ConstitutiveLaw)
+        rSerializer.save("StepTime", mStepTime);
     }
 
     void load(Serializer& rSerializer) override
     {
         KRATOS_SERIALIZE_LOAD_BASE_CLASS(rSerializer, ConstitutiveLaw)
+        rSerializer.load("StepTime", mStepTime);
     }
 
 }; // Class SmallStrainModelLaw

@@ -56,6 +56,56 @@ void LinearTrussElement<TDimension, TNNodes>::Initialize(const ProcessInfo& rCur
 /***********************************************************************************/
 
 template <SizeType TDimension, SizeType TNNodes>
+void LinearTrussElement<TDimension, TNNodes>::InitializeSolutionStep(const ProcessInfo& rCurrentProcessInfo)
+{
+    UpdateConstitutiveLaws(rCurrentProcessInfo, false);
+}
+
+template <SizeType TDimension, SizeType TNNodes>
+void LinearTrussElement<TDimension, TNNodes>::FinalizeSolutionStep(const ProcessInfo& rCurrentProcessInfo)
+{
+    UpdateConstitutiveLaws(rCurrentProcessInfo, true);
+}
+
+template <SizeType TDimension, SizeType TNNodes>
+void LinearTrussElement<TDimension, TNNodes>::UpdateConstitutiveLaws(
+    const ProcessInfo& rCurrentProcessInfo,
+    const bool IsFinalization)
+{
+    KRATOS_TRY
+
+    ConstitutiveLaw::Parameters cl_values(GetGeometry(), GetProperties(), rCurrentProcessInfo);
+    auto& r_cl_options = cl_values.GetOptions();
+    r_cl_options.Set(ConstitutiveLaw::COMPUTE_STRESS             , true);
+    r_cl_options.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, false);
+    VectorType strain_vector = ZeroVector(1), stress_vector = ZeroVector(1);
+    MatrixType constitutive_matrix = ZeroMatrix(1, 1);
+    cl_values.SetStrainVector(strain_vector);
+    cl_values.SetStressVector(stress_vector);
+    cl_values.SetConstitutiveMatrix(constitutive_matrix);
+
+    const auto& r_integration_points = IntegrationPoints(GetIntegrationMethod());
+    const double length = CalculateLength();
+    SystemSizeBoundedArrayType nodal_values(SystemSize), B;
+    GetNodalValuesVector(nodal_values); // In local axes
+    for (SizeType IP = 0; IP < r_integration_points.size(); ++IP) {
+        auto& r_law = *mConstitutiveLawVector[IP];
+        GetFirstDerivativesShapeFunctionsValues(B, length, r_integration_points[IP].X());
+        strain_vector[0] = inner_prod(B, nodal_values);
+        if (IsFinalization) {
+            if (r_law.RequiresFinalizeMaterialResponse()) r_law.FinalizeMaterialResponsePK2(cl_values);
+        } else if (r_law.RequiresInitializeMaterialResponse()) {
+            r_law.InitializeMaterialResponsePK2(cl_values);
+        }
+    }
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template <SizeType TDimension, SizeType TNNodes>
 void LinearTrussElement<TDimension, TNNodes>::InitializeMaterial()
 {
     KRATOS_TRY

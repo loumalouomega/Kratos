@@ -423,6 +423,9 @@ protected:
         int it = 0;
         double xprevious = 0.0;
 
+        // The projection without update. It limits the tolerance: if the residual grows along Dx, the values of the two first points are not a reference
+        const double r0 = std::abs(TSparseSpace::Dot(Dx,b));
+
         //Compute residual with 1 coefficient update (x1)
         //since no update was performed yet, this includes an increment wrt the previous
         //solution of x1*Dx
@@ -431,7 +434,8 @@ protected:
         BaseType::UpdateDatabase(A,aux,b,MoveMesh);
         TSparseSpace::SetToZero(b);
         pBuilderAndSolver->BuildRHS(pScheme, BaseType::GetModelPart(), b );
-        double r1 = TSparseSpace::Dot(aux,b);
+        // The projection on Dx, and not on the last increment, whose size and sign change in each iteration
+        double r1 = TSparseSpace::Dot(Dx,b);
 
         double rmax = std::abs(r1);
         while(!converged && it < mMaxLineSearchIterations) {
@@ -444,10 +448,11 @@ protected:
             BaseType::UpdateDatabase(A,aux,b,MoveMesh);
             TSparseSpace::SetToZero(b);
             pBuilderAndSolver->BuildRHS(pScheme, BaseType::GetModelPart(), b );
-            double r2 = TSparseSpace::Dot(aux,b);
+            double r2 = TSparseSpace::Dot(Dx,b);
 
             if(it == 0) {
                 rmax = std::max(rmax,std::abs(r2));
+                if(r0 > 0.0) rmax = std::min(rmax,r0);
             }
             double rmin = std::min(std::abs(r1),std::abs(r2));
 
@@ -476,7 +481,7 @@ protected:
             //note that we compute the next residual only if it is strictly needed (we break on the line before if it is not needed)
             TSparseSpace::SetToZero(b);
             pBuilderAndSolver->BuildRHS(pScheme, BaseType::GetModelPart(), b );
-            double rf = TSparseSpace::Dot(aux,b);
+            double rf = TSparseSpace::Dot(Dx,b);
 
             KRATOS_INFO("LineSearchStrategy") << "LINE SEARCH it " << it << " coeff = " << x << " rf = " << rf << " r1 = " << r1 << " r2 = " << r2 << std::endl;
 
@@ -485,15 +490,14 @@ protected:
                 converged = true;
                 TSparseSpace::Assign(aux,x, Dx);
             } else {
-                if(std::abs(r1)>std::abs(r2)) {
-                    r1 = rf;
-                    x1 = x;
-                } else {
+                // If the solution is between both points, it must remain between them. Otherwise the point with the largest residual is replaced
+                const bool replace_first = (r1 * r2 < 0.0) ? (rf * r1 > 0.0) : (std::abs(r1) > std::abs(r2));
+                if (!replace_first) {
                     r2 = r1;
                     x2 = x1;
-                    r1 = rf;
-                    x1 = x;
                 }
+                r1 = rf;
+                x1 = x;
                 converged = false;
             }
 

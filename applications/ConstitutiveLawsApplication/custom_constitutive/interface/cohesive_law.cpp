@@ -21,6 +21,7 @@
 #include "custom_constitutive/interface/models/linear_cohesive_model.h"
 #include "custom_constitutive/interface/models/mixed_mode_bilinear_cohesive_model.h"
 #include "custom_constitutive/interface/models/park_paulino_roesler_model.h"
+#include "custom_constitutive/interface/models/pile_interface_models.h"
 #include "custom_utilities/dual_number.h"
 
 namespace Kratos
@@ -57,6 +58,19 @@ typename CohesiveLaw<TModel, TDim>::OpeningType CohesiveLaw<TModel, TDim>::GetOp
 /***********************************************************************************/
 
 template<class TModel, std::size_t TDim>
+TModel CohesiveLaw<TModel, TDim>::CreateModel(ConstitutiveLaw::Parameters& rValues)
+{
+    if constexpr (std::is_constructible_v<TModel, ConstitutiveLaw::Parameters&>) {
+        return TModel(rValues);
+    } else {
+        return TModel(rValues.GetMaterialProperties());
+    }
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+template<class TModel, std::size_t TDim>
 void CohesiveLaw<TModel, TDim>::CalculateMaterialResponseCauchy(ConstitutiveLaw::Parameters& rValues)
 {
     KRATOS_TRY
@@ -65,7 +79,7 @@ void CohesiveLaw<TModel, TDim>::CalculateMaterialResponseCauchy(ConstitutiveLaw:
     const bool compute_stress = r_options.Is(ConstitutiveLaw::COMPUTE_STRESS), compute_tangent = r_options.Is(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR);
     if (!compute_stress && !compute_tangent) return;
 
-    const TModel model(rValues.GetMaterialProperties());
+    const TModel model = CreateModel(rValues);
     const OpeningType opening = GetOpening(rValues);
     OpeningType traction;
     if (compute_tangent) {
@@ -101,7 +115,7 @@ void CohesiveLaw<TModel, TDim>::FinalizeMaterialResponseCauchy(ConstitutiveLaw::
 
     OpeningType traction;
     StateType state;
-    TModel(rValues.GetMaterialProperties()).CalculateTraction(GetOpening(rValues), mState, rValues.GetProcessInfo(), traction, state);
+    CreateModel(rValues).CalculateTraction(GetOpening(rValues), mState, rValues.GetProcessInfo(), traction, state);
     mState = state;
 
     KRATOS_CATCH("")
@@ -159,10 +173,10 @@ double& CohesiveLaw<TModel, TDim>::CalculateValue(
     double& rValue)
 {
     if (rThisVariable == ELASTIC_PREDICTOR_FUNCTION) {
-        const TModel model(rValues.GetMaterialProperties());
+        const TModel model = CreateModel(rValues);
         if constexpr (requires { model.CalculateElasticPredictorFunction(OpeningType{}, mState, 0.0); }) rValue = model.CalculateElasticPredictorFunction(GetOpening(rValues), mState, rValues.GetProcessInfo()[ELASTIC_PREDICTOR_STEP]);
     } else if (Has(rThisVariable) || rThisVariable == STRAIN_ENERGY) {
-        const TModel model(rValues.GetMaterialProperties());
+        const TModel model = CreateModel(rValues);
         const OpeningType opening = GetOpening(rValues);
         OpeningType traction;
         StateType state;
@@ -212,5 +226,9 @@ template class CohesiveLaw<MixedModeBilinearCohesiveModel, 2>;
 template class CohesiveLaw<MixedModeBilinearCohesiveModel, 3>;
 template class CohesiveLaw<ParkPaulinoRoeslerModel, 2>;
 template class CohesiveLaw<ParkPaulinoRoeslerModel, 3>;
+template class CohesiveLaw<PileShaftModel, 2>;
+template class CohesiveLaw<PileShaftModel, 3>;
+template class CohesiveLaw<PileTipModel, 2>;
+template class CohesiveLaw<PileTipModel, 3>;
 
 } // namespace Kratos

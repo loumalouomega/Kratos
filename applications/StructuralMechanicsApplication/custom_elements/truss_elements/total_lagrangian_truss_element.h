@@ -155,6 +155,16 @@ public:
     void Initialize(const ProcessInfo& rCurrentProcessInfo) override;
 
     /**
+     * @brief Starts the step in the constitutive laws that need it
+     */
+    void InitializeSolutionStep(const ProcessInfo& rCurrentProcessInfo) override;
+
+    /**
+     * @brief Updates the internal variables of the constitutive laws with the converged strain
+     */
+    void FinalizeSolutionStep(const ProcessInfo& rCurrentProcessInfo) override;
+
+    /**
      * @brief This method is called to calculate the mass matrix
      * This method discerns wether to calculate a lumped or consistent mass matrix
      */
@@ -399,6 +409,10 @@ protected:
     ///@{
 
 private:
+
+    /// Calls InitializeMaterialResponsePK2 or FinalizeMaterialResponsePK2 in the constitutive laws that need it, with the present strain
+    void UpdateConstitutiveLaws(const ProcessInfo& rCurrentProcessInfo, const bool IsFinalization);
+
     ///@name Static Member Variables
     ///@{
 

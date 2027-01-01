@@ -88,6 +88,16 @@ namespace Kratos
 
     void Initialize(const ProcessInfo& rCurrentProcessInfo) override;
 
+    /**
+     * @brief Starts the step in the constitutive laws that need it
+     */
+    void InitializeSolutionStep(const ProcessInfo& rCurrentProcessInfo) override;
+
+    /**
+     * @brief Updates the internal variables of the constitutive laws with the converged strain
+     */
+    void FinalizeSolutionStep(const ProcessInfo& rCurrentProcessInfo) override;
+
     void CalculateLeftHandSide(
       MatrixType& rLeftHandSideMatrix,
       const ProcessInfo& rCurrentProcessInfo) override;
@@ -156,6 +166,9 @@ namespace Kratos
     const Parameters GetSpecifications() const override;
 
   private:
+    /// The method of the constitutive law that MaterialResponse calls
+    enum class LawCall { Initialize, Calculate, Finalize };
+
      /**
      * @brief Calculates the covariant base vectors
      * @param rBaseVectors The base vectors to be calculated
@@ -267,7 +280,12 @@ namespace Kratos
     void MaterialResponse(Vector& rStress,
       const Matrix& rReferenceContraVariantMetric,const Matrix& rReferenceCoVariantMetric,const Matrix& rCurrentCoVariantMetric,
       const array_1d<Vector,2>& rTransformedBaseVectors, const Matrix& rTransformationMatrix, const SizeType& rIntegrationPointNumber,
-      Matrix& rTangentModulus,const ProcessInfo& rCurrentProcessInfo);
+      Matrix& rTangentModulus,const ProcessInfo& rCurrentProcessInfo,const LawCall Call = LawCall::Calculate);
+
+    /**
+     * @brief Initializes or finalizes the response of the constitutive laws that need it, with the present strain
+     */
+    void UpdateConstitutiveLaws(const ProcessInfo& rCurrentProcessInfo, const LawCall Call);
 
 
       /**

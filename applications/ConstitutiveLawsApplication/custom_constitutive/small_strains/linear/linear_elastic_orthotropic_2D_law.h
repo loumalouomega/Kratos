@@ -92,6 +92,17 @@ namespace Kratos
 		*/
 		void GetLawFeatures(Features& rFeatures) override;
 
+		/// There are no internal variables
+		bool RequiresInitializeMaterialResponse() override
+		{
+			return false;
+		}
+
+		bool RequiresFinalizeMaterialResponse() override
+		{
+			return false;
+		}
+
 		/**
 		* Computes the material response:
 		* PK2 stresses and algorithmic ConstitutiveMatrix

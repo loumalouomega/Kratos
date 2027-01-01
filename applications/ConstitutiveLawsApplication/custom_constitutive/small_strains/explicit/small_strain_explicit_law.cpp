@@ -107,7 +107,7 @@ void SmallStrainExplicitLaw<TModel, TVoigtSize>::CalculateMaterialResponseCauchy
     }
 
     const ProcessInfo& r_process_info = rValues.GetProcessInfo();
-    const double delta_time = r_process_info.Has(DELTA_TIME) ? r_process_info[DELTA_TIME] : 0.0;
+    const double delta_time = this->mStepTime.GetDeltaTime(r_process_info);
     const Properties& r_properties = rValues.GetMaterialProperties();
     const bool is_secant = r_properties.Has(TANGENT_OPERATOR_ESTIMATION) && r_properties[TANGENT_OPERATOR_ESTIMATION] == static_cast<int>(TangentOperatorEstimation::Secant);
 
@@ -147,11 +147,12 @@ void SmallStrainExplicitLaw<TModel, TVoigtSize>::FinalizeMaterialResponseCauchy(
     const ProcessInfo& r_process_info = rValues.GetProcessInfo();
     StrainType stress;
     StateType state;
-    model.CalculateStress(CalculateStrain(rValues, model), mState, r_process_info.Has(DELTA_TIME) ? r_process_info[DELTA_TIME] : 0.0, stress, state);
+    model.CalculateStress(CalculateStrain(rValues, model), mState, this->mStepTime.GetDeltaTime(r_process_info), stress, state);
     if constexpr (HasImplex) {
         if (mImplex.IsActive(rValues.GetMaterialProperties())) mImplex.FinishStep(state[0] - mState[0], r_process_info);
     }
     mState = state;
+    this->mStepTime.Finish(r_process_info);
 
     KRATOS_CATCH("")
 }
@@ -232,7 +233,7 @@ double& SmallStrainExplicitLaw<TModel, TVoigtSize>::CalculateValue(
         const ProcessInfo& r_process_info = rValues.GetProcessInfo();
         StrainType stress;
         StateType state;
-        model.CalculateStress(CalculateStrain(rValues, model), mState, r_process_info.Has(DELTA_TIME) ? r_process_info[DELTA_TIME] : 0.0, stress, state);
+        model.CalculateStress(CalculateStrain(rValues, model), mState, this->mStepTime.GetDeltaTime(r_process_info), stress, state);
         rValue = mImplex.CalculateValue(rThisVariable, state[0] - mState[0], r_process_info);
     } else if (rThisVariable == ELASTIC_PREDICTOR_FUNCTION) {
         const TModel model = CreateModel(rValues);
@@ -242,7 +243,7 @@ double& SmallStrainExplicitLaw<TModel, TVoigtSize>::CalculateValue(
         const ProcessInfo& r_process_info = rValues.GetProcessInfo();
         StrainType stress;
         StateType state;
-        model.CalculateStress(CalculateStrain(rValues, model), mState, r_process_info.Has(DELTA_TIME) ? r_process_info[DELTA_TIME] : 0.0, stress, state);
+        model.CalculateStress(CalculateStrain(rValues, model), mState, this->mStepTime.GetDeltaTime(r_process_info), stress, state);
         TModel::GetInternalVariable(state, rThisVariable, rValue);
     } else if (rThisVariable == STRAIN_ENERGY) {
         // The unloading goes to the origin
@@ -251,7 +252,7 @@ double& SmallStrainExplicitLaw<TModel, TVoigtSize>::CalculateValue(
         const StrainType strain = CalculateStrain(rValues, model);
         StrainType stress;
         StateType state;
-        model.CalculateStress(strain, mState, r_process_info.Has(DELTA_TIME) ? r_process_info[DELTA_TIME] : 0.0, stress, state);
+        model.CalculateStress(strain, mState, this->mStepTime.GetDeltaTime(r_process_info), stress, state);
         if constexpr (requires { model.CalculateStrainEnergy(stress, state); }) {
             rValue = model.CalculateStrainEnergy(stress, state);
             return rValue;

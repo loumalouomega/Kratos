@@ -44,9 +44,10 @@ class KratosGeoMechanicsCPhiReductionProcess(KratosUnittest.TestCase):
             self.assertAlmostEqual(expected_x, displacement_vectors[index][0])
 
     def test_c_phi_reduction_process(self):
+        # The residual tolerance of the second stage is large, so these displacements depend on the iterations (e.g. on the line search). The safety factor, 1.25, does not
         test_cases = {
-            "Mohr_Coulomb_model64": [-0.002667, -0.0096777, -0.0115495],
-            "Mohr_Coulomb_model": [-0.00268182, -0.00965477,  -0.011628],
+            "Mohr_Coulomb_model64": [-0.00233408, -0.00840086, -0.0101271],
+            "Mohr_Coulomb_model": [-0.00234662, -0.00838603, -0.0102015],
         }
 
         for case_name, expected_displacements_x in test_cases.items():

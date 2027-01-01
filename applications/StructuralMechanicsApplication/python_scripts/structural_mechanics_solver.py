@@ -565,20 +565,19 @@ class MechanicalSolver(PythonSolver):
             strategy.SetAdaptiveLinearTolerance(self.settings["adaptive_linear_tolerance_settings"])
 
     def _create_line_search_strategy(self):
-        computing_model_part = self.GetComputingModelPart()
-        mechanical_scheme = self._GetScheme()
-        linear_solver = self._GetLinearSolver()
-        mechanical_convergence_criterion = self._GetConvergenceCriterion()
-        builder_and_solver = self._GetBuilderAndSolver()
-        strategy = KratosMultiphysics.LineSearchStrategy(computing_model_part,
-                                                     mechanical_scheme,
-                                                     linear_solver,
-                                                     mechanical_convergence_criterion,
-                                                     builder_and_solver,
-                                                     self.settings["max_iteration"].GetInt(),
-                                                     self.settings["compute_reactions"].GetBool(),
-                                                     self.settings["reform_dofs_at_each_step"].GetBool(),
-                                                     self.settings["move_mesh_flag"].GetBool())
+        # The optional advanced settings are the ones of the line search: max_line_search_iterations, first_alpha_value, second_alpha_value, min_alpha, max_alpha and line_search_tolerance
+        strategy_settings = KratosMultiphysics.Parameters("{}")
+        for name, value in self.settings["solving_strategy_settings"]["advanced_settings"].items():
+            strategy_settings.AddValue(name, value)
+        strategy_settings.AddInt("max_iteration", self.settings["max_iteration"].GetInt())
+        strategy_settings.AddBool("compute_reactions", self.settings["compute_reactions"].GetBool())
+        strategy_settings.AddBool("reform_dofs_at_each_step", self.settings["reform_dofs_at_each_step"].GetBool())
+        strategy_settings.AddBool("move_mesh_flag", self.settings["move_mesh_flag"].GetBool())
+        strategy = KratosMultiphysics.LineSearchStrategy(self.GetComputingModelPart(),
+                                                         self._GetScheme(),
+                                                         self._GetConvergenceCriterion(),
+                                                         self._GetBuilderAndSolver(),
+                                                         strategy_settings)
         strategy.SetUseOldStiffnessInFirstIterationFlag(self.settings["use_old_stiffness_in_first_iteration"].GetBool())
         self._set_adaptive_linear_tolerance(strategy)
         return strategy

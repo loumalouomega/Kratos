@@ -276,13 +276,13 @@ Smaller observations:
 | [EL-03](#el-03) | Three-field u-p-theta solid with log strain | SMA | High | L | 3 | [FND-10](#fnd-10) | TODO |
 | [EL-04](#el-04) | Eight-node solid-shell | SMA | Medium | L | 3 | [FND-10](#fnd-10) | TODO |
 | [EL-05](#el-05) | Reinforcement grids | SMA, CLA | Medium | M | 2 | [CL-04](#cl-04) | TODO |
-| [EL-06](#el-06) | Prestressing tendons | SMA | High | M | 2 | none | TODO |
+| [EL-06](#el-06) | Prestressing tendons | SMA | High | M | 2 | none | DONE |
 | [EL-07](#el-07) | General discrete element with nonlinear laws | SMA | Medium | M | 2 | none | TODO |
 | [EL-08](#el-08) | Hybrid high-order elements | SMA (new app possible) | Medium | XL | 4 | [FND-08](#fnd-08), [FND-10](#fnd-10) | TODO |
 | [EL-09](#el-09) | Axisymmetric shell and Fourier harmonics | SMA | Low | M | 4 | none | TODO |
 | [EL-10](#el-10) | Pipe element with ovalisation | SMA | Low | XL | 4 | [EL-01](#el-01) | TODO |
 | [EL-11](#el-11) | 3D-beam and shell-beam junctions | SMA | Medium | S | 2 | none | TODO |
-| [EL-12](#el-12) | Beam or pile embedded in solids with an interface law | SMA, CLA | High | M | 2 | none | TODO |
+| [EL-12](#el-12) | Beam or pile embedded in solids with an interface law | SMA, CLA | High | M | 2 | none | DONE |
 | [EL-13](#el-13) | Shallow-footing macro-element | SMA, CLA | Medium | M | 2 | [EL-07](#el-07) | TODO |
 
 **Contact**
@@ -5041,7 +5041,7 @@ value of shear stiffness; bending of a doubly reinforced strip; embedded and sha
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | High | M | 2 | none | [CL-04](#cl-04), [CL-07](#cl-07) | none |
+| DONE | SMA | High | M | 2 | none | [CL-04](#cl-04), [CL-07](#cl-07) | none |
 
 **Why.** Prestressed bridges, tanks and containment vessels. Users now impose the force by hand and must compute
 losses outside Kratos.
@@ -5093,6 +5093,26 @@ and handles the stages. Uses existing truss elements with an initial stress.
 
 **Validation.** `mu` = 0.2, `k` = 0.01 per m, 20 m, 0.5 rad: `P/P0` = 0.8694. Simply supported beam with a parabolic
 tendon: equivalent load `8 P e / L^2`. With the mirror rule, `P(x) P_after(x)` is constant over the slip length.
+
+**Implementation.** `PrestressingTendonProcess` (`applications/StructuralMechanicsApplication/python_scripts/prestressing_tendon_process.py`) has the mesh, ties, losses and stages, and `python_scripts/prestressing_tendon.py` the
+geometry and the losses. `EmbeddedEntityUtility` (`custom_utilities/embedded_entity_utility.h`) finds the hosts and creates the constraints; [EL-12](#el-12) can use it. The unbonded tendon is
+`UnbondedTendonElement2D3N`/`3D3N` (`custom_elements/truss_elements/unbonded_tendon_element.h`) and the relaxation is `UniaxialPrestressingSteelLaw` in the Constitutive Laws Application.
+Tests: `applications/StructuralMechanicsApplication/tests/test_prestressing_tendons.py` and `applications/ConstitutiveLawsApplication/tests/test_uniaxial_laws.py`.
+
+Learned:
+
+- The element with a multiplier for the interface force, as in the formulation above, was prototyped and abandoned: the Newton iterations cycled between stick and slip. The final element has a quadratic `u`, a slip `g` that is linear in each half, and the friction in the nodes with an
+  elastic stick stiffness. `TENDON_INTERFACE_FORCE` is only a result.
+- With jacks in both ends the whole tendon can move as a rigid body during the iterations, so Newton needs a line search. This showed a defect of `LineSearchStrategy` in the core: after the first two points it projected the
+  residual on the last increment instead of on the direction of the search, and it could leave the interval with the solution. Corrected, with the test `test_line_search.py`, which fails with the previous version. With the corrected strategy and the settings of the documentation of the process, 48 of 48 cases converge
+  (10 to 60 elements, one or two jacks, several slips).
+- `LinearTrussElement`, `TotalLagrangianTrussElement` and `MembraneElement` did not call `FinalizeMaterialResponse`, so the laws with history (plasticity, relaxation) started each step from the virgin state. Corrected, with tests.
+- The laws with time of the Constitutive Laws Application added the creep or relaxation of one more step to the results that the elements calculate after the end of the step. Now `FinalizedStepTime` gives a zero increment there.
+- The reactions of the fixed nodes that are hosts do not have the forces of their tied nodes, which are in the reactions of the tied nodes. A tied node cannot be the host of other ones.
+- Long-term loss of a centred tendon with creep and relaxation: 159.97 MPa against 159.99 of an independent integration of the section. The formula 5.46 of EN 1992-1-1 has a difference of 5 %, due to its fixed factors.
+- Not corrected: the axial force of `TotalLagrangianTrussElement` is `A S`, without the stretch `l / L` that `TrussElement3D2N` has, so its error is of the size of the strain.
+- The tests of code_aster were not reproduced. The validation uses the analytical losses and equilibrium.
+- Four regression tests of the Geo application with the line search had references without convergence (the biaxial one had a lateral stress of 107 kPa with a load of 100). With the corrected strategy and a criterion that sees the tied degrees of freedom the biaxial one gives the exact stresses, 100 and 252.67 kPa, and the references were updated. `ResidualCriteria` ignores the residual of the degrees of freedom of the constraints.
 
 <a id="el-07"></a>
 ### EL-07 · General discrete element with nonlinear laws
@@ -5264,7 +5284,7 @@ the solid, and no stress peak at the junction. Code_Aster tests: `sslv159c`, `ss
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA, CLA | High | M | 2 | none | [EL-06](#el-06), [FND-08](#fnd-08) | none |
+| DONE | SMA, CLA | High | M | 2 | none | [EL-06](#el-06), [FND-08](#fnd-08) | none |
 
 **Why.** Piles, anchors, rock bolts and dowels are beams inside solids. Tied to the solid without slip they are too
 stiff and carry too much load.
@@ -5306,6 +5326,14 @@ Take host elements about as wide as the pile, or spread the coupling over the pi
 
 **Validation.** Pile with free tip in rigid ground: head stiffness `EA m tanh(m L)`, `m = sqrt(k_t/EA)`. `EA` = 5e8 N,
 `k_t` = 2e8 N/m2, `L` = 20 m give 3.162e8 N/m. Code_Aster tests: `ssnx102`, `ssnx103`.
+
+**Implementation.** `EmbeddedBeamInterfaceElement{2D,3D}{1N,2N}` and `embedded_beam_process` in SMA, and the laws `PileShaftInterface{2D,3D}Law` and `PileTipInterface{2D,3D}Law` in CLA. `EmbeddedEntityUtility` of EL-06 finds the hosts. Tests: `test_embedded_beams.py` (SMA), `TestPileInterfaceLaws` (CLA), `test_embedded_piles.py` (Geo).
+
+- Head stiffness, pull-out limit, lateral load against an independent finite difference calculation with an elastoplastic reaction, and energy of the cycles: as in the steps. The law has a limit and kinematic hardening, not a softening p-y curve.
+- Mesh study (ratio to the exact displacement of the ground, with elements of 0.25, 0.5, 1, 2 and 4 diameters): along the axis 1.39, 1.15, 0.90, 0.65, 0.39; with the perimeter 0.98, 0.93, 0.90, 0.65, 0.39. Use the perimeter, with elements of half a diameter or less.
+- Single floating pile: 4 % from the solution of Randolph and Wroth (1978), and the settlement around it follows their logarithmic profile. Four piles with a stiff cap: 7 % less than the superposition, the same with a finer mesh.
+- The piled raft in Geo, with consolidation and piles installed after the first load, has checks of consistency (no forces at the installation, limits, load transfer with time). **No published case of a piled raft was compared**: no source with all the data was accessible.
+- Nodes with `ROTATION` in Geo also need `ANGULAR_VELOCITY` and `ANGULAR_ACCELERATION`. Without them its schemes write out of bounds.
 
 <a id="el-13"></a>
 ### EL-13 · Shallow-footing macro-element

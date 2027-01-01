@@ -15,6 +15,7 @@
 #include "custom_constitutive/small_strains/uniaxial/uniaxial_law.h"
 #include "custom_constitutive/small_strains/uniaxial/models/kent_park_concrete_model.h"
 #include "custom_constitutive/small_strains/uniaxial/models/menegotto_pinto_model.h"
+#include "custom_constitutive/small_strains/uniaxial/models/prestressing_steel_model.h"
 #include "custom_constitutive/small_strains/uniaxial/models/uniaxial_chaboche_model.h"
 #include "structural_mechanics_application_variables.h"
 
@@ -61,6 +62,7 @@ void UniaxialLaw<TModel>::ResetMaterial(
     const Vector& rShapeFunctionsValues)
 {
     mState.fill(0.0);
+    mStepTime.Reset();
 }
 
 /***********************************************************************************/
@@ -80,7 +82,7 @@ UniaxialResponse UniaxialLaw<TModel>::Calculate(
         if (r_initial_state.GetInitialStressVector().size() > 0) strain += r_initial_state.GetInitialStressVector()[0] / model.GetYoungModulus();
     }
     const ProcessInfo& r_process_info = rValues.GetProcessInfo();
-    return model.Calculate(strain, r_process_info.Has(DELTA_TIME) ? r_process_info[DELTA_TIME] : 0.0, mState, rState);
+    return model.Calculate(strain, mStepTime.GetDeltaTime(r_process_info), mState, rState);
 }
 
 /***********************************************************************************/
@@ -116,6 +118,7 @@ void UniaxialLaw<TModel>::FinalizeMaterialResponseCauchy(ConstitutiveLaw::Parame
     StateType state;
     Calculate(rValues, state);
     mState = state;
+    mStepTime.Finish(rValues.GetProcessInfo());
 }
 
 /***********************************************************************************/
@@ -207,6 +210,7 @@ void UniaxialLaw<TModel>::save(Serializer& rSerializer) const
     Vector state(mState.size());
     std::copy(mState.begin(), mState.end(), state.begin());
     rSerializer.save("State", state);
+    rSerializer.save("StepTime", mStepTime);
 }
 
 template<class TModel>
@@ -216,6 +220,7 @@ void UniaxialLaw<TModel>::load(Serializer& rSerializer)
     Vector state;
     rSerializer.load("State", state);
     std::copy(state.begin(), state.end(), mState.begin());
+    rSerializer.load("StepTime", mStepTime);
 }
 
 /***********************************************************************************/
@@ -223,6 +228,7 @@ void UniaxialLaw<TModel>::load(Serializer& rSerializer)
 
 template class UniaxialLaw<KentParkConcreteModel>;
 template class UniaxialLaw<MenegottoPintoModel>;
+template class UniaxialLaw<PrestressingSteelModel>;
 template class UniaxialLaw<UniaxialChabocheModel>;
 template class UniaxialLaw<UniaxialDamageModel<MazarsDamageModel>>;
 template class UniaxialLaw<UniaxialDamageModel<MuDamageModel>>;

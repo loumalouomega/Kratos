@@ -32,6 +32,7 @@
 #include "custom_utilities/interface_insertion_utility.h"
 #include "custom_utilities/local_approach_fracture_utility.h"
 #include "custom_utilities/modal_basis_utility.h"
+#include "custom_utilities/embedded_entity_utility.h"
 #include "custom_utilities/modal_transient_analysis.h"
 #include "custom_utilities/notch_energy_utility.h"
 #include "custom_utilities/rayleigh_damping_coefficients_utilities.h"
@@ -348,6 +349,21 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def(py::init<ModelPart&, LinearSolverPointerTypeDense, Parameters>())
         .def("CreateRandomFieldVectors", &PerturbGeometrySubgridUtility::CreateRandomFieldVectors)
         .def("ApplyRandomFieldVectorsToGeometry", &PerturbGeometrySubgridUtility::ApplyRandomFieldVectorsToGeometry)
+        ;
+
+    py::class_<EmbeddedEntityUtility>(m, "EmbeddedEntityUtility")
+        .def_static("TieNodes", &EmbeddedEntityUtility::TieNodes, py::arg("embedded_model_part"), py::arg("host_model_part"), py::arg("tolerance") = 1.0e-4, py::arg("maximum_eccentricity") = 0.0, py::arg("keep_relative_displacement") = false)
+        .def_static("FindHostIds", [](const Matrix& rPoints, ModelPart& rHostModelPart, const double Tolerance) {
+            // The number of the element that has each point, or zero
+            std::vector<array_1d<double, 3>> points(rPoints.size1());
+            for (std::size_t i = 0; i < points.size(); ++i) noalias(points[i]) = row(rPoints, i);
+            std::vector<std::size_t> ids;
+            for (const auto& r_host : EmbeddedEntityUtility::FindHosts(points, rHostModelPart, Tolerance, 0.0, true)) ids.push_back(r_host.pElement ? r_host.pElement->Id() : 0);
+            return ids;
+        }, py::arg("points"), py::arg("host_model_part"), py::arg("tolerance") = 1.0e-4)
+        .def_static("ActivateTrusses", &EmbeddedEntityUtility::ActivateTrusses)
+        .def_static("LinkBeamInterfaces", &EmbeddedEntityUtility::LinkBeamInterfaces, py::arg("interface_model_part"), py::arg("host_model_part"), py::arg("radius") = 0.0, py::arg("number_of_points") = 8, py::arg("tolerance") = 1.0e-4)
+        .def_static("ResetBeamInterfaces", &EmbeddedEntityUtility::ResetBeamInterfaces)
         ;
 
     py::class_<ModalTransientAnalysis, ModalTransientAnalysis::Pointer>(m, "ModalTransientAnalysis")

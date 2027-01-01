@@ -26,7 +26,7 @@ class Driver:
         nodes = [model_part.CreateNewNode(i + 1, *point) for i, point in enumerate(((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)))]
         self.geometry = KM.Triangle3D3(*nodes)
         self.process_info = model_part.ProcessInfo
-        self.law = KM.KratosGlobals.GetConstitutiveLaw(name + "Cohesive" + str(dimension) + "DLaw").Clone()
+        self.law = KM.KratosGlobals.GetConstitutiveLaw(name + ("" if name.endswith("Interface") else "Cohesive") + str(dimension) + "DLaw").Clone()
         self.functions = KM.Vector(3, 1.0 / 3.0)
         self.law.Check(self.properties, self.geometry, self.process_info)
         self.law.InitializeMaterial(self.properties, self.geometry, self.functions)
@@ -205,6 +205,76 @@ class TestCohesiveLaws(KratosUnittest.TestCase):
         for name, parameters, message in (("MixedModeBilinear", dict(bilinear, COHESIVE_NORMAL_STIFFNESS=1.0e3), "The stiffness must be larger"), ("MixedModeBilinear", dict(bilinear, FRACTURE_ENERGY_MODE_I=0.0), "FRACTURE_ENERGY_MODE_I"),
                                           ("ParkPaulinoRoesler", dict(ppr, PPR_NORMAL_EXPONENT=1.0), "larger than 1"), ("ParkPaulinoRoesler", dict(ppr, PPR_SHEAR_INITIAL_SLOPE=0.6), "smaller than")):
             with self.assertRaisesRegex(Exception, message): Driver(name, parameters)
+
+
+
+class TestPileInterfaceLaws(KratosUnittest.TestCase):
+    shaft = {"PILE_SHAFT_AXIAL_STIFFNESS" : 2.0e8, "PILE_SHAFT_LATERAL_STIFFNESS" : 5.0e7, "PILE_SHAFT_AXIAL_STRENGTH" : 1.0e5, "PILE_SHAFT_LATERAL_STRENGTH" : 3.0e5}
+
+    def test_limits(self):
+        for direction in ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0], [0.3, 0.5, -0.8], [0.01, -1.0, 0.2]):
+            driver = Driver("PileShaftInterface", self.shaft)
+            stiffness = np.array([2.0e8, 5.0e7, 5.0e7])
+            small = 1.0e-5 * np.array(direction)
+            np.testing.assert_allclose(driver.Calculate(small), stiffness * small)
+            scale = np.array([1.0e5, 3.0e5, 3.0e5])
+            for factor in np.linspace(0.0, 1.0, 101):
+                opening = factor * np.array(direction)
+                traction = driver.Calculate(opening)
+                self.assertLess(np.linalg.norm(traction / scale), 1.0 + 1.0e-12)
+                driver.Finalize(opening)
+            self.assertAlmostEqual(np.linalg.norm(traction / scale), 1.0, 12)
+            # The flow is normal to the ellipse: for a large opening with one direction, du_p ~ Y^-2 s
+            normal = traction / scale**2
+            np.testing.assert_allclose(normal / np.linalg.norm(normal), np.array(direction) / np.linalg.norm(direction), atol=1.0e-3)
+
+    def test_cycles(self):
+        # Energy of a cycle without hardening, 4 s_y (d - s_y / k), and slope with hardening k G / (k + G)
+        limit, k, d = 1.0e5, 2.0e8, 4.0e-3
+        driver = Driver("PileShaftInterface", self.shaft, 2)
+        work = []
+        for target in (d, -d, d, -d, d):
+            driver.Calculate([target, 0.0])
+            driver.Finalize([target, 0.0])
+            work.append(driver.Value(KM.KratosGlobals.GetVariable("PLASTIC_DISSIPATION"), [target, 0.0]))
+        self.assertAlmostEqual((work[4] - work[2]) / (4.0 * limit * (d - limit / k)), 1.0, 10)
+        G = 5.0e7
+        driver = Driver("PileShaftInterface", {**self.shaft, "PILE_SHAFT_HARDENING_MODULUS" : G}, 2)
+        first, second = driver.Calculate([1.0e-3, 0.0])[0], driver.Calculate([2.0e-3, 0.0])[0]
+        self.assertAlmostEqual((second - first) / 1.0e-3 / (k * G / (k + G)), 1.0, 8)
+        driver.Finalize([2.0e-3, 0.0])
+        # The elastic range is 2 s_y, translated
+        reverse = 2.0e-3 - 2.0 * limit / k
+        self.assertAlmostEqual(driver.Calculate([reverse, 0.0])[0] / (second - 2.0 * limit), 1.0, 8)
+
+    def test_tangent(self):
+        for name, parameters, openings in (
+                ("PileShaftInterface", {**self.shaft, "PILE_SHAFT_HARDENING_MODULUS" : 1.0e7}, ([1.0e-4, 1.0e-4, 0.0], [1.0e-3, 4.0e-3, -2.0e-3], [-3.0e-3, 2.0e-2, 1.0e-3], [1.0, -2.0, 0.5])),
+                ("PileTipInterface", {"PILE_TIP_STIFFNESS" : 1.0e8, "PILE_TIP_STRENGTH" : 1.0e6}, ([-1.0e-3, 0.0, 0.0], [-2.0e-2, 0.0, 0.0], [1.0e-3, 0.0, 0.0]))):
+            driver = Driver(name, parameters)
+            for opening in openings:
+                _, tangent = driver.Calculate(opening, True)
+                numerical = np.zeros((3, 3))
+                h = 1.0e-6 * max(np.abs(opening))
+                for j in range(3):
+                    step = h * np.eye(3)[j]
+                    numerical[:, j] = (driver.Calculate(opening + step) - driver.Calculate(opening - step)) / (2.0 * h)
+                np.testing.assert_allclose(tangent, numerical, atol=1.0e-6 * max(np.abs(numerical).max(), 1.0e8))
+                driver.Finalize(opening)
+
+    def test_tip(self):
+        driver = Driver("PileTipInterface", {"PILE_TIP_STIFFNESS" : 1.0e8, "PILE_TIP_STRENGTH" : 1.0e6}, 2)
+        self.assertEqual(driver.Calculate([1.0e-3, 2.0e-3])[0], 0.0)
+        self.assertAlmostEqual(driver.Calculate([-5.0e-3, 0.0])[0], -5.0e5, 6)
+        self.assertAlmostEqual(driver.Calculate([-3.0e-2, 0.0])[0], -1.0e6, 6)
+        driver.Finalize([-3.0e-2, 0.0])
+        self.assertEqual(driver.Calculate([-1.9e-2, 0.0])[0], 0.0) # Gap
+        self.assertAlmostEqual(driver.Calculate([-2.5e-2, 0.0])[0], -5.0e5, 6)
+        self.assertAlmostEqual(driver.Value(KM.KratosGlobals.GetVariable("PLASTIC_DISSIPATION"), [-3.0e-2, 0.0]), 2.0e4, 6)
+
+    def test_check(self):
+        for name, parameters in (("PileShaftInterface", {**self.shaft, "PILE_SHAFT_AXIAL_STRENGTH" : 0.0}), ("PileShaftInterface", {"PILE_SHAFT_AXIAL_STIFFNESS" : 1.0}), ("PileTipInterface", {"PILE_TIP_STIFFNESS" : -1.0})):
+            with self.assertRaisesRegex(Exception, "PILE_"): Driver(name, parameters)
 
 
 if __name__ == '__main__':

@@ -19,6 +19,7 @@
 
 // Application includes
 #include "constitutive_laws_application_variables.h"
+#include "custom_utilities/finalized_step_time.h"
 
 namespace Kratos
 {
@@ -118,6 +119,7 @@ public:
 
 private:
     StateType mState{}; /// At the end of the last step
+    FinalizedStepTime mStepTime;
 
     UniaxialResponse Calculate(
         ConstitutiveLaw::Parameters& rValues,

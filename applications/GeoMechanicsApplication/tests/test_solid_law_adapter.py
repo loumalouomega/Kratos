@@ -17,11 +17,11 @@ CLAY = {"CRITICAL_STATE_LINE" : 1.2, "NORMAL_COMPRESSION_SLOPE" : 0.2, "SWELLING
 STRENGTH = 1.2 * 100.0 * 0.5**0.8 / math.sqrt(3.0)
 
 
-def _create_model(model, xs, ys, parameters, law, settings, initial_stress, permeability, retention=None):
+def _create_model(model, xs, ys, parameters, law, settings, initial_stress, permeability, retention=None, variables=()):
     """Grid of quadratic elements with linear pressure, and the nodes by their positions in a grid with half of the size"""
     model_part = model.CreateModelPart("soil", 2)
     for variable in (KM.DISPLACEMENT, KM.REACTION, KM.VELOCITY, KM.ACCELERATION, KM.WATER_PRESSURE, KM.REACTION_WATER_PRESSURE, Geo.DT_WATER_PRESSURE, KM.VOLUME_ACCELERATION, SMA.POINT_LOAD,
-                     Geo.TOTAL_DISPLACEMENT, Geo.INCREMENTAL_DISPLACEMENT, Geo.HYDRAULIC_DISCHARGE, Geo.HYDRAULIC_HEAD):
+                     Geo.TOTAL_DISPLACEMENT, Geo.INCREMENTAL_DISPLACEMENT, Geo.HYDRAULIC_DISCHARGE, Geo.HYDRAULIC_HEAD) + variables:
         model_part.AddNodalSolutionStepVariable(variable)
     properties = model_part.CreateNewProperties(1)
     for name, value in {"DENSITY_SOLID" : 0.0, "DENSITY_WATER" : 0.0, "POROSITY" : 0.5, "BULK_MODULUS_SOLID" : 1.0e9, "BULK_MODULUS_FLUID" : 2.0e6, "DYNAMIC_VISCOSITY" : 1.0e-6, "BIOT_COEFFICIENT" : 1.0,

@@ -106,7 +106,7 @@ typename SmallStrainImplicitLaw<TModel, TVoigtSize>::IntegratorType::Result Smal
     StateStrainMatrixType* pStateDerivative)
 {
     const ProcessInfo& r_process_info = rValues.GetProcessInfo();
-    const double delta_time = r_process_info.Has(DELTA_TIME) ? r_process_info[DELTA_TIME] : 0.0;
+    const double delta_time = this->mStepTime.GetDeltaTime(r_process_info);
 
     StrainType strain_increment;
     for (std::size_t i = 0; i < 6; ++i) strain_increment[i] = rStrain[i] - mStrain[i];
@@ -195,6 +195,7 @@ void SmallStrainImplicitLaw<TModel, TVoigtSize>::FinalizeMaterialResponseCauchy(
     mState = state;
     mStrain = strain;
     mIsStateInitialized = true;
+    this->mStepTime.Finish(rValues.GetProcessInfo());
     if constexpr (TVoigtSize == 3) mOutOfPlaneStress = IntegratorType::CalculateStress(model, state)[2];
 
     KRATOS_CATCH("")

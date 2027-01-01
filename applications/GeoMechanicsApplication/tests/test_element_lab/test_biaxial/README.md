@@ -30,4 +30,6 @@ The test is performed with the following conditions:
   - A lateral load is applied with a value of 100 $kN/m^2$ to the right side, mimicking the constant cell pressure.
 
 ## Assertions
-For this test, the outcomes of the simulation for the displacement, the normal stresses and the engineering strain at t = 1 $s$ are asserted. Linear elastic results were verified analytically, the Mohr-Coulomb results are regression values.
+For this test, the outcomes of the simulation for the displacement, the normal stresses and the engineering strain at t = 1 $s$ are asserted. Linear elastic results were verified analytically. In the Mohr-Coulomb results, the lateral stress is the load, and the vertical stress is the one of the criterion, $-(100 N + 2 c \sqrt{N}) = -252.67$ $kN/m^2$ with $N = (1 + \sin ϕ) / (1 - \sin ϕ)$. The other values are regression values.
+
+All the free degrees of freedom belong to master-slave constraints, which the residual criterion does not see, so the convergence criterion is the one of the displacements.

@@ -123,6 +123,12 @@ public:
     void CalculateMaterialResponsePK2(Parameters& rValues) override;
 
 
+    /// There is nothing to initialize at the beginning of the step
+    bool RequiresInitializeMaterialResponse() override
+    {
+        return false;
+    }
+
     void FinalizeMaterialResponsePK2(Parameters& rValues) override
     {
         // plasticity law needs this function, so it is called in the truss element

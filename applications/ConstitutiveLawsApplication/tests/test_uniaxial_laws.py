@@ -234,6 +234,153 @@ class TestKentParkConcrete(KratosUnittest.TestCase):
                 self.assertTrue(result.passed is not False, msg=str(result))
 
 
+class TestHistoryOfElements(KratosUnittest.TestCase):
+    """The elements must update the internal variables of the laws at the end of the steps"""
+
+    strains = [0.001, 0.003, 0.006, 0.004, 0.0035]
+
+    def _forces(self, domain_size, nodes, element, law, parameters):
+        _, model_part = CreateModelPart(domain_size, nodes, element, [range(1, len(nodes) + 1)], law, parameters)
+        strategy = CreateStrategy(model_part)
+        for node in model_part.Nodes:
+            for variable in (KM.DISPLACEMENT_X, KM.DISPLACEMENT_Y, KM.DISPLACEMENT_Z)[:domain_size]: node.Fix(variable)
+        forces = []
+        for i, strain in enumerate(self.strains):
+            model_part.CloneTimeStep(i + 1.0)
+            for node in model_part.Nodes: node.SetSolutionStepValue(KM.DISPLACEMENT_X, strain * node.X0)
+            strategy.Solve()
+            forces.append(sum(node.GetSolutionStepValue(KM.REACTION_X) for node in model_part.Nodes if node.X0 > 0.99))
+        return np.array(forces)
+
+    def test_trusses(self):
+        parameters = """{"YOUNG_MODULUS" : 200000.0, "YIELD_STRESS" : 400.0, "STRAIN_HARDENING_RATIO" : 0.01, "CROSS_AREA" : 2.0, "DENSITY" : 0.0}"""
+        _, stresses, _ = _run("UniaxialMenegottoPintoLaw", parameters, self.strains, 1)
+        for dimension in (2, 3):
+            for element in ("LinearTrussElement", "TotalLagrangianTrussElement"):
+                with self.subTest(element=element, dimension=dimension):
+                    forces = self._forces(dimension, [[0.0, 0.0], [1.0, 0.0]], "{}{}D2N".format(element, dimension), "UniaxialMenegottoPintoLaw", parameters)
+                    # The second element has the Green-Lagrange strain, so the forces have a difference of the size of the strain (0.5 % of the yield force, 800)
+                    np.testing.assert_allclose(forces, 2.0 * stresses, atol=1.0e-6 if element[0] == "L" else 4.0)
+        self.assertLess(stresses[-1], 0.0)
+
+    def test_membrane(self):
+        law = KM.Parameters("""{"law" : {"name" : "PlaneStressReduction2DLaw", "base_law" : "SmallStrainImplicitVonMises3DLaw"}}""")["law"]
+        parameters = """{"YOUNG_MODULUS" : 200000.0, "POISSON_RATIO" : 0.3, "YIELD_STRESS" : 400.0, "THICKNESS" : 1.0, "DENSITY" : 0.0}"""
+        nodes = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+        reference = self._forces(2, nodes, "SmallDisplacementElement2D4N", law, parameters)
+        forces = self._forces(3, nodes, "MembraneElement3D4N", law, parameters)
+        self.assertLess(reference[-1], -50.0)
+        np.testing.assert_allclose(forces, reference, atol=0.03 * 400.0)
+
+
+class TestPrestressingSteel(KratosUnittest.TestCase):
+
+    law = "UniaxialPrestressingSteelLaw"
+    # MPa and hours. mu = 0.7
+    parameters = """{"YOUNG_MODULUS" : 195000.0, "PRESTRESSING_STEEL_STRENGTH" : 1860.0, "RELAXATION_LOSS_1000H" : 2.5, "RELAXATION_REFERENCE_TIME" : 1000.0}"""
+    stress = 0.7 * 1860.0
+
+    def _relaxation(self, times, strains, relaxation_class=None):
+        settings = KM.Parameters("""{"controls" : {"XX" : {"type" : "strain"}}, "time_steps" : {}}""")
+        settings.AddString("constitutive_law", self.law)
+        settings.AddValue("material_parameters", KM.Parameters(self.parameters))
+        if relaxation_class: settings["material_parameters"].AddInt("RELAXATION_CLASS", relaxation_class)
+        settings["controls"]["XX"].AddValue("table", KM.Parameters("{\"t\" : %s}" % [[float(t), float(e)] for t, e in zip([0.0] + list(times), [0.0] + list(strains))])["t"])
+        settings["time_steps"].AddVector("times", KM.Vector([float(time) for time in times]))
+        return np.array(MaterialPointAnalysis(settings).Run()["CAUCHY_STRESS_VECTOR"])[:, 0]
+
+    def test_constant_strain(self):
+        # The formula of the standard, with any steps, for the three classes
+        from KratosMultiphysics.StructuralMechanicsApplication.prestressing_tendon import CalculateRelaxationLoss
+        strain, start = self.stress / 195000.0, 1.0e-12
+        for relaxation_class in (1, 2, 3):
+            for times in ([1000.0, 500000.0], list(np.geomspace(0.1, 500000.0, 30))):
+                stresses = self._relaxation([start] + times, [strain] * (len(times) + 1), relaxation_class)
+                loss = CalculateRelaxationLoss(self.stress, 1860.0, 2.5, np.array(times), relaxation_class)
+                np.testing.assert_allclose(self.stress - stresses[1:], loss, rtol=1.0e-4)
+
+    def test_decreasing_strain(self):
+        # After a decrease of the stress the relaxation is slower, and it is the one with the equivalent time
+        strain, start = self.stress / 195000.0, 1.0e-12
+        stresses = self._relaxation([start, 1000.0, 1000.0 + 1.0e-9, 50000.0], [strain, strain, 0.9 * strain, 0.9 * strain])
+        self.assertAlmostEqual((stresses[1] - stresses[2]) / (0.1 * self.stress), 1.0, 6)
+        def size(stress): return 0.66 * 2.5 * math.exp(9.1 * stress / 1860.0) * 1.0e-5 * stress
+        loss = size(self.stress)
+        exponent = 0.75 * (1.0 - 0.63)
+        time = (loss / size(0.9 * self.stress))**(1.0 / exponent)
+        self.assertAlmostEqual((0.9 * self.stress - stresses[3]) / (size(0.9 * self.stress) * (time + 49.0)**exponent), 1.0, 5)
+        constant = self._relaxation([start, 1000.0, 50000.0], [strain] * 3)
+        self.assertLess(0.9 * self.stress - stresses[3], self.stress - constant[2])
+
+    def test_robustness(self):
+        settings = _robustness_settings(self.law, self.parameters, "[[0.0, 0.0], [0.3, 0.0065], [1.0, 0.0060]]", '"RELAXATION_REFERENCE_TIME"')
+        # The loss is a power of the time with an exponent lower than one, so the convergence with the size of the steps is slow
+        settings.AddValue("tolerances", KM.Parameters("""{"step_size_order" : 0.5}"""))
+        for result in RunLawRobustnessSuite(settings).values():
+            with self.subTest(check=result.name):
+                self.assertTrue(result.passed is not False, msg=str(result))
+
+    def test_long_term_loss(self):
+        # Centred tendon in a prism with creep, autogenous shrinkage and relaxation, against the formula 5.46 of EN 1992-1-1 and against the integration of the equations of the section
+        from KratosMultiphysics.StructuralMechanicsApplication.prestressing_tendon_process import PrestressingTendonProcess
+        from KratosMultiphysics.StructuralMechanicsApplication.prestressing_tendon import CalculateRelaxationLoss
+        E, creep, creep_time, EP, area, concrete_area, length = 30000.0, 2.0, 4000.0, 195000.0, 1000.0, 1.0e5, 2000.0
+        nodes = [[x, y, z] for x in (0.0, 0.5 * length, length) for z in (0.0, 250.0) for y in (0.0, 400.0)]
+        hexahedra = [[i + 1, i + 5, i + 6, i + 2, i + 3, i + 7, i + 8, i + 4] for i in (0, 4)]
+        model, model_part = CreateModelPart(3, nodes, "SmallDisplacementElement3D8N", hexahedra, "SmallStrainKelvinChainCreep3DLaw",
+            """{"YOUNG_MODULUS" : %g, "POISSON_RATIO" : 0.0, "CREEP_POISSON_RATIO" : 0.0, "KELVIN_COMPLIANCES" : [%g], "KELVIN_TIMES" : [%g], "DENSITY" : 2.5e-9}""" % (E, creep / E, creep_time))
+        for node in model_part.Nodes:
+            if node.X0 == 0.0: node.Fix(KM.DISPLACEMENT_X)
+            node.Fix(KM.DISPLACEMENT_Y)
+            node.Fix(KM.DISPLACEMENT_Z)
+        host = model_part.CreateSubModelPart("Concrete")
+        host.AddNodes([node.Id for node in model_part.Nodes])
+        host.AddElements([1, 2])
+        settings = KM.Parameters("""{
+            "host_model_part_name" : "Main.Concrete", "tendon_model_part_name" : "Main.Tendon", "points" : [[0.0, 200.0, 125.0], [2000.0, 200.0, 125.0]], "number_of_elements" : 5, "friction_coefficient" : 0.0,
+            "jacking_interval" : [0.0, 0.001], "material" : {"constitutive_law" : {"name" : "UniaxialPrestressingSteelLaw"}, "Variables" : {"DENSITY" : 7.85e-9}}}""")
+        settings["material"]["Variables"] = KM.Parameters(self.parameters)
+        settings.AddDouble("cross_area", area)
+        settings.AddDouble("jacking_force", self.stress * area)
+        process = PrestressingTendonProcess(model, settings)
+        process.ExecuteInitialize()
+        strategy = KM.ResidualBasedNewtonRaphsonStrategy(model_part, KM.ResidualBasedIncrementalUpdateStaticScheme(), KM.ResidualCriteria(1.0e-9, 1.0e-6), KM.ResidualBasedBlockBuilderAndSolver(KM.SkylineLUFactorizationSolver()),
+            20, True, False, False)
+        strategy.SetEchoLevel(0)
+        times = [0.001] + list(np.geomspace(0.01, 1.0e5, 80))
+        for time in times:
+            model_part.CloneTimeStep(time)
+            process.ExecuteInitializeSolutionStep()
+            strategy.Solve()
+        forces = process.GetForces()
+        np.testing.assert_allclose(forces, forces[0], rtol=1.0e-6)
+        loss = self.stress - forces[0] / area
+
+        # The equations of the section: the strain of the steel changes as the one of the concrete
+        concrete_stress, visco, relaxation = self.stress * area / concrete_area, 0.0, 0.0
+        initial, stress = concrete_stress, self.stress
+        previous = times[0]
+        def size(s): return 0.66 * 2.5 * math.exp(9.1 * s / 1860.0) * 1.0e-5 * s
+        for time in np.geomspace(0.01, 1.0e5, 4000):
+            dt, previous = time - previous, time
+            decay = math.exp(-dt / creep_time)
+            for _ in range(20):
+                strain = (concrete_stress - initial) / E + visco * decay + creep / E * concrete_stress * (1.0 - decay) # Shortening
+                elastic = self.stress - EP * strain
+                exponent = 0.75 * (1.0 - elastic / 1860.0)
+                new = max(relaxation, size(elastic) * ((relaxation / size(elastic))**(1.0 / exponent) + dt / 1000.0)**exponent)
+                stress = elastic - new
+                concrete_stress = stress * area / concrete_area
+            visco = visco * decay + creep / E * concrete_stress * (1.0 - decay)
+            relaxation = new
+        self.assertLess(abs(loss / (self.stress - stress) - 1.0), 1.0e-3)
+
+        # The formula of the standard, where 0.8 is an approximation of the ageing coefficient
+        ratio = EP / E * area / concrete_area
+        formula = (0.8 * CalculateRelaxationLoss(self.stress, 1860.0, 2.5, 1.0e5) + EP / E * creep * initial) / (1.0 + ratio * (1.0 + 0.8 * creep))
+        self.assertLess(abs(loss / formula - 1.0), 0.1)
+
+
 if __name__ == "__main__":
     KM.Logger.GetDefaultOutput().SetSeverity(KM.Logger.Severity.WARNING)
     KratosUnittest.main()

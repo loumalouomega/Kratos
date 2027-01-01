@@ -335,7 +335,7 @@ void MembraneElement::AddPreStressPk2(Vector& rStress, const array_1d<Vector,2>&
 void MembraneElement::MaterialResponse(Vector& rStress,
     const Matrix& rReferenceContraVariantMetric,const Matrix& rReferenceCoVariantMetric,const Matrix& rCurrentCoVariantMetric,
     const array_1d<Vector,2>& rTransformedBaseVectors,const Matrix& rTransformationMatrix,const SizeType& rIntegrationPointNumber,
-    Matrix& rTangentModulus,const ProcessInfo& rCurrentProcessInfo)
+    Matrix& rTangentModulus,const ProcessInfo& rCurrentProcessInfo,const LawCall Call)
 {
     Vector strain_vector = ZeroVector(3);
     noalias(rStress) = ZeroVector(3);
@@ -359,7 +359,12 @@ void MembraneElement::MaterialResponse(Vector& rStress,
     element_parameters.Set(ConstitutiveLaw::COMPUTE_STRESS);
     element_parameters.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR);
     element_parameters.Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN);
-    mConstitutiveLawVector[rIntegrationPointNumber]->CalculateMaterialResponse(element_parameters,ConstitutiveLaw::StressMeasure_PK2);
+    auto& r_law = *mConstitutiveLawVector[rIntegrationPointNumber];
+    switch (Call) {
+        case LawCall::Initialize: r_law.InitializeMaterialResponse(element_parameters,ConstitutiveLaw::StressMeasure_PK2); break;
+        case LawCall::Calculate:  r_law.CalculateMaterialResponse(element_parameters,ConstitutiveLaw::StressMeasure_PK2); break;
+        case LawCall::Finalize:   r_law.FinalizeMaterialResponse(element_parameters,ConstitutiveLaw::StressMeasure_PK2); break;
+    }
 
     // do this to include the pre-stress in the actual stress state
     // rStress is reset in the claw and thus does not consider the initial stress anymore
@@ -505,6 +510,69 @@ void MembraneElement::ContraVariantBaseVectors(array_1d<Vector,2>& rBaseVectors,
 
     rBaseVectors[0] = rContraVariantMetric(0,0)*rCovariantBaseVectors[0] + rContraVariantMetric(0,1)*rCovariantBaseVectors[1];
     rBaseVectors[1] = rContraVariantMetric(1,0)*rCovariantBaseVectors[0] + rContraVariantMetric(1,1)*rCovariantBaseVectors[1];
+}
+
+void MembraneElement::InitializeSolutionStep(const ProcessInfo& rCurrentProcessInfo)
+{
+    UpdateConstitutiveLaws(rCurrentProcessInfo, LawCall::Initialize);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void MembraneElement::FinalizeSolutionStep(const ProcessInfo& rCurrentProcessInfo)
+{
+    UpdateConstitutiveLaws(rCurrentProcessInfo, LawCall::Finalize);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void MembraneElement::UpdateConstitutiveLaws(const ProcessInfo& rCurrentProcessInfo, const LawCall Call)
+{
+    KRATOS_TRY
+
+    const auto& r_geom = GetGeometry();
+    const IntegrationMethod integration_method = r_geom.GetDefaultIntegrationMethod();
+    const GeometryType::ShapeFunctionsGradientsType& r_shape_functions_gradients = r_geom.ShapeFunctionsLocalGradients(integration_method);
+    const GeometryType::IntegrationPointsArrayType& r_integration_points = r_geom.IntegrationPoints(integration_method);
+
+    array_1d<Vector,2> current_covariant_base_vectors;
+    array_1d<Vector,2> reference_covariant_base_vectors;
+    array_1d<Vector,2> reference_contravariant_base_vectors;
+
+    array_1d<Vector,2> transformed_base_vectors;
+
+    Matrix covariant_metric_current = ZeroMatrix(3);
+    Matrix covariant_metric_reference = ZeroMatrix(3);
+    Matrix contravariant_metric_reference = ZeroMatrix(3);
+    Matrix inplane_transformation_matrix_material = ZeroMatrix(3);
+    Vector stress = ZeroVector(3);
+
+    for (SizeType point_number = 0; point_number < r_integration_points.size(); ++point_number){
+        auto& r_law = *mConstitutiveLawVector[point_number];
+        if (!(Call == LawCall::Initialize ? r_law.RequiresInitializeMaterialResponse() : r_law.RequiresFinalizeMaterialResponse())) continue;
+        const Matrix& shape_functions_gradients_i = r_shape_functions_gradients[point_number];
+
+        CovariantBaseVectors(current_covariant_base_vectors,shape_functions_gradients_i,ConfigurationType::Current);
+        CovariantBaseVectors(reference_covariant_base_vectors,shape_functions_gradients_i,ConfigurationType::Reference);
+
+        CovariantMetric(covariant_metric_current,current_covariant_base_vectors);
+        CovariantMetric(covariant_metric_reference,reference_covariant_base_vectors);
+        ContravariantMetric(contravariant_metric_reference,covariant_metric_reference);
+
+        ContraVariantBaseVectors(reference_contravariant_base_vectors,contravariant_metric_reference,reference_covariant_base_vectors);
+
+        TransformBaseVectors(transformed_base_vectors,reference_contravariant_base_vectors);
+
+        InPlaneTransformationMatrix(inplane_transformation_matrix_material,transformed_base_vectors,reference_contravariant_base_vectors);
+        Matrix material_tangent_modulus = ZeroMatrix(3);
+        MaterialResponse(stress,contravariant_metric_reference,covariant_metric_reference,covariant_metric_current,
+            transformed_base_vectors,inplane_transformation_matrix_material,point_number,material_tangent_modulus,
+            rCurrentProcessInfo,Call);
+    }
+
+    KRATOS_CATCH("")
 }
 
 void MembraneElement::InternalForces(Vector& rInternalForces,const IntegrationMethod& ThisMethod,const ProcessInfo& rCurrentProcessInfo)
