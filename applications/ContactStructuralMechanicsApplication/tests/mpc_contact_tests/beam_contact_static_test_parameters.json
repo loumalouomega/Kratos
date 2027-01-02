@@ -89,7 +89,8 @@
                 "check_variables"      : ["DISPLACEMENT_Z"],
                 "input_file_name"      : "mpc_contact_tests/beam_contact_static_test_results.json",
                 "model_part_name"      : "Structure.CONTACT_Contact_slave_Auto1",
-                "time_frequency"       : 1.0
+                "tolerance"            : 1.0e-12,
+                "time_frequency"       : 0.0
             }
         },{
             "python_module"   : "from_json_check_result_process",

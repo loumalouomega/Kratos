@@ -1,0 +1,856 @@
+{
+  "TIME": [
+    0.2,
+    0.39999999999999997,
+    0.6,
+    0.8000000000000002
+  ],
+  "NODE_9": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_13": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_14": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_18": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_21": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_22": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_26": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_28": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_35": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -1396124.5425681663,
+      -2926566.715650864,
+      -4774973.292198665,
+      -7956840.386846611
+    ]
+  },
+  "NODE_36": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_38": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_39": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_41": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_43": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_47": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -453101.37738038274,
+      -1311981.594022586,
+      -2833446.9639009484,
+      -5599238.543534342
+    ]
+  },
+  "NODE_48": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -326877.1947570995,
+      -742397.5654648002,
+      -1508368.3200594278,
+      -3566276.4405323206
+    ]
+  },
+  "NODE_50": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_51": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_60": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_61": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_64": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_65": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_70": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_71": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -327467.8747898213,
+      -742497.1720276171,
+      -1332327.1673958357,
+      -2379594.8758427296
+    ]
+  },
+  "NODE_72": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -558463.464218989,
+      -1338498.9707916141,
+      -2541309.4985755705,
+      -4586781.757746984
+    ]
+  },
+  "NODE_73": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -581365.6863276333,
+      -1241299.5536581064,
+      -2124050.744181312,
+      -3968448.09352589
+    ]
+  },
+  "NODE_75": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_76": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_90": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_91": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_96": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_97": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_99": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -206553.9982003535,
+      -521750.51152502204,
+      -1048982.4783454142,
+      -2081286.193276224
+    ]
+  },
+  "NODE_100": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -223333.99965688647,
+      -536593.146326667,
+      -1059627.4261963088,
+      -2185537.931083776
+    ]
+  },
+  "NODE_102": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_104": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_107": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -553333.5303703793,
+      -1315174.8785476114,
+      -2487511.8483717414,
+      -4576889.20688226
+    ]
+  },
+  "NODE_108": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -587520.0095642868,
+      -1266241.8482498638,
+      -2209144.6620831136,
+      -3981946.9133907408
+    ]
+  },
+  "NODE_110": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_112": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_120": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -227030.29056132273,
+      -551256.6126298207,
+      -1079313.4655910386,
+      -2147800.4544808995
+    ]
+  },
+  "NODE_125": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_130": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -263243.7164584673,
+      -638707.1736309052,
+      -1206664.9352188015,
+      -2281703.93056437
+    ]
+  },
+  "NODE_131": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -248963.99835090496,
+      -590903.0310921234,
+      -1174604.3740009852,
+      -2375436.3455781206
+    ]
+  },
+  "NODE_136": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_139": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_141": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_142": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_144": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_147": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_158": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_159": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -987372.5484155535,
+      -2088767.1929146878,
+      -3569854.181345711,
+      -6818461.426177256
+    ]
+  },
+  "NODE_160": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -1031431.7916599895,
+      -2426898.8369277543,
+      -4442318.8840069305,
+      -7918148.394845346
+    ]
+  },
+  "NODE_162": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_163": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -202920.0464871783,
+      -509929.4488855308,
+      -1043989.6613441334,
+      -2191830.2201823015
+    ]
+  },
+  "NODE_165": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -231832.00074538845,
+      -569999.7838697121,
+      -1106930.793224708,
+      -2116492.1360305403
+    ]
+  },
+  "NODE_170": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_172": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_176": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_177": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -531264.1655937441,
+      -1146281.1246477577,
+      -1984382.9641845014,
+      -3605564.0694379164
+    ]
+  },
+  "NODE_178": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -617015.2839649217,
+      -1480430.9733850178,
+      -2815023.264239612,
+      -5238889.716784605
+    ]
+  },
+  "NODE_185": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_202": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_203": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_212": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_216": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -319897.3042033916,
+      -698743.7516121444,
+      -1206944.7130679511,
+      -2218921.2810167167
+    ]
+  },
+  "NODE_217": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_218": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_219": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_220": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -530711.0977961668,
+      -1145244.024626918,
+      -2013773.622139382,
+      -3911792.2733909204
+    ]
+  },
+  "NODE_221": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -598883.6998275457,
+      -1391602.171569612,
+      -2581403.5806865613,
+      -4583052.112817985
+    ]
+  },
+  "NODE_226": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_230": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_231": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_247": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_248": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_253": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -361140.5879839758,
+      -829004.4289462696,
+      -1749859.9560833771,
+      -4145863.153885625
+    ]
+  },
+  "NODE_254": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -404769.6501868427,
+      -1167665.8764534958,
+      -2541404.3554799985,
+      -4911154.7677616635
+    ]
+  },
+  "NODE_263": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_265": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_274": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_275": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_281": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_282": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_283": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_286": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_293": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_294": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_306": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      -1388325.4085376698,
+      -2890342.4330410142,
+      -4670315.947492424,
+      -7853913.964899734
+    ]
+  },
+  "NODE_309": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_310": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_311": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_318": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_319": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_327": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_328": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_339": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_342": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_345": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_346": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_356": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_357": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_358": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_364": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_365": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "NODE_368": {
+    "AUGMENTED_NORMAL_CONTACT_PRESSURE": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  }
+}

@@ -1,1 +1,300 @@
-{"NODE_88": {"DISPLACEMENT_Y": []}, "NODE_34": {"DISPLACEMENT_Y": []}, "NODE_104": {"DISPLACEMENT_Y": []}, "NODE_290": {"DISPLACEMENT_Y": []}, "NODE_95": {"DISPLACEMENT_Y": []}, "NODE_185": {"DISPLACEMENT_Y": []}, "NODE_256": {"DISPLACEMENT_Y": []}, "NODE_262": {"DISPLACEMENT_Y": []}, "NODE_296": {"DISPLACEMENT_Y": []}, "NODE_81": {"DISPLACEMENT_Y": []}, "NODE_191": {"DISPLACEMENT_Y": []}, "NODE_282": {"DISPLACEMENT_Y": []}, "NODE_131": {"DISPLACEMENT_Y": []}, "NODE_13": {"DISPLACEMENT_Y": []}, "NODE_28": {"DISPLACEMENT_Y": []}, "NODE_159": {"DISPLACEMENT_Y": []}, "NODE_197": {"DISPLACEMENT_Y": []}, "NODE_326": {"DISPLACEMENT_Y": []}, "NODE_172": {"DISPLACEMENT_Y": []}, "NODE_70": {"DISPLACEMENT_Y": []}, "NODE_203": {"DISPLACEMENT_Y": []}, "NODE_64": {"DISPLACEMENT_Y": []}, "NODE_138": {"DISPLACEMENT_Y": []}, "NODE_216": {"DISPLACEMENT_Y": []}, "NODE_153": {"DISPLACEMENT_Y": []}, "NODE_217": {"DISPLACEMENT_Y": []}, "NODE_308": {"DISPLACEMENT_Y": []}, "NODE_179": {"DISPLACEMENT_Y": []}, "NODE_166": {"DISPLACEMENT_Y": []}, "NODE_238": {"DISPLACEMENT_Y": []}, "NODE_48": {"DISPLACEMENT_Y": []}, "NODE_40": {"DISPLACEMENT_Y": []}, "NODE_269": {"DISPLACEMENT_Y": []}, "TIME": [], "NODE_7": {"DISPLACEMENT_Y": []}, "NODE_275": {"DISPLACEMENT_Y": []}, "NODE_5": {"DISPLACEMENT_Y": []}, "NODE_10": {"DISPLACEMENT_Y": []}, "NODE_6": {"DISPLACEMENT_Y": []}, "NODE_148": {"DISPLACEMENT_Y": []}, "NODE_286": {"DISPLACEMENT_Y": []}, "NODE_225": {"DISPLACEMENT_Y": []}, "NODE_250": {"DISPLACEMENT_Y": []}, "NODE_244": {"DISPLACEMENT_Y": []}, "NODE_145": {"DISPLACEMENT_Y": []}, "NODE_124": {"DISPLACEMENT_Y": []}, "NODE_8": {"DISPLACEMENT_Y": []}, "NODE_24": {"DISPLACEMENT_Y": []}, "NODE_232": {"DISPLACEMENT_Y": []}, "NODE_315": {"DISPLACEMENT_Y": []}, "NODE_210": {"DISPLACEMENT_Y": []}, "NODE_302": {"DISPLACEMENT_Y": []}, "NODE_55": {"DISPLACEMENT_Y": []}, "NODE_73": {"DISPLACEMENT_Y": []}, "NODE_19": {"DISPLACEMENT_Y": []}, "NODE_110": {"DISPLACEMENT_Y": []}, "NODE_116": {"DISPLACEMENT_Y": []}, "NODE_15": {"DISPLACEMENT_Y": []}, "NODE_2": {"DISPLACEMENT_Y": []}, "NODE_4": {"DISPLACEMENT_Y": []}}
+{
+  "TIME": [
+    0.11
+  ],
+  "NODE_2": {
+    "DISPLACEMENT_Y": [
+      0.0
+    ]
+  },
+  "NODE_4": {
+    "DISPLACEMENT_Y": [
+      -3.3586648229867597e-06
+    ]
+  },
+  "NODE_5": {
+    "DISPLACEMENT_Y": [
+      -2.84675021157493e-06
+    ]
+  },
+  "NODE_6": {
+    "DISPLACEMENT_Y": [
+      -2.58787388043505e-06
+    ]
+  },
+  "NODE_7": {
+    "DISPLACEMENT_Y": [
+      0.0
+    ]
+  },
+  "NODE_8": {
+    "DISPLACEMENT_Y": [
+      -2.462095361184584e-06
+    ]
+  },
+  "NODE_10": {
+    "DISPLACEMENT_Y": [
+      -2.376291067918634e-06
+    ]
+  },
+  "NODE_13": {
+    "DISPLACEMENT_Y": [
+      -2.305126723408865e-06
+    ]
+  },
+  "NODE_15": {
+    "DISPLACEMENT_Y": [
+      -2.230709090045996e-06
+    ]
+  },
+  "NODE_19": {
+    "DISPLACEMENT_Y": [
+      -2.1494241139938253e-06
+    ]
+  },
+  "NODE_24": {
+    "DISPLACEMENT_Y": [
+      -2.064139323992853e-06
+    ]
+  },
+  "NODE_28": {
+    "DISPLACEMENT_Y": [
+      -1.9786479009131774e-06
+    ]
+  },
+  "NODE_34": {
+    "DISPLACEMENT_Y": [
+      -1.895919705605098e-06
+    ]
+  },
+  "NODE_40": {
+    "DISPLACEMENT_Y": [
+      -1.8180442069130887e-06
+    ]
+  },
+  "NODE_48": {
+    "DISPLACEMENT_Y": [
+      -1.7460430042429143e-06
+    ]
+  },
+  "NODE_55": {
+    "DISPLACEMENT_Y": [
+      -1.6803443675071639e-06
+    ]
+  },
+  "NODE_64": {
+    "DISPLACEMENT_Y": [
+      -1.6210083416609566e-06
+    ]
+  },
+  "NODE_70": {
+    "DISPLACEMENT_Y": [
+      0.0
+    ]
+  },
+  "NODE_73": {
+    "DISPLACEMENT_Y": [
+      -1.567774157116078e-06
+    ]
+  },
+  "NODE_81": {
+    "DISPLACEMENT_Y": [
+      -1.5205407604655663e-06
+    ]
+  },
+  "NODE_88": {
+    "DISPLACEMENT_Y": [
+      -1.4791032697906992e-06
+    ]
+  },
+  "NODE_95": {
+    "DISPLACEMENT_Y": [
+      -1.4431070866436496e-06
+    ]
+  },
+  "NODE_104": {
+    "DISPLACEMENT_Y": [
+      -1.412389036505382e-06
+    ]
+  },
+  "NODE_110": {
+    "DISPLACEMENT_Y": [
+      -1.3865888583829838e-06
+    ]
+  },
+  "NODE_116": {
+    "DISPLACEMENT_Y": [
+      -1.3647680753925764e-06
+    ]
+  },
+  "NODE_124": {
+    "DISPLACEMENT_Y": [
+      -1.3449446381217593e-06
+    ]
+  },
+  "NODE_131": {
+    "DISPLACEMENT_Y": [
+      -1.3193540520777544e-06
+    ]
+  },
+  "NODE_138": {
+    "DISPLACEMENT_Y": [
+      -1.2662172226360758e-06
+    ]
+  },
+  "NODE_145": {
+    "DISPLACEMENT_Y": [
+      -9.999851209222706e-07
+    ]
+  },
+  "NODE_148": {
+    "DISPLACEMENT_Y": [
+      0.0
+    ]
+  },
+  "NODE_153": {
+    "DISPLACEMENT_Y": [
+      -9.999851113044622e-07
+    ]
+  },
+  "NODE_159": {
+    "DISPLACEMENT_Y": [
+      -1.2662329207263102e-06
+    ]
+  },
+  "NODE_166": {
+    "DISPLACEMENT_Y": [
+      -1.3193694498658337e-06
+    ]
+  },
+  "NODE_172": {
+    "DISPLACEMENT_Y": [
+      -1.3449833967582505e-06
+    ]
+  },
+  "NODE_179": {
+    "DISPLACEMENT_Y": [
+      -1.3647895270607092e-06
+    ]
+  },
+  "NODE_185": {
+    "DISPLACEMENT_Y": [
+      -1.3866138582948467e-06
+    ]
+  },
+  "NODE_191": {
+    "DISPLACEMENT_Y": [
+      -1.4124232468925094e-06
+    ]
+  },
+  "NODE_197": {
+    "DISPLACEMENT_Y": [
+      -1.4431434802730791e-06
+    ]
+  },
+  "NODE_203": {
+    "DISPLACEMENT_Y": [
+      -1.4791308598233882e-06
+    ]
+  },
+  "NODE_210": {
+    "DISPLACEMENT_Y": [
+      -1.520592033642243e-06
+    ]
+  },
+  "NODE_216": {
+    "DISPLACEMENT_Y": [
+      -1.567813874924981e-06
+    ]
+  },
+  "NODE_217": {
+    "DISPLACEMENT_Y": [
+      0.0
+    ]
+  },
+  "NODE_225": {
+    "DISPLACEMENT_Y": [
+      -1.621047750154786e-06
+    ]
+  },
+  "NODE_232": {
+    "DISPLACEMENT_Y": [
+      -1.6803785014424255e-06
+    ]
+  },
+  "NODE_238": {
+    "DISPLACEMENT_Y": [
+      -1.7460989764940538e-06
+    ]
+  },
+  "NODE_244": {
+    "DISPLACEMENT_Y": [
+      -1.8180697948476376e-06
+    ]
+  },
+  "NODE_250": {
+    "DISPLACEMENT_Y": [
+      -1.8959798768133918e-06
+    ]
+  },
+  "NODE_256": {
+    "DISPLACEMENT_Y": [
+      -1.978682293284073e-06
+    ]
+  },
+  "NODE_262": {
+    "DISPLACEMENT_Y": [
+      -2.0641380384864294e-06
+    ]
+  },
+  "NODE_269": {
+    "DISPLACEMENT_Y": [
+      -2.149446945327871e-06
+    ]
+  },
+  "NODE_275": {
+    "DISPLACEMENT_Y": [
+      -2.2306992154361854e-06
+    ]
+  },
+  "NODE_282": {
+    "DISPLACEMENT_Y": [
+      -2.3051459953655085e-06
+    ]
+  },
+  "NODE_286": {
+    "DISPLACEMENT_Y": [
+      0.0
+    ]
+  },
+  "NODE_290": {
+    "DISPLACEMENT_Y": [
+      -2.376281446332486e-06
+    ]
+  },
+  "NODE_296": {
+    "DISPLACEMENT_Y": [
+      -2.4621260564131964e-06
+    ]
+  },
+  "NODE_302": {
+    "DISPLACEMENT_Y": [
+      -2.587874404357156e-06
+    ]
+  },
+  "NODE_308": {
+    "DISPLACEMENT_Y": [
+      -2.846725253468507e-06
+    ]
+  },
+  "NODE_315": {
+    "DISPLACEMENT_Y": [
+      -3.3584472839794577e-06
+    ]
+  },
+  "NODE_326": {
+    "DISPLACEMENT_Y": [
+      0.0
+    ]
+  }
+}

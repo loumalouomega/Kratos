@@ -81,7 +81,7 @@
                 "check_variables"      : ["DISPLACEMENT_Z"],
                 "input_file_name"      : "mesh_tying_test/3D_contact_patch_test_large_disp_hexa_results.json",
                 "model_part_name"      : "Structure.Contact_Part",
-                "time_frequency"       : 1.0
+                "time_frequency"       : 0.19
             }
         }
         ]
@@ -126,7 +126,7 @@
             "output_variables"     : ["DISPLACEMENT_Z"],
             "output_file_name"     : "mesh_tying_test/3D_contact_patch_test_large_disp_hexa_results.json",
             "model_part_name"      : "Structure.Contact_Part",
-            "time_frequency"       : 1.0
+            "time_frequency"       : 0.19
         }
     }
     ]

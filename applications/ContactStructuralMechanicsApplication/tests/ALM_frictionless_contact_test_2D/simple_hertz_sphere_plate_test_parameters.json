@@ -82,7 +82,8 @@
                 "model_part_name"             : "Structure",
                 "assume_master_slave"         : { "0" : ["Parts_parts_hemisphere"]},
                 "contact_model_part"          : { "0" : ["Contact_Part"]},
-                "contact_type"                : "Frictionless"
+                "contact_type"                : "Frictionless",
+                "search_parameters"           : { "adapt_search" : true }
             }
         }
         ],
@@ -96,7 +97,8 @@
                 "check_variables"      : ["DISPLACEMENT_Y"],
                 "input_file_name"      : "ALM_frictionless_contact_test_2D/simple_hertz_sphere_plate_test_results.json",
                 "model_part_name"      : "Structure.Contact_Part",
-                "time_frequency"       : 0.11
+                "tolerance"            : 1.0e-9,
+                "time_frequency"       : 0.0
             }
         }
         ]
@@ -111,7 +113,7 @@
             "output_variables"     : ["DISPLACEMENT_Y"],
             "output_file_name"     : "ALM_frictionless_contact_test_2D/simple_hertz_sphere_plate_test_results.json",
             "model_part_name"      : "Structure.Contact_Part",
-            "time_frequency"       : 0.11
+            "time_frequency"       : 0.0
         }
     }
     ],
