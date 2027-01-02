@@ -27,6 +27,7 @@ from test_batched_builder import TestBatchedBuilderAndSolver
 from test_ale_fsi import TestUpdatedLagrangianALEAndFSI
 from test_cutfem_mortar import TestCutFEMAndMortar
 from test_field_split import TestFieldSplitAndSchur
+from test_aot_cache import TestAOTAndCacheManagement
 
 
 def AssembleTestSuites():
@@ -61,6 +62,7 @@ def AssembleTestSuites():
             TestUpdatedLagrangianALEAndFSI,
             TestCutFEMAndMortar,
             TestFieldSplitAndSchur,
+            TestAOTAndCacheManagement,
         ])
     )
 

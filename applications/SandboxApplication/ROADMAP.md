@@ -137,7 +137,10 @@ First-class pure-BSD variational stabilization primitives, reusable Kratos-consi
 
 ## 9. Production Hardening, HPC Operations & Ecosystem
 
-- [ ] **HPC ahead-of-time (AOT) pre-compilation & cache management**: add `inspect_cache()`, `clear_cache()`, LRU cache size quotas, and an AOT manifest CLI so forms can be pre-compiled on login nodes and loaded read-only on compiler-free compute nodes.
+- [x] **HPC ahead-of-time (AOT) pre-compilation & cache management**:
+  - Extended `python_scripts/compile_cache.py` with `inspect_cache()`, `clear_cache(max_age_days=..., dry_run=...)`, `enforce_cache_quota(max_bytes=...)` LRU eviction (plus automatic `KRATOS_SANDBOX_CACHE_MAX_MB` enforcement), strict read-only / compiler-free AOT mode (`KRATOS_SANDBOX_AOT_ONLY=1`, zero writes/locks on hit, `SandboxCompileError` on miss), and portable JSON AOT manifests (`export_aot_manifest` / `verify_aot_manifest`).
+  - Updated `native_backend.py` (`so_filename` relative lookup) so pre-compiled caches are 100% relocatable across mount points and read-only compute-node filesystems, and added pure-BSD CLI `python_scripts/aot_cli.py` (`inspect`, `clear`, `prune`, `precompile`, `export-manifest`, `verify`).
+  - Verified in 2 pure-BSD tests in `tests/test_aot_cache.py` (blocking `ufl`/`ffcx`/`basix`): LRU quota eviction, `dry_run`/`max_age_days` clearing, `aot_cli precompile` -> relocate to `0500` read-only dir -> `aot_cli verify`/`inspect` -> solve with `KRATOS_SANDBOX_AOT_ONLY=1` and `KRATOS_SANDBOX_CC=/nonexistent_compiler` (`< 1e-12`).
 - [ ] **CI/CD matrix & nightly performance tracking**: add GitHub Actions workflows covering Linux (GCC/Clang), macOS (Apple Clang), Windows (MSVC), MPI (`mpirun`), and a strict **FEniCSx-free pure-BSD** test job.
 - [ ] **Pure-BSD `dsl` demos in `Examples`**: add pure-BSD `dsl` versions (and `export_cpp` workflows) alongside the 8 multiphysics demos in the `KratosMultiphysics/Examples` repository.
 - [ ] **Long-term GPU / Kokkos / SYCL codegen**: emit device-callable kernels from `native_backend.py` / `cpp_exporter.py` for massively parallel batched assembly on GPUs.

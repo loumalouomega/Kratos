@@ -32,10 +32,13 @@ import KratosMultiphysics as KM
 import KratosMultiphysics.SandboxApplication as Sandbox
 
 from .compile_cache import (
+    SandboxCompileError,
     _ensure_secure_cache_dir,
+    _touch_best_effort,
     _verify_cached_so,
     compile_c_library,
     get_default_cache_dir,
+    is_aot_only,
 )
 from .dsl import (
     Coefficient,
@@ -3671,16 +3674,27 @@ def compile_native_form_to_bundle(
     if meta_path.is_file():
         try:
             cached = json.loads(meta_path.read_text(encoding="utf-8"))
-            cand_so = Path(cached["so_path"])
+            so_name = cached.get("so_filename") or Path(cached["so_path"]).name
+            rel_cand = resolved_cache_dir / so_name
+            cand_so = rel_cand if rel_cand.is_file() else Path(cached["so_path"])
             if _verify_cached_so(cand_so, cand_so.with_suffix(".sha256")):
                 kernel_syms = cached["kernel_syms"]
                 so_path = cand_so
                 cache_key = cached["cache_key"]
                 cell_nq = int(cached.get("cell_nq", 0))
                 cache_hit = True
+                _touch_best_effort(cand_so)
+                _touch_best_effort(meta_path)
                 compile_time = time.perf_counter() - t0
         except (KeyError, ValueError, OSError):
             kernel_syms = None
+
+    if kernel_syms is None and is_aot_only():
+        raise SandboxCompileError(
+            f"AOT-only mode enabled (KRATOS_SANDBOX_AOT_ONLY=1) and native kernel cache miss for '{form_name or '<unnamed>'}'.\n"
+            f"Expected metadata: {meta_path}\n"
+            f"Pre-compile on a login node using `aot_cli precompile` before running on compute nodes."
+        )
 
     def _group_integrals(form_obj: Form) -> Dict[Tuple[str, int], Tuple[sp.Expr, Dict[str, Any]]]:
         grp: Dict[Tuple[str, int], Tuple[sp.Expr, Dict[str, Any]]] = {}
@@ -4052,6 +4066,7 @@ def compile_native_form_to_bundle(
                 json.dumps({
                     "cache_key": cache_key,
                     "so_path": str(so_path),
+                    "so_filename": so_path.name,
                     "kernel_syms": kernel_syms,
                     "cell_nq": int(cell_nq),
                 }),
