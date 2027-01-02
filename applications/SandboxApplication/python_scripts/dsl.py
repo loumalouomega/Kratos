@@ -949,10 +949,10 @@ def stop_grad(expr):
 
 
 def unwrap_stop_grad(expr):
-    """Replace `_StopGrad(arg)` with `arg` prior to CSE and C99 code generation."""
-    if not hasattr(expr, "has") or not expr.has(_StopGrad):
-        return expr
-    return expr.replace(_StopGrad, lambda arg: arg)
+    """Replace nested `_StopGrad(arg)` with `arg` prior to CSE and C99 code generation."""
+    while hasattr(expr, "has") and expr.has(_StopGrad):
+        expr = expr.replace(_StopGrad, lambda arg: arg)
+    return expr
 
 
 def smooth_abs(x, eps: float = 1e-12):
