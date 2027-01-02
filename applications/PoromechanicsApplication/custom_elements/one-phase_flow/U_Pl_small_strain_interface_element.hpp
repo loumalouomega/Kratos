@@ -143,6 +143,8 @@ protected:
         array_1d<double,TDim> BodyAcceleration;
         double IntegrationCoefficient;
         double JointWidth;
+        /// Width for the flow, which is at least RESIDUAL_JOINT_WIDTH
+        double HydraulicWidth;
         BoundedMatrix<double,TNumNodes*TDim,TNumNodes*TDim> UMatrix;
         BoundedMatrix<double,TNumNodes*TDim,TNumNodes> UPMatrix;
         BoundedMatrix<double,TNumNodes,TNumNodes*TDim> PUMatrix;
@@ -187,6 +189,18 @@ protected:
     void CalculateRotationMatrix(BoundedMatrix<double,TDim,TDim>& rRotationMatrix, const GeometryType& Geom);
 
     void CalculateJointWidth(double& rJointWidth,const double& NormalRelDisp,const double& InitialJointWidth,const unsigned int& GPoint);
+
+    /// Mechanical width. The construction events of the constitutive law can change it
+    double CalculateUnboundedJointWidth(const double NormalRelDisp, const unsigned int GPoint) const;
+
+    /// The flow does not stop completely in a closed joint if the property RESIDUAL_JOINT_WIDTH is defined
+    double CalculateHydraulicWidth(const double JointWidth) const;
+
+    /// Exponent of the width in the transversal flow: 1, and 3 in the link elements
+    virtual double GetTransversalFlowExponent() const { return 1.0; }
+
+    /// Gradient of the hydrostatic pressure in local axes, by unit of density. The transversal component is for the drop of the pressure in the width, as the shape functions
+    static array_1d<double,TDim> CalculateLocalBodyAcceleration(const BoundedMatrix<double,TDim,TDim>& rRotationMatrix, const array_1d<double,TDim>& rBodyAcceleration, const double JointWidth);
 
     void CheckAndCalculateJointWidth(double& rJointWidth,ConstitutiveLaw::Parameters& rConstitutiveParameters,
                                     double& rNormalRelDisp,const double& InitialJointWidth,const unsigned int& GPoint);
@@ -255,12 +269,14 @@ private:
     {
         typedef UPlElement<TDim,TNumNodes> BaseElement;
         KRATOS_SERIALIZE_SAVE_BASE_CLASS( rSerializer, BaseElement )
+        rSerializer.save("InitialGap", mInitialGap);
     }
 
     void load(Serializer& rSerializer) override
     {
         typedef UPlElement<TDim,TNumNodes> BaseElement;
         KRATOS_SERIALIZE_LOAD_BASE_CLASS( rSerializer, BaseElement )
+        rSerializer.load("InitialGap", mInitialGap);
     }
 
     /// Assignment operator.

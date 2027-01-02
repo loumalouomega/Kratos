@@ -54,6 +54,7 @@
 #include "custom_constitutive/small_strains/implicit/models/creep_damage_models.h"
 #include "custom_constitutive/interface/cohesive_law.h"
 #include "custom_constitutive/interface/models/linear_cohesive_model.h"
+#include "custom_constitutive/interface/models/frictional_joint_model.h"
 #include "custom_constitutive/interface/models/mixed_mode_bilinear_cohesive_model.h"
 #include "custom_constitutive/interface/models/park_paulino_roesler_model.h"
 #include "custom_constitutive/interface/models/pile_interface_models.h"
@@ -451,6 +452,8 @@ private:
     const CohesiveLaw<LinearCohesiveModel, 3> mLinearCohesive3D;
     const CohesiveLaw<MixedModeBilinearCohesiveModel, 2> mMixedModeBilinearCohesive2D;
     const CohesiveLaw<MixedModeBilinearCohesiveModel, 3> mMixedModeBilinearCohesive3D;
+    const CohesiveLaw<FrictionalJointModel, 2> mFrictionalJoint2D;
+    const CohesiveLaw<FrictionalJointModel, 3> mFrictionalJoint3D;
     const CohesiveLaw<ParkPaulinoRoeslerModel, 2> mParkPaulinoRoeslerCohesive2D;
     const CohesiveLaw<ParkPaulinoRoeslerModel, 3> mParkPaulinoRoeslerCohesive3D;
     const CohesiveLaw<PileShaftModel, 2> mPileShaftInterface2D;

@@ -26,7 +26,7 @@ class Driver:
         nodes = [model_part.CreateNewNode(i + 1, *point) for i, point in enumerate(((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)))]
         self.geometry = KM.Triangle3D3(*nodes)
         self.process_info = model_part.ProcessInfo
-        self.law = KM.KratosGlobals.GetConstitutiveLaw(name + ("" if name.endswith("Interface") else "Cohesive") + str(dimension) + "DLaw").Clone()
+        self.law = KM.KratosGlobals.GetConstitutiveLaw(name + ("" if name.endswith(("Interface", "Joint")) else "Cohesive") + str(dimension) + "DLaw").Clone()
         self.functions = KM.Vector(3, 1.0 / 3.0)
         self.law.Check(self.properties, self.geometry, self.process_info)
         self.law.InitializeMaterial(self.properties, self.geometry, self.functions)

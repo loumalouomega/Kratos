@@ -80,6 +80,9 @@ protected:
     void CalculateAll( MatrixType& rLeftHandSideMatrix, VectorType& rRightHandSideVector, const ProcessInfo& rCurrentProcessInfo ) override;
 
     void CalculateRHS( VectorType& rRightHandSideVector, const ProcessInfo& rCurrentProcessInfo ) override;
+
+    /// The transversal flow also has the cubic law
+    double GetTransversalFlowExponent() const override { return 3.0; }
         
 //----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 

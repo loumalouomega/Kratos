@@ -220,7 +220,7 @@ void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::FinalizeSolutionStep( const
 
         noalias(StrainVector) = prod(RotationMatrix,RelDispVector);
 
-        MyExtrapolationVariables.JointWidthContainer[GPoint] = mInitialGap[GPoint] + StrainVector[TDim-1];
+        MyExtrapolationVariables.JointWidthContainer[GPoint] = this->CalculateUnboundedJointWidth(StrainVector[TDim-1],GPoint);
 
         this->CheckAndCalculateJointWidth(JointWidth, ConstitutiveParameters, StrainVector[TDim-1], InitialJointWidth, GPoint);
 
@@ -463,7 +463,7 @@ void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateOnIntegrationPoint
 
         for(unsigned int i=0; i < NumGPoints; i++)
         {
-            GPValues[i] = mInitialGap[i] + GPAuxValues[i][TDim-1];
+            GPValues[i] = this->CalculateUnboundedJointWidth(GPAuxValues[i][TDim-1],i);
 
             // JointWidth can't be negative
             if (GPValues[i] < 0.0) {
@@ -609,10 +609,10 @@ void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateOnIntegrationPoint
 
                 PoroElementUtilities::InterpolateVariableWithComponents(BodyAcceleration,NContainer,VolumeAcceleration,GPoint);
 
-                InterfaceElementUtilities::CalculatePermeabilityMatrix(LocalPermeabilityMatrix,JointWidth,Transversal_Permeability_Coeff);
+                InterfaceElementUtilities::CalculatePermeabilityMatrix(LocalPermeabilityMatrix,this->CalculateHydraulicWidth(JointWidth),Transversal_Permeability_Coeff);
 
                 noalias(GradPressureTerm) = prod(trans(GradNpT),PressureVector);
-                noalias(GradPressureTerm) += -LiquidDensity*BodyAcceleration;
+                noalias(GradPressureTerm) -= LiquidDensity*this->CalculateLocalBodyAcceleration(RotationMatrix,BodyAcceleration,JointWidth);
 
                 noalias(LocalLiquidFlux) = -DynamicViscosityInverse*prod(LocalPermeabilityMatrix,GradPressureTerm);
 
@@ -810,10 +810,10 @@ void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateOnIntegrationPoint
 
                 PoroElementUtilities::InterpolateVariableWithComponents(BodyAcceleration,NContainer,VolumeAcceleration,GPoint);
 
-                InterfaceElementUtilities::CalculatePermeabilityMatrix(LocalPermeabilityMatrix,JointWidth,Transversal_Permeability_Coeff);
+                InterfaceElementUtilities::CalculatePermeabilityMatrix(LocalPermeabilityMatrix,this->CalculateHydraulicWidth(JointWidth),Transversal_Permeability_Coeff);
 
                 noalias(GradPressureTerm) = prod(trans(GradNpT),PressureVector);
-                noalias(GradPressureTerm) += -LiquidDensity*BodyAcceleration;
+                noalias(GradPressureTerm) -= LiquidDensity*this->CalculateLocalBodyAcceleration(RotationMatrix,BodyAcceleration,JointWidth);
 
                 noalias(LocalLiquidFlux) = -DynamicViscosityInverse*prod(LocalPermeabilityMatrix,GradPressureTerm);
 
@@ -886,7 +886,7 @@ void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateOnIntegrationPoint
 
                 this->CalculateJointWidth(JointWidth, LocalRelDispVector[TDim-1], InitialJointWidth,GPoint);
 
-                InterfaceElementUtilities::CalculatePermeabilityMatrix(LocalPermeabilityMatrix,JointWidth,Transversal_Permeability_Coeff);
+                InterfaceElementUtilities::CalculatePermeabilityMatrix(LocalPermeabilityMatrix,this->CalculateHydraulicWidth(JointWidth),Transversal_Permeability_Coeff);
 
                 noalias(PermeabilityMatrix) = prod(trans(RotationMatrix),BoundedMatrix<double,TDim, TDim>(prod(LocalPermeabilityMatrix,RotationMatrix)));
 
@@ -925,7 +925,7 @@ void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateOnIntegrationPoint
 
                 this->CalculateJointWidth(JointWidth, LocalRelDispVector[TDim-1], InitialJointWidth,GPoint);
 
-                InterfaceElementUtilities::CalculatePermeabilityMatrix(LocalPermeabilityMatrix,JointWidth,Transversal_Permeability_Coeff);
+                InterfaceElementUtilities::CalculatePermeabilityMatrix(LocalPermeabilityMatrix,this->CalculateHydraulicWidth(JointWidth),Transversal_Permeability_Coeff);
 
                 GPValues[GPoint].resize(TDim,TDim,false);
                 noalias(GPValues[GPoint]) = LocalPermeabilityMatrix;
@@ -1112,6 +1112,7 @@ void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateStiffnessMatrix( M
         noalias(RelDispVector) = prod(Variables.Nu,Variables.DisplacementVector);
         noalias(Variables.StrainVector) = prod(Variables.RotationMatrix,RelDispVector);
         this->CheckAndCalculateJointWidth(Variables.JointWidth,ConstitutiveParameters,Variables.StrainVector[TDim-1], InitialJointWidth, GPoint);
+        Variables.HydraulicWidth = this->CalculateHydraulicWidth(Variables.JointWidth);
         this->CalculateShapeFunctionsGradients< Matrix >(Variables.GradNpT,SFGradAuxVars,JContainer[GPoint],Variables.RotationMatrix,
                                                         DN_DeContainer[GPoint],NContainer,Variables.JointWidth,GPoint);
 
@@ -1174,12 +1175,13 @@ void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateAll( MatrixType& r
         noalias(RelDispVector) = prod(Variables.Nu,Variables.DisplacementVector);
         noalias(Variables.StrainVector) = prod(Variables.RotationMatrix,RelDispVector);
         this->CheckAndCalculateJointWidth(Variables.JointWidth,ConstitutiveParameters,Variables.StrainVector[TDim-1], InitialJointWidth, GPoint);
+        Variables.HydraulicWidth = this->CalculateHydraulicWidth(Variables.JointWidth);
         this->CalculateShapeFunctionsGradients< Matrix >(Variables.GradNpT,SFGradAuxVars,JContainer[GPoint],Variables.RotationMatrix,
                                                         DN_DeContainer[GPoint],NContainer,Variables.JointWidth,GPoint);
 
         //Compute BodyAcceleration and Permeability Matrix
         PoroElementUtilities::InterpolateVariableWithComponents(Variables.BodyAcceleration,NContainer,Variables.VolumeAcceleration,GPoint);
-        InterfaceElementUtilities::CalculatePermeabilityMatrix(Variables.LocalPermeabilityMatrix,Variables.JointWidth,Transversal_Permeability_Coeff);
+        InterfaceElementUtilities::CalculatePermeabilityMatrix(Variables.LocalPermeabilityMatrix,Variables.HydraulicWidth,Transversal_Permeability_Coeff);
 
         //Compute constitutive tensor and stresses
         mConstitutiveLawVector[GPoint]->CalculateMaterialResponseCauchy(ConstitutiveParameters);
@@ -1242,12 +1244,13 @@ void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateRHS( VectorType& r
         noalias(RelDispVector) = prod(Variables.Nu,Variables.DisplacementVector);
         noalias(Variables.StrainVector) = prod(Variables.RotationMatrix,RelDispVector);
         this->CheckAndCalculateJointWidth(Variables.JointWidth,ConstitutiveParameters,Variables.StrainVector[TDim-1], InitialJointWidth, GPoint);
+        Variables.HydraulicWidth = this->CalculateHydraulicWidth(Variables.JointWidth);
         this->CalculateShapeFunctionsGradients< Matrix >(Variables.GradNpT,SFGradAuxVars,JContainer[GPoint],Variables.RotationMatrix,
                                                         DN_DeContainer[GPoint],NContainer,Variables.JointWidth,GPoint);
 
         //Compute BodyAcceleration and Permeability Matrix
         PoroElementUtilities::InterpolateVariableWithComponents(Variables.BodyAcceleration,NContainer,Variables.VolumeAcceleration,GPoint);
-        InterfaceElementUtilities::CalculatePermeabilityMatrix(Variables.LocalPermeabilityMatrix,Variables.JointWidth,Transversal_Permeability_Coeff);
+        InterfaceElementUtilities::CalculatePermeabilityMatrix(Variables.LocalPermeabilityMatrix,Variables.HydraulicWidth,Transversal_Permeability_Coeff);
 
         //Compute stresses
         mConstitutiveLawVector[GPoint]->CalculateMaterialResponseCauchy(ConstitutiveParameters);
@@ -1470,7 +1473,7 @@ template< unsigned int TDim, unsigned int TNumNodes >
 void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateJointWidth(double& rJointWidth, const double& NormalRelDisp,
                                                                         const double& InitialJointWidth,const unsigned int& GPoint)
 {
-    rJointWidth = mInitialGap[GPoint] + NormalRelDisp;
+    rJointWidth = this->CalculateUnboundedJointWidth(NormalRelDisp,GPoint);
 
     // JointWidth can't be negative
     if (rJointWidth < 0.0) {
@@ -1481,10 +1484,48 @@ void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateJointWidth(double&
 //----------------------------------------------------------------------------------------
 
 template< unsigned int TDim, unsigned int TNumNodes >
+double UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateUnboundedJointWidth(const double NormalRelDisp, const unsigned int GPoint) const
+{
+    // These variables are the ones of the joint laws of ConstitutiveLawsApplication, which may not be there
+    auto& r_law = *mConstitutiveLawVector[GPoint];
+    double contact_opening = 0.0;
+    bool has_grout = false;
+    if (KratosComponents<Variable<double>>::Has("JOINT_CONTACT_OPENING")) {
+        const auto& r_contact_opening = KratosComponents<Variable<double>>::Get("JOINT_CONTACT_OPENING");
+        if (r_law.Has(r_contact_opening)) r_law.GetValue(r_contact_opening, contact_opening);
+        has_grout = r_law.Has(KratosComponents<Variable<double>>::Get("JOINT_GROUTED"));
+    }
+
+    // The grout fills all the width that there was
+    return NormalRelDisp - contact_opening + (has_grout ? 0.0 : mInitialGap[GPoint]);
+}
+
+//----------------------------------------------------------------------------------------
+
+template< unsigned int TDim, unsigned int TNumNodes >
+double UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateHydraulicWidth(const double JointWidth) const
+{
+    const PropertiesType& Prop = this->GetProperties();
+    return Prop.Has(RESIDUAL_JOINT_WIDTH) ? std::max(JointWidth, Prop[RESIDUAL_JOINT_WIDTH]) : JointWidth;
+}
+
+//----------------------------------------------------------------------------------------
+
+template< unsigned int TDim, unsigned int TNumNodes >
+array_1d<double,TDim> UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateLocalBodyAcceleration(const BoundedMatrix<double,TDim,TDim>& rRotationMatrix, const array_1d<double,TDim>& rBodyAcceleration, const double JointWidth)
+{
+    array_1d<double,TDim> local_acceleration = prod(rRotationMatrix, rBodyAcceleration);
+    local_acceleration[TDim-1] *= JointWidth;
+    return local_acceleration;
+}
+
+//----------------------------------------------------------------------------------------
+
+template< unsigned int TDim, unsigned int TNumNodes >
 void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CheckAndCalculateJointWidth(double& rJointWidth, ConstitutiveLaw::Parameters& rConstitutiveParameters,
                                                                                 double& rNormalRelDisp,const double& InitialJointWidth,const unsigned int& GPoint)
 {
-    rJointWidth = mInitialGap[GPoint] + rNormalRelDisp;
+    rJointWidth = this->CalculateUnboundedJointWidth(rNormalRelDisp,GPoint);
 
     rConstitutiveParameters.Set(ConstitutiveLaw::COMPUTE_STRAIN_ENERGY); // No contact between interfaces
 
@@ -1663,12 +1704,13 @@ void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateFluxResidual( Vect
         noalias(RelDispVector) = prod(Variables.Nu,Variables.DisplacementVector);
         noalias(Variables.StrainVector) = prod(Variables.RotationMatrix,RelDispVector);
         this->CheckAndCalculateJointWidth(Variables.JointWidth,ConstitutiveParameters,Variables.StrainVector[TDim-1], InitialJointWidth, GPoint);
+        Variables.HydraulicWidth = this->CalculateHydraulicWidth(Variables.JointWidth);
         this->CalculateShapeFunctionsGradients< Matrix >(Variables.GradNpT,SFGradAuxVars,JContainer[GPoint],Variables.RotationMatrix,
                                                         DN_DeContainer[GPoint],NContainer,Variables.JointWidth,GPoint);
 
         //Compute BodyAcceleration and Permeability Matrix
         PoroElementUtilities::InterpolateVariableWithComponents(Variables.BodyAcceleration,NContainer,Variables.VolumeAcceleration,GPoint);
-        InterfaceElementUtilities::CalculatePermeabilityMatrix(Variables.LocalPermeabilityMatrix,Variables.JointWidth,Transversal_Permeability_Coeff);
+        InterfaceElementUtilities::CalculatePermeabilityMatrix(Variables.LocalPermeabilityMatrix,Variables.HydraulicWidth,Transversal_Permeability_Coeff);
 
         //Compute stresses
         mConstitutiveLawVector[GPoint]->CalculateMaterialResponseCauchy(ConstitutiveParameters);
@@ -1737,12 +1779,13 @@ void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateMixBodyForce( Vect
         noalias(RelDispVector) = prod(Variables.Nu,Variables.DisplacementVector);
         noalias(Variables.StrainVector) = prod(Variables.RotationMatrix,RelDispVector);
         this->CheckAndCalculateJointWidth(Variables.JointWidth,ConstitutiveParameters,Variables.StrainVector[TDim-1], InitialJointWidth, GPoint);
+        Variables.HydraulicWidth = this->CalculateHydraulicWidth(Variables.JointWidth);
         this->CalculateShapeFunctionsGradients< Matrix >(Variables.GradNpT,SFGradAuxVars,JContainer[GPoint],Variables.RotationMatrix,
                                                         DN_DeContainer[GPoint],NContainer,Variables.JointWidth,GPoint);
 
         //Compute BodyAcceleration and Permeability Matrix
         PoroElementUtilities::InterpolateVariableWithComponents(Variables.BodyAcceleration,NContainer,Variables.VolumeAcceleration,GPoint);
-        InterfaceElementUtilities::CalculatePermeabilityMatrix(Variables.LocalPermeabilityMatrix,Variables.JointWidth,Transversal_Permeability_Coeff);
+        InterfaceElementUtilities::CalculatePermeabilityMatrix(Variables.LocalPermeabilityMatrix,Variables.HydraulicWidth,Transversal_Permeability_Coeff);
 
         //Compute stresses
         mConstitutiveLawVector[GPoint]->CalculateMaterialResponseCauchy(ConstitutiveParameters);
@@ -1809,12 +1852,13 @@ void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateNegInternalForce( 
         noalias(RelDispVector) = prod(Variables.Nu,Variables.DisplacementVector);
         noalias(Variables.StrainVector) = prod(Variables.RotationMatrix,RelDispVector);
         this->CheckAndCalculateJointWidth(Variables.JointWidth,ConstitutiveParameters,Variables.StrainVector[TDim-1], InitialJointWidth, GPoint);
+        Variables.HydraulicWidth = this->CalculateHydraulicWidth(Variables.JointWidth);
         this->CalculateShapeFunctionsGradients< Matrix >(Variables.GradNpT,SFGradAuxVars,JContainer[GPoint],Variables.RotationMatrix,
                                                         DN_DeContainer[GPoint],NContainer,Variables.JointWidth,GPoint);
 
         //Compute BodyAcceleration and Permeability Matrix
         PoroElementUtilities::InterpolateVariableWithComponents(Variables.BodyAcceleration,NContainer,Variables.VolumeAcceleration,GPoint);
-        InterfaceElementUtilities::CalculatePermeabilityMatrix(Variables.LocalPermeabilityMatrix,Variables.JointWidth,Transversal_Permeability_Coeff);
+        InterfaceElementUtilities::CalculatePermeabilityMatrix(Variables.LocalPermeabilityMatrix,Variables.HydraulicWidth,Transversal_Permeability_Coeff);
 
         //Compute stresses
         mConstitutiveLawVector[GPoint]->CalculateMaterialResponseCauchy(ConstitutiveParameters);
@@ -1887,12 +1931,13 @@ void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateExplicitContributi
         noalias(RelDispVector) = prod(Variables.Nu,Variables.DisplacementVector);
         noalias(Variables.StrainVector) = prod(Variables.RotationMatrix,RelDispVector);
         this->CheckAndCalculateJointWidth(Variables.JointWidth,ConstitutiveParameters,Variables.StrainVector[TDim-1], InitialJointWidth, GPoint);
+        Variables.HydraulicWidth = this->CalculateHydraulicWidth(Variables.JointWidth);
         this->CalculateShapeFunctionsGradients< Matrix >(Variables.GradNpT,SFGradAuxVars,JContainer[GPoint],Variables.RotationMatrix,
                                                         DN_DeContainer[GPoint],NContainer,Variables.JointWidth,GPoint);
 
         //Compute BodyAcceleration and Permeability Matrix
         PoroElementUtilities::InterpolateVariableWithComponents(Variables.BodyAcceleration,NContainer,Variables.VolumeAcceleration,GPoint);
-        InterfaceElementUtilities::CalculatePermeabilityMatrix(Variables.LocalPermeabilityMatrix,Variables.JointWidth,Transversal_Permeability_Coeff);
+        InterfaceElementUtilities::CalculatePermeabilityMatrix(Variables.LocalPermeabilityMatrix,Variables.HydraulicWidth,Transversal_Permeability_Coeff);
 
         //Compute stresses
         mConstitutiveLawVector[GPoint]->CalculateMaterialResponseCauchy(ConstitutiveParameters);
@@ -2055,10 +2100,27 @@ void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateAndAddPermeability
 {
     noalias(rVariables.PDimMatrix) = prod(rVariables.GradNpT,rVariables.LocalPermeabilityMatrix);
 
-    noalias(rVariables.PMatrix) = rVariables.DynamicViscosityInverse*prod(rVariables.PDimMatrix,trans(rVariables.GradNpT))*rVariables.JointWidth*rVariables.IntegrationCoefficient;
+    noalias(rVariables.PMatrix) = rVariables.DynamicViscosityInverse*prod(rVariables.PDimMatrix,trans(rVariables.GradNpT))*rVariables.HydraulicWidth*rVariables.IntegrationCoefficient;
 
     //Distribute permeability block matrix into the elemental matrix
     PoroElementUtilities::AssemblePBlockMatrix< BoundedMatrix<double,TNumNodes,TNumNodes> >(rLeftHandSideMatrix,rVariables.PMatrix,TDim,TNumNodes);
+
+    // The flow depends on the displacements through the width, if it is open
+    if (rVariables.JointWidth > 0.0 && rVariables.JointWidth >= rVariables.HydraulicWidth) {
+        array_1d<double,TDim> flow = prod(trans(rVariables.GradNpT),rVariables.PressureVector);
+        noalias(flow) -= rVariables.LiquidDensity*CalculateLocalBodyAcceleration(rVariables.RotationMatrix,rVariables.BodyAcceleration,rVariables.JointWidth);
+        const double transversal_gradient = flow[TDim-1];
+        for (unsigned int i = 0; i < TDim; i++) flow[i] *= (i + 1 < TDim ? 3.0 : this->GetTransversalFlowExponent())*rVariables.LocalPermeabilityMatrix(i,i);
+        // The hydrostatic drop of pressure in the width also changes
+        flow[TDim-1] = rVariables.LocalPermeabilityMatrix(TDim-1,TDim-1)*(this->GetTransversalFlowExponent()*transversal_gradient
+                        - rVariables.LiquidDensity*CalculateLocalBodyAcceleration(rVariables.RotationMatrix,rVariables.BodyAcceleration,rVariables.JointWidth)[TDim-1]);
+
+        noalias(rVariables.UDimMatrix) = prod(trans(rVariables.Nu),trans(rVariables.RotationMatrix));
+        noalias(rVariables.UVector) = prod(rVariables.UDimMatrix,rVariables.VoigtVector);
+        noalias(rVariables.PVector) = rVariables.DynamicViscosityInverse*rVariables.IntegrationCoefficient*prod(rVariables.GradNpT,flow);
+        noalias(rVariables.PUMatrix) = outer_prod(rVariables.PVector,rVariables.UVector);
+        PoroElementUtilities::AssemblePUBlockMatrix(rLeftHandSideMatrix,rVariables.PUMatrix);
+    }
 }
 
 //----------------------------------------------------------------------------------------
@@ -2148,7 +2210,7 @@ void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateAndAddPermeability
 {
     noalias(rVariables.PDimMatrix) = prod(rVariables.GradNpT,rVariables.LocalPermeabilityMatrix);
 
-    noalias(rVariables.PMatrix) = rVariables.DynamicViscosityInverse*prod(rVariables.PDimMatrix,trans(rVariables.GradNpT))*rVariables.JointWidth*rVariables.IntegrationCoefficient;
+    noalias(rVariables.PMatrix) = rVariables.DynamicViscosityInverse*prod(rVariables.PDimMatrix,trans(rVariables.GradNpT))*rVariables.HydraulicWidth*rVariables.IntegrationCoefficient;
 
     noalias(rVariables.PVector) = -1.0*prod(rVariables.PMatrix,rVariables.PressureVector);
 
@@ -2161,10 +2223,10 @@ void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateAndAddPermeability
 template< unsigned int TDim, unsigned int TNumNodes >
 void UPlSmallStrainInterfaceElement<TDim,TNumNodes>::CalculateAndAddFluidBodyFlow(VectorType& rRightHandSideVector, InterfaceElementVariables& rVariables)
 {
-    noalias(rVariables.PDimMatrix) = prod(rVariables.GradNpT,rVariables.LocalPermeabilityMatrix)*rVariables.JointWidth*rVariables.IntegrationCoefficient;
+    noalias(rVariables.PDimMatrix) = prod(rVariables.GradNpT,rVariables.LocalPermeabilityMatrix)*rVariables.HydraulicWidth*rVariables.IntegrationCoefficient;
 
     noalias(rVariables.PVector) = rVariables.DynamicViscosityInverse*rVariables.LiquidDensity*
-                                    prod(rVariables.PDimMatrix,rVariables.BodyAcceleration);
+                                    prod(rVariables.PDimMatrix,CalculateLocalBodyAcceleration(rVariables.RotationMatrix,rVariables.BodyAcceleration,rVariables.JointWidth));
 
     //Distribute liquid body flow block vector into elemental vector
     PoroElementUtilities::AssemblePBlockVector< array_1d<double,TNumNodes> >(rRightHandSideVector,rVariables.PVector,TDim,TNumNodes);

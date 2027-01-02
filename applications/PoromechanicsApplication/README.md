@@ -23,6 +23,8 @@ joints
 Mises)
 
 - Bilinear cohesive fracture model (for quasi-zero-thickness interface elements)
+- Frictional joints with grouting and sawing in the interface elements, with `FrictionalJoint2DLaw` and `FrictionalJoint3DLaw`
+of the ConstitutiveLawsApplication. The optional property `RESIDUAL_JOINT_WIDTH` is the smallest width for the flow along a closed joint
 
 - Fracture propagation utility based on the combination of the
 damage model with the insertion of interface elements after remeshing

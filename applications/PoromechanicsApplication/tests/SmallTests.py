@@ -6,6 +6,9 @@ import TestFactory as TF
 # Import KratosUnittest
 import KratosMultiphysics.KratosUnittest as KratosUnittest
 
+# Import the tests that are not in TestFactory
+from test_joint_flow import TestJointFlow, TestGroutedJointFlow
+
 class consolidation_2D(TF.TestFactory):
     file_name = "element_tests/consolidation_2D/consolidation_2D"
     file_parameters = "element_tests/consolidation_2D/ProjectParameters.json"
@@ -40,7 +43,9 @@ def SetTestSuite(suites):
             interface_elastic_linear,
             interface_isotropic_damage,
             interface_mc_tension_cutoff,
-            nodal_discharge_2D
+            nodal_discharge_2D,
+            TestJointFlow,
+            TestGroutedJointFlow
         ])
     )
 

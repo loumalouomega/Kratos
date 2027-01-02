@@ -18,6 +18,7 @@ from test_concrete_creep_laws import TestConcreteCreep
 from test_critical_state_laws import TestCriticalStateLaws
 from test_norton_hoff_law import TestNortonHoffLaw
 from test_concrete_swelling_law import TestConcreteSwellingLaw
+from test_frictional_joint_law import TestFrictionalJointLaw, TestJointUplift
 from test_ductile_damage_laws import TestDuctileDamageLaws
 from test_metallurgical_phases import TestMetallurgicalKinetics, TestMultiphaseSteel
 from test_principal_stress_laws import TestPrincipalStressLaws
@@ -128,7 +129,7 @@ def AssembleTestSuites():
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLawRobustnessSuite]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestImplicitLaws]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLemaitreCreep, TestCreepDamage]))
-    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestConcreteDamage, TestLeeFenvesPlasticDamage, TestConcreteCreep, TestConcreteSwellingLaw, TestCriticalStateLaws, TestNortonHoffLaw, TestDuctileDamageLaws, TestMetallurgicalKinetics, TestMultiphaseSteel, TestPrincipalStressLaws, TestSmallStrainSoilLaws, TestReinforcedConcretePlate, TestReinforcementGrids, TTestDiscreteLaws, TTestDiscreteElement, TTestDiscreteElementDynamics, TestFootingLaw, TestDistributedCracking, TestPhaseFieldLaws, TestCohesiveLaws, TestPileInterfaceLaws, TestCohesiveInterfaces, TestPathFollowingLaws]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestConcreteDamage, TestLeeFenvesPlasticDamage, TestConcreteCreep, TestConcreteSwellingLaw, TestCriticalStateLaws, TestNortonHoffLaw, TestDuctileDamageLaws, TestMetallurgicalKinetics, TestMultiphaseSteel, TestPrincipalStressLaws, TestSmallStrainSoilLaws, TestReinforcedConcretePlate, TestReinforcementGrids, TTestDiscreteLaws, TTestDiscreteElement, TTestDiscreteElementDynamics, TestFootingLaw, TestDistributedCracking, TestPhaseFieldLaws, TestCohesiveLaws, TestPileInterfaceLaws, TestFrictionalJointLaw, TestJointUplift, TestCohesiveInterfaces, TestPathFollowingLaws]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestViscoHyperelasticLaw, TestLinearViscousLaws, TestViscousStabilisation, TestAutomaticSteps, TestChabocheLaws]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLocalApproachFracture]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestRainflowFatigueLaw]))

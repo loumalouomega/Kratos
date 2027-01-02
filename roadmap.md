@@ -237,7 +237,7 @@ Smaller observations:
 | [FR-09](#fr-09) | Uniaxial fatigue post-processing | SMA, CLA | High | S | 1 | none | DONE |
 | [FR-10](#fr-10) | Multiaxial and critical-plane fatigue | SMA, CLA | Medium | M | 2 | [FR-09](#fr-09) | DONE |
 | [FR-11](#fr-11) | XFEM for solids | SMA | Medium | XL | 4 | [FR-01](#fr-01), [FR-03](#fr-03) | TODO |
-| [FR-12](#fr-12) | Dam joints with hydro-mechanical coupling | Dam, Poro | Medium | M | 3 | [FR-03](#fr-03) | TODO |
+| [FR-12](#fr-12) | Dam joints with hydro-mechanical coupling | Dam, Poro | Medium | M | 3 | [FR-03](#fr-03) | DONE |
 | [FR-13](#fr-13) | J-integral with residual stress or prior plasticity | SMA | Medium | M | 3 | [FR-01](#fr-01) | TODO |
 | [FR-14](#fr-14) | Crack path and opening from a damage field | SMA | Medium | S | 2 | none | DONE |
 | [FR-15](#fr-15) | Micro-dilation regularisation for soils | Geo | Medium | M | 3 | none | TODO |
@@ -3790,7 +3790,7 @@ aligned; condition number; energy norm rate 1 with tip enrichment over a fixed a
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | Dam, Poro | Medium | M | 3 | [FR-03](#fr-03) | none | none |
+| DONE | Dam, Poro | Medium | M | 3 | [FR-03](#fr-03) | none | none |
 
 **Why.** Contraction and foundation joints control the safety of concrete dams. They open, slide, wear, and carry
 water pressure.
@@ -3819,6 +3819,29 @@ construction events (grouting, sawing) as processes; Dam example with uplift. *C
 curve; no water flow through a closed grouted joint.
 
 **Validation.** Code_Aster tests: `ssnp162`, `wtnp125a`. ICOLD benchmark cases for gravity dams.
+
+**Implementation.** Done. In `ConstitutiveLawsApplication`, `FrictionalJoint{2D,3D}Law`
+(`custom_constitutive/interface/models/frictional_joint_model.h`): hyperbolic closure, friction without dilatancy, bond
+lost with the opening and the slip, uplift from a given `WATER_PRESSURE` (one-way form), grouting and sawing, consistent
+tangent. It works in the cohesive elements of Structural Mechanics, and in the interface elements of Dam and
+Poromechanics. Processes: `joint_construction_process.py` (events in time) and `joint_uplift_process.py` (levels of the
+water, drain, full pressure in the crack). Two-way form: the U-Pl interface elements of `PoromechanicsApplication`, which
+have the new property `RESIDUAL_JOINT_WIDTH` and the derivative of the flow with respect to the width in their matrix.
+
+*Checked:* closure curve and its energy; work of the bond `f g_c / 2`; tangent against finite differences; length of the
+crack at the base of a stiff dam within 1 % of the equilibrium of the block, with and without pressure in the crack;
+cubic law; two-way flow `K (w_1^4 - w_2^4) / (48 mu L)` within 0.1 %; no flow in a grouted joint, which opens again when
+it is sawn. *Tests:* `test_frictional_joint_law.py` (Constitutive Laws), `test_joint_flow.py` (Poromechanics),
+`test_dam_frictional_joint.py` (Dam).
+
+*Found and corrected:* the U-Pl interface elements used the gravity in global axes with a permeability in local axes, so
+the gravity acted across the joint if it was not horizontal, and a hydrostatic state had flow. The reference of
+`consolidation_interface_3D`, with a vertical joint, had this error and was calculated again (the pressures change 1.2 %
+in quadratic mean, and 7 % at most). The initial width of these elements was not saved in a restart.
+
+*Not done:* the validation cases `ssnp162`, `wtnp125a` and the ICOLD dams, which need their meshes and data. The uplift
+process takes the crack at the start of the step. The block builder leaves a zero in the diagonal of a fixed
+displacement without stiffness that is coupled with a pressure: use the elimination builder in that case.
 
 <a id="fr-13"></a>
 ### FR-13 · J-integral with residual stress or prior plasticity

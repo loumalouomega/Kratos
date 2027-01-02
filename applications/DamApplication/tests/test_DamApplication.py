@@ -13,6 +13,7 @@ from test_impose_water_loads_condition_process import (
     TestImposeWaterLoadsConditionProcess,
 )
 from test_dam_linear_solver import TestDamLinearSolver
+from test_dam_frictional_joint import TestDamFrictionalJoint
 from test_dam_nodal_young_modulus_process import TestImposeNodalYoungModulusProcess
 from test_dam_nodal_field_processes import TestDamNodalFieldProcesses
 from test_impose_thermal_parameters_scalar_value_process import (
@@ -86,6 +87,7 @@ def AssembleTestSuites():
                 TestApplyConstraintVectorDamProcesses,
                 TestImposeWaterLoadsConditionProcess,
                 TestDamLinearSolver,
+                TestDamFrictionalJoint,
                 TestGlobalTangentConsistency,
                 TestImposeNodalYoungModulusProcess,
                 TestDamNodalFieldProcesses,
@@ -148,6 +150,7 @@ def AssembleTestSuites():
                 TestApplyConstraintVectorDamProcesses,
                 TestImposeWaterLoadsConditionProcess,
                 TestDamLinearSolver,
+                TestDamFrictionalJoint,
                 TestGlobalTangentConsistency,
                 TestImposeNodalYoungModulusProcess,
                 TestDamNodalFieldProcesses,

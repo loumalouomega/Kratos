@@ -19,6 +19,7 @@
 #include "constitutive_laws_application_variables.h"
 #include "custom_constitutive/interface/cohesive_law.h"
 #include "custom_constitutive/interface/models/linear_cohesive_model.h"
+#include "custom_constitutive/interface/models/frictional_joint_model.h"
 #include "custom_constitutive/interface/models/mixed_mode_bilinear_cohesive_model.h"
 #include "custom_constitutive/interface/models/park_paulino_roesler_model.h"
 #include "custom_constitutive/interface/models/pile_interface_models.h"
@@ -222,6 +223,8 @@ void CohesiveLaw<TModel, TDim>::load(Serializer& rSerializer)
 
 template class CohesiveLaw<LinearCohesiveModel, 2>;
 template class CohesiveLaw<LinearCohesiveModel, 3>;
+template class CohesiveLaw<FrictionalJointModel, 2>;
+template class CohesiveLaw<FrictionalJointModel, 3>;
 template class CohesiveLaw<MixedModeBilinearCohesiveModel, 2>;
 template class CohesiveLaw<MixedModeBilinearCohesiveModel, 3>;
 template class CohesiveLaw<ParkPaulinoRoeslerModel, 2>;
