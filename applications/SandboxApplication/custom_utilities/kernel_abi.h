@@ -112,6 +112,12 @@ struct SandboxElementState {
     void* constitutive_laws;
     SandboxConstitutiveLawEvalFn eval_constitutive_law;
     void* constitutive_law_context;
+    int use_custom_quadrature;
+    std::size_t custom_num_qpts;
+    const double* custom_qpts_plus;
+    const double* custom_qpts_minus;
+    const double* custom_qwts;
+    const double* custom_normals;
 };
 }
 

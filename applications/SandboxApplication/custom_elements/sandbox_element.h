@@ -236,6 +236,13 @@ public:
     const std::vector<double>& GetTrialState() const { return mTrialState; }
     void SetCommittedState(const std::vector<double>& rState);
 
+    /// Override per-element reference quadrature rule (e.g. Cut-FEM sub-cell integration).
+    void SetCustomQuadrature(
+        const std::vector<double>& rQpts3D,
+        const std::vector<double>& rQwts);
+    void ClearCustomQuadrature();
+    bool HasCustomQuadrature() const { return mUseCustomQuadrature; }
+
     /// Number of cloned ConstitutiveLaw instances attached to this element.
     std::size_t GetNumberOfConstitutiveLaws() const { return mConstitutiveLawVector.size(); }
 
@@ -265,6 +272,11 @@ private:
     std::vector<double> mCommittedState;
     mutable std::vector<ConstitutiveLaw::Pointer> mConstitutiveLawVector;
     mutable std::vector<ClGpCache> mLastClCache;
+
+    /// Optional per-element Cut-FEM reference quadrature override.
+    bool mUseCustomQuadrature = false;
+    std::vector<double> mCustomQpts;
+    std::vector<double> mCustomQwts;
 
     ///@}
     ///@name Private Operations

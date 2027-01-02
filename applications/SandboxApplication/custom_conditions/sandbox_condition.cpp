@@ -170,6 +170,68 @@ void SandboxCondition::SetInteriorFacetParents(
     mQuadPermPlus = QuadPermPlus;
     mQuadPermMinus = QuadPermMinus;
     mSubdomainId = SubdomainId;
+    mUseCustomQuadrature = false;
+    KRATOS_CATCH("")
+}
+
+void SandboxCondition::SetImmersedBoundaryQuadrature(
+    Element::Pointer pParentElement,
+    const std::vector<double>& rQptsRef3D,
+    const std::vector<double>& rPhysicalQwts,
+    const std::vector<double>& rNormals3D,
+    int SubdomainId)
+{
+    KRATOS_TRY
+    KRATOS_ERROR_IF(pParentElement == nullptr)
+        << "SandboxCondition #" << this->Id() << " immersed boundary received null parent Element." << std::endl;
+    KRATOS_ERROR_IF(rQptsRef3D.size() != 3 * rPhysicalQwts.size() ||
+                    rNormals3D.size() != 3 * rPhysicalQwts.size())
+        << "SandboxCondition #" << this->Id()
+        << " immersed quadrature size mismatch (qpts/normals must have 3 * num_qpts entries)." << std::endl;
+    mpParentElement = pParentElement;
+    mLocalFacetIndex = 0;
+    mpParentElementMinus = nullptr;
+    mLocalFacetIndexMinus = -1;
+    mQuadPermPlus = 0;
+    mQuadPermMinus = 0;
+    mSubdomainId = SubdomainId;
+    mUseCustomQuadrature = true;
+    mCustomQptsPlus = rQptsRef3D;
+    mCustomQptsMinus.clear();
+    mCustomQwts = rPhysicalQwts;
+    mCustomNormals = rNormals3D;
+    KRATOS_CATCH("")
+}
+
+void SandboxCondition::SetNonMatchingInterfaceParents(
+    Element::Pointer pParentPlus,
+    Element::Pointer pParentMinus,
+    const std::vector<double>& rQptsPlusRef3D,
+    const std::vector<double>& rQptsMinusRef3D,
+    const std::vector<double>& rPhysicalQwts,
+    const std::vector<double>& rNormals3D,
+    int SubdomainId)
+{
+    KRATOS_TRY
+    KRATOS_ERROR_IF(pParentPlus == nullptr || pParentMinus == nullptr)
+        << "SandboxCondition #" << this->Id() << " non-matching interface received null parent Element." << std::endl;
+    KRATOS_ERROR_IF(rQptsPlusRef3D.size() != 3 * rPhysicalQwts.size() ||
+                    rQptsMinusRef3D.size() != 3 * rPhysicalQwts.size() ||
+                    rNormals3D.size() != 3 * rPhysicalQwts.size())
+        << "SandboxCondition #" << this->Id()
+        << " non-matching quadrature size mismatch (qpts/normals must have 3 * num_qpts entries)." << std::endl;
+    mpParentElement = pParentPlus;
+    mLocalFacetIndex = 0;
+    mpParentElementMinus = pParentMinus;
+    mLocalFacetIndexMinus = 0;
+    mQuadPermPlus = 0;
+    mQuadPermMinus = 0;
+    mSubdomainId = SubdomainId;
+    mUseCustomQuadrature = true;
+    mCustomQptsPlus = rQptsPlusRef3D;
+    mCustomQptsMinus = rQptsMinusRef3D;
+    mCustomQwts = rPhysicalQwts;
+    mCustomNormals = rNormals3D;
     KRATOS_CATCH("")
 }
 
@@ -280,6 +342,18 @@ void SandboxCondition::CalculateInteriorFacetAll(
     const int entity_idx[2] = {mLocalFacetIndex, mLocalFacetIndexMinus};
     const std::uint8_t quad_perm[2] = {mQuadPermPlus, mQuadPermMinus};
 
+    SandboxElementState state_view{};
+    void* p_custom_data = nullptr;
+    if (mUseCustomQuadrature) {
+        state_view.use_custom_quadrature = 1;
+        state_view.custom_num_qpts = mCustomQwts.size();
+        state_view.custom_qpts_plus = mCustomQptsPlus.empty() ? nullptr : mCustomQptsPlus.data();
+        state_view.custom_qpts_minus = mCustomQptsMinus.empty() ? nullptr : mCustomQptsMinus.data();
+        state_view.custom_qwts = mCustomQwts.empty() ? nullptr : mCustomQwts.data();
+        state_view.custom_normals = mCustomNormals.empty() ? nullptr : mCustomNormals.data();
+        p_custom_data = &state_view;
+    }
+
     // Map UFCx index u in [0, 2*n_dofs) -> Kratos paired DOF index in [0, 2*n_dofs)
     auto map_dof = [&](SizeType u) -> SizeType {
         return (u < n_dofs) ? rBundle.ufc_to_kratos_dof[u]
@@ -302,7 +376,7 @@ void SandboxCondition::CalculateInteriorFacetAll(
             }
             std::vector<double> b_buf(total_dofs, 0.0);
             rPair.residual_fn(
-                b_buf.data(), w_buf.data(), c_buf.data(), coords.data(), entity_idx, quad_perm, nullptr);
+                b_buf.data(), w_buf.data(), c_buf.data(), coords.data(), entity_idx, quad_perm, p_custom_data);
             for (SizeType i = 0; i < total_dofs; ++i) {
                 rRightHandSideVector[map_dof(i)] = -b_buf[i];
             }
@@ -327,7 +401,7 @@ void SandboxCondition::CalculateInteriorFacetAll(
             }
             std::vector<double> a_buf(total_dofs * total_dofs, 0.0);
             rPair.jacobian_fn(
-                a_buf.data(), w_buf.data(), c_buf.data(), coords.data(), entity_idx, quad_perm, nullptr);
+                a_buf.data(), w_buf.data(), c_buf.data(), coords.data(), entity_idx, quad_perm, p_custom_data);
             for (SizeType i = 0; i < total_dofs; ++i) {
                 const SizeType ki = map_dof(i);
                 const double* p_row = a_buf.data() + i * total_dofs;
@@ -464,7 +538,19 @@ void SandboxCondition::CalculateAll(
         return;
     }
 
-    // --- Standard float64 exterior facet path ---
+    // --- Standard float64 exterior / immersed facet path ---
+    SandboxElementState state_view{};
+    void* p_custom_data = nullptr;
+    if (mUseCustomQuadrature) {
+        state_view.use_custom_quadrature = 1;
+        state_view.custom_num_qpts = mCustomQwts.size();
+        state_view.custom_qpts_plus = mCustomQptsPlus.empty() ? nullptr : mCustomQptsPlus.data();
+        state_view.custom_qpts_minus = nullptr;
+        state_view.custom_qwts = mCustomQwts.empty() ? nullptr : mCustomQwts.data();
+        state_view.custom_normals = mCustomNormals.empty() ? nullptr : mCustomNormals.data();
+        p_custom_data = &state_view;
+    }
+
     // 2. Residual (RHS = -F).
     if (ComputeRHS) {
         if (rRightHandSideVector.size() != n_dofs) {
@@ -505,7 +591,7 @@ void SandboxCondition::CalculateAll(
                 std::fill_n(p_b, n_dofs, 0.0);
             }
 
-            p_pair->residual_fn(p_b, p_w, p_c, p_coords, &facet_idx, nullptr, nullptr);
+            p_pair->residual_fn(p_b, p_w, p_c, p_coords, &facet_idx, nullptr, p_custom_data);
 
             for (SizeType i = 0; i < n_dofs; ++i) {
                 rRightHandSideVector[r_bundle.ufc_to_kratos_dof[i]] = -p_b[i];
@@ -546,7 +632,7 @@ void SandboxCondition::CalculateAll(
             }
 
             std::vector<double> a_buf(n_dofs * n_dofs, 0.0);
-            p_pair->jacobian_fn(a_buf.data(), p_w, p_c, p_coords, &facet_idx, nullptr, nullptr);
+            p_pair->jacobian_fn(a_buf.data(), p_w, p_c, p_coords, &facet_idx, nullptr, p_custom_data);
 
             for (SizeType i = 0; i < n_dofs; ++i) {
                 const SizeType ki = r_bundle.ufc_to_kratos_dof[i];

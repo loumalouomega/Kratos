@@ -823,6 +823,56 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
           py::arg("element"),
           "Return the number of cloned Kratos ConstitutiveLaw instances attached to the element.");
 
+    m.def("set_element_custom_quadrature",
+          [](Element::Pointer pElem, const std::vector<double>& rQpts3D, const std::vector<double>& rQwts) {
+              auto p_se = Kratos::dynamic_pointer_cast<SandboxElement>(pElem);
+              KRATOS_ERROR_IF(p_se == nullptr)
+                  << "Element #" << pElem->Id() << " is not a SandboxElement." << std::endl;
+              p_se->SetCustomQuadrature(rQpts3D, rQwts);
+          },
+          py::arg("element"), py::arg("qpts_3d"), py::arg("qwts"),
+          "Override a SandboxElement's reference quadrature rule (e.g. Cut-FEM sub-cell integration).");
+
+    m.def("clear_element_custom_quadrature",
+          [](Element::Pointer pElem) {
+              auto p_se = Kratos::dynamic_pointer_cast<SandboxElement>(pElem);
+              KRATOS_ERROR_IF(p_se == nullptr)
+                  << "Element #" << pElem->Id() << " is not a SandboxElement." << std::endl;
+              p_se->ClearCustomQuadrature();
+          },
+          py::arg("element"),
+          "Clear a SandboxElement's custom quadrature override.");
+
+    m.def("set_condition_immersed_quadrature",
+          [](Condition::Pointer pCond, Element::Pointer pParent,
+             const std::vector<double>& rQptsRef3D, const std::vector<double>& rPhysQwts,
+             const std::vector<double>& rNormals3D, int SubdomainId) {
+              auto p_sc = Kratos::dynamic_pointer_cast<SandboxCondition>(pCond);
+              KRATOS_ERROR_IF(p_sc == nullptr)
+                  << "Condition #" << pCond->Id() << " is not a SandboxCondition." << std::endl;
+              p_sc->SetImmersedBoundaryQuadrature(pParent, rQptsRef3D, rPhysQwts, rNormals3D, SubdomainId);
+          },
+          py::arg("condition"), py::arg("parent_element"),
+          py::arg("qpts_ref_3d"), py::arg("phys_qwts"), py::arg("normals_3d"),
+          py::arg("subdomain_id") = -1,
+          "Link a SandboxCondition as an immersed (Cut-FEM) boundary segment inside a cut element.");
+
+    m.def("set_condition_non_matching_parents",
+          [](Condition::Pointer pCond, Element::Pointer pParentPlus, Element::Pointer pParentMinus,
+             const std::vector<double>& rQptsPlus3D, const std::vector<double>& rQptsMinus3D,
+             const std::vector<double>& rPhysQwts, const std::vector<double>& rNormals3D,
+             int SubdomainId) {
+              auto p_sc = Kratos::dynamic_pointer_cast<SandboxCondition>(pCond);
+              KRATOS_ERROR_IF(p_sc == nullptr)
+                  << "Condition #" << pCond->Id() << " is not a SandboxCondition." << std::endl;
+              p_sc->SetNonMatchingInterfaceParents(
+                  pParentPlus, pParentMinus, rQptsPlus3D, rQptsMinus3D, rPhysQwts, rNormals3D, SubdomainId);
+          },
+          py::arg("condition"), py::arg("parent_plus"), py::arg("parent_minus"),
+          py::arg("qpts_plus_3d"), py::arg("qpts_minus_3d"),
+          py::arg("phys_qwts"), py::arg("normals_3d"), py::arg("subdomain_id") = -1,
+          "Link a SandboxCondition as a non-matching Mortar/Nitsche interface pairing two arbitrary parent cells.");
+
     m.def("evaluate_cell_batch",
           [](const ModelPart& rModelPart, const SandboxKernelBundle& rBundle, std::size_t ChunkSize) {
               std::vector<double> lhs_batch;

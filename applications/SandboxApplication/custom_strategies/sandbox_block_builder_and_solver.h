@@ -166,7 +166,7 @@ private:
                 return false;
             }
             const auto* p_se = dynamic_cast<const SandboxElement*>(&r_elem);
-            if (p_se == nullptr) {
+            if (p_se == nullptr || p_se->HasCustomQuadrature()) {
                 return false;
             }
             int kid = -1;

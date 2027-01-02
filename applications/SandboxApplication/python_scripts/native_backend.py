@@ -684,6 +684,99 @@ def _emit_cl_calls_and_replace(
     return cl_lines, replaced
 
 
+def _emit_runtime_shape_eval_c(geom_name: str, tdim: int) -> str:
+    """Emit a `static inline` C99 evaluator `sandbox_eval_shape_<geom>(xi, N, dN)` for runtime custom quadrature."""
+    fn = f"sandbox_eval_shape_{geom_name}"
+    if geom_name in ("Triangle2D3", "Triangle3D3"):
+        return (
+            f"static inline void {fn}(const double* xi, double* N, double dN[3][{tdim}]) {{\n"
+            "  const double r = xi[0], s = xi[1];\n"
+            "  N[0] = 1.0 - r - s; N[1] = r; N[2] = s;\n"
+            "  dN[0][0] = -1.0; dN[0][1] = -1.0;\n"
+            "  dN[1][0] =  1.0; dN[1][1] =  0.0;\n"
+            "  dN[2][0] =  0.0; dN[2][1] =  1.0;\n"
+            "}"
+        )
+    if geom_name in ("Triangle2D6", "Triangle3D6"):
+        return (
+            f"static inline void {fn}(const double* xi, double* N, double dN[6][{tdim}]) {{\n"
+            "  const double r = xi[0], s = xi[1], l0 = 1.0 - r - s;\n"
+            "  N[0] = l0*(2.0*l0 - 1.0); N[1] = r*(2.0*r - 1.0); N[2] = s*(2.0*s - 1.0);\n"
+            "  N[3] = 4.0*l0*r; N[4] = 4.0*r*s; N[5] = 4.0*s*l0;\n"
+            "  dN[0][0] = 1.0 - 4.0*l0; dN[0][1] = 1.0 - 4.0*l0;\n"
+            "  dN[1][0] = 4.0*r - 1.0;  dN[1][1] = 0.0;\n"
+            "  dN[2][0] = 0.0;          dN[2][1] = 4.0*s - 1.0;\n"
+            "  dN[3][0] = 4.0*(l0 - r); dN[3][1] = -4.0*r;\n"
+            "  dN[4][0] = 4.0*s;        dN[4][1] = 4.0*r;\n"
+            "  dN[5][0] = -4.0*s;       dN[5][1] = 4.0*(l0 - s);\n"
+            "}"
+        )
+    if geom_name in ("Quadrilateral2D4", "Quadrilateral3D4"):
+        return (
+            f"static inline void {fn}(const double* xi, double* N, double dN[4][{tdim}]) {{\n"
+            "  const double r = xi[0], s = xi[1];\n"
+            "  N[0] = 0.25*(1.0-r)*(1.0-s); N[1] = 0.25*(1.0+r)*(1.0-s);\n"
+            "  N[2] = 0.25*(1.0+r)*(1.0+s); N[3] = 0.25*(1.0-r)*(1.0+s);\n"
+            "  dN[0][0] = -0.25*(1.0-s); dN[0][1] = -0.25*(1.0-r);\n"
+            "  dN[1][0] =  0.25*(1.0-s); dN[1][1] = -0.25*(1.0+r);\n"
+            "  dN[2][0] =  0.25*(1.0+s); dN[2][1] =  0.25*(1.0+r);\n"
+            "  dN[3][0] = -0.25*(1.0+s); dN[3][1] =  0.25*(1.0-r);\n"
+            "}"
+        )
+    if geom_name in ("Quadrilateral2D9", "Quadrilateral3D9"):
+        return (
+            f"static inline void {fn}(const double* xi, double* N, double dN[9][{tdim}]) {{\n"
+            "  const double r = xi[0], s = xi[1];\n"
+            "  const double lr[3] = {0.5*r*(r-1.0), 0.5*r*(r+1.0), 1.0-r*r};\n"
+            "  const double dr[3] = {r-0.5, r+0.5, -2.0*r};\n"
+            "  const double ls[3] = {0.5*s*(s-1.0), 0.5*s*(s+1.0), 1.0-s*s};\n"
+            "  const double ds[3] = {s-0.5, s+0.5, -2.0*s};\n"
+            "  static const int ir[9] = {0,1,1,0,2,1,2,0,2};\n"
+            "  static const int is[9] = {0,0,1,1,0,2,1,2,2};\n"
+            "  for (int a = 0; a < 9; ++a) {\n"
+            "    N[a] = lr[ir[a]] * ls[is[a]];\n"
+            "    dN[a][0] = dr[ir[a]] * ls[is[a]];\n"
+            "    dN[a][1] = lr[ir[a]] * ds[is[a]];\n"
+            "  }\n"
+            "}"
+        )
+    if geom_name == "Tetrahedra3D4":
+        return (
+            f"static inline void {fn}(const double* xi, double* N, double dN[4][{tdim}]) {{\n"
+            "  const double r = xi[0], s = xi[1], t = xi[2];\n"
+            "  N[0] = 1.0 - r - s - t; N[1] = r; N[2] = s; N[3] = t;\n"
+            "  dN[0][0] = -1.0; dN[0][1] = -1.0; dN[0][2] = -1.0;\n"
+            "  dN[1][0] =  1.0; dN[1][1] =  0.0; dN[1][2] =  0.0;\n"
+            "  dN[2][0] =  0.0; dN[2][1] =  1.0; dN[2][2] =  0.0;\n"
+            "  dN[3][0] =  0.0; dN[3][1] =  0.0; dN[3][2] =  1.0;\n"
+            "}"
+        )
+    if geom_name == "Hexahedra3D8":
+        return (
+            f"static inline void {fn}(const double* xi, double* N, double dN[8][{tdim}]) {{\n"
+            "  const double r = xi[0], s = xi[1], t = xi[2];\n"
+            "  static const double cr[8] = {-1, 1, 1,-1,-1, 1, 1,-1};\n"
+            "  static const double cs[8] = {-1,-1, 1, 1,-1,-1, 1, 1};\n"
+            "  static const double ct[8] = {-1,-1,-1,-1, 1, 1, 1, 1};\n"
+            "  for (int a = 0; a < 8; ++a) {\n"
+            "    N[a] = 0.125*(1.0+cr[a]*r)*(1.0+cs[a]*s)*(1.0+ct[a]*t);\n"
+            "    dN[a][0] = 0.125*cr[a]*(1.0+cs[a]*s)*(1.0+ct[a]*t);\n"
+            "    dN[a][1] = 0.125*cs[a]*(1.0+cr[a]*r)*(1.0+ct[a]*t);\n"
+            "    dN[a][2] = 0.125*ct[a]*(1.0+cr[a]*r)*(1.0+cs[a]*s);\n"
+            "  }\n"
+            "}"
+        )
+    if geom_name in ("Line2D2", "Line3D2"):
+        return (
+            f"static inline void {fn}(const double* xi, double* N, double dN[2][{tdim}]) {{\n"
+            "  const double r = xi[0];\n"
+            "  N[0] = 0.5*(1.0 - r); N[1] = 0.5*(1.0 + r);\n"
+            "  dN[0][0] = -0.5; dN[1][0] = 0.5;\n"
+            "}"
+        )
+    raise NotImplementedError(f"Runtime custom quadrature shape evaluation not implemented for '{geom_name}'.")
+
+
 def _generate_integral_c_kernels(
     fn_res_name: str,
     fn_jac_name: str,
@@ -704,6 +797,7 @@ def _generate_integral_c_kernels(
     gp_update_slots: Optional[List[Tuple[int, sp.Expr]]] = None,
     emit_residual: bool = True,
     emit_jacobian: bool = True,
+    allow_custom_quadrature: bool = False,
 ) -> Tuple[str, bool, bool, int]:
     """Generate C99 residual & Jacobian functions for one cell or exterior_facet integral.
 
@@ -995,7 +1089,7 @@ def _generate_integral_c_kernels(
             for ci in range(st.size)
             if st._syms[ci] in used_syms
         ]
-        needs_state_ptr = bool(needed_gp_reads) or bool(extra_updates) or bool(cl_calls)
+        needs_state_ptr = bool(needed_gp_reads) or bool(extra_updates) or bool(cl_calls) or bool(allow_custom_quadrature)
 
         needed_coeff_vals: set = set()
         needed_coeff_grads: set = set()
@@ -1179,28 +1273,74 @@ def _generate_integral_c_kernels(
             lines.append("  const SandboxElementStateC* sb_st = (const SandboxElementStateC*)custom_data;")
 
         # Quadrature loop
-        lines.append(f"  for (int q = 0; q < {nq}; ++q) {{")
-        dn_geom_expr = f"DN_{gname}[fi][q]" if is_facet else f"DN_{gname}[q]"
+        if allow_custom_quadrature:
+            lines.append("  const int use_cq = (sb_st && sb_st->use_custom_quadrature) ? 1 : 0;")
+            lines.append(f"  const int nq_eff = use_cq ? (int)sb_st->custom_num_qpts : {nq};")
+            lines.append("  for (int q = 0; q < nq_eff; ++q) {")
+            for sg, nn_s in space_geoms.items():
+                lines.append(f"    double cur_N_{sg}[{nn_s}];")
+                lines.append(f"    double cur_DN_{sg}[{nn_s}][{tdim}];")
+                n_stat = f"N_{sg}[fi][q]" if is_facet else f"N_{sg}[q]"
+                dn_stat = f"DN_{sg}[fi][q]" if is_facet else f"DN_{sg}[q]"
+                has_dn_stat = (sg == gname or sg in needed_grad_geoms)
+                lines.append("    if (use_cq) {")
+                lines.append(f"      sandbox_eval_shape_{sg}(sb_st->custom_qpts_plus + 3 * q, cur_N_{sg}, cur_DN_{sg});")
+                lines.append("    } else {")
+                lines.append(f"      for (int a = 0; a < {nn_s}; ++a) {{")
+                lines.append(f"        cur_N_{sg}[a] = {n_stat}[a];")
+                if has_dn_stat:
+                    for s_i in range(tdim):
+                        lines.append(f"        cur_DN_{sg}[a][{s_i}] = {dn_stat}[a][{s_i}];")
+                lines.append("      }")
+                lines.append("    }")
+                lines.append(f"    (void)cur_N_{sg}; (void)cur_DN_{sg};")
+            dn_geom_expr = f"cur_DN_{gname}"
+            n_geom_expr = f"cur_N_{gname}"
+        else:
+            lines.append(f"  for (int q = 0; q < {nq}; ++q) {{")
+            dn_geom_expr = f"DN_{gname}[fi][q]" if is_facet else f"DN_{gname}[q]"
+            n_geom_expr = f"N_{gname}[fi][q]" if is_facet else f"N_{gname}[q]"
         ddn_geom_expr = f"DDN_{gname}[fi][q]" if is_facet else f"DDN_{gname}[q]"
-        n_geom_expr = f"N_{gname}[fi][q]" if is_facet else f"N_{gname}[q]"
         lines.extend(_emit_jacobian_and_grad_c(dim, tdim, nn_geom, dn_geom_expr))
         if needs_G:
             lines.extend(_emit_metric_tensor_c(dim, tdim))
 
         if not is_facet:
-            lines.append("    const double wq = fabs(detJ) * QW[q];")
+            if allow_custom_quadrature:
+                lines.append("    const double wq = fabs(detJ) * (use_cq ? sb_st->custom_qwts[q] : QW[q]);")
+            else:
+                lines.append("    const double wq = fabs(detJ) * QW[q];")
         else:
-            for r in range(dim):
-                mn_terms = " + ".join(f"iJT[{r}][{s}]*RN[fi][{s}]" for s in range(tdim))
-                lines.append(f"    const double mn{r} = {mn_terms};")
-            mnorm_terms = " + ".join(f"mn{r}*mn{r}" for r in range(dim))
-            nf_init = ", ".join(f"mn{r} / mnorm" for r in range(dim))
-            lines.extend([
-                f"    const double mnorm = sqrt({mnorm_terms});",
-                f"    const double nf[{dim}] = {{ {nf_init} }};",
-                "    (void)nf;",
-                "    const double wq = fabs(detJ) * mnorm * RW[fi][q];",
-            ])
+            if allow_custom_quadrature:
+                lines.append(f"    double nf[{dim}];")
+                lines.append("    double wq = 0.0;")
+                lines.append("    if (use_cq) {")
+                for r in range(dim):
+                    lines.append(f"      nf[{r}] = sb_st->custom_normals[3 * q + {r}];")
+                lines.append("      wq = sb_st->custom_qwts[q];")
+                lines.append("    } else {")
+                for r in range(dim):
+                    mn_terms = " + ".join(f"iJT[{r}][{s}]*RN[fi][{s}]" for s in range(tdim))
+                    lines.append(f"      const double mn{r} = {mn_terms};")
+                mnorm_terms = " + ".join(f"mn{r}*mn{r}" for r in range(dim))
+                lines.append(f"      const double mnorm = sqrt({mnorm_terms});")
+                for r in range(dim):
+                    lines.append(f"      nf[{r}] = mn{r} / mnorm;")
+                lines.append("      wq = fabs(detJ) * mnorm * RW[fi][q];")
+                lines.append("    }")
+                lines.append("    (void)nf;")
+            else:
+                for r in range(dim):
+                    mn_terms = " + ".join(f"iJT[{r}][{s}]*RN[fi][{s}]" for s in range(tdim))
+                    lines.append(f"    const double mn{r} = {mn_terms};")
+                mnorm_terms = " + ".join(f"mn{r}*mn{r}" for r in range(dim))
+                nf_init = ", ".join(f"mn{r} / mnorm" for r in range(dim))
+                lines.extend([
+                    f"    const double mnorm = sqrt({mnorm_terms});",
+                    f"    const double nf[{dim}] = {{ {nf_init} }};",
+                    "    (void)nf;",
+                    "    const double wq = fabs(detJ) * mnorm * RW[fi][q];",
+                ])
 
         # Load committed Gauss-point history state if referenced
         for st_idx, ci, slot in needed_gp_reads:
@@ -1221,7 +1361,10 @@ def _generate_integral_c_kernels(
         # Physical gradients dN_dx for each needed scalar space geometry
         for sg in sorted(needed_grad_geoms):
             nn_s = space_geoms[sg]
-            dn_s_expr = f"DN_{sg}[fi][q]" if is_facet else f"DN_{sg}[q]"
+            if allow_custom_quadrature:
+                dn_s_expr = f"cur_DN_{sg}"
+            else:
+                dn_s_expr = f"DN_{sg}[fi][q]" if is_facet else f"DN_{sg}[q]"
             lines.append(f"    double dNdx_{sg}[{nn_s}][{dim}];")
             lines.append(f"    for (int a = 0; a < {nn_s}; ++a) {{")
             for r in range(dim):
@@ -1297,6 +1440,8 @@ def _generate_integral_c_kernels(
         def _val_b(blk: SubSpaceSpec, idx_var: str, comp_idx: int) -> str:
             if blk.is_piola:
                 return f"PHI_{blk.family}[{idx_var}][{comp_idx}]"
+            if allow_custom_quadrature:
+                return f"cur_N_{blk.geometry_name}[{idx_var}]"
             return f"N_{blk.geometry_name}[fi][q][{idx_var}]" if is_facet else f"N_{blk.geometry_name}[q][{idx_var}]"
 
         def _grad_b(blk: SubSpaceSpec, idx_var: str, comp_idx: int, d_idx: int) -> str:
@@ -1599,6 +1744,7 @@ def _generate_interior_facet_c_kernels(
     num_dofs_per_cell: int,
     quad_degree: int,
     emit_residual: bool = True,
+    allow_custom_quadrature: bool = False,
 ) -> Tuple[str, bool, bool]:
     """Generate C99 residual & Jacobian functions for a paired interior-facet (`dS`) integral.
 
@@ -1854,16 +2000,63 @@ def _generate_interior_facet_c_kernels(
             lines.append(f"    facet_area += fabs(detJ_fa) * sqrt({mnorm_terms}) * RW[fp][qf];")
             lines.append("  }")
 
-        lines.append(f"  for (int q = 0; q < {nq}; ++q) {{")
-        lines.extend(_emit_jacobian_and_grad_c(dim, spec.topological_dim, nn_geom, f"DN_{gname}[fp][pp][q]", "coords_p", "_p"))
+        if allow_custom_quadrature:
+            lines.append("  const SandboxElementStateC* sb_st = (const SandboxElementStateC*)custom_data;")
+            lines.append("  const int use_cq = (sb_st && sb_st->use_custom_quadrature) ? 1 : 0;")
+            lines.append(f"  const int nq_eff = use_cq ? (int)sb_st->custom_num_qpts : {nq};")
+            lines.append("  for (int q = 0; q < nq_eff; ++q) {")
+            for sg, nn_s in space_geoms.items():
+                has_dn = (sg == gname or sg in all_grad_geoms)
+                for stag, fvar, pvar, qptr in (("p", "fp", "pp", "custom_qpts_plus"), ("m", "fm", "pm", "custom_qpts_minus")):
+                    lines.append(f"    double cur_N_{stag}_{sg}[{nn_s}];")
+                    lines.append(f"    double cur_DN_{stag}_{sg}[{nn_s}][{dim}];")
+                    lines.append("    if (use_cq) {")
+                    lines.append(f"      sandbox_eval_shape_{sg}(sb_st->{qptr} + 3 * q, cur_N_{stag}_{sg}, cur_DN_{stag}_{sg});")
+                    lines.append("    } else {")
+                    lines.append(f"      for (int a = 0; a < {nn_s}; ++a) {{")
+                    lines.append(f"        cur_N_{stag}_{sg}[a] = N_{sg}[{fvar}][{pvar}][q][a];")
+                    if has_dn:
+                        for s_i in range(dim):
+                            lines.append(f"        cur_DN_{stag}_{sg}[a][{s_i}] = DN_{sg}[{fvar}][{pvar}][q][a][{s_i}];")
+                    lines.append("      }")
+                    lines.append("    }")
+                    lines.append(f"    (void)cur_N_{stag}_{sg}; (void)cur_DN_{stag}_{sg};")
+            dn_p_geom = f"cur_DN_p_{gname}"
+            dn_m_geom = f"cur_DN_m_{gname}"
+            n_p_geom = f"cur_N_p_{gname}"
+        else:
+            lines.append(f"  for (int q = 0; q < {nq}; ++q) {{")
+            dn_p_geom = f"DN_{gname}[fp][pp][q]"
+            dn_m_geom = f"DN_{gname}[fm][pm][q]"
+            n_p_geom = f"N_{gname}[fp][pp][q]"
+
+        lines.extend(_emit_jacobian_and_grad_c(dim, spec.topological_dim, nn_geom, dn_p_geom, "coords_p", "_p"))
         if needs_Gp:
             lines.extend(_emit_metric_tensor_c(dim, spec.topological_dim, "_p"))
         if needed_grad_geoms_side["-"] or needs_Gm:
-            lines.extend(_emit_jacobian_and_grad_c(dim, spec.topological_dim, nn_geom, f"DN_{gname}[fm][pm][q]", "coords_m", "_m"))
+            lines.extend(_emit_jacobian_and_grad_c(dim, spec.topological_dim, nn_geom, dn_m_geom, "coords_m", "_m"))
             if needs_Gm:
                 lines.extend(_emit_metric_tensor_c(dim, spec.topological_dim, "_m"))
 
-        if dim == 2:
+        if allow_custom_quadrature:
+            lines.append(f"    double nf[{dim}];")
+            lines.append("    double wq = 0.0;")
+            lines.append("    if (use_cq) {")
+            for r in range(dim):
+                lines.append(f"      nf[{r}] = sb_st->custom_normals[3 * q + {r}];")
+            lines.append("      wq = sb_st->custom_qwts[q];")
+            lines.append("    } else {")
+            for r in range(dim):
+                mn_terms = " + ".join(f"iJT_p[{r}][{s}]*RN[fp][{s}]" for s in range(dim))
+                lines.append(f"      const double mn{r} = {mn_terms};")
+            mnorm_terms = " + ".join(f"mn{r}*mn{r}" for r in range(dim))
+            lines.append(f"      const double mnorm = sqrt({mnorm_terms});")
+            for r in range(dim):
+                lines.append(f"      nf[{r}] = mn{r} / mnorm;")
+            lines.append("      wq = fabs(detJ_p) * mnorm * RW[fp][q];")
+            lines.append("    }")
+            lines.append("    (void)nf;")
+        elif dim == 2:
             lines.extend([
                 "    const double mn0 = iJT_p[0][0]*RN[fp][0] + iJT_p[0][1]*RN[fp][1];",
                 "    const double mn1 = iJT_p[1][0]*RN[fp][0] + iJT_p[1][1]*RN[fp][1];",
@@ -1886,7 +2079,7 @@ def _generate_interior_facet_c_kernels(
         if needs_x:
             lines.append(f"    double xq[{dim}] = {{0}};")
             lines.append(f"    for (int a = 0; a < {nn_geom}; ++a) {{")
-            lines.append(f"      const double na = N_{gname}[fp][pp][q][a];")
+            lines.append(f"      const double na = {n_p_geom}[a];")
             for d in range(dim):
                 lines.append(f"      xq[{d}] += na * coords_p[3 * a + {d}];")
             lines.append("    }")
@@ -1894,11 +2087,12 @@ def _generate_interior_facet_c_kernels(
         for side, stag, fvar, pvar in (("+", "p", "fp", "pp"), ("-", "m", "fm", "pm")):
             for sg in sorted(needed_grad_geoms_side[side]):
                 nn_s = space_geoms[sg]
+                dn_s_ref = f"cur_DN_{stag}_{sg}" if allow_custom_quadrature else f"DN_{sg}[{fvar}][{pvar}][q]"
                 lines.append(f"    double dNdx_{stag}_{sg}[{nn_s}][{dim}];")
                 lines.append(f"    for (int a = 0; a < {nn_s}; ++a) {{")
                 for r in range(dim):
                     terms = " + ".join(
-                        f"iJT_{stag}[{r}][{s}] * DN_{sg}[{fvar}][{pvar}][q][a][{s}]" for s in range(dim)
+                        f"iJT_{stag}[{r}][{s}] * {dn_s_ref}[a][{s}]" for s in range(dim)
                     )
                     lines.append(f"      dNdx_{stag}_{sg}[a][{r}] = {terms};")
                 lines.append("    }")
@@ -1914,12 +2108,13 @@ def _generate_interior_facet_c_kernels(
                     sg = blk.geometry_name
                     nn_b = blk.num_nodes
                     vs_b = blk.value_size
+                    n_s_ref = f"cur_N_{stag}_{sg}" if allow_custom_quadrature else f"N_{sg}[{fvar}][{pvar}][q]"
                     for comp in range(vs_b):
                         if (cid, side, b_i, comp) in needed_cvals:
                             vname = coeff_val_cnames[(cid, side)][b_i][comp]
                             lines.append(f"    double {vname} = 0.0;")
                             lines.append(
-                                f"    for (int a = 0; a < {nn_b}; ++a) {vname} += N_{sg}[{fvar}][{pvar}][q][a] * {wvar}[{off} + a * {vs_b} + {comp}];"
+                                f"    for (int a = 0; a < {nn_b}; ++a) {vname} += {n_s_ref}[a] * {wvar}[{off} + a * {vs_b} + {comp}];"
                             )
                         for d in range(dim):
                             if (cid, side, b_i, comp, d) in needed_cgrads:
@@ -1934,6 +2129,8 @@ def _generate_interior_facet_c_kernels(
             lines.append(f"    const double {sym} = {sp.ccode(ex)};")
 
         def _n_side(s_idx: int, sg: str) -> str:
+            if allow_custom_quadrature:
+                return f"cur_N_p_{sg}" if s_idx == 0 else f"cur_N_m_{sg}"
             return f"N_{sg}[fp][pp][q]" if s_idx == 0 else f"N_{sg}[fm][pm][q]"
 
         def _dn_side(s_idx: int, sg: str) -> str:
@@ -3118,6 +3315,7 @@ def compile_native_form_to_bundle(
     parameter_sensitivities: Optional[Any] = None,
     shape_sensitivity: bool = False,
     assemble_transposed_lhs: bool = False,
+    allow_custom_quadrature: bool = False,
     cache_dir: Optional[Path] = None,
     data_communicator=None,
     form_name: str = "",
@@ -3440,7 +3638,7 @@ def compile_native_form_to_bundle(
     sig_payload = json.dumps(
         {
             "abi_version": int(Sandbox.SANDBOX_KERNEL_ABI_VERSION),
-            "backend": "native_bsd_v9",
+            "backend": "native_bsd_v10",
             "scalar_type": scalar_type,
             "F_sig": F.signature(),
             "M_sig": mass_form.signature() if mass_form is not None else "",
@@ -3450,6 +3648,7 @@ def compile_native_form_to_bundle(
             "pp_im_idx": int(pp_im_idx),
             "param_sens": [dname for dname, _ in normalized_param_sens],
             "shape_sens": bool(shape_sensitivity),
+            "allow_custom_quadrature": bool(allow_custom_quadrature),
             "use_constitutive_law": bool(effective_use_cl),
             "metadata": metadata,
             "unknown_blocks": [(b.family, b.geometry_name, b.value_size) for b in u_blocks],
@@ -3505,7 +3704,7 @@ def compile_native_form_to_bundle(
             "#include <stddef.h>",
             "#include <stdint.h>",
         ]
-        if ordered_gp_states or gp_update_slots or effective_use_cl:
+        if ordered_gp_states or gp_update_slots or effective_use_cl or allow_custom_quadrature:
             c_parts.append(
                 "typedef void (*SandboxConstitutiveLawEvalFnC)(\n"
                 "  void*, size_t, int, size_t, const double*, const double*,\n"
@@ -3518,8 +3717,25 @@ def compile_native_form_to_bundle(
                 "  void* constitutive_laws;\n"
                 "  SandboxConstitutiveLawEvalFnC eval_constitutive_law;\n"
                 "  void* constitutive_law_context;\n"
+                "  int use_custom_quadrature;\n"
+                "  size_t custom_num_qpts;\n"
+                "  const double* custom_qpts_plus;\n"
+                "  const double* custom_qpts_minus;\n"
+                "  const double* custom_qwts;\n"
+                "  const double* custom_normals;\n"
                 "} SandboxElementStateC;"
             )
+        if allow_custom_quadrature:
+            emitted_geoms = {spec.kratos_name}
+            for blk in unknown.space.blocks:
+                if not blk.is_piola:
+                    emitted_geoms.add(blk.geometry_name)
+            for c_obj in ordered_coeffs:
+                for blk in c_obj.space.blocks:
+                    if not blk.is_piola:
+                        emitted_geoms.add(blk.geometry_name)
+            for sg in sorted(emitted_geoms):
+                c_parts.append(_emit_runtime_shape_eval_c(sg, spec.topological_dim))
         export_syms: List[str] = []
         cell_res_sym = None
         cell_jac_sym = None
@@ -3548,6 +3764,7 @@ def compile_native_form_to_bundle(
                     ordered_coeffs, coeff_w_offsets, ordered_consts, const_c_offsets,
                     dof_map_per_block, num_scalar_dofs, qdeg, is_complex=is_complex,
                     gp_states=ordered_gp_states, gp_update_slots=gp_update_slots,
+                    allow_custom_quadrature=allow_custom_quadrature,
                 )
                 cell_nq = nq_c
                 if code:
@@ -3559,7 +3776,12 @@ def compile_native_form_to_bundle(
                     cell_jac_sym = jname
                     export_syms.append(jname)
                 # Emit vectorized SandboxBatchTabulateTensorFloat64 wrappers for stateless float64 cells
-                can_batch = (not is_complex) and (effective_state_stride == 0) and (not effective_use_cl)
+                can_batch = (
+                    (not is_complex)
+                    and (effective_state_stride == 0)
+                    and (not effective_use_cl)
+                    and (not allow_custom_quadrature)
+                )
                 if can_batch and has_r:
                     brname = "sandbox_native_cell_residual_batch"
                     c_parts.append(
@@ -3604,6 +3826,7 @@ def compile_native_form_to_bundle(
                     rname, jname, itype, expr, spec, unknown, test_fn,
                     ordered_coeffs, coeff_w_offsets, ordered_consts, const_c_offsets,
                     dof_map_per_block, num_scalar_dofs, qdeg, is_complex=is_complex,
+                    allow_custom_quadrature=allow_custom_quadrature,
                 )
                 if code:
                     c_parts.append(code)
@@ -3623,6 +3846,7 @@ def compile_native_form_to_bundle(
                     rname, jname, expr, spec, unknown, test_fn,
                     ordered_coeffs, coeff_w_offsets, w_off, ordered_consts, const_c_offsets,
                     dof_map_per_block, num_scalar_dofs, qdeg,
+                    allow_custom_quadrature=allow_custom_quadrature,
                 )
                 if code:
                     c_parts.append(code)

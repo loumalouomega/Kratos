@@ -138,7 +138,26 @@ public:
         std::uint8_t QuadPermMinus = 0,
         int SubdomainId = -1);
 
+    /// Link this condition as an immersed (Cut-FEM) boundary segment inside a cut parent element.
+    void SetImmersedBoundaryQuadrature(
+        Element::Pointer pParentElement,
+        const std::vector<double>& rQptsRef3D,
+        const std::vector<double>& rPhysicalQwts,
+        const std::vector<double>& rNormals3D,
+        int SubdomainId = -1);
+
+    /// Link this condition as a non-matching Mortar/Nitsche interface pairing two arbitrary parent cells.
+    void SetNonMatchingInterfaceParents(
+        Element::Pointer pParentPlus,
+        Element::Pointer pParentMinus,
+        const std::vector<double>& rQptsPlusRef3D,
+        const std::vector<double>& rQptsMinusRef3D,
+        const std::vector<double>& rPhysicalQwts,
+        const std::vector<double>& rNormals3D,
+        int SubdomainId = -1);
+
     bool IsInteriorFacet() const { return mpParentElementMinus != nullptr; }
+    bool HasCustomQuadrature() const { return mUseCustomQuadrature; }
     int GetLocalFacetIndex() const { return mLocalFacetIndex; }
     int GetLocalFacetIndexMinus() const { return mLocalFacetIndexMinus; }
     int GetSubdomainId() const { return mSubdomainId; }
@@ -164,6 +183,11 @@ private:
     std::uint8_t mQuadPermPlus = 0;
     std::uint8_t mQuadPermMinus = 0;
     int mSubdomainId = -1;
+    bool mUseCustomQuadrature = false;
+    std::vector<double> mCustomQptsPlus;
+    std::vector<double> mCustomQptsMinus;
+    std::vector<double> mCustomQwts;
+    std::vector<double> mCustomNormals;
     mutable std::shared_ptr<const SandboxKernelBundle> mpBundle;
     mutable int mCachedKernelId = -1;
     std::string mSavedKernelKey;

@@ -254,6 +254,25 @@ void SandboxElement::SetCommittedState(const std::vector<double>& rState)
     mTrialState = rState;
 }
 
+void SandboxElement::SetCustomQuadrature(
+    const std::vector<double>& rQpts3D,
+    const std::vector<double>& rQwts)
+{
+    KRATOS_ERROR_IF(rQpts3D.size() != 3 * rQwts.size())
+        << "SandboxElement #" << this->Id()
+        << " SetCustomQuadrature size mismatch: qpts must have 3 * qwts.size() entries." << std::endl;
+    mUseCustomQuadrature = true;
+    mCustomQpts = rQpts3D;
+    mCustomQwts = rQwts;
+}
+
+void SandboxElement::ClearCustomQuadrature()
+{
+    mUseCustomQuadrature = false;
+    mCustomQpts.clear();
+    mCustomQwts.clear();
+}
+
 void SandboxElement::EnsureConstitutiveLawsInitialized(const SandboxKernelBundle& rBundle) const
 {
     if (!rBundle.use_constitutive_law || rBundle.num_gauss_points == 0) {
@@ -443,11 +462,11 @@ void SandboxElement::CalculateAll(
     }
     r_bundle.PackCoordinates(r_geom, p_coords);
 
-    // Optional per-element Gauss-point state / ConstitutiveLaw custom_data
+    // Optional per-element Gauss-point state / ConstitutiveLaw / custom quadrature custom_data
     SandboxElementState state_view{};
     SandboxClEvalContext cl_ctx{};
     void* p_custom_data = nullptr;
-    if (r_bundle.state_stride > 0 || r_bundle.use_constitutive_law) {
+    if (r_bundle.state_stride > 0 || r_bundle.use_constitutive_law || mUseCustomQuadrature) {
         const std::size_t total_state = r_bundle.num_gauss_points * r_bundle.state_stride;
         if (total_state > 0 && mTrialState.size() != total_state) {
             mTrialState.assign(total_state, 0.0);
@@ -471,6 +490,12 @@ void SandboxElement::CalculateAll(
             r_bundle.use_constitutive_law ? &SandboxEvalConstitutiveLawCallback : nullptr;
         state_view.constitutive_law_context =
             r_bundle.use_constitutive_law ? static_cast<void*>(&cl_ctx) : nullptr;
+        state_view.use_custom_quadrature = mUseCustomQuadrature ? 1 : 0;
+        state_view.custom_num_qpts = mCustomQwts.size();
+        state_view.custom_qpts_plus = mCustomQpts.empty() ? nullptr : mCustomQpts.data();
+        state_view.custom_qpts_minus = nullptr;
+        state_view.custom_qwts = mCustomQwts.empty() ? nullptr : mCustomQwts.data();
+        state_view.custom_normals = nullptr;
         p_custom_data = &state_view;
     }
 

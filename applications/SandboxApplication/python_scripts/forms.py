@@ -42,6 +42,7 @@ class SandboxForm:
         parameter_sensitivities: Optional[Any] = None,
         shape_sensitivity: bool = False,
         assemble_transposed_lhs: bool = False,
+        allow_custom_quadrature: bool = False,
         backend: str = "auto",
         cache_dir: Optional[Path] = None,
         name: str = "",
@@ -67,6 +68,7 @@ class SandboxForm:
         self.parameter_sensitivities = parameter_sensitivities
         self.shape_sensitivity = bool(shape_sensitivity)
         self.assemble_transposed_lhs = bool(assemble_transposed_lhs)
+        self.allow_custom_quadrature = bool(allow_custom_quadrature)
         self.backend = backend.lower()
         self.cache_dir = cache_dir
         self.name = name
@@ -114,6 +116,7 @@ class SandboxForm:
                 parameter_sensitivities=self.parameter_sensitivities,
                 shape_sensitivity=self.shape_sensitivity,
                 assemble_transposed_lhs=self.assemble_transposed_lhs,
+                allow_custom_quadrature=self.allow_custom_quadrature,
                 cache_dir=self.cache_dir,
                 data_communicator=data_communicator,
                 form_name=self.name,

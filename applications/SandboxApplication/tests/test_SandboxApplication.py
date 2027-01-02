@@ -25,6 +25,7 @@ from test_constitutive_law_bridge import TestConstitutiveLawBridge
 from test_sensitivities import TestAdjointAndSensitivities
 from test_batched_builder import TestBatchedBuilderAndSolver
 from test_ale_fsi import TestUpdatedLagrangianALEAndFSI
+from test_cutfem_mortar import TestCutFEMAndMortar
 
 
 def AssembleTestSuites():
@@ -57,6 +58,7 @@ def AssembleTestSuites():
             TestAdjointAndSensitivities,
             TestBatchedBuilderAndSolver,
             TestUpdatedLagrangianALEAndFSI,
+            TestCutFEMAndMortar,
         ])
     )
 
