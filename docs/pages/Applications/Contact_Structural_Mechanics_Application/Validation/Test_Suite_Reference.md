@@ -46,6 +46,8 @@ The numbers are without the `MeshingApplication`.
 
 Five validation tests are registered but commented out: `TALMHertzSphereTestContact` and `TComponentsALMHertzSphereTestContact` (`# FIXME: requires axisymmetric to work (memory error)`), `TALMIroningTestContact`, `TALMIroningDieTestContact` and `TMultiLayerContactTest`. `TComponentsALMHyperSimplePatchTestWithEliminationContact` is skipped on Windows (random failure noted in the source).
 
+In the small and nightly suites these tests are commented out too. They fail today: `ALMHyperSimplePatchTestWithEliminationContact`, `SimplePatchTestThreeDMeshTying`, and `ALMThreeDSimplestPatchMatchingSlopeTestContact` and `ALMThreeDPatchComplexGeomTestContact` with their `ComponentsALM*` twins. They pass: `ALMHyperSimplePatchTestContact`, `ComponentsALMHyperSimplePatchTestContact` and `ComponentsALMHyperSimplePatchTestWithEliminationWithConstraintContact`.
+
 ### The test factory
 
 Every simulation test is a class of `SmallTests.py` (31 classes), `NightlyTests.py` (55) or `ValidationTests.py` (25) deriving from `ContactStructuralMechanicsTestFactory` and declaring only a `file_name`, for example
