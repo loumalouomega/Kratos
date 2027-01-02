@@ -21,6 +21,7 @@ class CoupledThermoMechanicalSolver(PythonSolver):
         # "drying_solver_settings" is optional. They are the settings of other convection-diffusion solver, with the water content of the concrete as the unknown and NonlinearHeatElement. It is solved
         # after the thermal one, and it calculates RELATIVE_HUMIDITY too, for the structural laws with creep and shrinkage.
         # Its materials need other "properties_id" than the ones of the thermal solver, because each one has its own DIFFUSION_LAW
+        # "metallurgy_settings" is optional too. They are the settings of MetallurgicalPhasesUtility of the ConstitutiveLawsApplication, for the phases of the steels. They are calculated after the temperature
         default_settings = KratosMultiphysics.Parameters("""
         {
             "solver_type" : "ThermoMechanicallyCoupled",
@@ -51,6 +52,7 @@ class CoupledThermoMechanicalSolver(PythonSolver):
                 }
             },
             "drying_solver_settings": {},
+            "metallurgy_settings": {},
             "time_integration_method": "implicit"
         }
         """)
@@ -81,6 +83,8 @@ class CoupledThermoMechanicalSolver(PythonSolver):
                 # By default, the sources and the velocity of the heat are not the ones of the water
                 if not drying_settings["convection_diffusion_variables"].Has(variable): drying_settings["convection_diffusion_variables"].AddString(variable, "")
             self.drying_solver = python_solvers_wrapper_convection_diffusion.CreateSolverByParameters(self.model, drying_settings, "OpenMP")
+        self.metallurgical_phases = None
+        self.has_metallurgy = len(list(self.settings["metallurgy_settings"].keys())) > 0
         self.diffusion_solvers = [solver for solver in (self.thermal_solver, self.drying_solver) if solver is not None]
 
         solver_type = self.settings["structural_solver_settings"]["solver_type"].GetString()
@@ -94,6 +98,9 @@ class CoupledThermoMechanicalSolver(PythonSolver):
             self.drying_solver.AddVariables()
             self.drying_solver.main_model_part.AddNodalSolutionStepVariable(KratosMultiphysics.RELATIVE_HUMIDITY)
             KratosMultiphysics.MergeVariableListsUtility().Merge(self.structural_solver.main_model_part, self.drying_solver.main_model_part)
+        if self.has_metallurgy:
+            from KratosMultiphysics.ConstitutiveLawsApplication import MetallurgicalPhasesUtility
+            MetallurgicalPhasesUtility.AddVariables(self.structural_solver.main_model_part)
         KratosMultiphysics.MergeVariableListsUtility().Merge(self.structural_solver.main_model_part, self.thermal_solver.main_model_part)
         if self.drying_solver is not None: KratosMultiphysics.MergeVariableListsUtility().Merge(self.structural_solver.main_model_part, self.drying_solver.main_model_part)
 
@@ -149,6 +156,10 @@ class CoupledThermoMechanicalSolver(PythonSolver):
             variables = (KratosMultiphysics.TIME_INTEGRATION_THETA, KratosMultiphysics.DYNAMIC_TAU, KratosMultiphysics.STATIONARY)
             self.time_integration_parameters[index] = [(variable, solver.main_model_part.ProcessInfo[variable]) for variable in variables]
 
+        if self.has_metallurgy:
+            from KratosMultiphysics.ConstitutiveLawsApplication import MetallurgicalPhasesUtility
+            self.metallurgical_phases = MetallurgicalPhasesUtility(self.thermal_solver.main_model_part, self.settings["metallurgy_settings"])
+
     def Clear(self):
         (self.structural_solver).Clear()
         for solver in self.diffusion_solvers: solver.Clear()
@@ -181,6 +192,8 @@ class CoupledThermoMechanicalSolver(PythonSolver):
 
         KratosMultiphysics.Logger.PrintInfo("\t" + "Solving THERMAL part...")
         thermal_is_converged = self.thermal_solver.SolveSolutionStep()
+
+        if self.metallurgical_phases is not None: self.metallurgical_phases.Calculate()
 
         drying_is_converged = True
         if self.drying_solver is not None:

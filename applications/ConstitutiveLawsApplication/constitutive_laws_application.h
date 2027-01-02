@@ -48,6 +48,8 @@
 #include "custom_constitutive/small_strains/explicit/models/phase_field_elastic_model.h"
 #include "custom_constitutive/small_strains/explicit/models/swelling_clay_model.h"
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
+#include "custom_constitutive/small_strains/implicit/models/multiphase_steel_model.h"
+#include "custom_constitutive/small_strains/implicit/models/ductile_damage_models.h"
 #include "custom_constitutive/small_strains/implicit/models/creep_damage_models.h"
 #include "custom_constitutive/interface/cohesive_law.h"
 #include "custom_constitutive/interface/models/linear_cohesive_model.h"
@@ -424,6 +426,15 @@ private:
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 6> mSmallStrainImplicitVonMises3D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 4> mSmallStrainImplicitVonMisesAxisymmetric2D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 3> mSmallStrainImplicitVonMisesPlaneStrain2D;
+    const SmallStrainImplicitLaw<MultiphaseSteelModel, 6> mSmallStrainImplicitMultiphaseSteel3D;
+    const SmallStrainImplicitLaw<MultiphaseSteelModel, 4> mSmallStrainImplicitMultiphaseSteelAxisymmetric2D;
+    const SmallStrainImplicitLaw<MultiphaseSteelModel, 3> mSmallStrainImplicitMultiphaseSteelPlaneStrain2D;
+    const SmallStrainImplicitLaw<RousselierModel, 6> mSmallStrainImplicitRousselier3D;
+    const SmallStrainImplicitLaw<RousselierModel, 4> mSmallStrainImplicitRousselierAxisymmetric2D;
+    const SmallStrainImplicitLaw<RousselierModel, 3> mSmallStrainImplicitRousselierPlaneStrain2D;
+    const SmallStrainImplicitLaw<GTNModel, 6> mSmallStrainImplicitGTN3D;
+    const SmallStrainImplicitLaw<GTNModel, 4> mSmallStrainImplicitGTNAxisymmetric2D;
+    const SmallStrainImplicitLaw<GTNModel, 3> mSmallStrainImplicitGTNPlaneStrain2D;
     const SmallStrainImplicitLaw<HayhurstCreepDamageModel, 6> mSmallStrainImplicitHayhurstCreepDamage3D;
     const SmallStrainImplicitLaw<HayhurstCreepDamageModel, 4> mSmallStrainImplicitHayhurstCreepDamageAxisymmetric2D;
     const SmallStrainImplicitLaw<HayhurstCreepDamageModel, 3> mSmallStrainImplicitHayhurstCreepDamagePlaneStrain2D;

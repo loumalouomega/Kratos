@@ -65,3 +65,5 @@ The string property `DIFFUSION_LAW` is the law of `b` and `k`:
 `NonlinearHeatUtility` has the amount of heat or water in a model part, the flux through its conditions, and the nodal `RELATIVE_HUMIDITY`. Use `"line_search" : true` in the solver when there is a front (`"line_search_settings"` has its parameters).
 
 The coupled solver `ThermoMechanicallyCoupled` accepts these elements in `"element_replace_settings"` of the thermal solver, and the optional `"drying_solver_settings"`, with the same format as the thermal ones: it solves the temperature, then `WATER_CONTENT` with this temperature, and then the structure, where the laws of creep and shrinkage of the `ConstitutiveLawsApplication` read both and the humidity. The materials of each solver need different `"properties_id"`.
+
+The optional `"metallurgy_settings"` calculate the phases of a steel after the temperature, with `MetallurgicalPhasesUtility` of the `ConstitutiveLawsApplication`, for the laws `SmallStrainImplicitMultiphaseSteel`. With `"heat_source_variable" : "HEAT_FLUX"` the latent heat of the transformations is a source of the next step.

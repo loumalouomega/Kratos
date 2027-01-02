@@ -207,8 +207,8 @@ Smaller observations:
 | [CL-06](#cl-06) | Lee-Fenves plastic damage | CLA | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08), [FND-09](#fnd-09) | DONE |
 | [CL-07](#cl-07) | Concrete creep and shrinkage | CLA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | DONE |
 | [CL-08](#cl-08) | Alkali-aggregate reaction and delayed ettringite | CLA | Medium | M | 3 | [CL-07](#cl-07) | TODO |
-| [CL-09](#cl-09) | Ductile damage: GTN and Rousselier | CLA | High | L | 3 | [FND-08](#fnd-08), [FND-10](#fnd-10) | TODO |
-| [CL-10](#cl-10) | Metallurgical phases and transformation plasticity | CLA | High | L | 3 | [FND-08](#fnd-08), [CL-01](#cl-01) | TODO |
+| [CL-09](#cl-09) | Ductile damage: GTN and Rousselier | CLA | High | L | 3 | [FND-08](#fnd-08), [FND-10](#fnd-10) | DONE |
+| [CL-10](#cl-10) | Metallurgical phases and transformation plasticity | CLA | High | L | 3 | [FND-08](#fnd-08), [CL-01](#cl-01) | DONE |
 | [CL-11](#cl-11) | Crystal plasticity and polycrystals | CLA | Medium | L | 3 | [FND-08](#fnd-08) | TODO |
 | [CL-12](#cl-12) | Modified Cam-Clay and Barcelona Basic Model | CLA, Geo | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08) | DONE |
 | [CL-13](#cl-13) | Hoek-Brown | CLA, Geo | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08) | DONE |
@@ -2148,7 +2148,7 @@ axial and radial restraint in [Larive 1998](#ref-larive1998) and [Multon 2006](#
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | L | 3 | [FND-08](#fnd-08), [FND-10](#fnd-10) | [EL-03](#el-03), [FR-06](#fr-06) | none |
+| DONE | CLA | High | L | 3 | [FND-08](#fnd-08), [FND-10](#fnd-10) | [EL-03](#el-03), [FR-06](#fr-06) | none |
 
 **Why.** Ductile tearing in metals: pipelines, pressure vessels, forming limits.
 
@@ -2201,12 +2201,22 @@ when `f*` reaches `1/q1`: stress goes to zero over a few steps.
 1.5`, `q2 = 1`, `f = 1 %`. Code_Aster tests: `ssnv103a`, `ssnv147i`, `ssnp117b`, `mfron05c`; GTN in `ssnv250`,
 `ssnv257`, `ssnv265` (nucleation) and `ssnv266`.
 
+**Implementation.** In the CLA: `custom_constitutive/small_strains/implicit/models/ductile_damage_models.h`, with the laws `SmallStrainImplicitGTN{3D,Axisymmetric2D,PlaneStrain2D}Law` and `SmallStrainImplicitRousselier{...}Law`. Tests: `test_ductile_damage_laws.py`.
+
+- The step is staggered as in the formulation above: the porosity is extrapolated (not the damage) and then the two scalar equations are nested and bracketed. The points of the GTN surface are given by an angle, so the pure shear and the hydrostatic
+  stress are not special cases. The hardening refers to `p` of the matrix, with the factor `(1 - f)`.
+- Order of the error, measured with the coalescence: 1 for `theta = 0` and 2 for `theta = 1/2`, more than 10 times smaller with 400 steps.
+- The surface of Rousselier has a corner in the hydrostatic axis, where the stiffness to the shear is zero. The law keeps `1e-4` of the trial `q`, so the matrix of the elements is not singular.
+- The broken material keeps 1 % of its strength.
+- Step 5: round bars with notches of 10, 6 and 4 mm break in this order, and the curves go down to half of the load with the full Newton method (8-node axisymmetric elements with reduced integration).
+- Step 6 (compact specimen with the gradient of `p`) needs [FR-06](#fr-06) and is done with it. The viscous versions and the Code_Aster tests were not done.
+
 <a id="cl-10"></a>
 ### CL-10 · Metallurgical phases and transformation plasticity
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | High | L | 3 | [FND-08](#fnd-08), [CL-01](#cl-01) | [TH-01](#th-01) | none |
+| DONE | CLA | High | L | 3 | [FND-08](#fnd-08), [CL-01](#cl-01) | [TH-01](#th-01) | none |
 
 **Why.** Residual stress and distortion after welding, quenching and additive manufacturing. Kratos can solve the heat
 problem but ignores phase changes in the solid.
@@ -2257,6 +2267,16 @@ austenite start temperature.
 gives `eps_tp = K sigma`, since `integral F' dz = 1`. Tempered share of bainite after one hour, from the hardness
 values in R4.04.01 (`H_max` = 271, `H_min` = 168): 0.272, 0.485 and 0.680 at 600, 650 and 700 °C. Code_Aster tests:
 `hsnv101b`, `hsnv102b`, `hsnv104a`, `hsnv134a`, `mtlp103a`.
+
+**Implementation.** In the CLA: `custom_utilities/metallurgical_kinetics.{h,cpp}` (`MetallurgicalKinetics`, and `MetallurgicalPhasesUtility` for the nodes), `metallurgical_phases_process.py` and the laws `SmallStrainImplicitMultiphaseSteel{3D,Axisymmetric2D,PlaneStrain2D}Law`
+(`models/multiphase_steel_model.h`). The coupled solver of the heat and the structure has `"metallurgy_settings"`. Tests: `test_metallurgical_phases.py`, and `test_steel_quenching.py` in the ConvectionDiffusionApplication.
+
+- Each transformation uses its exact solution for a constant temperature, so the isothermal results, the martensite and the tempering do not depend on the steps. Besides the equation above, the isothermal diagrams (times of 1 % and 99 %) can be given.
+- The local problem of the law is linear, and it has no iterations. The transformation strain uses the exact integral of `F'` in the step, so a constant stress gives `K sigma` with one step too.
+- The annealing needs two hardenings in each phase, with and without it, to have a residual part that does not depend on the steps.
+- The state of the nodes is only in historical variables, so the steps can be repeated or restarted. The latent heat goes to the next step, as a source.
+- Quenched plate: without transformations the skin has compression, and with the martensite it has tension. Clamped bar that cools (Satoh): the transformation changes the tension to compression, and its plasticity reduces it.
+- Not done: the effect of the grain size in the kinetics and in `Ms` (the size is only a result), the alloys of zirconium, and step 7 against published measurements, which were not available. Viscosity is not included.
 
 <a id="cl-11"></a>
 ### CL-11 · Crystal plasticity and polycrystals

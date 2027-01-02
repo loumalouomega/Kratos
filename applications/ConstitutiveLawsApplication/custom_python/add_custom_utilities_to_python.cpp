@@ -18,10 +18,14 @@
 // Project includes
 #include "custom_python/add_custom_utilities_to_python.h"
 
+// External includes
+#include <pybind11/stl.h>
+
 // Utilities
 #include "custom_constitutive/user_materials/mgis_constitutive_law.h"
 #include "custom_utilities/material_point_driver.h"
 #include "custom_utilities/material_stability_utility.h"
+#include "custom_utilities/metallurgical_kinetics.h"
 
 
 namespace Kratos::Python {
@@ -57,6 +61,24 @@ namespace Kratos::Python {
                 return std::make_tuple(result.Value, result.Direction);
             }, py::arg("tangent"), py::arg("reference"))
             .def_static("CalculateStressPathIndicator", &MaterialStabilityUtility::CalculateStressPathIndicator, py::arg("old_stress"), py::arg("new_stress"))
+            ;
+
+        py::class_<MetallurgicalKinetics>(m, "MetallurgicalKinetics")
+            .def(py::init<Parameters>())
+            .def("Advance", [](const MetallurgicalKinetics& rSelf, MetallurgicalKinetics::StateType State, const double OldTemperature, const double NewTemperature, const double DeltaTime) {
+                rSelf.Advance(State, OldTemperature, NewTemperature, DeltaTime);
+                return State;
+            }, py::arg("state"), py::arg("old_temperature"), py::arg("new_temperature"), py::arg("delta_time"))
+            .def("CalculateLatentHeat", &MetallurgicalKinetics::CalculateLatentHeat, py::arg("old_state"), py::arg("new_state"))
+            ;
+
+        py::class_<MetallurgicalPhasesUtility, MetallurgicalPhasesUtility::Pointer>(m, "MetallurgicalPhasesUtility")
+            .def(py::init<ModelPart&, Parameters>())
+            .def("Initialize", &MetallurgicalPhasesUtility::Initialize)
+            .def("Calculate", &MetallurgicalPhasesUtility::Calculate)
+            .def_static("AddVariables", [](ModelPart& rModelPart) {
+                for (const auto* p_variable : MetallurgicalPhasesUtility::GetVariables()) rModelPart.AddNodalSolutionStepVariable(*p_variable);
+            })
             ;
 
         py::class_<MaterialPointDriver, MaterialPointDriver::Pointer>(m, "MaterialPointDriver")
