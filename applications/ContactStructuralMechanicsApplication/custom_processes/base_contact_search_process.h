@@ -312,6 +312,7 @@ protected:
     ModelPart& mrMainModelPart;                            /// The main model part
     Parameters mThisParameters;                            /// The configuration parameters
     CheckGap mCheckGap;                                    /// If the gap is checked during the search
+    double mMaximumOffset = 0.0;                          /// Largest distance from a node to its surface of contact
     TypeSolution mTypeSolution;                            /// The solution type
     PairedCondition const* mpReferenceCondition = nullptr; /// The prototype reference condition to be created
     PointVector mPointListDestination;                     /// A list that contents the all the points (from nodes) from the modelpart

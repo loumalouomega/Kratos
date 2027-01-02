@@ -15,6 +15,7 @@
 // External includes
 
 // Project includes
+#include "custom_utilities/contact_offset_utilities.h"
 #include "custom_utilities/mortar_explicit_contribution_utilities.h"
 #include "contact_structural_mechanics_application_variables.h"
 #include "utilities/atomic_utilities.h"
@@ -140,7 +141,13 @@ typename MortarExplicitContributionUtilities<TDim,TNumNodes,TFrictional, TNormal
         const BoundedMatrix<double, TNumNodes, TDim> x1 = MortarUtilities::GetCoordinates<TDim,TNumNodes>(r_slave_geometry);
         const BoundedMatrix<double, TNumNodesMaster, TDim> x2 = MortarUtilities::GetCoordinates<TDim,TNumNodesMaster>(r_master_geometry);
 
-        const BoundedMatrix<double, TNumNodes, TDim> D_x1_M_x2 = prod(DOperator, x1) - prod(MOperator, x2);
+        // Positions of the surfaces of contact
+        BoundedMatrix<double, TNumNodes, TDim> surface_x1 = x1;
+        BoundedMatrix<double, TNumNodesMaster, TDim> surface_x2 = x2;
+        ContactOffsetUtilities::AddOffset(r_slave_geometry, surface_x1);
+        ContactOffsetUtilities::AddOffset(r_master_geometry, surface_x2);
+
+        const BoundedMatrix<double, TNumNodes, TDim> D_x1_M_x2 = prod(DOperator, surface_x1) - prod(MOperator, surface_x2);
 
         array_1d<double, TDim> aux_normal, aux_array;
         for (IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
@@ -292,7 +299,13 @@ typename MortarExplicitContributionUtilities<TDim,TNumNodes,TFrictional, TNormal
         const BoundedMatrix<double, TNumNodes, TDim> x1 = MortarUtilities::GetCoordinates<TDim,TNumNodes>(r_slave_geometry);
         const BoundedMatrix<double, TNumNodesMaster, TDim> x2 = MortarUtilities::GetCoordinates<TDim,TNumNodesMaster>(r_master_geometry);
 
-        const BoundedMatrix<double, TNumNodes, TDim> D_x1_M_x2 = prod(DOperator, x1) - prod(MOperator, x2);
+        // Positions of the surfaces of contact
+        BoundedMatrix<double, TNumNodes, TDim> surface_x1 = x1;
+        BoundedMatrix<double, TNumNodesMaster, TDim> surface_x2 = x2;
+        ContactOffsetUtilities::AddOffset(r_slave_geometry, surface_x1);
+        ContactOffsetUtilities::AddOffset(r_master_geometry, surface_x2);
+
+        const BoundedMatrix<double, TNumNodes, TDim> D_x1_M_x2 = prod(DOperator, surface_x1) - prod(MOperator, surface_x2);
 
         // Setting the weighted slip
         // The increment of time

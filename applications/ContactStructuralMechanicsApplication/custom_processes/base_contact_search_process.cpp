@@ -25,6 +25,7 @@
 #include "includes/gid_io.h"
 
 /* Custom utilities */
+#include "custom_utilities/contact_offset_utilities.h"
 #include "custom_utilities/contact_utilities.h"
 #include "custom_utilities/self_contact_utilities.h"
 #include "custom_processes/base_contact_search_process.h"
@@ -510,6 +511,9 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::UpdateMortarCon
         ClearDestinationListAndAssignFlags(r_sub_contact_model_part);
     }
 
+    // The nodes can be far from the surfaces of contact
+    mMaximumOffset = ContactOffsetUtilities::CalculateMaximumOffset(r_sub_contact_model_part);
+
     // The search tree considered
     const SearchTreeType type_search = ConvertSearchTree(mThisParameters["type_search"].GetString());
 
@@ -592,7 +596,7 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::SearchUsingKDTr
     Parameters octree_parameters = mThisParameters["octree_search_parameters"];
     double h_mean = ContactUtilities::CalculateMaxNodalH(rSubContactModelPart);
     h_mean = h_mean < std::numeric_limits<double>::epsilon() ? 1.0 : h_mean;
-    const double bounding_box_factor = octree_parameters["bounding_box_factor"].GetDouble() * h_mean;
+    const double bounding_box_factor = octree_parameters["bounding_box_factor"].GetDouble() * h_mean + mMaximumOffset;
 
     // If the OBB is built from the base BB
     const bool build_from_bounding_box = octree_parameters["build_from_bounding_box"].GetBool();
@@ -716,7 +720,7 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::SearchUsingOcTr
     double h_mean = std::max(ContactUtilities::CalculateMaxNodalH(r_slave_model_part), ContactUtilities::CalculateMaxNodalH(r_master_model_part));
     h_mean = h_mean < std::numeric_limits<double>::epsilon() ? 1.0 : h_mean;
     const double bounding_box_factor = octree_parameters["bounding_box_factor"].GetDouble();
-    octree_parameters["bounding_box_factor"].SetDouble(bounding_box_factor * h_mean);
+    octree_parameters["bounding_box_factor"].SetDouble(bounding_box_factor * h_mean + mMaximumOffset);
 
     // Creating the process
     FindIntersectedGeometricalObjectsWithOBBContactSearchProcess octree_search_process(mrMainModelPart.GetModel(), octree_parameters);
@@ -1133,7 +1137,7 @@ void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::ClearDestinatio
     Parameters octree_parameters = mThisParameters["octree_search_parameters"];
     double h_mean = ContactUtilities::CalculateMaxNodalH(rSubContactModelPart);
     h_mean = h_mean < std::numeric_limits<double>::epsilon() ? 1.0 : h_mean;
-    const double bounding_box_factor = octree_parameters["bounding_box_factor"].GetDouble() * h_mean;
+    const double bounding_box_factor = octree_parameters["bounding_box_factor"].GetDouble() * h_mean + mMaximumOffset;
 
     // If the OBB is built from the base BB
     const bool build_from_bounding_box = octree_parameters["build_from_bounding_box"].GetBool();
@@ -1248,12 +1252,12 @@ inline IndexType BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::Per
     if (TypeSearch == SearchTreeType::KdtreeInRadius || TypeSearch == SearchTreeType::KdtreeInRadiusWithOBB || TypeSearch == SearchTreeType::OctreeWithOBB) {
         const Point& r_center = Dynamic ? Point(ContactUtilities::GetHalfJumpCenter(rGeometry)) : rGeometry.Center(); // NOTE: Center in half delta time or real center
 
-        const double search_radius = SearchFactor * Radius(rGeometry);
+        const double search_radius = SearchFactor * Radius(rGeometry) + 2.0 * mMaximumOffset;
 
         number_points_found = rTreePoints.SearchInRadius(r_center, search_radius, rPointsFound.begin(), AllocationSize);
     } else if (TypeSearch == SearchTreeType::KdtreeInBox || TypeSearch == SearchTreeType::KdtreeInBoxWithOBB) {
         // Auxiliary values
-        const double length_search = SearchFactor * rGeometry.Length();
+        const double length_search = SearchFactor * rGeometry.Length() + 2.0 * mMaximumOffset;
 
         // Compute max/min points
         // TODO: Optimize using points, may require to check that it is OK
@@ -1347,7 +1351,7 @@ inline void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::AddPoten
                 else
                     aux_distance = GeometricalProjectionUtilities::FastProjectDirection(r_geom_master, r_slave_geometry[i_node], projected_point, rMasterNormal, r_normal);
 
-                if (aux_distance <= r_slave_geometry[i_node].FastGetSolutionStepValue(NODAL_H) * ActiveCheckFactor &&  r_geom_master.IsInside(projected_point, result, ZeroTolerance)) { // NOTE: This can be problematic (It depends the way IsInside() and the local_pointCoordinates() are implemented)
+                if (aux_distance <= r_slave_geometry[i_node].FastGetSolutionStepValue(NODAL_H) * ActiveCheckFactor + 2.0 * mMaximumOffset &&  r_geom_master.IsInside(projected_point, result, ZeroTolerance)) { // NOTE: This can be problematic (It depends the way IsInside() and the local_pointCoordinates() are implemented)
                     at_least_one_node_potential_contact = true;
                     r_slave_geometry[i_node].Set(ACTIVE, true);
                     if (mTypeSolution == TypeSolution::VectorLagrangeMultiplier && FrictionalProblem) {
@@ -1370,7 +1374,7 @@ inline void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::AddPoten
                 }
 
                 aux_distance = GeometricalProjectionUtilities::FastProjectDirection(r_geom_master, r_slave_geometry[i_node], projected_point, rSlaveNormal, rMasterNormal);
-                if (aux_distance <= r_slave_geometry[i_node].FastGetSolutionStepValue(NODAL_H) * ActiveCheckFactor &&  r_geom_master.IsInside(projected_point, result, ZeroTolerance)) { // NOTE: This can be problematic (It depends the way IsInside() and the local_pointCoordinates() are implemented)
+                if (aux_distance <= r_slave_geometry[i_node].FastGetSolutionStepValue(NODAL_H) * ActiveCheckFactor + 2.0 * mMaximumOffset &&  r_geom_master.IsInside(projected_point, result, ZeroTolerance)) { // NOTE: This can be problematic (It depends the way IsInside() and the local_pointCoordinates() are implemented)
                     at_least_one_node_potential_contact = true;
                     r_slave_geometry[i_node].Set(ACTIVE, true);
                     if (mTypeSolution == TypeSolution::VectorLagrangeMultiplier && FrictionalProblem) {

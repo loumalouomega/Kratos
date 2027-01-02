@@ -54,8 +54,8 @@ void AdvancedContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::CheckPairin
 //     const double distance_threshold = ContactUtilities::CalculateMaxNodalH(mrMainModelPart)();
 //     const double distance_threshold = mrMainModelPart.GetProcessInfo()[ACTIVE_CHECK_FACTOR] * ContactUtilities::CalculateMaxNodalH(mrMainModelPart)();
 
-    // Updating the distance distance threshold
-    BaseType::mrMainModelPart.GetProcessInfo().SetValue(DISTANCE_THRESHOLD, distance_threshold);
+    // Updating the distance distance threshold. It is measured between the meshes, and the surfaces of contact can be at some distance of them
+    BaseType::mrMainModelPart.GetProcessInfo().SetValue(DISTANCE_THRESHOLD, distance_threshold + 2.0 * BaseType::mMaximumOffset);
 
     // Calling base class
     BaseType::CheckPairing(rComputingModelPart, rConditionId);
@@ -75,7 +75,7 @@ void AdvancedContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::ComputeActi
 
     // Some auxiliary values
     const double active_check_factor = BaseType::mrMainModelPart.GetProcessInfo()[ACTIVE_CHECK_FACTOR];
-    const double distance_threshold = BaseType::mrMainModelPart.GetProcessInfo()[DISTANCE_THRESHOLD];
+    const double distance_threshold = BaseType::mrMainModelPart.GetProcessInfo()[DISTANCE_THRESHOLD] - 2.0 * BaseType::mMaximumOffset;
     double reference_auxiliary_length = distance_threshold * active_check_factor;
     double auxiliary_length = reference_auxiliary_length;
 

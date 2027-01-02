@@ -24,6 +24,7 @@
 /* Utilities */
 #include "custom_python/process_factory_utility.h"
 #include "custom_utilities/contact_utilities.h"
+#include "custom_utilities/contact_interface_utility.h"
 #include "custom_utilities/active_set_utilities.h"
 #include "custom_utilities/frictional_law_utilities.h"
 #include "custom_utilities/interface_preprocess.h"
@@ -92,6 +93,18 @@ void  AddCustomUtilitiesToPython(pybind11::module& m)
     self_contact_utilities.def("ComputeSelfContactPairing",&SelfContactUtilities::ComputeSelfContactPairing);
     self_contact_utilities.def("FullAssignmentOfPairs",&SelfContactUtilities::FullAssignmentOfPairs);
     self_contact_utilities.def("NotPredefinedMasterSlave",&SelfContactUtilities::NotPredefinedMasterSlave);
+
+    // Wear, heat of the friction and thermal contact
+    py::class_<ContactInterfaceUtility, ContactInterfaceUtility::Pointer>(m, "ContactInterfaceUtility")
+    .def(py::init<ModelPart&, ModelPart&, const double>(), py::arg("slave_model_part"), py::arg("master_model_part"), py::arg("search_distance") = 0.0)
+    .def("UpdatePairs", &ContactInterfaceUtility::UpdatePairs)
+    .def("GetNumberOfPairs", &ContactInterfaceUtility::GetNumberOfPairs)
+    .def("UpdatePressure", &ContactInterfaceUtility::UpdatePressure)
+    .def("CreateThermalConditions", &ContactInterfaceUtility::CreateThermalConditions)
+    .def("AddWear", &ContactInterfaceUtility::AddWear, py::arg("slave_coefficient"), py::arg("master_coefficient"), py::arg("factors") = std::vector<std::pair<double, double>>(), py::arg("cycles") = 1.0, py::arg("maximum_increment") = 0.0)
+    .def("MoveNodesByWear", &ContactInterfaceUtility::MoveNodesByWear)
+    .def("CalculateFrictionHeat", &ContactInterfaceUtility::CalculateFrictionHeat)
+    ;
 
     // Interface preprocess
     py::class_<InterfacePreprocessCondition, typename InterfacePreprocessCondition::Pointer>(m, "InterfacePreprocessCondition")

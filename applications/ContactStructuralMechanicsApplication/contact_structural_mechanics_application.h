@@ -39,6 +39,7 @@
 #include "custom_conditions/ALM_frictional_mortar_contact_axisym_condition.h"
 #include "custom_conditions/penalty_frictional_mortar_contact_axisym_condition.h"
 #include "custom_conditions/mpc_mortar_contact_condition.h"
+#include "custom_conditions/thermal_contact_condition.h"
 
 /* CONSTRAINTS */
 #include "custom_master_slave_constraints/contact_master_slave_constraint.h"
@@ -284,6 +285,13 @@ private:
     const MPCMortarContactCondition<3, 4, 4> mMPCMortarContactCondition3D4N;
     const MPCMortarContactCondition<3, 3, 4> mMPCMortarContactCondition3D3N4N;
     const MPCMortarContactCondition<3, 4, 3> mMPCMortarContactCondition3D4N3N;
+
+    // Thermal contact
+    const ThermalContactCondition<2, 2, 2> mThermalContactCondition2D2N;
+    const ThermalContactCondition<3, 3, 3> mThermalContactCondition3D3N;
+    const ThermalContactCondition<3, 4, 4> mThermalContactCondition3D4N;
+    const ThermalContactCondition<3, 3, 4> mThermalContactCondition3D3N4N;
+    const ThermalContactCondition<3, 4, 3> mThermalContactCondition3D4N3N;
 
     /// Constraints
     const ContactMasterSlaveConstraint mContactMasterSlaveConstraint;

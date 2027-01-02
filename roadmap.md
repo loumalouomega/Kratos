@@ -291,7 +291,7 @@ Smaller observations:
 |---|---|---|---|---|---|---|---|
 | [CT-01](#ct-01) | Friction-law interface in the mortar conditions | CSMA | High | M | 1 | none | DONE |
 | [CT-02](#ct-02) | Local average contact (LAC) | CSMA | Medium | L | 3 | none | TODO |
-| [CT-03](#ct-03) | Thickness offset, thermal contact, wear | CSMA | Medium | M | 3 | [CT-01](#ct-01) | TODO |
+| [CT-03](#ct-03) | Thickness offset, thermal contact, wear | CSMA | Medium | M | 3 | [CT-01](#ct-01) | DONE |
 | [CT-04](#ct-04) | Nitsche contact | CSMA | Medium | M | 3 | none | TODO |
 
 **Thermo-hydro-mechanics**
@@ -5891,7 +5891,7 @@ solved as a non-smooth equation:   p_M + < - p_M - r avg_M(g) >+ = 0
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CSMA | Medium | M | 3 | [CT-01](#ct-01) | none | none |
+| DONE | CSMA | Medium | M | 3 | [CT-01](#ct-01) | none | none |
 
 **Why.** Shells need contact on their outer faces; hot forming and brakes need heat across the interface; wear matters
 over many cycles.
@@ -5912,6 +5912,25 @@ wear depth:       dw/dt = k_w p |v|,      added to the gap or applied by moving 
 **Steps.** Offset in search and in the gap; thermal mortar condition for ConvDiff; coupling of the two in a staggered
 solver; wear with cycle jump and surface update. *Checks:* sandwich plate pressure; temperature jump `q/h_c` between
 two bars; total frictional work equals heat; wear volume `K F s`.
+
+**Implementation.** Done in `ContactStructuralMechanicsApplication`. Tests: `test_contact_interface.py`.
+
+- `contact_offset_process.py`: number, function, or part of the thickness of the elements. It is in the gap of the conditions, in
+  the one of the active set and in the search. The search needed it in five places: the radius, the oriented boxes, the direct check,
+  the gap between the surfaces and the distance threshold, which cuts the pairs at the mean size of the elements.
+- Two blocks with a gap of 0.1, 2 and -0.05 (elements of 0.25) and the same offset give the forces of the blocks without them, within
+  1e-4, with friction. Sandwich of two shells of different thickness: exact position and pressure.
+- `ThermalContactCondition` (2D, and triangles and quadrilaterals in 3D, also mixed): contact, gas and radiation. Two bars with meshes
+  that do not match have the exact jump `q / h`. The core segmentation in 2D uses the normals of the nodes, which a thermal model
+  does not have, so the 2D common area is calculated apart.
+- Heat of the friction: equal to the work of the force within 1 % when all the surface slides, and all of it is in the temperature
+  of the blocks, with the parts of the effusivities. In the coupled solver the heat enters in the next step, because the thermal
+  problem is the first one.
+- `contact_wear_process.py`: volume `K F s` within 1 %, with the relaxation of the pressure by the wear, adding it to the gap or moving
+  the nodes. Cycles by step, maximum increment of depth and factors of the coefficient.
+- The augmented pressure of the penalty formulation is a sum over the pairs, and not the pressure. `ContactInterfaceUtility`
+  calculates the real one, `CONTACT_PRESSURE`, and it is the one that the wear and the conductance use.
+- Not included: axisymmetric heat, wear and heat with the MPC formulation, and the moment of the friction on the face of a shell.
 
 <a id="ct-04"></a>
 ### CT-04 · Nitsche contact

@@ -117,6 +117,11 @@ KratosContactStructuralMechanicsApplication::KratosContactStructuralMechanicsApp
     mMPCMortarContactCondition3D4N( 0, GeometryPointerType(new QuadrilateralType(PointsArrayType(4))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
     mMPCMortarContactCondition3D3N4N( 0, GeometryPointerType(new TriangleType(PointsArrayType(3))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
     mMPCMortarContactCondition3D4N3N( 0, GeometryPointerType(new QuadrilateralType(PointsArrayType(4))), nullptr, GeometryPointerType(new TriangleType(PointsArrayType(3)))),
+    mThermalContactCondition2D2N( 0, GeometryPointerType(new LineType(PointsArrayType(2))), nullptr, GeometryPointerType(new LineType(PointsArrayType(2)))),
+    mThermalContactCondition3D3N( 0, GeometryPointerType(new TriangleType(PointsArrayType(3))), nullptr, GeometryPointerType(new TriangleType(PointsArrayType(3)))),
+    mThermalContactCondition3D4N( 0, GeometryPointerType(new QuadrilateralType(PointsArrayType(4))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
+    mThermalContactCondition3D3N4N( 0, GeometryPointerType(new TriangleType(PointsArrayType(3))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
+    mThermalContactCondition3D4N3N( 0, GeometryPointerType(new QuadrilateralType(PointsArrayType(4))), nullptr, GeometryPointerType(new TriangleType(PointsArrayType(3)))),
     // Master-Slave Constraint
     mContactMasterSlaveConstraint()
     {}
@@ -187,6 +192,17 @@ void KratosContactStructuralMechanicsApplication::Register()
     KRATOS_REGISTER_VARIABLE( CYCLING_CONTROL ) // If the points that alternate between contact states are treated
     KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS( ACTIVE_SET_CYCLING ) // Number of stick/slip and open/closed changes of the step and factor of the penalty
     KRATOS_REGISTER_VARIABLE( SLIP_INVERSIONS ) // Times that the traction of a slipping node has been inverted in the step
+    KRATOS_REGISTER_VARIABLE( CONTACT_OFFSET ) // Distance from the nodes to the surface of contact along the normal, like half of the thickness of a shell
+    KRATOS_REGISTER_VARIABLE( CONTACT_WEAR ) // Depth of the material lost by wear in the surface
+    KRATOS_REGISTER_VARIABLE( FRICTION_HEAT_FLUX ) // Heat of the friction by unit of time and area
+    KRATOS_REGISTER_VARIABLE( CONTACT_CONDUCTANCE ) // Thermal conductance of the closed contact. With CONTACT_HARDNESS, the one for a pressure equal to it
+    KRATOS_REGISTER_VARIABLE( CONTACT_HARDNESS ) // Hardness of the softest surface
+    KRATOS_REGISTER_VARIABLE( CONTACT_CONDUCTANCE_EXPONENT ) // Exponent of the pressure in the thermal conductance
+    KRATOS_REGISTER_VARIABLE( GAP_CONDUCTIVITY ) // Conductivity of the gas between the surfaces
+    KRATOS_REGISTER_VARIABLE( GAP_MINIMUM_THICKNESS ) // Mean thickness of the gas with closed contact, by the roughness
+    KRATOS_REGISTER_VARIABLE( CONTACT_RADIATION_COEFFICIENT ) // Constant of Stefan-Boltzmann multiplied by the emissivity of both surfaces
+    KRATOS_REGISTER_VARIABLE( CONTACT_TEMPERATURE_OFFSET ) // Value added to the temperatures to get the absolute ones
+    KRATOS_REGISTER_VARIABLE( FRICTION_HEAT_FRACTION ) // Part of the heat of the friction that enters in the slave side
 
     // The frictional laws are stored in the nodes and the properties, so they are needed in the restart
     Serializer::Register("GeneralFrictionalLaw", GeneralFrictionalLaw());
@@ -273,6 +289,13 @@ void KratosContactStructuralMechanicsApplication::Register()
     KRATOS_REGISTER_CONDITION( "MPCMortarContactCondition3D4N", mMPCMortarContactCondition3D4N );
     KRATOS_REGISTER_CONDITION( "MPCMortarContactCondition3D3N4N", mMPCMortarContactCondition3D3N4N );
     KRATOS_REGISTER_CONDITION( "MPCMortarContactCondition3D4N3N", mMPCMortarContactCondition3D4N3N );
+
+    // Thermal contact
+    KRATOS_REGISTER_CONDITION( "ThermalContactCondition2D2N", mThermalContactCondition2D2N );
+    KRATOS_REGISTER_CONDITION( "ThermalContactCondition3D3N", mThermalContactCondition3D3N );
+    KRATOS_REGISTER_CONDITION( "ThermalContactCondition3D4N", mThermalContactCondition3D4N );
+    KRATOS_REGISTER_CONDITION( "ThermalContactCondition3D3N4N", mThermalContactCondition3D3N4N );
+    KRATOS_REGISTER_CONDITION( "ThermalContactCondition3D4N3N", mThermalContactCondition3D4N3N );
 
     // Register constraints
     KRATOS_REGISTER_CONSTRAINT("ContactMasterSlaveConstraint",mContactMasterSlaveConstraint);

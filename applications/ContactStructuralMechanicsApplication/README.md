@@ -34,6 +34,7 @@ The application implements **mortar (segment-to-segment) contact and mesh tying 
 - **Strategies, processes, builder-and-solvers, convergence criteria and a mixed U–LM linear solver** (static condensation of the dual multipliers) used by the contact formulation
 - **Adaptive remeshing** strategies for contact (Hessian and SPR-error metrics with MMG, requires the `MeshingApplication`)
 - **Frictional laws** by contact pair: Coulomb, Tresca, Coulomb with a limit traction, and coefficients that depend on velocity, temperature and wear (see [`custom_frictional_laws`](custom_frictional_laws/README.md))
+- **Offset of the surfaces, thermal contact and wear**, see [below](#-offset-thermal-contact-and-wear)
 - **+120 Python tests** (small / nightly / validation, including validation benchmarks) **and 91 C++ tests**
 
 ## 🧭 Formulations at a glance
@@ -91,6 +92,16 @@ StructuralMechanicsAnalysis(KratosMultiphysics.Model(), parameters).Run()
 ```
 
 `contact_model_part` lists the sub-model-parts holding the skin conditions of the potentially contacting surfaces; `assume_master_slave` names the master side (leave it empty for self-contact). Results worth printing: `AUGMENTED_NORMAL_CONTACT_PRESSURE` (effective contact pressure), `WEIGHTED_GAP`, `LAGRANGE_MULTIPLIER_CONTACT_PRESSURE` (scaled by `SCALE_FACTOR`), the flags `ACTIVE`, `SLAVE`, `MASTER`. A complete worked example (2D Hertz benchmark) is in the [tutorial](https://kratosmultiphysics.github.io/Kratos/pages/Applications/Contact_Structural_Mechanics_Application/Usage/Tutorial_Hertz_2D.html).
+
+## 🔥 Offset, thermal contact and wear
+
+These processes go in the list of processes of the contact, with the Lagrange multiplier and the penalty formulations.
+
+- **`contact_offset_process`** (*before* the contact process): the surface of contact is at a distance of the mesh, along the normal of the nodes. `"offset"` is a number or a function of `x, y, z, t`, and `"thickness_factor"` adds a part of the `THICKNESS` of the elements (0.5 for a shell with the mesh in its middle surface). The shells need conditions in the mesh with the orientation of the face in contact, and all the other conditions in the same nodes (the loads) need that orientation too.
+- **`contact_wear_process`** (*after* the contact process): law of Archard, depth = `k p |slip|` in each side, with `"slave_wear_coefficient"` and `"master_wear_coefficient"`, factors of the coefficient by the accumulated depth (`"wear_factors"`), and `"cycles_per_step"`. `"maximum_wear_increment"` reduces the cycles of a step. The depth increases the gap (`"update" : "gap"`) or moves the nodes of the surface (`"mesh"`).
+- **`thermal_contact_process`**: heat between two surfaces with meshes that do not match, for the `ConvectionDiffusionApplication`. The conductance is `h0 (p / H)^n` in contact, plus the one of the gas in the gap, `k / (gap + d)`, plus the radiation, `c (T1^4 - T2^4)`. With `"mechanical_model_part_name"` the pressure is the one of the contact (coupled solver `ThermoMechanicallyCoupled`, one step later), and `"friction_heat"` adds the work of the friction, with a given part for the slave side or `"effusivity"`. The thermal solver needs `"reform_dofs_at_each_step" : true`. If there is wear too, its process goes after this one.
+
+Nodal results: `CONTACT_PRESSURE`, `CONTACT_OFFSET`, `CONTACT_WEAR` and `FRICTION_HEAT_FLUX` (non-historical). Limits: the heat is not for axisymmetric models, the MPC formulation does not give the pressure for the wear and the heat, and the moment of the friction on the outer face of a shell is not included.
 
 ## 📚 Documentation
 

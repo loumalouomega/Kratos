@@ -20,6 +20,7 @@
 
 // Project includes
 #include "includes/global_variables.h"
+#include "custom_utilities/contact_offset_utilities.h"
 #include "custom_conditions/mortar_contact_condition.h"
 
 /* Utilities */
@@ -308,6 +309,7 @@ void MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNum
     // Create the current contact data
     DerivativeDataType derivative_data;
     derivative_data.Initialize(r_slave_geometry, rCurrentProcessInfo);
+    ContactOffsetUtilities::AddOffset(r_slave_geometry, derivative_data.X1);
 
     const NormalDerivativesComputation consider_normal_variation = static_cast<NormalDerivativesComputation>(rCurrentProcessInfo[CONSIDER_NORMAL_VARIATION]);
 
@@ -347,6 +349,7 @@ void MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNum
 
         // Update slave element info
         derivative_data.UpdateMasterPair(r_master_geometry, rCurrentProcessInfo);
+        ContactOffsetUtilities::AddOffset(r_master_geometry, derivative_data.X2);
 
         // Initialize the mortar operators
         mortar_operators.Initialize();

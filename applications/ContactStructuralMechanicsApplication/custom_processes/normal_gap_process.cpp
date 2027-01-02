@@ -16,6 +16,7 @@
 
 // Project includes
 #include "utilities/parallel_utilities.h"
+#include "custom_utilities/contact_offset_utilities.h"
 #include "custom_processes/normal_gap_process.h"
 #include "contact_structural_mechanics_application_variables.h"
 
@@ -37,14 +38,14 @@ void NormalGapProcess<TDim, TNumNodes, TNumNodesMaster>::Execute()
     const array_1d<double, 3> zero_array = ZeroVector(3);
     block_for_each(r_nodes_array_master, [&](Node& rNode) {
         if (mSearchOrientation) {
-            rNode.SetValue(AUXILIAR_COORDINATES, rNode.Coordinates());
+            rNode.SetValue(AUXILIAR_COORDINATES, ContactOffsetUtilities::GetSurfacePosition(rNode));
         } else {
             rNode.SetValue(AUXILIAR_COORDINATES, zero_array);
         }
     });
     block_for_each(r_nodes_array_slave, [&](Node& rNode) {
         if (!mSearchOrientation) {
-            rNode.SetValue(AUXILIAR_COORDINATES, rNode.Coordinates());
+            rNode.SetValue(AUXILIAR_COORDINATES, ContactOffsetUtilities::GetSurfacePosition(rNode));
         } else {
             rNode.SetValue(AUXILIAR_COORDINATES, zero_array);
         }
@@ -98,7 +99,7 @@ void NormalGapProcess<TDim, TNumNodes, TNumNodesMaster>::ComputeNormalGap(NodesA
             // We compute the gap
             noalias(aux.normal) = rNode.FastGetSolutionStepValue(NORMAL);
             noalias(aux.auxiliary_coordinates) = rNode.GetValue(AUXILIAR_COORDINATES);
-            noalias(aux.components_gap) = ( rNode.Coordinates() - aux.auxiliary_coordinates);
+            noalias(aux.components_gap) = ContactOffsetUtilities::GetSurfacePosition(rNode) - aux.auxiliary_coordinates;
             aux.gap = inner_prod(aux.components_gap, - aux.normal);
 
             // We activate if the node is close enough

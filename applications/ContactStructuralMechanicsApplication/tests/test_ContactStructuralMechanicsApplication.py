@@ -23,6 +23,7 @@ from test_symbolic_generation import TestSymbolicGeneration                   as
 from test_double_curvature_integration import TestDoubleCurvatureIntegration as TTestDoubleCurvatureIntegration
 from test_dynamic_search import TestDynamicSearch                            as TTestDynamicSearch
 import test_frictional_laws
+import test_contact_interface
 from test_mortar_mapper import TestMortarMapperCore                          as TTestMortarMapperCore
 
 # Mesh tying tests
@@ -214,6 +215,7 @@ def AssembleTestSuites():
 
         # Frictional laws
         for test_case in (
+            test_contact_interface.TestContactInterface,
             test_frictional_laws.TestGeneralFrictionalLaw,
             test_frictional_laws.TestFrictionalBlocks,
             test_frictional_laws.TestCyclingControl):
@@ -440,6 +442,7 @@ def AssembleTestSuites():
               ### STANDALONE
               TTestProcessFactory,
               TTestSymbolicGeneration,
+              test_contact_interface.TestContactInterface,
               test_frictional_laws.TestGeneralFrictionalLaw,
               test_frictional_laws.TestFrictionalBlocks,
               test_frictional_laws.TestFrictionalBenchmarks,
