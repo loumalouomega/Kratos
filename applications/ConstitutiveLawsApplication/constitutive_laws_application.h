@@ -48,6 +48,7 @@
 #include "custom_constitutive/small_strains/explicit/models/phase_field_elastic_model.h"
 #include "custom_constitutive/small_strains/explicit/models/swelling_clay_model.h"
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
+#include "custom_constitutive/small_strains/implicit/models/creep_damage_models.h"
 #include "custom_constitutive/interface/cohesive_law.h"
 #include "custom_constitutive/interface/models/linear_cohesive_model.h"
 #include "custom_constitutive/interface/models/mixed_mode_bilinear_cohesive_model.h"
@@ -421,6 +422,12 @@ private:
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 6> mSmallStrainImplicitVonMises3D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 4> mSmallStrainImplicitVonMisesAxisymmetric2D;
     const SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 3> mSmallStrainImplicitVonMisesPlaneStrain2D;
+    const SmallStrainImplicitLaw<HayhurstCreepDamageModel, 6> mSmallStrainImplicitHayhurstCreepDamage3D;
+    const SmallStrainImplicitLaw<HayhurstCreepDamageModel, 4> mSmallStrainImplicitHayhurstCreepDamageAxisymmetric2D;
+    const SmallStrainImplicitLaw<HayhurstCreepDamageModel, 3> mSmallStrainImplicitHayhurstCreepDamagePlaneStrain2D;
+    const SmallStrainImplicitLaw<KachanovCreepDamageModel, 6> mSmallStrainImplicitKachanovCreepDamage3D;
+    const SmallStrainImplicitLaw<KachanovCreepDamageModel, 4> mSmallStrainImplicitKachanovCreepDamageAxisymmetric2D;
+    const SmallStrainImplicitLaw<KachanovCreepDamageModel, 3> mSmallStrainImplicitKachanovCreepDamagePlaneStrain2D;
     const CohesiveLaw<LinearCohesiveModel, 2> mLinearCohesive2D;
     const CohesiveLaw<LinearCohesiveModel, 3> mLinearCohesive3D;
     const CohesiveLaw<MixedModeBilinearCohesiveModel, 2> mMixedModeBilinearCohesive2D;

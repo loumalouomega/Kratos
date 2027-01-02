@@ -10,7 +10,6 @@
 //
 
 #pragma once
-#pragma once
 
 // Project includes
 #include "includes/constitutive_law.h"
@@ -95,7 +94,7 @@ public:
     double& GetValue(const Variable<double>& rThisVariable, double& rValue) override;
     Vector& GetValue(const Variable<Vector>& rThisVariable, Vector& rValue) override;
 
-    /// STRAIN_ENERGY, which is the elastic one
+    /// STRAIN_ENERGY, which is the elastic one, and DAMAGE_INCREMENT and INELASTIC_STRAIN_INCREMENT of the step, to choose its size
     double& CalculateValue(
         ConstitutiveLaw::Parameters& rValues,
         const Variable<double>& rThisVariable,

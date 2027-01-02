@@ -201,7 +201,7 @@ Smaller observations:
 |---|---|---|---|---|---|---|---|
 | [CL-01](#cl-01) | Chaboche family (multi back-stress, viscosity, memory) | CLA | High | M | 1 | [FND-03](#fnd-03), [FND-07](#fnd-07), [FND-08](#fnd-08) | DONE |
 | [CL-02](#cl-02) | Norton and Lemaitre creep | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-08](#fnd-08) | DONE |
-| [CL-03](#cl-03) | Creep damage (Kachanov-Rabotnov, Hayhurst) | CLA | Medium | M | 2 | [CL-02](#cl-02) | TODO |
+| [CL-03](#cl-03) | Creep damage (Kachanov-Rabotnov, Hayhurst) | CLA | Medium | M | 2 | [CL-02](#cl-02) | DONE |
 | [CL-04](#cl-04) | Cyclic uniaxial steel and concrete laws | CLA | High | S | 1 | [FND-07](#fnd-07) | DONE |
 | [CL-05](#cl-05) | Mazars and mu damage for concrete | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-04](#fnd-04) | DONE |
 | [CL-06](#cl-06) | Lee-Fenves plastic damage | CLA | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08), [FND-09](#fnd-09) | DONE |
@@ -1742,7 +1742,7 @@ stress when `dp` is close to zero, because the exponents make the slope infinite
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | Medium | M | 2 | [CL-02](#cl-02) | none | none |
+| DONE | CLA | Medium | M | 2 | [CL-02](#cl-02) | none | none |
 
 **Why.** Remaining life of components in the creep range, including tertiary creep and rupture.
 
@@ -1777,6 +1777,16 @@ acts on a chosen variable and threshold.
 
 **Validation.** Uniaxial constant stress: `t_r = 1 / ( (k+1) (sigma/A)^r )` = 520.83 s for `A = 1000`, `r = k = 5`,
 `sigma = 200`. Code_Aster tests: `ssnv126c`, `ssnv183a`, `ssnv225b`.
+
+**Implementation.** `KachanovCreepDamageModel` and `HayhurstCreepDamageModel` in `creep_damage_models.h` (CLA), registered as `SmallStrainImplicitKachanovCreepDamage{3D,Axisymmetric2D,PlaneStrain2D}Law` and
+`SmallStrainImplicitHayhurstCreepDamage{...}Law`. Tests: `test_creep_damage_laws.py`. What was learned:
+
+- In the law of Kachanov the creep only depends on the effective stress, so it is the one of CL-02. The equation of the damage then has an exact solution in the step, and there is no local problem with two unknowns. In the
+  law of Hayhurst all the variables are functions of the increment of `p`, so there is one equation, which always has one solution.
+- `J` and `sigma_1` are the ones of the real stress, which is `(1 - D) C : eps_e`. The creep includes the hardening `p^(1/m)` of CL-02.
+- With a constant load the backward Euler rule breaks before the exact time, because a step that is too large near the rupture has no equilibrium. The midpoint rule (`CREEP_THETA = 0.5`) has much less error.
+- New output `DAMAGE_INCREMENT` of all the implicit laws with damage, for the limits of `event_step_controller`. With a limit of 0.005 there are 73 steps until 90 % of the life, and the error of the rupture time is 1.4 %.
+- Not done: the dependence of `k` on the stress and the threshold of `VENDOCHAB`, and the comparison with the tests `ssnv126c`, `ssnv183a` and `ssnv225b`.
 
 <a id="cl-04"></a>
 ### CL-04 · Cyclic uniaxial steel and concrete laws

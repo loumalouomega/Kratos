@@ -15,6 +15,7 @@
 
 // Application includes
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
+#include "custom_constitutive/small_strains/implicit/models/creep_damage_models.h"
 #include "custom_constitutive/small_strains/implicit/models/distributed_cracking_model.h"
 #include "custom_constitutive/small_strains/implicit/models/hardening_soil_model.h"
 #include "custom_constitutive/small_strains/implicit/models/multi_surface_model.h"
@@ -297,6 +298,16 @@ double& SmallStrainImplicitLaw<TModel, TVoigtSize>::CalculateValue(
         const auto stress = IntegratorType::CalculateStress(model, state);
         rValue = 0.0;
         for (std::size_t i = 0; i < 6; ++i) rValue += 0.5 * stress[i] * state[i];
+    } else if (rThisVariable == DAMAGE_INCREMENT) {
+        double previous;
+        rValue = 0.0;
+        if (TModel::GetInternalVariable(mState, DAMAGE, previous)) {
+            const TModel model = CreateModel(rValues);
+            StateType state;
+            Integrate(rValues, model, CalculateStrain(rValues, model), state, nullptr);
+            TModel::GetInternalVariable(state, DAMAGE, rValue);
+            rValue -= previous;
+        }
     } else if (rThisVariable == INELASTIC_STRAIN_INCREMENT || rThisVariable == INELASTIC_STRAIN_RATIO) {
         const TModel model = CreateModel(rValues);
         const StrainType strain = CalculateStrain(rValues, model);
@@ -441,6 +452,12 @@ template class SmallStrainImplicitLaw<HardeningSoilSmallModel, 6>;
 template class SmallStrainImplicitLaw<DistributedCrackingModel, 3>;
 template class SmallStrainImplicitLaw<DistributedCrackingModel, 4>;
 template class SmallStrainImplicitLaw<DistributedCrackingModel, 6>;
+template class SmallStrainImplicitLaw<HayhurstCreepDamageModel, 3>;
+template class SmallStrainImplicitLaw<HayhurstCreepDamageModel, 4>;
+template class SmallStrainImplicitLaw<HayhurstCreepDamageModel, 6>;
+template class SmallStrainImplicitLaw<KachanovCreepDamageModel, 3>;
+template class SmallStrainImplicitLaw<KachanovCreepDamageModel, 4>;
+template class SmallStrainImplicitLaw<KachanovCreepDamageModel, 6>;
 template class SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 3>;
 template class SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 4>;
 template class SmallStrainImplicitLaw<VonMisesIsotropicHardeningModel, 6>;
