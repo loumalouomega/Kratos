@@ -128,6 +128,24 @@ public:
         const Vector& rEigenvalues,
         const double RelativePerturbation = 1.0e-4) const;
 
+    /**
+     * @brief Matrix of some of the elements and conditions, with all the dofs of this class
+     * @param rModelPart This model part or one of its parts. Its constraints are not used here, see Condense
+     * @param rMatrixName "stiffness", "mass" or "damping". The damping has the one of the elements and conditions, and the Rayleigh damping
+     */
+    SparseMatrixType AssembleMatrix(
+        ModelPart& rModelPart,
+        const std::string& rMatrixName) const;
+
+    /// T^T A T for the free dofs: without the fixed ones and the slaves, where T is the relation matrix of the constraints
+    SparseMatrixType Condense(const SparseMatrixType& rMatrix) const;
+
+    /// T^T f for the free dofs
+    Vector CondenseVector(const Vector& rVector) const;
+
+    /// T u, with the values of all the dofs, for a vector of the free dofs
+    Vector ExpandVector(const Vector& rVector) const;
+
     /// Copies a vector to the dofs of the nodes, so that the results of the elements can be computed with it
     void SetSolution(const Vector& rVector) const;
 
@@ -197,6 +215,9 @@ private:
     Vector Reduce(const Vector& rVector) const;
 
     void CheckSize(const Vector& rVector) const;
+
+    /// Matrix from the values of each row, which can be repeated and in any order
+    static SparseMatrixType CreateMatrix(std::vector<std::vector<std::pair<IndexType, double>>>& rRows);
 
     ///@}
 

@@ -86,6 +86,17 @@ The application provides the following generalized eigensystem `Ax=λBx` solver 
 }
 
 ```
+### Quadratic eigenvalue problem
+
+`QuadraticEigenvalueSolver` computes the eigenvalues of `(λ² M + λ C + K) x = 0` nearest to a complex shift, with real sparse matrices that do not need to be symmetric. `M` can be singular. It uses the method of Arnoldi with the inverse of the shifted problem, without MKL. Repeated eigenvalues are also found.
+
+```python
+settings = KratosMultiphysics.Parameters('''{"number_of_eigenvalues" : 20, "shift" : [0.0, 100.0]}''') # real and imaginary parts
+eigenvalues, eigenvectors, residuals = LinearSolversApplication.QuadraticEigenvalueSolver(settings).Solve(K, C, M)
+```
+
+The vectors are the columns of a complex array of NumPy. With `transpose=True` they are the left ones. `ComplexMatrixCombination` solves systems with `a_1 A_1 + a_2 A_2 + ...`, where the matrices are real and the coefficients are complex numbers that change, for example the ones of a harmonic analysis.
+
 If the application is compiled with MKL, [FEAST 4.0](http://www.ecs.umass.edu/~polizzi/feast/) can be used to solve the generalized eigenvalue problem for real and complex systems (symmetric or unsymmetric). The cmake switch `USE_EIGEN_FEAST` must be set to `ON` with
 ```batch
 -DUSE_EIGEN_FEAST=ON \

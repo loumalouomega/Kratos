@@ -253,6 +253,157 @@ Vector ModalBasisUtility::MultiplyStiffness(const Vector& rVector) const
 /***********************************************************************************/
 /***********************************************************************************/
 
+ModalBasisUtility::SparseMatrixType ModalBasisUtility::AssembleMatrix(
+    ModelPart& rModelPart,
+    const std::string& rMatrixName) const
+{
+    KRATOS_TRY
+
+    const std::vector<std::string> names = {"mass", "stiffness", "damping"};
+    const auto it_name = std::find(names.begin(), names.end(), rMatrixName);
+    KRATOS_ERROR_IF(it_name == names.end()) << "\"" << rMatrixName << "\" is not a matrix. The options are " << names << std::endl;
+
+    std::unordered_map<const Dof<double>*, IndexType> positions;
+    for (IndexType i = 0; i < mDofs.size(); ++i) positions[&*mDofs[i]] = i;
+
+    // The scheme reads the matrix in the process info
+    ProcessInfo process_info(rModelPart.GetProcessInfo());
+    process_info[BUILD_LEVEL] = static_cast<int>(it_name - names.begin()) + 1;
+    EigensolverDynamicScheme<SparseSpaceType, LocalSpaceType> scheme;
+    EntitiesUtilities::InitializeNonLinearIterationAllEntities(rModelPart);
+
+    struct Contribution
+    {
+        Matrix Values;
+        std::vector<IndexType> Positions;
+    };
+    struct LocalStorage
+    {
+        Vector RightHandSide;
+        Element::EquationIdVectorType EquationIds;
+        Element::DofsVectorType Dofs;
+    };
+    std::vector<Contribution> contributions(rModelPart.NumberOfElements() + rModelPart.NumberOfConditions());
+    const auto add_entities = [&](auto& rEntities, const IndexType Offset) {
+        const auto it_begin = rEntities.begin();
+        IndexPartition<IndexType>(rEntities.size()).for_each(LocalStorage(), [&](const IndexType Index, LocalStorage& rLocal) {
+            auto& r_entity = *(it_begin + Index);
+            if (!r_entity.IsActive()) return;
+            Contribution& r_contribution = contributions[Offset + Index];
+            scheme.CalculateSystemContributions(r_entity, r_contribution.Values, rLocal.RightHandSide, rLocal.EquationIds, process_info);
+            r_entity.GetDofList(rLocal.Dofs, process_info);
+            if (r_contribution.Values.size1() != rLocal.Dofs.size()) return; // It does not have this matrix
+            for (const auto& rp_dof : rLocal.Dofs) {
+                const auto it = positions.find(&*rp_dof);
+                KRATOS_ERROR_IF(it == positions.end()) << "The dof " << rp_dof->GetVariable().Name() << " of the node " << rp_dof->Id() << " is not in the model part " << mrModelPart.FullName() << "." << std::endl;
+                r_contribution.Positions.push_back(it->second);
+            }
+        });
+    };
+    add_entities(rModelPart.Elements(), 0);
+    add_entities(rModelPart.Conditions(), rModelPart.NumberOfElements());
+    EntitiesUtilities::FinalizeNonLinearIterationAllEntities(rModelPart);
+
+    std::vector<std::vector<std::pair<IndexType, double>>> rows(mDofs.size());
+    for (const auto& r_contribution : contributions) {
+        for (IndexType i = 0; i < r_contribution.Positions.size(); ++i) {
+            for (IndexType j = 0; j < r_contribution.Positions.size(); ++j) rows[r_contribution.Positions[i]].emplace_back(r_contribution.Positions[j], r_contribution.Values(i, j));
+        }
+    }
+    return CreateMatrix(rows);
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+ModalBasisUtility::SparseMatrixType ModalBasisUtility::CreateMatrix(std::vector<std::vector<std::pair<IndexType, double>>>& rRows)
+{
+    IndexPartition<IndexType>(rRows.size()).for_each([&rRows](const IndexType Row) {
+        auto& r_row = rRows[Row];
+        std::sort(r_row.begin(), r_row.end(), [](const auto& rA, const auto& rB) { return rA.first < rB.first; });
+        IndexType size = 0;
+        for (const auto& r_entry : r_row) {
+            if (size > 0 && r_row[size - 1].first == r_entry.first) r_row[size - 1].second += r_entry.second;
+            else r_row[size++] = r_entry;
+        }
+        r_row.resize(size);
+    });
+    IndexType number_of_values = 0;
+    for (const auto& r_row : rRows) number_of_values += r_row.size();
+    SparseMatrixType result(rRows.size(), rRows.size(), number_of_values);
+    for (IndexType i = 0; i < rRows.size(); ++i) for (const auto& [column, value] : rRows[i]) result.push_back(i, column, value);
+    result.complete_index1_data();
+    return result;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+ModalBasisUtility::SparseMatrixType ModalBasisUtility::Condense(const SparseMatrixType& rMatrix) const
+{
+    KRATOS_TRY
+
+    KRATOS_ERROR_IF(rMatrix.size1() != mDofs.size() || rMatrix.size2() != mDofs.size()) << "The matrix has " << rMatrix.size1() << " rows, but there are " << mDofs.size() << " dofs." << std::endl;
+    std::vector<IndexType> positions(mDofs.size(), 0);
+    IndexType number_of_free_dofs = 0;
+    for (IndexType i = 0; i < mDofs.size(); ++i) if (!mIsEliminated[i]) positions[i] = number_of_free_dofs++;
+
+    // Free dofs of each dof, with their factors
+    std::vector<std::vector<std::pair<IndexType, double>>> masters(mDofs.size()), rows(number_of_free_dofs);
+    for (IndexType i = 0; i < mDofs.size(); ++i) {
+        if (mRelation.size1() == 0) {
+            if (!mIsEliminated[i]) masters[i].emplace_back(positions[i], 1.0);
+        } else {
+            for (IndexType k = mRelation.index1_data()[i]; k < mRelation.index1_data()[i + 1]; ++k) {
+                const IndexType column = mRelation.index2_data()[k];
+                if (!mIsEliminated[column] && mRelation.value_data()[k] != 0.0) masters[i].emplace_back(positions[column], mRelation.value_data()[k]);
+            }
+        }
+    }
+    for (IndexType i = 0; i < mDofs.size(); ++i) {
+        for (IndexType k = rMatrix.index1_data()[i]; k < rMatrix.index1_data()[i + 1]; ++k) {
+            const double value = rMatrix.value_data()[k];
+            for (const auto& [row, row_factor] : masters[i]) {
+                for (const auto& [column, column_factor] : masters[rMatrix.index2_data()[k]]) rows[row].emplace_back(column, row_factor * value * column_factor);
+            }
+        }
+    }
+    return CreateMatrix(rows);
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Vector ModalBasisUtility::CondenseVector(const Vector& rVector) const
+{
+    CheckSize(rVector);
+    const Vector reduced = Reduce(rVector);
+    Vector result(std::count(mIsEliminated.begin(), mIsEliminated.end(), false));
+    IndexType position = 0;
+    for (IndexType i = 0; i < mDofs.size(); ++i) if (!mIsEliminated[i]) result[position++] = reduced[i];
+    return result;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Vector ModalBasisUtility::ExpandVector(const Vector& rVector) const
+{
+    const IndexType number_of_free_dofs = std::count(mIsEliminated.begin(), mIsEliminated.end(), false);
+    KRATOS_ERROR_IF(rVector.size() != number_of_free_dofs) << "The vector has " << rVector.size() << " components, but there are " << number_of_free_dofs << " free dofs." << std::endl;
+    Vector result = ZeroVector(mDofs.size());
+    IndexType position = 0;
+    for (IndexType i = 0; i < mDofs.size(); ++i) if (!mIsEliminated[i]) result[i] = rVector[position++];
+    return Expand(result);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 Vector ModalBasisUtility::SolveStatic(const Vector& rForce) const
 {
     KRATOS_TRY

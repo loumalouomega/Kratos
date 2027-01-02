@@ -250,7 +250,7 @@ Smaller observations:
 | [DY-02](#dy-02) | Transient analysis on a modal basis with local nonlinearities | SMA | High | M | 2 | [FND-13](#fnd-13) | DONE |
 | [DY-03](#dy-03) | Accelerograms and signal tools | SMA | High | S | 1 | none | DONE |
 | [DY-04](#dy-04) | Absorbing boundaries, incident waves, domain reduction | SMA, Geo | High | L | 2 | [FND-14](#fnd-14) | DONE |
-| [DY-05](#dy-05) | Quadratic eigenproblem and complex modes | SMA, LinSolvers | Medium | M | 2 | [FND-13](#fnd-13) | TODO |
+| [DY-05](#dy-05) | Quadratic eigenproblem and complex modes | SMA, LinSolvers | Medium | M | 2 | [FND-13](#fnd-13) | DONE |
 | [DY-06](#dy-06) | Craig-Bampton, superelements, cyclic symmetry | SMA | High | L | 3 | [FND-13](#fnd-13) | TODO |
 | [DY-07](#dy-07) | Hysteretic and viscoelastic damping in frequency | SMA | Medium | M | 2 | [FND-06](#fnd-06) | TODO |
 | [DY-08](#dy-08) | Random vibration | SMA | Medium | M | 2 | [FND-13](#fnd-13) | TODO |
@@ -4240,7 +4240,7 @@ Code_Aster tests: `sdlv120a`, `sdlv121a`, `wdnp102a`; `wdnp103` for the saturate
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA, LinSolvers | Medium | M | 2 | [FND-13](#fnd-13) | [DY-07](#dy-07) | [DY-11](#dy-11) |
+| DONE | SMA, LinSolvers | Medium | M | 2 | [FND-13](#fnd-13) | [DY-07](#dy-07) | [DY-11](#dy-11) |
 
 **Why.** Modes of structures with concentrated dampers, gyroscopic effects or strong non-proportional damping. Needed
 by [DY-11](#dy-11).
@@ -4275,6 +4275,14 @@ projects the problem on real modes and solves a small dense one.
 
 **Validation.** One mass with a damper: closed form above. Rod with a damper at its end: published complex
 eigenvalues.
+
+**Implementation.** LinSolvers: `custom_solvers/quadratic_eigenvalue_solver.h` (shift-invert Arnoldi in complex arithmetic on the linear problem, full orthogonalisation, growing space, no restart; afterwards it starts again orthogonal to the vectors found, to detect repeated eigenvalues) and `custom_utilities/complex_matrix_combination.h` (one pattern, `sum a_i A_i` with complex `a_i`; reused by harmonic analyses). SMA: `ModalBasisUtility::{AssembleMatrix, Condense, CondenseVector, ExpandVector}`, `python_scripts/complex_modes.py` (`ComplexModes.Compute`, `Project`), `complex_modes_process.py`, `tests/test_complex_modes.py`.
+
+- The matrices come from `ModalBasisUtility.AssembleMatrix(model_part, name)`, which uses level 3 of the scheme but not the `EigensolverStrategy`. It accepts a sub model part, so a matrix can be split in parts (used by [DY-07](#dy-07)).
+- Normalisation: `y^T (2 l M + C) x = 1`. It does not exist for an exactly critical mode, where the matrix is defective: it is an error with a clear message.
+- Only the modes with `Im(l) >= 0` are kept; overcritical modes are real and come in separate values, which are also in the list. A rod whose end damper is over its impedance has one of them.
+- Checked: one mass (0, 5 %, 70 %, 150 %), proportional damping with both methods, also with constraints and repeated frequencies, all eigenvalues near two shifts against a dense solver (gyroscopic, repeated, singular mass), rod with a damper at its end, `l = v/L (-atanh(v c / EA) + i pi (n + 1/2))` (error 2e-3 with 200 elements), free and harmonic response rebuilt with the modes (1e-9 or better), left modes, phases and animation.
+- With a strong damper the projection needs the static mode of its dof (`AddStaticModes`): the error falls by more than five times.
 
 <a id="dy-06"></a>
 ### DY-06 · Craig-Bampton, superelements, cyclic symmetry
