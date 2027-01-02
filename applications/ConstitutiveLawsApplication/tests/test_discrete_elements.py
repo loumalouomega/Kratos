@@ -583,6 +583,65 @@ class TestDiscreteElementDynamics(KratosUnittest.TestCase):
         for a, b in zip(*systems): np.testing.assert_allclose(a, b, atol=1.0e-12)
         self.assertGreater(np.abs(systems[0][1]).max(), 1.0)
 
+    def test_breathing_crack(self):
+        """Hinge whose stiffness depends on the direction of the rotation, in axes that turn"""
+        angles = np.linspace(0.0, 360.0, 25)
+        table = [[float(a), 3.0 + 0.5 * math.cos(math.radians(a))] for a in angles]
+        function = lambda p: (3.0 + 0.5 * math.cos(p), -0.5 * math.sin(p))
+        driver = Driver({"type" : "breathing_crack", "stiffness" : 2.0, "angular_stiffness" : table, "shaft_angle" : "0.3 * t"})
+        rotation = np.array([0.7, -0.4]) * 1.0e-3
+        for step in range(1, 15):
+            force = driver.Advance([0.0, 0.0, 0.0, 0.0, *rotation])
+            local = np.exp(-0.3j * step) * (rotation[0] + 1.0j * rotation[1])
+            k, slope = function(np.angle(local))
+            moment = 2.0 * (k + 0.5j * slope) * local * np.exp(0.3j * step)
+            np.testing.assert_allclose(force, [0.0, 0.0, 0.0, 0.0, moment.real, moment.imag], atol=1.0e-4 * abs(moment))
+            # Tangent
+            tangent, increment = np.array(driver.data[2]), 1.0e-8
+            for j in range(2):
+                values = []
+                for sign in (1.0, -1.0):
+                    motion = [0.0, 0.0, 0.0, 0.0, *rotation]
+                    motion[4 + j] += sign * increment
+                    driver.law.CalculateMaterialResponseCauchy(driver._GetParameters(motion))
+                    values.append(np.array(driver.data[1]))
+                np.testing.assert_allclose(tangent[:, 4 + j], (values[0] - values[1]) / (2.0 * increment), atol=1.0e-5)
+
+        # With the same value in all the directions it is a linear hinge
+        driver = Driver({"type" : "breathing_crack", "stiffness" : 2.0, "angular_stiffness" : [[0.0, 3.0], [90.0, 3.0], [200.0, 3.0]], "shaft_angle" : "0.3 * t"})
+        np.testing.assert_allclose(driver.Advance([0.0, 0.0, 0.0, 0.0, *rotation])[4:], 6.0 * rotation, rtol=1.0e-12)
+        np.testing.assert_allclose(np.array(driver.data[2])[4:, 4:], 6.0 * np.eye(2), atol=1.0e-12)
+
+        with self.assertRaisesRegex(Exception, "must be sorted"): _law({"type" : "breathing_crack", "stiffness" : 2.0, "angular_stiffness" : [[0.0, 3.0], [200.0, 3.0], [100.0, 3.0]]})
+        with self.assertRaisesRegex(Exception, "are different"): _law({"type" : "breathing_crack", "stiffness" : 2.0, "angular_stiffness" : [[0.0, 3.0], [100.0, 3.0], [200.0, 3.0], [360.0, 4.0]]})
+
+    def test_shaft_with_a_breathing_crack(self):
+        """Slow rotation under the weight: the crack opens twice in each turn for the stiffness, so the rotation of the hinge has the double of the frequency"""
+        rows = []
+        for amplitude in (0.0, 0.3):
+            table = [[float(a), 1.0 + amplitude * math.cos(2.0 * math.radians(a))] for a in np.linspace(0.0, 360.0, 37)]
+            law = _law({"type" : "linear", "stiffness" : [1.0, 1.0, 1.0, 1.0, 0.0, 0.0]}, {"type" : "breathing_crack", "stiffness" : 100.0, "angular_stiffness" : table, "shaft_angle" : "2.0 * 3.141592653589793 * t"})
+            model, model_part, element = _create_element("DiscreteElement3D1N", [(0.0, 0.0, 0.0)], law)
+            condition = model_part.CreateNewCondition("PointMomentCondition3D1N", 1, [1], model_part.GetProperties(1))
+            condition.SetValue(SMA.POINT_MOMENT, KM.Array3([0.0, 1.0, 0.0]))
+            strategy = KM.ResidualBasedNewtonRaphsonStrategy(model_part, KM.ResidualBasedIncrementalUpdateStaticScheme(), KM.DisplacementCriteria(1.0e-10, 1.0e-16), KM.ResidualBasedBlockBuilderAndSolver(KM.SkylineLUFactorizationSolver()), 30, False, False, False)
+            strategy.SetEchoLevel(0)
+            strategy.Initialize()
+            values = []
+            for step in range(1, 33):
+                model_part.CloneTimeStep(step / 32.0)
+                model_part.ProcessInfo[KM.DELTA_TIME] = 1.0 / 32.0
+                strategy.InitializeSolutionStep()
+                strategy.Predict()
+                self.assertTrue(strategy.SolveSolutionStep())
+                strategy.FinalizeSolutionStep()
+                values.append(model_part.GetNode(1).GetSolutionStepValue(KM.ROTATION_Y))
+            rows.append(np.abs(np.fft.rfft(values)) / 32.0)
+        self.assertAlmostEqual(rows[0][0], 0.01, 10)
+        self.assertLess(rows[0][1:].max(), 1.0e-12)
+        self.assertLess(rows[1][1], 1.0e-9) # The table is the same after half a turn
+        self.assertGreater(rows[1][2], 0.1 * rows[1][0])
+
 
 if __name__ == "__main__":
     KratosUnittest.main()

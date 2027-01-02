@@ -256,7 +256,7 @@ Smaller observations:
 | [DY-08](#dy-08) | Random vibration | SMA | Medium | M | 2 | [FND-13](#fnd-13) | DONE |
 | [DY-09](#dy-09) | Vibro-acoustics with the symmetric u-p-phi form | SMA | Medium | L | 3 | [FND-06](#fnd-06) | TODO |
 | [DY-10](#dy-10) | Implicit integrators and modal damping | Core, SMA | Medium | M | 2 | [FND-13](#fnd-13) | DONE |
-| [DY-11](#dy-11) | Rotordynamics | SMA | Medium | M | 3 | [DY-05](#dy-05) | TODO |
+| [DY-11](#dy-11) | Rotordynamics | SMA | Medium | M | 3 | [DY-05](#dy-05) | DONE |
 | [DY-12](#dy-12) | Equivalent-linear soil column | SMA, Geo | Medium | S | 2 | [DY-03](#dy-03) | DONE |
 | [DY-13](#dy-13) | Test-analysis correlation: MAC and expansion | SMA, SysId | Medium | S | 2 | [FND-13](#fnd-13) | DONE |
 | [DY-14](#dy-14) | Nonlinear normal modes | SMA | Low | L | 4 | [FR-07](#fr-07), [FND-13](#fnd-13) | TODO |
@@ -4568,7 +4568,7 @@ solver: `"scheme_type"`, `"spectral_radius"`, `"adaptive_time_step_settings"`, `
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | Medium | M | 3 | [DY-05](#dy-05) | none | none |
+| DONE | SMA | Medium | M | 3 | [DY-05](#dy-05) | none | none |
 
 **Why.** Shafts, turbines and machine tools: whirling frequencies change with speed.
 
@@ -4605,6 +4605,18 @@ hinge.
 **Validation.** Disc tilting on a spring, thin disc `Ip = 2 Id`, 10 Hz at rest, spinning at 50 Hz: whirl frequencies
 `A +- sqrt(A^2 + k/Id)` with `A = Ip W / (2 Id)`, so -0.990 Hz and 100.990 Hz. Code_Aster test for the crack:
 `sdnl133a`.
+
+**Implementation.** SMA: `GyroscopicCondition3D1N/3D2N` (discs and shafts), Coriolis matrix in `RotatingBodyLoadCondition`, `RotorDynamicsUtility` (circulatory matrix),
+`rotor_dynamics.py` and `rotor_process.py`. CLA: component `breathing_crack` of `DiscreteLaw`, with a periodic spline of `k(p)`.
+Tests: `test_rotor_dynamics.py` (values of the validation, Jeffcott rotor, limits of stability of coupled bearings and of rotating damping, time against
+harmonic solution, solid shaft in the rotating frame) and two in `test_discrete_elements.py`. Learned:
+
+- `BaseLoadCondition` gives the displacements and velocities without the rotations, so a condition with moments of the velocity must define its own vectors.
+- In the rotating frame the centrifugal prestress of the section is needed also for bending: without it the frequencies are wrong by an amount
+  larger than the gyroscopic effect. Total Lagrangian elements need the mesh to move for it.
+- `GyroscopicCondition` is for shafts with the same inertia in all directions. Others are only possible in the rotating frame.
+- The damping that turns (`damping_factor`) is only in the modal and harmonic analyses. `sdnl133a` has not been reproduced: `k(p)` has to come from a contact
+  analysis, which was not done; the tests use analytic functions.
 
 <a id="dy-12"></a>
 ### DY-12 · Equivalent-linear soil column

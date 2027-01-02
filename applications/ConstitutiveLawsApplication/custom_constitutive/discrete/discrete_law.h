@@ -102,6 +102,7 @@ protected:
  * - "hinge": joint of a wall and a slab, in "direction" RY. "stiffness", "cracking_moment", "cracked_ratio" (slope after cracking divided by the stiffness), "yield_moment" and "hardening" (kinematic). The cracking is different for each sign of the
  *       rotation, with secant unloading. The moments can be lists with the values of positive and negative rotations.
  * - "footing": shallow foundation that slides, sinks and lifts, see FootingComponent.
+ * - "breathing_crack": crack of a shaft that opens and closes as it turns, see BreathingCrackComponent.
  * - "stabilizer": F = c (d_n+1 - d_n), "coefficients", a list with 6 values. It is not a damper: it holds the rigid motions in the first steps of static analyses, and disappears when the motion stops.
  *
  * Inspired by the laws of discrete elements of the manuals R5.03.17 and R5.05.05 of Code_Aster. INTERNAL_VARIABLES has the state of all of them.

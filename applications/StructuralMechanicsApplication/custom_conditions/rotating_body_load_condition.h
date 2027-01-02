@@ -26,7 +26,7 @@ namespace Kratos
  * It has the geometry of a solid element, in 2D or 3D, and takes DENSITY and THICKNESS from the same properties. ANGULAR_VELOCITY, ANGULAR_ACCELERATION and ROTATION_CENTER are not historical
  * values of the condition. RotatingBodyLoadUtility creates the conditions and sets the values.
  *
- * It does not have the Coriolis forces, which do not work, and only exist if the body moves in the rotating frame.
+ * The damping matrix has the Coriolis forces, 2 rho N^T [w x] N. It is skew-symmetric, as they do not work, and it is only used if the body moves in the rotating frame.
  */
 class KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) RotatingBodyLoadCondition
     : public BaseLoadCondition
@@ -60,6 +60,11 @@ public:
         VectorType not_used;
         CalculateAll(rLeftHandSideMatrix, not_used, rCurrentProcessInfo, true, false);
     }
+
+    /// Coriolis forces
+    void CalculateDampingMatrix(
+        MatrixType& rDampingMatrix,
+        const ProcessInfo& rCurrentProcessInfo) override;
 
     int Check(const ProcessInfo& rCurrentProcessInfo) const override;
 

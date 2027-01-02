@@ -22,6 +22,7 @@
 #include "constitutive_laws_application_variables.h"
 #include "custom_constitutive/discrete/discrete_law.h"
 #include "custom_constitutive/discrete/discrete_law_utilities.h"
+#include "custom_constitutive/discrete/breathing_crack_component.h"
 #include "custom_constitutive/discrete/footing_component.h"
 #include "custom_constitutive/wrappers/wrapper_3d_law.h"
 #include "custom_utilities/dual_number.h"
@@ -719,6 +720,7 @@ std::unique_ptr<DiscreteComponent> DiscreteComponent::Create(Parameters Settings
 
     std::map<std::string, Parameters> defaults{
         {"footing", FootingComponent::GetDefaults()},
+        {"breathing_crack", BreathingCrackComponent::GetDefaults()},
         {"plastic", Parameters(R"({"directions" : ["X"], "stiffness" : 0.0, "yield_force" : 0.0, "hardening" : 0.0})")},
         {"gap_friction", SlidingContact::GetDefaults()},
         {"friction_pendulum", SlidingContact::GetDefaults()},
@@ -729,10 +731,11 @@ std::unique_ptr<DiscreteComponent> DiscreteComponent::Create(Parameters Settings
         {"hinge", Parameters(R"({"direction" : "RY", "stiffness" : 0.0, "cracking_moment" : 0.0, "cracked_ratio" : 1.0, "yield_moment" : 0.0, "hardening" : 0.0})")}};
     defaults.at("friction_pendulum").AddDouble("radius", 0.0);
     const auto it = defaults.find(type);
-    KRATOS_ERROR_IF(it == defaults.end()) << "Unknown type of component \"" << type << "\". The options are linear, uniaxial, plastic, gap_friction, friction_pendulum, bouc_wen, viscous, zener, impact, hinge, footing and stabilizer." << std::endl;
+    KRATOS_ERROR_IF(it == defaults.end()) << "Unknown type of component \"" << type << "\". The options are linear, uniaxial, plastic, gap_friction, friction_pendulum, bouc_wen, viscous, zener, impact, hinge, footing, breathing_crack and stabilizer." << std::endl;
     CheckSettings(Settings, it->second);
     Settings.AddMissingParameters(it->second);
 
+    if (type == "breathing_crack") return std::make_unique<BreathingCrackComponent>(Settings);
     if (type == "footing") return std::make_unique<FootingComponent>(Settings);
     if (type == "gap_friction") return std::make_unique<GapFrictionComponent>(Settings);
     if (type == "friction_pendulum") return std::make_unique<FrictionPendulumComponent>(Settings);

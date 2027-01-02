@@ -133,6 +133,53 @@ void RotatingBodyLoadCondition::CalculateAll(
 /***********************************************************************************/
 /***********************************************************************************/
 
+void RotatingBodyLoadCondition::CalculateDampingMatrix(
+    MatrixType& rDampingMatrix,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    KRATOS_TRY
+
+    const auto& r_geometry = GetGeometry();
+    const auto& r_properties = GetProperties();
+    const SizeType number_of_nodes = r_geometry.size();
+    const SizeType dimension = r_geometry.WorkingSpaceDimension();
+    const SizeType size = number_of_nodes * dimension;
+    if (rDampingMatrix.size1() != size || rDampingMatrix.size2() != size) rDampingMatrix.resize(size, size, false);
+    noalias(rDampingMatrix) = ZeroMatrix(size, size);
+
+    const array_1d<double, 3>& r_velocity = GetValue(ANGULAR_VELOCITY);
+    BoundedMatrix<double, 3, 3> cross_operator = ZeroMatrix(3, 3);
+    cross_operator(0, 1) = -r_velocity[2];
+    cross_operator(0, 2) = r_velocity[1];
+    cross_operator(1, 0) = r_velocity[2];
+    cross_operator(1, 2) = -r_velocity[0];
+    cross_operator(2, 0) = -r_velocity[1];
+    cross_operator(2, 1) = r_velocity[0];
+
+    const double thickness = (dimension == 2 && r_properties.Has(THICKNESS)) ? r_properties[THICKNESS] : 1.0;
+    const auto integration_method = IntegrationUtilities::GetIntegrationMethodForExactMassMatrixEvaluation(r_geometry);
+    const auto& r_integration_points = r_geometry.IntegrationPoints(integration_method);
+    const Matrix& r_N = r_geometry.ShapeFunctionsValues(integration_method);
+    Matrix J0(dimension, dimension);
+    for (IndexType point = 0; point < r_integration_points.size(); ++point) {
+        GeometryUtils::JacobianOnInitialConfiguration(r_geometry, r_integration_points[point], J0);
+        const double mass = r_properties[DENSITY] * thickness * r_integration_points[point].Weight() * MathUtils<double>::Det(J0);
+        for (IndexType i = 0; i < number_of_nodes; ++i) {
+            for (IndexType j = 0; j < number_of_nodes; ++j) {
+                const double factor = 2.0 * mass * r_N(point, i) * r_N(point, j);
+                for (IndexType k = 0; k < dimension; ++k) {
+                    for (IndexType l = 0; l < dimension; ++l) rDampingMatrix(i * dimension + k, j * dimension + l) += factor * cross_operator(k, l);
+                }
+            }
+        }
+    }
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 int RotatingBodyLoadCondition::Check(const ProcessInfo& rCurrentProcessInfo) const
 {
     KRATOS_TRY

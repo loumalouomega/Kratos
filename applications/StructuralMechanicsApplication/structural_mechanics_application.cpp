@@ -289,6 +289,8 @@ KratosStructuralMechanicsApplication::KratosStructuralMechanicsApplication()
       mPointLoadCondition3D1N(0, Condition::GeometryType::Pointer(new Point3D<NodeType >(Condition::GeometryType::PointsArrayType(1)))),
       mPointContactCondition2D1N(0, Condition::GeometryType::Pointer(new Point2D<NodeType >(Condition::GeometryType::PointsArrayType(1)))),
       mRotatingBodyLoadCondition(0, Condition::GeometryType::Pointer(new Hexahedra3D8<NodeType >(Condition::GeometryType::PointsArrayType(8)))),
+      mGyroscopicCondition3D1N(0, Condition::GeometryType::Pointer(new Point3D<NodeType >(Condition::GeometryType::PointsArrayType(1)))),
+      mGyroscopicCondition3D2N(0, Condition::GeometryType::Pointer(new Line3D2<NodeType >(Condition::GeometryType::PointsArrayType(2)))),
       mAbsorbingBoundaryCondition2D2N(0, Condition::GeometryType::Pointer(new Line2D2<NodeType>(Condition::GeometryType::PointsArrayType(2)))),
       mAbsorbingBoundaryCondition2D3N(0, Condition::GeometryType::Pointer(new Line2D3<NodeType>(Condition::GeometryType::PointsArrayType(3)))),
       mAbsorbingBoundaryCondition3D3N(0, Condition::GeometryType::Pointer(new Triangle3D3<NodeType>(Condition::GeometryType::PointsArrayType(3)))),
@@ -979,6 +981,8 @@ void KratosStructuralMechanicsApplication::Register() {
     KRATOS_REGISTER_CONDITION("PointLoadCondition3D1N", mPointLoadCondition3D1N)
     KRATOS_REGISTER_CONDITION("PointContactCondition2D1N", mPointContactCondition2D1N)
     KRATOS_REGISTER_CONDITION("RotatingBodyLoadCondition", mRotatingBodyLoadCondition)
+    KRATOS_REGISTER_CONDITION("GyroscopicCondition3D1N", mGyroscopicCondition3D1N)
+    KRATOS_REGISTER_CONDITION("GyroscopicCondition3D2N", mGyroscopicCondition3D2N)
     KRATOS_REGISTER_CONDITION("AbsorbingBoundaryCondition2D2N", mAbsorbingBoundaryCondition2D2N)
     KRATOS_REGISTER_CONDITION("AbsorbingBoundaryCondition2D3N", mAbsorbingBoundaryCondition2D3N)
     KRATOS_REGISTER_CONDITION("AbsorbingBoundaryCondition3D3N", mAbsorbingBoundaryCondition3D3N)

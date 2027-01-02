@@ -112,6 +112,18 @@ The application includes tests to check the proper functioning of the applicatio
         reduction.SetSolution(superelement.GetDisplacements())      # To see the displacements and stresses in the mesh of the part
         ```
 
+    * *Rotordynamics*: the module `rotor_dynamics` has `RotorModel`, shafts of beams with gyroscopic moments, discs, bearings with tables of the speed and damping that turns: Campbell diagram with the whirl of each mode, critical speeds, limit of stability and response to unbalances. `rotor_process` applies the same in the time, with any speed. Solids in a frame that turns are in `CalculateRotatingFrameModes` (Coriolis, centrifugal softening and prestress). A crack that opens and closes is the component `breathing_crack` of `DiscreteLaw` (ConstitutiveLawsApplication)
+
+        ```python
+        from KratosMultiphysics.StructuralMechanicsApplication.rotor_dynamics import RotorModel
+        rotor = RotorModel(model_part, axis=(1.0, 0.0, 0.0))
+        rotor.AddShaft()
+        rotor.AddDisc(node_id, mass, diametral_inertia, polar_inertia)
+        rotor.AddBearing(support_id, table=[[speed, kyy, kyz, kzy, kzz, cyy, cyz, czy, czz], ...])
+        print(rotor.CalculateCampbell(speeds, number_of_modes=6).GetTable())
+        critical_speeds, limit = rotor.FindCriticalSpeeds(maximum_speed), rotor.FindStabilityLimit(maximum_speed)
+        ```
+
     * *Energy balance*: `energy_balance_process` writes the kinetic, internal, strain, dissipated, damping, external and contact energies of each step, and the residual, for any element
     * *Constants of beam sections*: `section_properties_solver` gives the area, inertias, torsion constant, shear centre, shear areas and warping constant of any section with one or several materials from a mesh of it, and its fibres
     * *Temperature of fibre sections*: `fiber_section_temperature_process` takes the temperature of the fibres from a thermal model of the section, or from a function

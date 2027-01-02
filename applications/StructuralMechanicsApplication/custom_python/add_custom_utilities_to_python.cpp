@@ -30,6 +30,7 @@
 #include "custom_utilities/section_forces_utility.h"
 #include "custom_utilities/step_control_utility.h"
 #include "custom_utilities/rotating_body_load_utility.h"
+#include "custom_utilities/rotor_dynamics_utility.h"
 #include "custom_utilities/crack_front_utility.h"
 #include "custom_utilities/absorbing_boundary_utility.h"
 #include "custom_utilities/crack_insertion_utility.h"
@@ -192,6 +193,10 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
     m.def("CalculateNotchEnergy", &NotchEnergyUtility::CalculateNotchEnergy);
 
     // Rotating loads
+    m.def_submodule("RotorDynamicsUtility")
+        .def("CalculateCirculatoryMatrix", &RotorDynamicsUtility::CalculateCirculatoryMatrix, py::arg("damping"), py::arg("dof_node_ids"), py::arg("dof_names"), py::arg("axis"))
+        ;
+
     m.def_submodule("RotatingBodyLoadUtility")
         .def("SetVolumeAcceleration", &RotatingBodyLoadUtility::SetVolumeAcceleration, py::arg("model_part"), py::arg("angular_velocity"), py::arg("angular_acceleration"), py::arg("center"), py::arg("constant_acceleration"))
         .def("CreateConditions", &RotatingBodyLoadUtility::CreateConditions, py::return_value_policy::reference_internal, py::arg("model_part"), py::arg("sub_model_part_name"))
