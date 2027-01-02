@@ -33,6 +33,7 @@ The application includes tests to check the proper functioning of the applicatio
         * Irreducible (pure displacement)
         * Mixed formulation ($U-\Delta V/V$)
         * Mixed formulation ($Q1P0$)
+        * Mixed formulation ($U-P-\theta$), for materials almost without changes of volume, with small (`SmallDisplacementMixedUPThetaElement`) and finite strains (`TotalLagrangianMixedUPThetaElement`), in plane strain, axisymmetry (with the laws of 4 strains) and 3D. It works with any law, for instance plasticity with the `LogarithmicStrain...Law` wrappers. The quadratic ones are the recommended, and the linear ones are stabilised. The solver needs `"volumetric_strain_dofs"` and `"pressure_dofs"`, and a linear solver for matrices that are not positive, as `LinearSolversApplication.sparse_lu`
     * *Updated Lagrangian* elements *irreducible (pure displacement)*
     * *Total Lagrangian prismatic solid-shell element (*SPrism*)*
 

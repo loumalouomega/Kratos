@@ -95,6 +95,7 @@
 #include "custom_elements/solid_elements/small_displacement_mixed_volumetric_strain_oss_non_linear_element.h"
 #include "custom_elements/solid_elements/total_lagrangian_mixed_volumetric_strain_element.h"
 #include "custom_elements/solid_elements/total_lagrangian_q1p0_mixed_element.h"
+#include "custom_elements/solid_elements/mixed_u_p_theta_element.h"
 #include "custom_elements/solid_elements/small_displacement_mixed_strain_element.h"
 #include "custom_elements/beam_elements/timoshenko_beam_element_2D2N.h"
 #include "custom_elements/beam_elements/timoshenko_beam_element_3D2N.h"
@@ -413,6 +414,28 @@ private:
     const SmallDisplacementBbar mSmallDisplacementBbar3D8N;
 
     // Phase field of fracture
+    const MixedUPThetaElement<false> mSmallDisplacementMixedUPThetaElement2D3N;
+    const MixedUPThetaElement<false> mSmallDisplacementMixedUPThetaElement2D4N;
+    const MixedUPThetaElement<false> mSmallDisplacementMixedUPThetaElement2D6N;
+    const MixedUPThetaElement<false> mSmallDisplacementMixedUPThetaElement2D8N;
+    const MixedUPThetaElement<false> mSmallDisplacementMixedUPThetaElement2D9N;
+    const MixedUPThetaElement<false> mSmallDisplacementMixedUPThetaElement3D4N;
+    const MixedUPThetaElement<false> mSmallDisplacementMixedUPThetaElement3D6N;
+    const MixedUPThetaElement<false> mSmallDisplacementMixedUPThetaElement3D8N;
+    const MixedUPThetaElement<false> mSmallDisplacementMixedUPThetaElement3D10N;
+    const MixedUPThetaElement<false> mSmallDisplacementMixedUPThetaElement3D20N;
+    const MixedUPThetaElement<false> mSmallDisplacementMixedUPThetaElement3D27N;
+    const MixedUPThetaElement<true> mTotalLagrangianMixedUPThetaElement2D3N;
+    const MixedUPThetaElement<true> mTotalLagrangianMixedUPThetaElement2D4N;
+    const MixedUPThetaElement<true> mTotalLagrangianMixedUPThetaElement2D6N;
+    const MixedUPThetaElement<true> mTotalLagrangianMixedUPThetaElement2D8N;
+    const MixedUPThetaElement<true> mTotalLagrangianMixedUPThetaElement2D9N;
+    const MixedUPThetaElement<true> mTotalLagrangianMixedUPThetaElement3D4N;
+    const MixedUPThetaElement<true> mTotalLagrangianMixedUPThetaElement3D6N;
+    const MixedUPThetaElement<true> mTotalLagrangianMixedUPThetaElement3D8N;
+    const MixedUPThetaElement<true> mTotalLagrangianMixedUPThetaElement3D10N;
+    const MixedUPThetaElement<true> mTotalLagrangianMixedUPThetaElement3D20N;
+    const MixedUPThetaElement<true> mTotalLagrangianMixedUPThetaElement3D27N;
     const PhaseFieldDamageElement mPhaseFieldDamageElement2D3N;
     const PhaseFieldDamageElement mPhaseFieldDamageElement2D4N;
     const PhaseFieldDamageElement mPhaseFieldDamageElement2D6N;

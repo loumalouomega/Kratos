@@ -95,6 +95,7 @@ class MechanicalSolver(PythonSolver):
             },
             "time_stepping" : { },
             "volumetric_strain_dofs": false,
+            "pressure_dofs": false,
             "strain_dofs": false,
             "rotation_dofs": false,
             "pressure_dofs": false,
@@ -160,6 +161,9 @@ class MechanicalSolver(PythonSolver):
             main_model_part.AddNodalSolutionStepVariable(KratosMultiphysics.ROTATION)
             main_model_part.AddNodalSolutionStepVariable(KratosMultiphysics.REACTION_MOMENT)
             main_model_part.AddNodalSolutionStepVariable(StructuralMechanicsApplication.POINT_MOMENT)
+        if settings["pressure_dofs"].GetBool():
+            main_model_part.AddNodalSolutionStepVariable(KratosMultiphysics.PRESSURE)
+            main_model_part.AddNodalSolutionStepVariable(KratosMultiphysics.REACTION_WATER_PRESSURE)
         if settings["volumetric_strain_dofs"].GetBool():
             # Add specific variables for the problem (volumetric strain dofs).
             main_model_part.AddNodalSolutionStepVariable(KratosMultiphysics.VOLUMETRIC_STRAIN)
@@ -221,6 +225,8 @@ class MechanicalSolver(PythonSolver):
             dofs_and_reactions_to_add.append(["DISPLACEMENT_PROJECTION_Y", "DISPLACEMENT_PROJECTION_REACTION_Y"])
             dofs_and_reactions_to_add.append(["DISPLACEMENT_PROJECTION_Z", "DISPLACEMENT_PROJECTION_REACTION_Z"])
             dofs_and_reactions_to_add.append(["VOLUMETRIC_STRAIN_PROJECTION", "VOLUMETRIC_STRAIN_PROJECTION_REACTION"])
+        if settings["pressure_dofs"].GetBool(): # For the elements with displacement, pressure and volumetric strain, together with "volumetric_strain_dofs"
+            dofs_and_reactions_to_add.append(["PRESSURE", "REACTION_WATER_PRESSURE"])
         if settings["strain_dofs"].GetBool():
             dim = settings["domain_size"].GetInt()
             dofs_and_reactions_to_add.append(["STRAIN_VECTOR_XX", "REACTION_STRAIN_VECTOR_XX"])

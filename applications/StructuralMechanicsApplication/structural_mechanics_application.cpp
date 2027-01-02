@@ -149,6 +149,28 @@ KratosStructuralMechanicsApplication::KratosStructuralMechanicsApplication()
 
       mSmallDisplacementBbar2D4N(0, Element::GeometryType::Pointer(new Quadrilateral2D4<NodeType>(Element::GeometryType::PointsArrayType(4)))),
       mSmallDisplacementBbar3D8N(0, Element::GeometryType::Pointer(new Hexahedra3D8<NodeType>(Element::GeometryType::PointsArrayType(8)))),
+      mSmallDisplacementMixedUPThetaElement2D3N(0, Element::GeometryType::Pointer(new Triangle2D3<NodeType>(Element::GeometryType::PointsArrayType(3)))),
+      mSmallDisplacementMixedUPThetaElement2D4N(0, Element::GeometryType::Pointer(new Quadrilateral2D4<NodeType>(Element::GeometryType::PointsArrayType(4)))),
+      mSmallDisplacementMixedUPThetaElement2D6N(0, Element::GeometryType::Pointer(new Triangle2D6<NodeType>(Element::GeometryType::PointsArrayType(6)))),
+      mSmallDisplacementMixedUPThetaElement2D8N(0, Element::GeometryType::Pointer(new Quadrilateral2D8<NodeType>(Element::GeometryType::PointsArrayType(8)))),
+      mSmallDisplacementMixedUPThetaElement2D9N(0, Element::GeometryType::Pointer(new Quadrilateral2D9<NodeType>(Element::GeometryType::PointsArrayType(9)))),
+      mSmallDisplacementMixedUPThetaElement3D4N(0, Element::GeometryType::Pointer(new Tetrahedra3D4<NodeType>(Element::GeometryType::PointsArrayType(4)))),
+      mSmallDisplacementMixedUPThetaElement3D6N(0, Element::GeometryType::Pointer(new Prism3D6<NodeType>(Element::GeometryType::PointsArrayType(6)))),
+      mSmallDisplacementMixedUPThetaElement3D8N(0, Element::GeometryType::Pointer(new Hexahedra3D8<NodeType>(Element::GeometryType::PointsArrayType(8)))),
+      mSmallDisplacementMixedUPThetaElement3D10N(0, Element::GeometryType::Pointer(new Tetrahedra3D10<NodeType>(Element::GeometryType::PointsArrayType(10)))),
+      mSmallDisplacementMixedUPThetaElement3D20N(0, Element::GeometryType::Pointer(new Hexahedra3D20<NodeType>(Element::GeometryType::PointsArrayType(20)))),
+      mSmallDisplacementMixedUPThetaElement3D27N(0, Element::GeometryType::Pointer(new Hexahedra3D27<NodeType>(Element::GeometryType::PointsArrayType(27)))),
+      mTotalLagrangianMixedUPThetaElement2D3N(0, Element::GeometryType::Pointer(new Triangle2D3<NodeType>(Element::GeometryType::PointsArrayType(3)))),
+      mTotalLagrangianMixedUPThetaElement2D4N(0, Element::GeometryType::Pointer(new Quadrilateral2D4<NodeType>(Element::GeometryType::PointsArrayType(4)))),
+      mTotalLagrangianMixedUPThetaElement2D6N(0, Element::GeometryType::Pointer(new Triangle2D6<NodeType>(Element::GeometryType::PointsArrayType(6)))),
+      mTotalLagrangianMixedUPThetaElement2D8N(0, Element::GeometryType::Pointer(new Quadrilateral2D8<NodeType>(Element::GeometryType::PointsArrayType(8)))),
+      mTotalLagrangianMixedUPThetaElement2D9N(0, Element::GeometryType::Pointer(new Quadrilateral2D9<NodeType>(Element::GeometryType::PointsArrayType(9)))),
+      mTotalLagrangianMixedUPThetaElement3D4N(0, Element::GeometryType::Pointer(new Tetrahedra3D4<NodeType>(Element::GeometryType::PointsArrayType(4)))),
+      mTotalLagrangianMixedUPThetaElement3D6N(0, Element::GeometryType::Pointer(new Prism3D6<NodeType>(Element::GeometryType::PointsArrayType(6)))),
+      mTotalLagrangianMixedUPThetaElement3D8N(0, Element::GeometryType::Pointer(new Hexahedra3D8<NodeType>(Element::GeometryType::PointsArrayType(8)))),
+      mTotalLagrangianMixedUPThetaElement3D10N(0, Element::GeometryType::Pointer(new Tetrahedra3D10<NodeType>(Element::GeometryType::PointsArrayType(10)))),
+      mTotalLagrangianMixedUPThetaElement3D20N(0, Element::GeometryType::Pointer(new Hexahedra3D20<NodeType>(Element::GeometryType::PointsArrayType(20)))),
+      mTotalLagrangianMixedUPThetaElement3D27N(0, Element::GeometryType::Pointer(new Hexahedra3D27<NodeType>(Element::GeometryType::PointsArrayType(27)))),
       mPhaseFieldDamageElement2D3N(0, Element::GeometryType::Pointer(new Triangle2D3<NodeType>(Element::GeometryType::PointsArrayType(3)))),
       mPhaseFieldDamageElement2D4N(0, Element::GeometryType::Pointer(new Quadrilateral2D4<NodeType>(Element::GeometryType::PointsArrayType(4)))),
       mPhaseFieldDamageElement2D6N(0, Element::GeometryType::Pointer(new Triangle2D6<NodeType>(Element::GeometryType::PointsArrayType(6)))),
@@ -849,6 +871,28 @@ void KratosStructuralMechanicsApplication::Register() {
     KRATOS_REGISTER_ELEMENT("SmallDisplacementBbarElement3D8N", mSmallDisplacementBbar3D8N)
 
     // Phase field of fracture
+    KRATOS_REGISTER_ELEMENT("SmallDisplacementMixedUPThetaElement2D3N", mSmallDisplacementMixedUPThetaElement2D3N)
+    KRATOS_REGISTER_ELEMENT("SmallDisplacementMixedUPThetaElement2D4N", mSmallDisplacementMixedUPThetaElement2D4N)
+    KRATOS_REGISTER_ELEMENT("SmallDisplacementMixedUPThetaElement2D6N", mSmallDisplacementMixedUPThetaElement2D6N)
+    KRATOS_REGISTER_ELEMENT("SmallDisplacementMixedUPThetaElement2D8N", mSmallDisplacementMixedUPThetaElement2D8N)
+    KRATOS_REGISTER_ELEMENT("SmallDisplacementMixedUPThetaElement2D9N", mSmallDisplacementMixedUPThetaElement2D9N)
+    KRATOS_REGISTER_ELEMENT("SmallDisplacementMixedUPThetaElement3D4N", mSmallDisplacementMixedUPThetaElement3D4N)
+    KRATOS_REGISTER_ELEMENT("SmallDisplacementMixedUPThetaElement3D6N", mSmallDisplacementMixedUPThetaElement3D6N)
+    KRATOS_REGISTER_ELEMENT("SmallDisplacementMixedUPThetaElement3D8N", mSmallDisplacementMixedUPThetaElement3D8N)
+    KRATOS_REGISTER_ELEMENT("SmallDisplacementMixedUPThetaElement3D10N", mSmallDisplacementMixedUPThetaElement3D10N)
+    KRATOS_REGISTER_ELEMENT("SmallDisplacementMixedUPThetaElement3D20N", mSmallDisplacementMixedUPThetaElement3D20N)
+    KRATOS_REGISTER_ELEMENT("SmallDisplacementMixedUPThetaElement3D27N", mSmallDisplacementMixedUPThetaElement3D27N)
+    KRATOS_REGISTER_ELEMENT("TotalLagrangianMixedUPThetaElement2D3N", mTotalLagrangianMixedUPThetaElement2D3N)
+    KRATOS_REGISTER_ELEMENT("TotalLagrangianMixedUPThetaElement2D4N", mTotalLagrangianMixedUPThetaElement2D4N)
+    KRATOS_REGISTER_ELEMENT("TotalLagrangianMixedUPThetaElement2D6N", mTotalLagrangianMixedUPThetaElement2D6N)
+    KRATOS_REGISTER_ELEMENT("TotalLagrangianMixedUPThetaElement2D8N", mTotalLagrangianMixedUPThetaElement2D8N)
+    KRATOS_REGISTER_ELEMENT("TotalLagrangianMixedUPThetaElement2D9N", mTotalLagrangianMixedUPThetaElement2D9N)
+    KRATOS_REGISTER_ELEMENT("TotalLagrangianMixedUPThetaElement3D4N", mTotalLagrangianMixedUPThetaElement3D4N)
+    KRATOS_REGISTER_ELEMENT("TotalLagrangianMixedUPThetaElement3D6N", mTotalLagrangianMixedUPThetaElement3D6N)
+    KRATOS_REGISTER_ELEMENT("TotalLagrangianMixedUPThetaElement3D8N", mTotalLagrangianMixedUPThetaElement3D8N)
+    KRATOS_REGISTER_ELEMENT("TotalLagrangianMixedUPThetaElement3D10N", mTotalLagrangianMixedUPThetaElement3D10N)
+    KRATOS_REGISTER_ELEMENT("TotalLagrangianMixedUPThetaElement3D20N", mTotalLagrangianMixedUPThetaElement3D20N)
+    KRATOS_REGISTER_ELEMENT("TotalLagrangianMixedUPThetaElement3D27N", mTotalLagrangianMixedUPThetaElement3D27N)
     KRATOS_REGISTER_ELEMENT("PhaseFieldDamageElement2D3N", mPhaseFieldDamageElement2D3N)
     KRATOS_REGISTER_ELEMENT("PhaseFieldDamageElement2D4N", mPhaseFieldDamageElement2D4N)
     KRATOS_REGISTER_ELEMENT("PhaseFieldDamageElement2D6N", mPhaseFieldDamageElement2D6N)

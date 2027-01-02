@@ -273,7 +273,7 @@ Smaller observations:
 |---|---|---|---|---|---|---|---|
 | [EL-01](#el-01) | Fibre section and section solver for beams | SMA, CLA | High | M | 1 | [CL-04](#cl-04) | DONE |
 | [EL-02](#el-02) | Beam with warping and general section properties | SMA | Medium | M | 3 | [EL-01](#el-01) | TODO |
-| [EL-03](#el-03) | Three-field u-p-theta solid with log strain | SMA | High | L | 3 | [FND-10](#fnd-10) | TODO |
+| [EL-03](#el-03) | Three-field u-p-theta solid with log strain | SMA | High | L | 3 | [FND-10](#fnd-10) | DONE |
 | [EL-04](#el-04) | Eight-node solid-shell | SMA | Medium | L | 3 | [FND-10](#fnd-10) | TODO |
 | [EL-05](#el-05) | Reinforcement grids | SMA, CLA | Medium | M | 2 | [CL-04](#cl-04) | DONE |
 | [EL-06](#el-06) | Prestressing tendons | SMA | High | M | 2 | none | DONE |
@@ -5113,7 +5113,7 @@ tanh(kL)/k )` with `k = sqrt(GJ/EIw)`; the factor on `T L / GJ` is 0.518 for `k 
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | High | L | 3 | [FND-10](#fnd-10) | none | [NU-05](#nu-05) |
+| DONE | SMA | High | L | 3 | [FND-10](#fnd-10) | none | [NU-05](#nu-05) |
 
 **Why.** Metal plasticity at large strain, and soft tissue or rubber, lock with ordinary elements. Kratos has mixed
 elements for this, but most are for small strain or not designed for laws written in log strain.
@@ -5153,6 +5153,16 @@ unknowns need care in the solver.
 
 **Validation.** Notched bar with `sigma_y` = 150 MPa (`ssnv231`): with perfect plasticity the load must not exceed the
 limit load. Thick sphere, fully plastic: `p = 2 sigma_y ln(b/a)`.
+
+**Implementation.** `MixedUPThetaElement<TIsFinite>` in SMA, registered as `SmallDisplacementMixedUPThetaElement` and `TotalLagrangianMixedUPThetaElement` with all the plane and solid geometries of first and second order. Axisymmetric when the law has 4 strains.
+
+- *Gap.* The mixed elements that existed are stabilised linear simplices, B-bar or Q1P0. None was a quadratic pair that fulfils the inf-sup condition.
+- *Formulation.* The law receives `F* = (e^th / J)^(1/n) F`, and not only the modified logarithmic strain, so all the laws for finite strains work and not only the ones in logarithmic strain. `n` = 2 in plane strain, so that the laws of plane strain can be used; there `PRESSURE` is the mean of the two stresses of the plane. The tangent is exact and symmetric.
+- *Linear geometries.* Instead of a bubble, projection of the pressure on its mean in the element (Dohrmann and Bochev 2004). They need at least 4 points in tetrahedra and 3 in triangles: with one the volumetric strain is not determined.
+- *Solver.* `"volumetric_strain_dofs"` and the new `"pressure_dofs"`.
+- *Results* (`test_mixed_u_p_theta.py`, 9 tests). Patch test in 10 geometries. Inf-sup constant of P2-P1 0.287 in the three meshes. Cook's membrane with Poisson ratio 0.4999 and 16 divisions: standard linear triangle -75 %, mixed one -9 %. Cylinder compressed 50 % (logarithmic strain) between rough plates: mean stress jumps inside the elements five times smaller than with the standard quadratic element, hardening curve within 1e-4. Thick sphere fully plastic `2 s_y ln(b/a)` within 1e-5. Rubber sphere with follower pressure within 0.5 %. Cracked bar with perfect plasticity: between 0.96 and 1 of the limit load of Prandtl, and the standard element exceeds it.
+- *Step 6 not achieved.* `amgcl_ns` with `"schur_variable" : "PRESSURE"` and `"adjust_p" : 1` solves the system, but the iterations grow with the mesh (29, 44 and 400 with 8, 16 and 32 divisions). `amgcl` fails because of the zeros in the diagonal. It needs a preconditioner with the mass matrix of the pressure divided by the shear modulus. Use a direct solver with pivoting. The test `ssnv231` was not reproduced; the cracked bar replaces it.
+- *Large plastic steps* with imposed displacements need a first guess extrapolated from the previous steps.
 
 <a id="el-04"></a>
 ### EL-04 · Eight-node solid-shell
