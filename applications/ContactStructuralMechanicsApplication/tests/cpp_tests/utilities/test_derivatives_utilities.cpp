@@ -293,7 +293,7 @@ static inline void TestDerivatives(
                             if constexpr (TDim == 3) DerivativesUtilitiesType::CalculateDeltaCellVertex(rVariables, rDerivativeData, belong_array, consider_normal_variation, r_slave_geometry_1, r_master_geometry_1, r_normal_slave_1);
 
                             // Update the derivative of DetJ
-                            DerivativesUtilitiesType::CalculateDeltaDetjSlave(decomp_geom, rVariables, rDerivativeData);
+                            DerivativesUtilitiesType::CalculateDeltaDetjSlave(decomp_geom, rVariables, rDerivativeData, r_slave_geometry_1, r_master_geometry_1, consider_normal_variation);
 
                             // Update the derivatives of the shape functions and the gap
                             DerivativesUtilitiesType::CalculateDeltaN(rVariables, rDerivativeData, r_slave_geometry_1, r_master_geometry_1, r_normal_slave_1, r_normal_master_1, decomp_geom, local_point_decomp, local_point_parent, consider_normal_variation, true);
@@ -1031,9 +1031,7 @@ KRATOS_TEST_CASE_IN_SUITE(ShapeFunctionDerivativesLine4, KratosContactStructural
     std::vector<IndexType> nodes_perturbed(1, 1);
     std::vector<double> coeff_perturbation(1, 5.0e-2);
 
-    // FIXME: The error is linear, slope 1. The numerator and the denominator of LocalDeltaSegmentN1 and LocalDeltaSegmentN2 only have the term of one node
-    // instead of the sum over the nodes, so with inclined segments the derivative is wrong
-//     GenerateTest<2, 2>( r_model_part, nodes_perturbed, 1, coeff_perturbation, 6, DerivateToCheck::CHECK_SHAPE_FUNCTION, CheckLevel::LEVEL_QUADRATIC_CONVERGENCE);
+    GenerateTest<2, 2>( r_model_part, nodes_perturbed, 1, coeff_perturbation, 6, DerivateToCheck::CHECK_SHAPE_FUNCTION, CheckLevel::LEVEL_QUADRATIC_CONVERGENCE);
 }
 
 /**

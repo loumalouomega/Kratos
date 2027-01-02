@@ -349,72 +349,76 @@ void MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNum
     if (is_inside && ((integration_area / geometry_area) > integration_area_tolerance * reference_length * reference_length)) {
         const IntegrationMethod this_integration_method = GetIntegrationMethod();
 
-        // Initialize general variables for the current master element
-        general_variables.Initialize();
-
         // Update slave element info
         derivative_data.UpdateMasterPair(r_master_geometry, rCurrentProcessInfo);
 
-        // Initialize the mortar operators
-        mortar_operators.Initialize();
-
         if constexpr (TNormalVariation) DerivativesUtilitiesType::CalculateDeltaNormalMaster(derivative_data.DeltaNormalMaster, r_master_geometry);
 
-        const bool dual_LM =  DerivativesUtilitiesType::CalculateAeAndDeltaAe(r_slave_geometry, r_normal_slave, r_master_geometry, r_normal_master, derivative_data, general_variables, consider_normal_variation, conditions_points_slave, this_integration_method, GetAxisymmetricCoefficient(general_variables));
+        // Integrates the mortar operators, and their derivatives with the current derivatives of the normals
+        const auto integrate_operators = [&]() {
+            // Initialize general variables for the current master element
+            general_variables.Initialize();
 
-        PointerVector< PointType > points_array(TDim); // The points are stored as local coordinates, we calculate the global coordinates of this points
-        array_1d<BelongType, TDim> belong_array;
-        PointType global_point;
-        for (IndexType i_geom = 0; i_geom < conditions_points_slave.size(); ++i_geom) {
-            for (IndexType i_node = 0; i_node < TDim; ++i_node) {
-                r_slave_geometry.GlobalCoordinates(global_point, conditions_points_slave[i_geom][i_node]);
-                points_array(i_node) = Kratos::make_shared<PointType>(PointType(global_point));
-                belong_array[i_node] = conditions_points_slave[i_geom][i_node].GetBelong();
-            }
+            // Initialize the mortar operators
+            mortar_operators.Initialize();
 
-            DecompositionType decomp_geom( points_array );
+            const bool dual_LM =  DerivativesUtilitiesType::CalculateAeAndDeltaAe(r_slave_geometry, r_normal_slave, r_master_geometry, r_normal_master, derivative_data, general_variables, consider_normal_variation, conditions_points_slave, this_integration_method, GetAxisymmetricCoefficient(general_variables));
 
-            bool bad_shape;
-            if constexpr (TDim == 2) {
-                bad_shape = MortarUtilities::LengthCheck(decomp_geom, r_slave_geometry.Length() * CheckThresholdCoefficient);
-            } else { 
-                bad_shape = MortarUtilities::HeronCheck(decomp_geom);
-            }
+            PointerVector< PointType > points_array(TDim); // The points are stored as local coordinates, we calculate the global coordinates of this points
+            array_1d<BelongType, TDim> belong_array;
+            PointType global_point;
+            for (IndexType i_geom = 0; i_geom < conditions_points_slave.size(); ++i_geom) {
+                for (IndexType i_node = 0; i_node < TDim; ++i_node) {
+                    r_slave_geometry.GlobalCoordinates(global_point, conditions_points_slave[i_geom][i_node]);
+                    points_array(i_node) = Kratos::make_shared<PointType>(PointType(global_point));
+                    belong_array[i_node] = conditions_points_slave[i_geom][i_node].GetBelong();
+                }
 
-            if (!bad_shape) {
-                const GeometryType::IntegrationPointsArrayType& integration_points_slave = decomp_geom.IntegrationPoints( this_integration_method );
+                DecompositionType decomp_geom( points_array );
 
-                // Integrating the mortar operators
-                PointType local_point_parent, gp_global;
-                for ( IndexType point_number = 0; point_number < integration_points_slave.size(); ++point_number ) {
-                    // We reset the derivatives
-                    derivative_data.ResetDerivatives();
+                bool bad_shape;
+                if constexpr (TDim == 2) {
+                    bad_shape = MortarUtilities::LengthCheck(decomp_geom, r_slave_geometry.Length() * CheckThresholdCoefficient);
+                } else { 
+                    bad_shape = MortarUtilities::HeronCheck(decomp_geom);
+                }
 
-                    // We compute the local coordinates
-                    const PointType local_point_decomp = PointType(integration_points_slave[point_number].Coordinates());
-                    decomp_geom.GlobalCoordinates(gp_global, local_point_decomp);
-                    r_slave_geometry.PointLocalCoordinates(local_point_parent, gp_global);
+                if (!bad_shape) {
+                    const GeometryType::IntegrationPointsArrayType& integration_points_slave = decomp_geom.IntegrationPoints( this_integration_method );
 
-                    // Calculate the kinematic variables
-                    MortarExplicitContributionUtilities<TDim, TNumNodes, TFrictional, TNormalVariation, TNumNodesMaster>::CalculateKinematics(this, general_variables, derivative_data, r_normal_master, local_point_decomp, local_point_parent, decomp_geom, dual_LM);
+                    // Integrating the mortar operators
+                    PointType local_point_parent, gp_global;
+                    for ( IndexType point_number = 0; point_number < integration_points_slave.size(); ++point_number ) {
+                        // We reset the derivatives
+                        derivative_data.ResetDerivatives();
 
-                    const double integration_weight = integration_points_slave[point_number].Weight() * GetAxisymmetricCoefficient(general_variables);
+                        // We compute the local coordinates
+                        const PointType local_point_decomp = PointType(integration_points_slave[point_number].Coordinates());
+                        decomp_geom.GlobalCoordinates(gp_global, local_point_decomp);
+                        r_slave_geometry.PointLocalCoordinates(local_point_parent, gp_global);
 
-                    if ( ComputeLHS) {
-                        /* Update the derivatives */
-                        // Update the derivative of the integration vertex (just in 3D)
-                        if constexpr (TDim == 3) DerivativesUtilitiesType::CalculateDeltaCellVertex(general_variables, derivative_data, belong_array, consider_normal_variation, r_slave_geometry, r_master_geometry, r_normal_slave);
-                        // Update the derivative of DetJ
-                        DerivativesUtilitiesType::CalculateDeltaDetjSlave(decomp_geom, general_variables, derivative_data);
-                        // Update the derivatives of the shape functions and the gap
-                        DerivativesUtilitiesType::CalculateDeltaN(general_variables, derivative_data, r_slave_geometry, r_master_geometry, r_normal_slave, r_normal_master, decomp_geom, local_point_decomp, local_point_parent, consider_normal_variation, dual_LM);
+                        // Calculate the kinematic variables
+                        MortarExplicitContributionUtilities<TDim, TNumNodes, TFrictional, TNormalVariation, TNumNodesMaster>::CalculateKinematics(this, general_variables, derivative_data, r_normal_master, local_point_decomp, local_point_parent, decomp_geom, dual_LM);
 
-                        mortar_operators.CalculateDeltaMortarOperators(general_variables, derivative_data, integration_weight);
-                    } else // In case we are computing RHS we don't compute derivatives (not necessary)
-                        mortar_operators.CalculateMortarOperators(general_variables, integration_weight);
+                        const double integration_weight = integration_points_slave[point_number].Weight() * GetAxisymmetricCoefficient(general_variables);
+
+                        if ( ComputeLHS) {
+                            /* Update the derivatives */
+                            // Update the derivative of the integration vertex (just in 3D)
+                            if constexpr (TDim == 3) DerivativesUtilitiesType::CalculateDeltaCellVertex(general_variables, derivative_data, belong_array, consider_normal_variation, r_slave_geometry, r_master_geometry, r_normal_slave);
+                            // Update the derivative of DetJ
+                            DerivativesUtilitiesType::CalculateDeltaDetjSlave(decomp_geom, general_variables, derivative_data, r_slave_geometry, r_master_geometry, consider_normal_variation);
+                            // Update the derivatives of the shape functions and the gap
+                            DerivativesUtilitiesType::CalculateDeltaN(general_variables, derivative_data, r_slave_geometry, r_master_geometry, r_normal_slave, r_normal_master, decomp_geom, local_point_decomp, local_point_parent, consider_normal_variation, dual_LM);
+
+                            mortar_operators.CalculateDeltaMortarOperators(general_variables, derivative_data, integration_weight);
+                        } else // In case we are computing RHS we don't compute derivatives (not necessary)
+                            mortar_operators.CalculateMortarOperators(general_variables, integration_weight);
+                    }
                 }
             }
-        }
+        };
+        integrate_operators();
 
         // Calculates the active/inactive combination pair
         const IndexType active_inactive = GetActiveInactiveValue(r_slave_geometry);
@@ -424,7 +428,7 @@ void MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNum
             if constexpr (TNormalVariation) ZeroLHS(rLeftHandSideMatrix); // The terms of the exterior nodes
             this->CalculateLocalLHS( rLeftHandSideMatrix, mortar_operators, derivative_data, active_inactive, rCurrentProcessInfo);
             if (delta_normals.size() > TDim * TNumNodes)
-                CalculateExteriorLHS( rLeftHandSideMatrix, mortar_operators, derivative_data, delta_normals, active_inactive, rCurrentProcessInfo);
+                CalculateExteriorLHS( rLeftHandSideMatrix, mortar_operators, derivative_data, delta_normals, active_inactive, rCurrentProcessInfo, integrate_operators);
         }
 
         // Assemble of the vector is required
@@ -458,7 +462,8 @@ void MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNum
     DerivativeDataType& rDerivativeData,
     const std::vector<BoundedMatrix<double, TNumNodes, TDim>>& rDeltaNormals,
     const IndexType rActiveInactive,
-    const ProcessInfo& rCurrentProcessInfo
+    const ProcessInfo& rCurrentProcessInfo,
+    const std::function<void()>& rIntegrateOperators
     )
 {
     constexpr IndexType num_slave_dofs = TDim * TNumNodes;
@@ -468,6 +473,7 @@ void MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNum
     // The LHS without the derivatives of the normal
     Matrix reference_lhs(MatrixSize, MatrixSize), lhs(MatrixSize, MatrixSize);
     for (auto& r_delta_normal : rDerivativeData.DeltaNormalSlave) noalias(r_delta_normal) = ZeroMatrix(TNumNodes, TDim);
+    if constexpr (TDim == 2) rIntegrateOperators(); // In 2D the mortar operators depend on the normals of the nodes
     this->CalculateLocalLHS(reference_lhs, rMortarConditionMatrices, rDerivativeData, rActiveInactive, rCurrentProcessInfo);
 
     // The LHS is linear in the derivatives of the normal, and the ones of each slave DoF only appear in its column. So with the ones of the exterior DoF
@@ -475,6 +481,7 @@ void MortarContactCondition<TDim, TNumNodes, TFrictional, TNormalVariation, TNum
     for (IndexType begin = 0; begin < number_exterior_dofs; begin += num_slave_dofs) {
         const IndexType size = std::min(num_slave_dofs, number_exterior_dofs - begin);
         for (IndexType i = 0; i < size; ++i) noalias(rDerivativeData.DeltaNormalSlave[i]) = rDeltaNormals[num_slave_dofs + begin + i];
+        if constexpr (TDim == 2) rIntegrateOperators();
         this->CalculateLocalLHS(lhs, rMortarConditionMatrices, rDerivativeData, rActiveInactive, rCurrentProcessInfo);
         for (IndexType i = 0; i < MatrixSize; ++i) {
             for (IndexType j = 0; j < size; ++j) {

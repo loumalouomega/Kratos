@@ -13,6 +13,7 @@
 #pragma once
 
 // System includes
+#include <functional>
 
 // External includes
 
@@ -632,11 +633,12 @@ protected:
     /**
      * @brief It computes the columns of the LHS of the displacements of the exterior nodes
      * @param rLeftHandSideMatrix The LHS matrix, with the size for the exterior nodes
-     * @param rMortarConditionMatrices The mortar operators and its derivatives
+     * @param rMortarConditionMatrices The mortar operators and its derivatives. In 2D they are integrated again
      * @param rDerivativeData The derivatives of the pair. The derivatives of the normals are overwritten
      * @param rDeltaNormals The derivatives of the nodal normals, see NodalNormalDerivativesUtilities
      * @param rActiveInactive The active/inactive combination
      * @param rCurrentProcessInfo The current process info
+     * @param rIntegrateOperators Integrates rMortarConditionMatrices with the derivatives of the normals of rDerivativeData
      */
     void CalculateExteriorLHS(
         MatrixType& rLeftHandSideMatrix,
@@ -644,7 +646,8 @@ protected:
         DerivativeDataType& rDerivativeData,
         const std::vector<BoundedMatrix<double, TNumNodes, TDim>>& rDeltaNormals,
         const IndexType rActiveInactive,
-        const ProcessInfo& rCurrentProcessInfo
+        const ProcessInfo& rCurrentProcessInfo,
+        const std::function<void()>& rIntegrateOperators
         );
 
     /**

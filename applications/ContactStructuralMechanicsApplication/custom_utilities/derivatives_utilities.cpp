@@ -26,16 +26,19 @@ template<const SizeType TDim, const SizeType TNumNodes, bool TFrictional, const 
 void DerivativesUtilities<TDim, TNumNodes, TFrictional, TNormalVariation, TNumNodesMaster>::CalculateDeltaDetjSlave(
     const DecompositionType& DecompGeom,
     const GeneralVariables& rVariables,
-    DerivativeDataType& rDerivativeData
+    DerivativeDataType& rDerivativeData,
+    const GeometryType& rSlaveGeometry,
+    const GeometryType& rMasterGeometry,
+    const NormalDerivativesComputation ConsiderNormalVariation
     )
 {
     KRATOS_TRY
 
     if constexpr (TDim == 2) {
-        // Fill up the elements corresponding to the slave DOFs - the rest remains zero
-        for ( IndexType i_slave = 0, i = 0; i_slave < TNumNodes; ++i_slave, i += TDim ) {
-            rDerivativeData.DeltaDetjSlave[i    ] = rVariables.jSlave( 0, 0 ) * rVariables.DNDeSlave( i_slave, 0) / rVariables.DetjSlave;
-            rDerivativeData.DeltaDetjSlave[i + 1] = rVariables.jSlave( 1, 0 ) * rVariables.DNDeSlave( i_slave, 0) / rVariables.DetjSlave;
+        // It is constant in the segment
+        MortarLineIntegrationUtility<2, 2>::PointData point;
+        if (CalculateDeltaPointLine(rSlaveGeometry, rMasterGeometry, rDerivativeData, ConsiderNormalVariation, 0.0, point)) {
+            for (IndexType i_dof = 0; i_dof < TDim * TNumNodes; ++i_dof) rDerivativeData.DeltaDetjSlave[i_dof] = point.DeltaWeight[i_dof];
         }
     } else {
         const array_1d<double, 3>& x1cell = DecompGeom[0].Coordinates();
@@ -458,7 +461,14 @@ inline void DerivativesUtilities<TDim, TNumNodes, TFrictional, TNormalVariation,
     Vector N_decomp;
     rDecompGeom.ShapeFunctionsValues( N_decomp, rLocalPointDecomp.Coordinates() );
 
-    if constexpr (TDim == 3) { // NOTE: This is not used in 2D
+    if constexpr (TDim == 2) {
+        MortarLineIntegrationUtility<2, 2>::PointData point;
+        if (CalculateDeltaPointLine(rSlaveGeometry, rMasterGeometry, rDerivativeData, ConsiderNormalVariation, rLocalPointDecomp.X(), point)) {
+            for (IndexType i_dof = 0; i_dof < TDim * TNumNodes; ++i_dof) {
+                noalias(rDerivativeData.DeltaN1[i_dof]) = point.DeltaXiSlave[i_dof] * column(r_DNDe1, 0);
+            }
+        }
+    } else {
         array_1d<double, 3> delta_normal, aux_RHS1, aux_delta_node;
         array_1d<double, 2> aux_delta_coords1;
         for ( IndexType i_node = 0; i_node < (TNumNodesMaster + TNumNodes); ++i_node) {
@@ -532,61 +542,18 @@ void DerivativesUtilities<TDim, TNumNodes, TFrictional, TNormalVariation, TNumNo
     rDecompGeom.ShapeFunctionsValues( N_decomp, rLocalPointDecomp.Coordinates() );
 
     if constexpr (TDim == 2) {
-        array_1d<Point, TNumNodes> projected_in_slave, projected_in_master;
-
-        for (IndexType i_mortar_node = 0; i_mortar_node < TNumNodes; ++i_mortar_node) {
-            // Projecting points in opposite geometry, defining mortar nodes
-            GeometricalProjectionUtilities::FastProjectDirection( rSlaveGeometry,  rMasterGeometry[i_mortar_node], projected_in_slave[i_mortar_node],  rSlaveNormal, rMasterNormal );
-            GeometricalProjectionUtilities::FastProjectDirection( rMasterGeometry, rSlaveGeometry[i_mortar_node],  projected_in_master[i_mortar_node], rMasterNormal, rSlaveNormal );
-        }
-
-        // Auxiliary point for local coordinates
-        Point aux_point_slave, aux_point_master;
-
-        // Delta local coordinates
-        array_1d<double, TNumNodes> DeltaXi_slave, DeltaXi_master;
-
-        for ( IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
-            for (IndexType i_dof = 0; i_dof < TDim; ++i_dof) {
-
-                double DeltaXi1 = 0.0, DeltaXi2 = 0.0;
-
-                for (IndexType i_mortar_node = 0; i_mortar_node < TNumNodes; ++i_mortar_node) {
-                    // Compute DeltaXi on the slave side if point is inside geometry (nodes off geometry excluded)
-                    if (rSlaveGeometry.IsInside( projected_in_slave[i_mortar_node].Coordinates(), aux_point_slave.Coordinates() ) && (norm_2(projected_in_slave[i_mortar_node].Coordinates() - rSlaveGeometry[0].Coordinates()) > ZeroTolerance) && (norm_2(projected_in_slave[i_mortar_node].Coordinates() - rSlaveGeometry[1].Coordinates()) > ZeroTolerance)) {
-                        DeltaXi_slave[i_mortar_node] = LocalDeltaSegmentN1( all_delta_normal, rSlaveNormal, rSlaveGeometry, rMasterGeometry, r_N1, r_DNDe1, i_mortar_node, i_node, i_dof, ConsiderNormalVariation );
-                    } else {
-                        DeltaXi_slave[i_mortar_node] = 0.0;
-                    }
-
-                    // Compute DeltaXi on the master side if point is inside geometry (nodes off geometry excluded)
-                    if (rMasterGeometry.IsInside( projected_in_master[i_mortar_node].Coordinates(), aux_point_master.Coordinates() ) && (norm_2(projected_in_master[i_mortar_node].Coordinates() - rMasterGeometry[0].Coordinates()) > ZeroTolerance) && (norm_2(projected_in_master[i_mortar_node].Coordinates() - rMasterGeometry[1].Coordinates()) > ZeroTolerance)) {
-                        DeltaXi_master[i_mortar_node] = LocalDeltaSegmentN2( all_delta_normal, rSlaveNormal, rSlaveGeometry, rMasterGeometry, r_N2, r_DNDe2, i_mortar_node, i_node, i_dof, ConsiderNormalVariation );
-                    } else {
-                        DeltaXi_master[i_mortar_node] = 0.0;
-                    }
-                }
-
-                // Evaluate DeltaXi1 expression
-                DeltaXi1 = inner_prod(N_decomp, DeltaXi_slave);
-
-                // Evaluate DeltaXi2 expression
-                DeltaXi2 = inner_prod(N_decomp, DeltaXi_master);
-
-                // Multiply for DNDe for obtaining DeltaN
-
-                auto& r_delta_n1 = rDerivativeData.DeltaN1[i_node * TDim + i_dof];
-                noalias(r_delta_n1) = DeltaXi1 * column(r_DNDe1, 0);
-
-                auto& r_delta_n2 = rDerivativeData.DeltaN2[i_node * TDim + i_dof];
-                noalias(r_delta_n2) = DeltaXi2 * column(r_DNDe2, 0);
+        MortarLineIntegrationUtility<2, 2>::PointData point;
+        if (CalculateDeltaPointLine(rSlaveGeometry, rMasterGeometry, rDerivativeData, ConsiderNormalVariation, rLocalPointDecomp.X(), point)) {
+            for (IndexType i_dof = 0; i_dof < TDim * TNumNodes; ++i_dof) {
+                auto& r_delta_n1 = rDerivativeData.DeltaN1[i_dof];
+                noalias(r_delta_n1) = point.DeltaXiSlave[i_dof] * column(r_DNDe1, 0);
+                noalias(rDerivativeData.DeltaN2[i_dof]) = point.DeltaXiMaster[i_dof] * column(r_DNDe2, 0);
 
                 // The derivatives of the dual shape function
-                auto& r_delta_phi = rDerivativeData.DeltaPhi[i_node * TDim + i_dof];
+                auto& r_delta_phi = rDerivativeData.DeltaPhi[i_dof];
                 if (DualLM) {
-                    noalias(r_delta_phi) = prod(rDerivativeData.Ae, r_delta_n1);
-                    if (i_node >= TNumNodes)
-                        noalias(r_delta_phi) += prod(rDerivativeData.DeltaAe[i_node * TDim + i_dof], r_N1);
+                    noalias(r_delta_phi) = prod(rDerivativeData.DeltaAe[i_dof], r_N1);
+                    noalias(r_delta_phi) += prod(rDerivativeData.Ae, r_delta_n1);
                 } else {
                     noalias(r_delta_phi) = r_delta_n1;
                 }
@@ -734,7 +701,7 @@ bool DerivativesUtilities<TDim, TNumNodes, TFrictional, TNormalVariation, TNumNo
                 if constexpr (TDim == 3) CalculateDeltaCellVertex(rVariables, rDerivativeData, belong_array, ConsiderNormalVariation, rSlaveGeometry, rMasterGeometry, rSlaveNormal);
 
                 // Update the derivative of DetJ
-                CalculateDeltaDetjSlave(decomp_geom, rVariables, rDerivativeData);
+                CalculateDeltaDetjSlave(decomp_geom, rVariables, rDerivativeData, rSlaveGeometry, rMasterGeometry, ConsiderNormalVariation);
 
                 // Update the derivatives of the shape functions and the gap
                 CalculateDeltaN1(rVariables, rDerivativeData, rSlaveGeometry, rMasterGeometry, rSlaveNormal, decomp_geom, local_point_decomp, local_point_parent, ConsiderNormalVariation);
@@ -940,111 +907,53 @@ inline void DerivativesUtilities<TDim, TNumNodes, TFrictional, TNormalVariation,
 /***********************************************************************************/
 
 template<const SizeType TDim, const SizeType TNumNodes, bool TFrictional, const bool TNormalVariation, const SizeType TNumNodesMaster>
-inline double DerivativesUtilities<TDim, TNumNodes, TFrictional, TNormalVariation, TNumNodesMaster>::LocalDeltaSegmentN1(
-    const array_1d<array_1d<double, 3>, TDim * TNumNodes>& rDeltaNormal,
-    const array_1d<double, 3>& rSlaveNormal,
+inline bool DerivativesUtilities<TDim, TNumNodes, TFrictional, TNormalVariation, TNumNodesMaster>::CalculateDeltaPointLine(
     const GeometryType& rSlaveGeometry,
     const GeometryType& rMasterGeometry,
-    const Vector& rN1,
-    const Matrix& rDNDe1,
-    const IndexType MortarNode,
-    const IndexType iNode,
-    const IndexType iDoF,
-    const NormalDerivativesComputation ConsiderNormalVariation
+    const DerivativeDataType& rDerivativeData,
+    const NormalDerivativesComputation ConsiderNormalVariation,
+    const double Eta,
+    typename MortarLineIntegrationUtility<2, 2>::PointData& rPoint
     )
 {
     KRATOS_TRY
 
-    array_1d<double, TDim> Xa, DXa;
-    BoundedMatrix<double, TDim, TNumNodes> X1, DX1;
-    BoundedMatrix<double, 3, TNumNodes> n1, Dn1;
+    if constexpr (TDim == 2) {
+        using IntegrationUtility = MortarLineIntegrationUtility<2, 2>;
 
-    // Projected node coordinates
-    Xa[0] = rMasterGeometry[MortarNode].X();
-    Xa[1] = rMasterGeometry[MortarNode].Y();
-
-    // Projected node derivatives
-    DXa = ZeroVector(TDim);
-    DXa[iDoF] = 1.0;
-
-    // Slave element nodes coordinates and normals with respective derivatives
-    for(IndexType i_node = 0; i_node < TNumNodes; ++i_node) {
-        X1(0, i_node) = rSlaveGeometry[i_node].X();
-        X1(1, i_node) = rSlaveGeometry[i_node].Y();
-
-        for(IndexType i_dof = 0; i_dof < TDim; ++i_dof) {
-            if(i_dof == iDoF)
-                DX1(i_dof, i_node) = 1.0;
-            else
-                DX1(i_dof, i_node) = 0.0;
+        IntegrationUtility::SlaveNodalType slave_coordinates;
+        IntegrationUtility::MasterNodalType master_coordinates;
+        IntegrationUtility::NormalData normal_data;
+        for (IndexType i_node = 0; i_node < 2; ++i_node) {
+            const array_1d<double, 3>& r_normal = rSlaveGeometry[i_node].FastGetSolutionStepValue(NORMAL);
+            for (IndexType i_dim = 0; i_dim < 2; ++i_dim) {
+                slave_coordinates(i_node, i_dim) = rSlaveGeometry[i_node].Coordinates()[i_dim];
+                master_coordinates(i_node, i_dim) = rMasterGeometry[i_node].Coordinates()[i_dim];
+                normal_data.Normals(i_node, i_dim) = r_normal[i_dim];
+            }
         }
 
-        column(n1, i_node)  = rSlaveNormal;
-        column(Dn1, i_node) = (ConsiderNormalVariation == NormalDerivativesComputation::ELEMENTAL_DERIVATIVES || ConsiderNormalVariation == NormalDerivativesComputation::NODAL_ELEMENTAL_DERIVATIVES) ? rDeltaNormal[i_node * TDim + iDoF] : ZeroVector(3);
-    }
-
-    // Computation of DeltaXi_a
-    const double denom = -inner_prod(row(X1, 0), column(rDNDe1, 0))*(rN1[iNode]*n1(1,iNode)) + inner_prod(row(X1, 1), column(rDNDe1,0))*(rN1[iNode]*n1(0,iNode)) - (rN1[iNode]*X1(0,iNode) - Xa[0])*inner_prod(row(n1, 1), column(rDNDe1, 0)) + (rN1[iNode]*X1(1,iNode) - Xa[1])*inner_prod(row(n1, 0), column(rDNDe1, 0));
-    const double num = (rN1[iNode]*DX1(0,iNode) - DXa[0])*(rN1[iNode]*n1(1,iNode)) - (rN1[iNode]*DX1(1,iNode) - DXa[1])*(rN1[iNode]*n1(0,iNode)) + (rN1[iNode]*X1(0,iNode) - Xa[0])*(rN1[iNode]*Dn1(1,iNode)) - (rN1[iNode]*X1(1,iNode) - Xa[1])*(rN1[iNode]*Dn1(0,iNode));
-
-    return num/denom;
-
-    KRATOS_CATCH("")
-}
-
-/***********************************************************************************/
-/***********************************************************************************/
-
-template<const SizeType TDim, const SizeType TNumNodes, bool TFrictional, const bool TNormalVariation, const SizeType TNumNodesMaster>
-inline double DerivativesUtilities<TDim, TNumNodes, TFrictional, TNormalVariation, TNumNodesMaster>::LocalDeltaSegmentN2(
-    const array_1d<array_1d<double, 3>, TDim * TNumNodes>& rDeltaNormal,
-    const array_1d<double, 3>& rSlaveNormal,
-    const GeometryType& rSlaveGeometry,
-    const GeometryType& rMasterGeometry,
-    const Vector& rN2,
-    const Matrix& rDNDe2,
-    const IndexType MortarNode,
-    const IndexType iNode,
-    const IndexType iDoF,
-    const NormalDerivativesComputation ConsiderNormalVariation
-    )
-{
-    KRATOS_TRY
-
-    array_1d<double, TDim> Xa, DXa;
-    array_1d<double, 3>    na, Dna;
-    BoundedMatrix<double, TDim, TNumNodesMaster> X2, DX2;
-
-    // Projected node coordinates
-    Xa[0] = rSlaveGeometry[MortarNode].X();
-    Xa[1] = rSlaveGeometry[MortarNode].Y();
-
-    // Projected node derivatives
-    DXa = ZeroVector(TDim);
-    DXa[iDoF] = 1.0;
-
-    // Projected normal and derivative
-    na = rSlaveNormal;
-    Dna = (ConsiderNormalVariation == NormalDerivativesComputation::ELEMENTAL_DERIVATIVES || ConsiderNormalVariation == NormalDerivativesComputation::NODAL_ELEMENTAL_DERIVATIVES) ? rDeltaNormal[MortarNode * TDim + iDoF]: ZeroVector(3);
-
-    // Slave element nodes coordinates and derivatives
-    for(IndexType i_node = 0; i_node < TNumNodesMaster; ++i_node) {
-        X2(0, i_node) = rMasterGeometry[i_node].X();
-        X2(1, i_node) = rMasterGeometry[i_node].Y();
-
-        for(IndexType i_dof = 0; i_dof < TDim; ++i_dof) {
-        if(i_dof == iDoF)
-            DX2(i_dof, i_node) = 1.0;
-        else
-            DX2(i_dof, i_node) = 0.0;
+        // The normals of the slave only depend on the slave DoFs
+        for (auto& r_delta_normal : normal_data.DeltaNormals) noalias(r_delta_normal) = ZeroMatrix(2, 2);
+        if (ConsiderNormalVariation == NormalDerivativesComputation::ELEMENTAL_DERIVATIVES || ConsiderNormalVariation == NormalDerivativesComputation::NODAL_ELEMENTAL_DERIVATIVES) {
+            if (TNormalVariation && ConsiderNormalVariation == NormalDerivativesComputation::NODAL_ELEMENTAL_DERIVATIVES) {
+                std::copy(rDerivativeData.DeltaNormalSlave.begin(), rDerivativeData.DeltaNormalSlave.end(), normal_data.DeltaNormals.begin());
+            } else { // The normal of the face
+                const auto delta_normal = DeltaNormalCenter(rSlaveGeometry);
+                for (IndexType i_dof = 0; i_dof < IntegrationUtility::NumSlaveDofs; ++i_dof) {
+                    for (IndexType i_node = 0; i_node < 2; ++i_node) {
+                        for (IndexType i_dim = 0; i_dim < 2; ++i_dim) normal_data.DeltaNormals[i_dof](i_node, i_dim) = delta_normal[i_dof][i_dim];
+                    }
+                }
+            }
         }
+
+        IntegrationUtility::SegmentData segment;
+        return IntegrationUtility::CalculateSegment(slave_coordinates, normal_data, master_coordinates, segment)
+            && IntegrationUtility::CalculatePoint(slave_coordinates, normal_data, master_coordinates, segment, Eta, 1.0, rPoint);
     }
 
-    // Computation of DeltaXi_a
-    const double lhs = -1.0/(inner_prod(row(X2, 0), column(rDNDe2,0))*na[1] - inner_prod(row(X2, 1), column(rDNDe2,0))*na[0]);
-    const double rhs = (rN2[iNode]*DX2(0, iNode)-DXa[0])*na[1] - (rN2[iNode]*DX2(1, iNode)-DXa[1])*na[0] + (rN2[iNode]*X2(0, iNode)-Xa[0])*Dna[1] - (rN2[iNode]*X2(1, iNode)-Xa[1])*Dna[0];
-
-    return lhs*rhs;
+    return false;
 
     KRATOS_CATCH("")
 }

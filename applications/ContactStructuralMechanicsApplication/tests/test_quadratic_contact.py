@@ -298,6 +298,10 @@ class TestQuadraticContact(KratosUnittest.TestCase):
         """
         is_converged, analysis = self._solve_linear_pairs(slave_element, slave_divisions, slave_divisions, formulation, lambda node: [factor*v for v in (4.0e-3, 2.0e-3, -3.5e-2 + 1.0e-2*node.X0 + 5.0e-3*node.Y0)], 15, slave_element, integration_order = 4, **options)
         self.assertTrue(is_converged)
+        self._check_pairs_tangent(self.slave_interface + self.master_interface)
+
+    def _check_pairs_tangent(self, nodes):
+        """ Compares the LHS of the pairs with the finite differences of the residual, for the displacements of the given nodes """
         process_info = self.main_model_part.ProcessInfo
         pairs = [condition for condition in self.main_model_part.Conditions if "Mortar" in condition.Info()]
         criteria = CSMA.ALMFrictionlessMortarConvergenceCriteria()
@@ -311,8 +315,8 @@ class TestQuadraticContact(KratosUnittest.TestCase):
             rhs = KM.Vector()
             pair.CalculateLocalSystem(lhs, rhs, process_info)
             equation_ids = pair.EquationIdVector(process_info)
-            for node in self.slave_interface + self.master_interface:
-                for variable, component in ((KM.DISPLACEMENT_X, "X"), (KM.DISPLACEMENT_Y, "Y"), (KM.DISPLACEMENT_Z, "Z")):
+            for node in nodes:
+                for variable, component in ((KM.DISPLACEMENT_X, "X"), (KM.DISPLACEMENT_Y, "Y"), (KM.DISPLACEMENT_Z, "Z"))[:process_info[KM.DOMAIN_SIZE]]:
                     equation_id = node.GetDof(variable).EquationId
                     displacement = node.GetSolutionStepValue(variable)
                     coordinate = getattr(node, component)
@@ -328,6 +332,24 @@ class TestQuadraticContact(KratosUnittest.TestCase):
                         values.append(abs(residuals[1][i] - residuals[0][i])/2.0e-6)
                         errors.append(abs((0.0 if column is None else lhs[i, column]) - (residuals[1][i] - residuals[0][i])/2.0e-6))
         self.assertLess(max(errors), 1.0e-6*max(values))
+
+    def _line_tangent_test(self, formulation, **options):
+        """ The same in 2D, with several inclined faces, which overlap partially. The derivatives of the mortar operators respect to the master are not in the LHS """
+        analysis = self._create_analysis(2, formulation, is_linear = True, consistent_friction_direction = False, **options)
+        interface = lambda x: 0.1*math.sin(3.0*x)
+        self._create_blocks("2D4N", "2D4N", (3,1), (4,1), lambda xi: [0.1 + 0.8*xi[0], interface(0.1 + 0.8*xi[0])*(1.0 - xi[1]) + xi[1]],
+                            lambda xi: [xi[0], interface(xi[0])*xi[1] + xi[1] - 1.0])
+        self._impose_displacement(lambda node: [0.0, 0.0, 0.0])
+        analysis.Initialize()
+        solver = analysis._GetSolver()
+        analysis.time = solver.AdvanceInTime(analysis.time)
+        for node in self.slave_exterior:
+            node.SetSolutionStepValue(KM.DISPLACEMENT, [1.0e-2, -3.0e-2 + 1.0e-2*node.X0, 0.0])
+        analysis.InitializeSolutionStep()
+        solver.Predict()
+        self.assertTrue(solver.SolveSolutionStep())
+        self.assertTrue(any(node.Is(KM.ACTIVE) for node in self.slave_interface))
+        self._check_pairs_tangent(self.slave_interface)
 
     def _normal_derivatives_convergence_test(self, formulation):
         """ With compression only the increments of the normals are almost zero """
@@ -687,6 +709,15 @@ class TestQuadraticContact(KratosUnittest.TestCase):
 
     def test_normal_derivatives_tangent_penalty_tri3_neighbours(self):
         self._normal_derivatives_tangent_test("Penalty", "3D4N", (2,2,1), factor = 1.0e-2, penalty = 1.0e5)
+
+    def test_normal_derivatives_tangent_alm_line2(self):
+        self._line_tangent_test("ALM")
+
+    def test_normal_derivatives_tangent_components_line2(self):
+        self._line_tangent_test("Components")
+
+    def test_normal_derivatives_tangent_penalty_line2(self):
+        self._line_tangent_test("Penalty", penalty = 1.0e5)
 
     def test_normal_derivatives_convergence_alm_quad4(self):
         self._normal_derivatives_convergence_test("ALM")

@@ -22,6 +22,7 @@
 /* Includes */
 #include "includes/model_part.h"
 #include "includes/mortar_classes.h"
+#include "utilities/mortar_line_integration_utility.h"
 
 /* Geometries */
 #include "geometries/line_2d_2.h"
@@ -128,11 +129,17 @@ public:
      * @param DecompGeom The triangle used to decompose the geometry
      * @param rVariables The kinematic variables
      * @param rDerivativeData The derivatives container
+     * @param rSlaveGeometry The geometry of the slave side
+     * @param rMasterGeometry The geometry of the master side
+     * @param ConsiderNormalVariation If consider the normal derivative
      */
     static void CalculateDeltaDetjSlave(
         const DecompositionType& DecompGeom,
         const GeneralVariables& rVariables,
-        DerivativeDataType& rDerivativeData
+        DerivativeDataType& rDerivativeData,
+        const GeometryType& rSlaveGeometry,
+        const GeometryType& rMasterGeometry,
+        const NormalDerivativesComputation ConsiderNormalVariation
         );
 
     /**
@@ -384,58 +391,25 @@ private:
         );
 
     /**
-     * @brief This method is used to compute the directional derivatives of the mortar segment on the slave side
-     * @param rDeltaNormal All derivatives of normals in points of both geometries
-     * @param rSlaveNormal Normal in the center of slave geometry
-     * @param rSlaveGeometry Slave geometry where to compute the value
-     * @param rMasterGeometry Master node projected to the Slave Geometry
-     * @param rN1 Shape function at SlaveGeometry
-     * @param rDNDe1 Gradient of shape function N1
-     * @param MortarNode Index of mortar node where computation is being carried
-     * @param iNode Actual node where computation is being carried
-     * @param iDoF Direction in which computation is carried
-     * @param ConsiderNormalVariation Flag to determine if consider delta_normal
-     * @return The mortar node derivative
+     * @brief Computes an integration point of the segment and its derivatives (2D). See MortarLineIntegrationUtility, and appendix A.1 of Popp (2012), "Mortar
+     * Methods for Computational Contact Mechanics and General Interface Problems"
+     * @details Only the derivatives of the slave DoFs are used. With the ones of the master the tangent is complete, but the iterations are less robust
+     * @param rSlaveGeometry The geometry of the slave side
+     * @param rMasterGeometry The geometry of the master side
+     * @param rDerivativeData The derivatives container, with the derivatives of the nodal normals
+     * @param ConsiderNormalVariation If consider the derivatives of the normals
+     * @param Eta The local coordinate of the integration point in the segment
+     * @param rPoint The integration point. DeltaWeight is the derivative of the Jacobian of the segment
+     * @return False if there is no overlap
      */
-    static inline double LocalDeltaSegmentN1(
-        const array_1d<array_1d<double, 3>, TDim * TNumNodes>& rDeltaNormal,
-        const array_1d<double, 3>& rSlaveNormal,
+    static inline bool CalculateDeltaPointLine(
         const GeometryType& rSlaveGeometry,
         const GeometryType& rMasterGeometry,
-        const Vector& rN1,
-        const Matrix& rDNDe1,
-        const IndexType MortarNode,
-        const IndexType iNode,
-        const IndexType iDoF,
-        const NormalDerivativesComputation ConsiderNormalVariation
+        const DerivativeDataType& rDerivativeData,
+        const NormalDerivativesComputation ConsiderNormalVariation,
+        const double Eta,
+        typename MortarLineIntegrationUtility<2, 2>::PointData& rPoint
         );
-
-    /**
-     * @brief This method is used to compute the directional derivatives of the mortar segment on the master side
-     * @param rDeltaNormal All derivatives of normals in points of both geometries
-     * @param rSlaveNormal Normal in the center of slave geometry
-     * @param rSlaveGeometry Slave geometry where to compute the value
-     * @param rMasterGeometry Master node projected to the Slave Geometry
-     * @param rN2 Shape function at MasterGeometry
-     * @param rDNDe2 Gradient of shape function N2
-     * @param MortarNode Index of mortar node where computation is being carried
-     * @param iNode Actual node where computation is being carried
-     * @param iDoF Direction in which computation is carried
-     * @param ConsiderNormalVariation flag to determine if consider delta_normal
-     * @return The mortar node derivative
-     */
-     static inline double LocalDeltaSegmentN2(
-         const array_1d<array_1d<double, 3>, TDim * TNumNodes>& rDeltaNormal,
-         const array_1d<double, 3>& rSlaveNormal,
-         const GeometryType& rSlaveGeometry,
-         const GeometryType& rMasterGeometry,
-         const Vector& rN2,
-         const Matrix& rDNDe2,
-         const IndexType MortarNode,
-         const IndexType iNode,
-         const IndexType iDoF,
-         const NormalDerivativesComputation ConsiderNormalVariation
-         );
 
     ///@}
 };// class DerivativesUtilities

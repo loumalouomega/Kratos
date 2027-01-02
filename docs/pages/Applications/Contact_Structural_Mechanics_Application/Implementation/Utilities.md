@@ -100,11 +100,11 @@ The class is a static template `DerivativesUtilities<TDim, TNumNodes, TFrictiona
 
 | Method | Purpose |
 |---|---|
-| `CalculateDeltaDetjSlave(DecompGeom, rVariables, rDerivativeData)` | Derivative of the Jacobian determinant of the integration cell (thesis §4.6.1.1 / §4.6.2.1) |
+| `CalculateDeltaDetjSlave(DecompGeom, rVariables, rDerivativeData, rSlaveGeometry, rMasterGeometry, ConsiderNormalVariation)` | Derivative of the Jacobian determinant of the integration cell (thesis §4.6.1.1 / §4.6.2.1) |
 | `GPDeltaNormalSlave(rJacobian, rDNDe)`, `GPDeltaNormalMaster(rJacobian, rDNDe)` | Local (Gauss-point) increment of the normal on each side |
 | `DeltaNormalCenter(rThisGeometry)` | Increment of the normal at the center of a geometry |
 | `CalculateDeltaNormalSlave(rDeltaNormal, rThisGeometry)`, `CalculateDeltaNormalMaster(rDeltaNormal, rThisGeometry)` | Derivatives of the normal of the face in its nodes, without the average with the other faces (§4.6.1.4 / §4.6.2.4). Only used in the tests: the `NV` conditions use `NodalNormalDerivativesUtilities` |
-| `CalculateDeltaCellVertex(rVariables, rDerivativeData, rTheseBelongs, ConsiderNormalVariation, rSlaveGeometry, rMasterGeometry, rNormal)` | Derivatives of the vertices of the integration cell; uses `LocalDeltaVertex`, `LocalDeltaSegmentN1`, `DeltaPointLocalCoordinatesSlave/Master` and `ConvertAuxHashIndex` (the `PointBelongs` hash tells to which cut each vertex belongs) |
+| `CalculateDeltaCellVertex(rVariables, rDerivativeData, rTheseBelongs, ConsiderNormalVariation, rSlaveGeometry, rMasterGeometry, rNormal)` | Derivatives of the vertices of the integration cell; uses `LocalDeltaVertex` and `ConvertAuxHashIndex` (the `PointBelongs` hash tells to which cut each vertex belongs) |
 | `CalculateDeltaN1(...)`, `CalculateDeltaN(...)` | Derivatives of the slave (`N1`) and of both slave and master (`N`) shape functions (§4.6.1.2 / §4.6.2.2) |
 | `CalculateAeAndDeltaAe(rSlaveGeometry, rSlaveNormal, rMasterGeometry, rDerivativeData, rVariables, ConsiderNormalVariation, rIntegrationUtility, rConditionsPointsSlave, ThisIntegrationMethod, AxiSymCoeff)` | Computes the dual operator $$\mathbf{A}_e$$ and its derivatives $$\Delta\mathbf{A}_e$$ over the segmented cells; returns `false` when the integration area is null (§4.6.1.3 / §4.6.2.3) |
 | `LocalDeltaVertex(...)` | Derivative of one cell vertex in local terms |
