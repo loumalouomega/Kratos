@@ -206,7 +206,7 @@ Smaller observations:
 | [CL-05](#cl-05) | Mazars and mu damage for concrete | CLA | High | S | 1 | [FND-07](#fnd-07), [FND-04](#fnd-04) | DONE |
 | [CL-06](#cl-06) | Lee-Fenves plastic damage | CLA | High | M | 2 | [FND-04](#fnd-04), [FND-08](#fnd-08), [FND-09](#fnd-09) | DONE |
 | [CL-07](#cl-07) | Concrete creep and shrinkage | CLA | High | M | 2 | [FND-07](#fnd-07), [FND-08](#fnd-08) | DONE |
-| [CL-08](#cl-08) | Alkali-aggregate reaction and delayed ettringite | CLA | Medium | M | 3 | [CL-07](#cl-07) | TODO |
+| [CL-08](#cl-08) | Alkali-aggregate reaction and delayed ettringite | CLA | Medium | M | 3 | [CL-07](#cl-07) | DONE |
 | [CL-09](#cl-09) | Ductile damage: GTN and Rousselier | CLA | High | L | 3 | [FND-08](#fnd-08), [FND-10](#fnd-10) | DONE |
 | [CL-10](#cl-10) | Metallurgical phases and transformation plasticity | CLA | High | L | 3 | [FND-08](#fnd-08), [CL-01](#cl-01) | DONE |
 | [CL-11](#cl-11) | Crystal plasticity and polycrystals | CLA | Medium | L | 3 | [FND-08](#fnd-08) | TODO |
@@ -2097,7 +2097,7 @@ solutions are used instead), a modulus that changes with the age, and TH-01 as t
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA | Medium | M | 3 | [CL-07](#cl-07) | [TH-01](#th-01), [CL-06](#cl-06) | none |
+| DONE | CLA | Medium | M | 3 | [CL-07](#cl-07) | [TH-01](#th-01), [CL-06](#cl-06) | none |
 
 **Why.** Swelling of concrete from alkali-aggregate reaction or delayed ettringite is a main cause of dam and bridge
 distress. Dam users in Kratos have no model for it.
@@ -2142,6 +2142,17 @@ of the RGI model, with four parameters instead of 55.
 axial and radial restraint in [Larive 1998](#ref-larive1998) and [Multon 2006](#ref-multon2006).
 
 **Risks.** The full RGI model has too many parameters for most users. Implement it only if someone asks and has data.
+
+**Implementation.** `ConcreteSwellingLaw` (CLA, `custom_constitutive/wrappers/concrete_swelling_law.h`), registered as `ConcreteSwelling3DLaw`, with the law of the concrete in `"base_law"`. Plane strain and axisymmetric problems use it inside the reductions of FND-08. Tests: `test_concrete_swelling_law.py`. What was learned:
+
+- *Kinetics.* With `y = (1 + a x) / (1 - x)` the equation is `dy/dt = y / tc`, so the step is exact at constant temperature, whatever its size.
+- *Influence of the stress.* It uses the stress at the start of the step, so the tangent is the one of the base law and keeps its symmetry. The weights are a closed formula, zero for a direction with the blocking stress, and not the interpolated table of Saouma and Perotti.
+- *Deterioration for any law.* `sig = gs sig_base(eps gE / gs)` gives the modulus `gE E` and the strength `gs f` without knowing the parameters of the base law. The energy of fracture changes with `gs^2 / gE`.
+- *Ettringite.* It needs the dissolution of the primary ettringite above a threshold temperature, with its own time. Below the threshold there is no expansion.
+- *Gel pressure.* `sig = sig_base - b P I`, implicit. The free swelling is the one of an imposed strain of `b Mg Vg / (K + b^2 Mg)`.
+- *Results.* Fully restrained expansion of 0.1 %: more than 30 MPa with an elastic law, less than 60 % of it with creep, and never more than the blocking stress with the transfer. Section of a dam during 30 years with seasons: the faces react before the core, because the rate is a convex function of the temperature.
+
+Not done: the comparison with the tests of Larive and Multon, whose data are not available here. Each reaction has one degree by integration point, and the transport of alkali or water is not included.
 
 <a id="cl-09"></a>
 ### CL-09 · Ductile damage: GTN and Rousselier

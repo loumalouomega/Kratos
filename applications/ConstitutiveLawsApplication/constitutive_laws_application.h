@@ -81,6 +81,7 @@
 #include "custom_constitutive/user_materials/mgis_constitutive_law.h"
 #include "custom_constitutive/wrappers/stress_state_reduction_law.h"
 #include "custom_constitutive/wrappers/viscous_stabilisation_law.h"
+#include "custom_constitutive/wrappers/concrete_swelling_law.h"
 #include "custom_constitutive/small_strains/implicit/models/von_mises_isotropic_hardening_model.h"
 #include "custom_constitutive/small_strains/damage/small_strain_isotropic_damage_3d.h"
 #include "custom_constitutive/small_strains/damage/small_strain_isotropic_damage_implex_3d.h"
@@ -390,6 +391,7 @@ private:
     const ViscousStabilisationLaw<4> mViscousStabilisationAxisymmetric2D;
     const ViscousStabilisationLaw<3> mViscousStabilisation2D;
     const ViscousStabilisationLaw<1> mViscousStabilisation1D;
+    const ConcreteSwellingLaw mConcreteSwelling3D;
     const StressStateReductionLaw<3> mPlaneStressReduction2D;
     const StressStateReductionLaw<1> mUniaxialReduction1D;
 
