@@ -155,3 +155,15 @@ First-class pure-BSD variational stabilization primitives, reusable Kratos-consi
   - Added `export_gpu_kernel(...)` in `python_scripts/cpp_exporter.py` and `SandboxForm.export_gpu_cpp(..., backend="kokkos"|"sycl"|"openmp_target")` in `forms.py`: emits self-contained header-only C++20 device-callable batched assembly kernels (`KOKKOS_INLINE_FUNCTION` + `Kokkos::parallel_for`, `SYCL_EXTERNAL` + `sycl::queue::parallel_for`, and `#pragma omp declare target` + `#pragma omp target teams distribute parallel for`) with automatic Kratos sign/DOF-mapping conventions, CMake interface targets, and clean OpenMP/CPU host fallback.
   - Verified in `tests/test_gpu_codegen.py` (blocking `ufl`/`ffcx`/`basix`): exports Kokkos, SYCL, and OpenMP-target headers for 2D `Quadrilateral2D4` elasticity, compiles all three with `g++ -std=c++20 -O2 -Wall -Wextra`, and asserts exact batched LHS/RHS agreement against CPU `SandboxElement::CalculateLocalSystem` (`< 1e-10`).
 
+---
+
+## 10. Next-Generation Capabilities
+
+- [x] **Higher-order ($p \ge 3$), Serendipity (`Q8`/`H20`) & Pure-BSD IGA (NURBS) spaces**:
+  - Registered **7 new Kratos geometries** (`Line2D4` P3, `Line2D5` P4, `Triangle2D10` P3, `Triangle2D15` P4, `Quadrilateral2D8` Q8, `Quadrilateral3D8` 3D manifold Q8, `Hexahedra3D20` H20 — bringing total coverage from 20 to **27 Kratos cell geometries** and **13 boundary condition geometries**) in `sandbox_application.h/.cpp`, `kernel_registry.cpp`, `geometry_maps.py`, `reference_elements.py`, and `dsl.py` (`family="Serendipity"`).
+  - Added pure-BSD `python_scripts/iga_nurbs.py` implementing Cox–de Boor rational B-spline / NURBS basis functions & derivatives, Boehm knot insertion, `NURBSPatch2D` Galerkin Poisson / Laplace–Beltrami solver, and exact rational quarter-annulus patches (`make_exact_quarter_annulus_nurbs`).
+  - Verified in 4 pure-BSD tests in `tests/test_higher_order_serendipity_nurbs.py` (blocking `ufl`/`ffcx`/`basix`): Kronecker/POU/FD-grad/Hessians across all 7 geometries, exact cubic/quartic/serendipity polynomial recovery (`< 1e-11` including 3D manifold `Quadrilateral3D8` and 3D `Hexahedra3D20`), and exact circular NURBS arcs (`< 1e-14`) with optimal $O(h^3)$ convergence.
+- [ ] **3D Cut-FEM (Marching Tetrahedra) & 3D Non-Matching Surface Mortar**: extend `immersed_mortar.py` with 3D level-set tetrahedral clipping (`Tetrahedra3D4`, `Hexahedra3D8`) and 3D planar convex-polygon Mortar/Nitsche interface pairing.
+- [ ] **Live GPU / Kokkos / SYCL / OpenMP-Target Runtime Batch Assembly & CSR Scatter**: compile and execute the exported GPU batched kernels at runtime with parallel CSR matrix scatter (`gpu_runtime.py`) matching Kratos CPU assembly to `< 1e-11`.
+
+

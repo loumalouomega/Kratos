@@ -118,6 +118,52 @@ KRATOS_LOCAL_COORDS: Dict[str, np.ndarray] = {
         ],
         dtype=np.float64,
     ),
+    "Line2D4": np.array([[-1.0], [1.0], [-1.0 / 3.0], [1.0 / 3.0]], dtype=np.float64),
+    "Line2D5": np.array([[-1.0], [1.0], [-0.5], [0.0], [0.5]], dtype=np.float64),
+    "Triangle2D10": np.array(
+        [
+            [0.0, 0.0], [1.0, 0.0], [0.0, 1.0],
+            [1.0 / 3.0, 0.0], [2.0 / 3.0, 0.0],
+            [2.0 / 3.0, 1.0 / 3.0], [1.0 / 3.0, 2.0 / 3.0],
+            [0.0, 2.0 / 3.0], [0.0, 1.0 / 3.0],
+            [1.0 / 3.0, 1.0 / 3.0],
+        ],
+        dtype=np.float64,
+    ),
+    "Triangle2D15": np.array(
+        [
+            [0.0, 0.0], [1.0, 0.0], [0.0, 1.0],
+            [0.25, 0.0], [0.5, 0.0], [0.75, 0.0],
+            [0.75, 0.25], [0.5, 0.5], [0.25, 0.75],
+            [0.0, 0.75], [0.0, 0.5], [0.0, 0.25],
+            [0.25, 0.25], [0.5, 0.25], [0.25, 0.5],
+        ],
+        dtype=np.float64,
+    ),
+    "Quadrilateral2D8": np.array(
+        [
+            [-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0],
+            [0.0, -1.0], [1.0, 0.0], [0.0, 1.0], [-1.0, 0.0],
+        ],
+        dtype=np.float64,
+    ),
+    "Quadrilateral3D8": np.array(
+        [
+            [-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0],
+            [0.0, -1.0], [1.0, 0.0], [0.0, 1.0], [-1.0, 0.0],
+        ],
+        dtype=np.float64,
+    ),
+    "Hexahedra3D20": np.array(
+        [
+            [-1.0, -1.0, -1.0], [1.0, -1.0, -1.0], [1.0, 1.0, -1.0], [-1.0, 1.0, -1.0],
+            [-1.0, -1.0, 1.0], [1.0, -1.0, 1.0], [1.0, 1.0, 1.0], [-1.0, 1.0, 1.0],
+            [0.0, -1.0, -1.0], [1.0, 0.0, -1.0], [0.0, 1.0, -1.0], [-1.0, 0.0, -1.0],
+            [-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 1.0, 0.0],
+            [0.0, -1.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0], [-1.0, 0.0, 1.0],
+        ],
+        dtype=np.float64,
+    ),
 }
 
 
@@ -429,6 +475,131 @@ def evaluate_shape_functions(geometry_name: str, xi_pts: np.ndarray) -> Tuple[np
                         if od != d:
                             dp *= vals[od][0]
                     dN[q, a, d] = dp
+        return N, dN
+
+    if geometry_name in ("Line2D4", "Line2D5"):
+        nodes_1d = KRATOS_LOCAL_COORDS[geometry_name][:, 0]
+        nn = len(nodes_1d)
+        r = pts[:, 0]
+        N = np.zeros((nq, nn), dtype=np.float64)
+        dN = np.zeros((nq, nn, 1), dtype=np.float64)
+        for i in range(nn):
+            ci = nodes_1d[i]
+            val = np.ones(nq, dtype=np.float64)
+            dval = np.zeros(nq, dtype=np.float64)
+            for j in range(nn):
+                if j == i:
+                    continue
+                val *= (r - nodes_1d[j]) / (ci - nodes_1d[j])
+            for k in range(nn):
+                if k == i:
+                    continue
+                term = np.full(nq, 1.0 / (ci - nodes_1d[k]), dtype=np.float64)
+                for j in range(nn):
+                    if j != i and j != k:
+                        term *= (r - nodes_1d[j]) / (ci - nodes_1d[j])
+                dval += term
+            N[:, i] = val
+            dN[:, i, 0] = dval
+        return N, dN
+
+    if geometry_name in ("Triangle2D10", "Triangle2D15"):
+        p_deg = 3 if geometry_name == "Triangle2D10" else 4
+        coords = KRATOS_LOCAL_COORDS[geometry_name]
+        nn = coords.shape[0]
+        r, s = pts[:, 0], pts[:, 1]
+        lam = [1.0 - r - s, r, s]
+        dlam = [(-1.0, -1.0), (1.0, 0.0), (0.0, 1.0)]
+
+        def _bary_poly(l_arr: np.ndarray, m: int) -> Tuple[np.ndarray, np.ndarray]:
+            if m == 0:
+                return np.ones_like(l_arr), np.zeros_like(l_arr)
+            val = np.ones_like(l_arr)
+            dval = np.zeros_like(l_arr)
+            for q_idx in range(m):
+                val *= (p_deg * l_arr - q_idx) / float(m - q_idx)
+            for k_idx in range(m):
+                term = np.full_like(l_arr, float(p_deg) / float(m - k_idx))
+                for q_idx in range(m):
+                    if q_idx != k_idx:
+                        term *= (p_deg * l_arr - q_idx) / float(m - q_idx)
+                dval += term
+            return val, dval
+
+        N = np.zeros((nq, nn), dtype=np.float64)
+        dN = np.zeros((nq, nn, 2), dtype=np.float64)
+        for a in range(nn):
+            j_idx = int(round(p_deg * coords[a, 0]))
+            k_idx = int(round(p_deg * coords[a, 1]))
+            i_idx = p_deg - j_idx - k_idx
+            p0, dp0 = _bary_poly(lam[0], i_idx)
+            p1, dp1 = _bary_poly(lam[1], j_idx)
+            p2, dp2 = _bary_poly(lam[2], k_idx)
+            N[:, a] = p0 * p1 * p2
+            for d_ax in range(2):
+                dN[:, a, d_ax] = (
+                    dp0 * dlam[0][d_ax] * p1 * p2
+                    + p0 * dp1 * dlam[1][d_ax] * p2
+                    + p0 * p1 * dp2 * dlam[2][d_ax]
+                )
+        return N, dN
+
+    if geometry_name in ("Quadrilateral2D8", "Quadrilateral3D8"):
+        xi, eta = pts[:, 0], pts[:, 1]
+        N = np.zeros((nq, 8), dtype=np.float64)
+        dN = np.zeros((nq, 8, 2), dtype=np.float64)
+        corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+        for a, (xc, yc) in enumerate(corners):
+            N[:, a] = 0.25 * (1.0 + xc * xi) * (1.0 + yc * eta) * (xc * xi + yc * eta - 1.0)
+            dN[:, a, 0] = 0.25 * xc * (1.0 + yc * eta) * (2.0 * xc * xi + yc * eta)
+            dN[:, a, 1] = 0.25 * yc * (1.0 + xc * xi) * (xc * xi + 2.0 * yc * eta)
+        # Edge midpoints: 4:(0,-1), 5:(1,0), 6:(0,1), 7:(-1,0)
+        for a, yc in ((4, -1.0), (6, 1.0)):
+            N[:, a] = 0.5 * (1.0 - xi * xi) * (1.0 + yc * eta)
+            dN[:, a, 0] = -xi * (1.0 + yc * eta)
+            dN[:, a, 1] = 0.5 * yc * (1.0 - xi * xi)
+        for a, xc in ((5, 1.0), (7, -1.0)):
+            N[:, a] = 0.5 * (1.0 + xc * xi) * (1.0 - eta * eta)
+            dN[:, a, 0] = 0.5 * xc * (1.0 - eta * eta)
+            dN[:, a, 1] = -eta * (1.0 + xc * xi)
+        return N, dN
+
+    if geometry_name == "Hexahedra3D20":
+        xi, eta, zeta = pts[:, 0], pts[:, 1], pts[:, 2]
+        coords = KRATOS_LOCAL_COORDS["Hexahedra3D20"]
+        N = np.zeros((nq, 20), dtype=np.float64)
+        dN = np.zeros((nq, 20, 3), dtype=np.float64)
+        for a in range(8):
+            xc, yc, zc = coords[a]
+            N[:, a] = 0.125 * (1.0 + xc * xi) * (1.0 + yc * eta) * (1.0 + zc * zeta) * (
+                xc * xi + yc * eta + zc * zeta - 2.0
+            )
+            dN[:, a, 0] = 0.125 * xc * (1.0 + yc * eta) * (1.0 + zc * zeta) * (
+                2.0 * xc * xi + yc * eta + zc * zeta - 1.0
+            )
+            dN[:, a, 1] = 0.125 * yc * (1.0 + xc * xi) * (1.0 + zc * zeta) * (
+                xc * xi + 2.0 * yc * eta + zc * zeta - 1.0
+            )
+            dN[:, a, 2] = 0.125 * zc * (1.0 + xc * xi) * (1.0 + yc * eta) * (
+                xc * xi + yc * eta + 2.0 * zc * zeta - 1.0
+            )
+        for a in range(8, 20):
+            xc, yc, zc = coords[a]
+            if abs(xc) < 1e-12:
+                N[:, a] = 0.25 * (1.0 - xi * xi) * (1.0 + yc * eta) * (1.0 + zc * zeta)
+                dN[:, a, 0] = -0.5 * xi * (1.0 + yc * eta) * (1.0 + zc * zeta)
+                dN[:, a, 1] = 0.25 * yc * (1.0 - xi * xi) * (1.0 + zc * zeta)
+                dN[:, a, 2] = 0.25 * zc * (1.0 - xi * xi) * (1.0 + yc * eta)
+            elif abs(yc) < 1e-12:
+                N[:, a] = 0.25 * (1.0 + xc * xi) * (1.0 - eta * eta) * (1.0 + zc * zeta)
+                dN[:, a, 0] = 0.25 * xc * (1.0 - eta * eta) * (1.0 + zc * zeta)
+                dN[:, a, 1] = -0.5 * eta * (1.0 + xc * xi) * (1.0 + zc * zeta)
+                dN[:, a, 2] = 0.25 * zc * (1.0 + xc * xi) * (1.0 - eta * eta)
+            else:
+                N[:, a] = 0.25 * (1.0 + xc * xi) * (1.0 + yc * eta) * (1.0 - zeta * zeta)
+                dN[:, a, 0] = 0.25 * xc * (1.0 + yc * eta) * (1.0 - zeta * zeta)
+                dN[:, a, 1] = 0.25 * yc * (1.0 + xc * xi) * (1.0 - zeta * zeta)
+                dN[:, a, 2] = -0.5 * zeta * (1.0 + xc * xi) * (1.0 + yc * eta)
         return N, dN
 
     raise ValueError(f"Unsupported geometry '{geometry_name}'.")
@@ -952,13 +1123,18 @@ def evaluate_shape_function_hessians(geometry_name: str, xi_pts: np.ndarray) -> 
                         ddN[q, a, s, r] = prod
         return ddN
 
-    if geometry_name in ("Prism3D6", "Prism3D15", "Pyramid3D5", "Pyramid3D13"):
-        # 4th-order central difference on exact analytic dN is exact to ~1e-12 for degree <= 4 polynomials
+    if geometry_name in (
+        "Prism3D6", "Prism3D15", "Pyramid3D5", "Pyramid3D13",
+        "Line2D4", "Line2D5", "Triangle2D10", "Triangle2D15",
+        "Quadrilateral2D8", "Quadrilateral3D8", "Hexahedra3D20",
+    ):
+        # 4th-order central difference on exact analytic dN is algebraically exact (~1e-12) for degree <= 4
         spec = ALL_GEOMETRY_SPECS[geometry_name]
         nn = spec.num_nodes
-        ddN = np.zeros((nq, nn, 3, 3), dtype=np.float64)
+        tdim = spec.topological_dim
+        ddN = np.zeros((nq, nn, tdim, tdim), dtype=np.float64)
         h = 1e-4
-        for s in range(3):
+        for s in range(tdim):
             p_p1 = pts.copy(); p_p1[:, s] += h
             p_m1 = pts.copy(); p_m1[:, s] -= h
             p_p2 = pts.copy(); p_p2[:, s] += 2.0 * h

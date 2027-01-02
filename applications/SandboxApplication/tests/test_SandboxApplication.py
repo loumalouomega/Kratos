@@ -30,6 +30,7 @@ from test_field_split import TestFieldSplitAndSchur
 from test_aot_cache import TestAOTAndCacheManagement
 from test_benchmark_and_ci import TestBenchmarkAndCIWorkflow
 from test_gpu_codegen import TestGPUKernelCodegen
+from test_higher_order_serendipity_nurbs import TestHigherOrderSerendipityAndNURBS
 
 
 def AssembleTestSuites():
@@ -67,6 +68,7 @@ def AssembleTestSuites():
             TestAOTAndCacheManagement,
             TestBenchmarkAndCIWorkflow,
             TestGPUKernelCodegen,
+            TestHigherOrderSerendipityAndNURBS,
         ])
     )
 

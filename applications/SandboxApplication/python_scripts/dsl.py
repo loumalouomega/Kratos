@@ -125,7 +125,7 @@ class Mesh:
 def _normalize_family(family: str) -> str:
     f = family.strip()
     fl = f.lower()
-    if fl in ("lagrange", "cg", "p", "q"):
+    if fl in ("lagrange", "cg", "p", "q", "serendipity", "s"):
         return "Lagrange"
     if fl in ("dg", "dp", "dq", "discontinuous lagrange"):
         return "DG"
@@ -135,7 +135,7 @@ def _normalize_family(family: str) -> str:
         return "N1curl"
     raise ValueError(
         f"Unsupported dsl.FunctionSpace family '{family}'. "
-        f"Supported: 'Lagrange', 'CG', 'DG', 'RT', 'N1curl'."
+        f"Supported: 'Lagrange', 'CG', 'Serendipity', 'DG', 'RT', 'N1curl'."
     )
 
 

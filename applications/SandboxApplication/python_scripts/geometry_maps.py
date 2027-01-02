@@ -375,6 +375,125 @@ EXTENDED_GEOMETRY_SPECS: Dict[str, GeometryMapSpec] = {
         kratos_to_basix=(0, 1, 3, 2, 4, 6, 7, 5, 8),
         basix_facets_kratos_verts=((0, 1), (0, 3), (1, 2), (3, 2)),
     ),
+    "Line2D4": GeometryMapSpec(
+        kratos_name="Line2D4",
+        basix_cell="interval",
+        degree=3,
+        dim=2,
+        tdim=1,
+        num_nodes=4,
+        num_vertices=2,
+        kratos_element_name="SandboxElementLine2D4N",
+        boundary_geometry_name="Point2D",
+        kratos_condition_name="SandboxConditionPoint2D1N",
+        kratos_ref_shift_unit=True,
+        basix_to_kratos=(0, 1, 2, 3),
+        kratos_to_basix=(0, 1, 2, 3),
+        basix_facets_kratos_verts=((0,), (1,)),
+    ),
+    "Line2D5": GeometryMapSpec(
+        kratos_name="Line2D5",
+        basix_cell="interval",
+        degree=4,
+        dim=2,
+        tdim=1,
+        num_nodes=5,
+        num_vertices=2,
+        kratos_element_name="SandboxElementLine2D5N",
+        boundary_geometry_name="Point2D",
+        kratos_condition_name="SandboxConditionPoint2D1N",
+        kratos_ref_shift_unit=True,
+        basix_to_kratos=(0, 1, 2, 3, 4),
+        kratos_to_basix=(0, 1, 2, 3, 4),
+        basix_facets_kratos_verts=((0,), (1,)),
+    ),
+    "Triangle2D10": GeometryMapSpec(
+        kratos_name="Triangle2D10",
+        basix_cell="triangle",
+        degree=3,
+        dim=2,
+        tdim=2,
+        num_nodes=10,
+        num_vertices=3,
+        kratos_element_name="SandboxElement2D10N",
+        boundary_geometry_name="Line2D4",
+        kratos_condition_name="SandboxCondition2D4N",
+        kratos_ref_shift_unit=False,
+        basix_to_kratos=tuple(range(10)),
+        kratos_to_basix=tuple(range(10)),
+        basix_facets_kratos_verts=((1, 2), (0, 2), (0, 1)),
+    ),
+    "Triangle2D15": GeometryMapSpec(
+        kratos_name="Triangle2D15",
+        basix_cell="triangle",
+        degree=4,
+        dim=2,
+        tdim=2,
+        num_nodes=15,
+        num_vertices=3,
+        kratos_element_name="SandboxElement2D15N",
+        boundary_geometry_name="Line2D5",
+        kratos_condition_name="SandboxCondition2D5N",
+        kratos_ref_shift_unit=False,
+        basix_to_kratos=tuple(range(15)),
+        kratos_to_basix=tuple(range(15)),
+        basix_facets_kratos_verts=((1, 2), (0, 2), (0, 1)),
+    ),
+    "Quadrilateral2D8": GeometryMapSpec(
+        kratos_name="Quadrilateral2D8",
+        basix_cell="quadrilateral",
+        degree=2,
+        dim=2,
+        tdim=2,
+        num_nodes=8,
+        num_vertices=4,
+        kratos_element_name="SandboxElement2D8N",
+        boundary_geometry_name="Line2D3",
+        kratos_condition_name="SandboxCondition2D3N",
+        kratos_ref_shift_unit=True,
+        basix_to_kratos=tuple(range(8)),
+        kratos_to_basix=tuple(range(8)),
+        basix_facets_kratos_verts=((0, 1), (0, 3), (1, 2), (3, 2)),
+    ),
+    "Quadrilateral3D8": GeometryMapSpec(
+        kratos_name="Quadrilateral3D8",
+        basix_cell="quadrilateral",
+        degree=2,
+        dim=3,
+        tdim=2,
+        num_nodes=8,
+        num_vertices=4,
+        kratos_element_name="SandboxElementQuad3D8N",
+        boundary_geometry_name="Line3D3",
+        kratos_condition_name="SandboxConditionLine3D3N",
+        kratos_ref_shift_unit=True,
+        basix_to_kratos=tuple(range(8)),
+        kratos_to_basix=tuple(range(8)),
+        basix_facets_kratos_verts=((0, 1), (0, 3), (1, 2), (3, 2)),
+    ),
+    "Hexahedra3D20": GeometryMapSpec(
+        kratos_name="Hexahedra3D20",
+        basix_cell="hexahedron",
+        degree=2,
+        dim=3,
+        tdim=3,
+        num_nodes=20,
+        num_vertices=8,
+        kratos_element_name="SandboxElement3D20N",
+        boundary_geometry_name="Quadrilateral3D8",
+        kratos_condition_name="SandboxCondition3D8N",
+        kratos_ref_shift_unit=True,
+        basix_to_kratos=tuple(range(20)),
+        kratos_to_basix=tuple(range(20)),
+        basix_facets_kratos_verts=(
+            (0, 1, 3, 2),
+            (0, 1, 4, 5),
+            (0, 3, 4, 7),
+            (1, 2, 5, 6),
+            (3, 2, 7, 6),
+            (4, 5, 7, 6),
+        ),
+    ),
 }
 
 ALL_GEOMETRY_SPECS: Dict[str, GeometryMapSpec] = {
@@ -382,11 +501,13 @@ ALL_GEOMETRY_SPECS: Dict[str, GeometryMapSpec] = {
     **EXTENDED_GEOMETRY_SPECS,
 }
 
-BY_BASIX_CELL_DEGREE: Dict[Tuple[str, int], GeometryMapSpec] = {
-    (spec.basix_cell, spec.degree): spec
-    for spec in ALL_GEOMETRY_SPECS.values()
-    if spec.topological_dim == spec.dim
-}
+# Prefer canonical full Lagrange geometries in GEOMETRY_SPECS over serendipity Q8/H20 for (cell, degree) lookup
+BY_BASIX_CELL_DEGREE: Dict[Tuple[str, int], GeometryMapSpec] = {}
+for _spec in list(GEOMETRY_SPECS.values()) + list(EXTENDED_GEOMETRY_SPECS.values()):
+    if _spec.topological_dim == _spec.dim:
+        _key = (_spec.basix_cell, _spec.degree)
+        if _key not in BY_BASIX_CELL_DEGREE:
+            BY_BASIX_CELL_DEGREE[_key] = _spec
 
 
 def get_geometry_spec(kratos_name: str) -> GeometryMapSpec:

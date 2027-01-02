@@ -173,17 +173,23 @@ private:
     ///@name Member Variables
     ///@{
 
-    // Cell elements (8 core + 12 extended geometries: 1D curves, prisms, pyramids, 3D manifolds)
+    // Cell elements (8 core + 12 extended + 7 higher-order P3/P4 & serendipity = 27 geometries)
     const SandboxElement mSandboxElement2D3N;
     const SandboxElement mSandboxElement2D6N;
+    const SandboxElement mSandboxElement2D10N;
+    const SandboxElement mSandboxElement2D15N;
     const SandboxElement mSandboxElement3D4N;
     const SandboxElement mSandboxElement3D10N;
     const SandboxElement mSandboxElement2D4N;
+    const SandboxElement mSandboxElement2D8N;
     const SandboxElement mSandboxElement2D9N;
     const SandboxElement mSandboxElement3D8N;
+    const SandboxElement mSandboxElement3D20N;
     const SandboxElement mSandboxElement3D27N;
     const SandboxElement mSandboxElementLine2D2N;
     const SandboxElement mSandboxElementLine2D3N;
+    const SandboxElement mSandboxElementLine2D4N;
+    const SandboxElement mSandboxElementLine2D5N;
     const SandboxElement mSandboxElementLine3D2N;
     const SandboxElement mSandboxElementLine3D3N;
     const SandboxElement mSandboxElementPrism3D6N;
@@ -193,18 +199,22 @@ private:
     const SandboxElement mSandboxElementTriangle3D3N;
     const SandboxElement mSandboxElementTriangle3D6N;
     const SandboxElement mSandboxElementQuad3D4N;
+    const SandboxElement mSandboxElementQuad3D8N;
     const SandboxElement mSandboxElementQuad3D9N;
 
-    // Boundary conditions (10 supported facet geometries)
+    // Boundary conditions (13 supported facet geometries)
     const SandboxCondition mSandboxConditionPoint2D1N;
     const SandboxCondition mSandboxConditionPoint3D1N;
     const SandboxCondition mSandboxCondition2D2N;
     const SandboxCondition mSandboxCondition2D3N;
+    const SandboxCondition mSandboxCondition2D4N;
+    const SandboxCondition mSandboxCondition2D5N;
     const SandboxCondition mSandboxConditionLine3D2N;
     const SandboxCondition mSandboxConditionLine3D3N;
     const SandboxCondition mSandboxCondition3D3N;
     const SandboxCondition mSandboxCondition3D6N;
     const SandboxCondition mSandboxCondition3D4N;
+    const SandboxCondition mSandboxCondition3D8N;
     const SandboxCondition mSandboxCondition3D9N;
 
     ///@}
