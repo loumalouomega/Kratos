@@ -703,6 +703,7 @@ def _generate_integral_c_kernels(
     gp_states: Optional[List[GaussPointState]] = None,
     gp_update_slots: Optional[List[Tuple[int, sp.Expr]]] = None,
     emit_residual: bool = True,
+    emit_jacobian: bool = True,
 ) -> Tuple[str, bool, bool, int]:
     """Generate C99 residual & Jacobian functions for one cell or exterior_facet integral.
 
@@ -1577,7 +1578,7 @@ def _generate_integral_c_kernels(
                     jac_entries.append((f"k22_{i}_{p1}_{j}_{p2}", K22[i][p1][j][p2]))
 
     c_res = _emit_one_kernel(fn_res_name, res_entries, is_jacobian=False) if emit_residual else ""
-    c_jac = _emit_one_kernel(fn_jac_name, jac_entries, is_jacobian=True)
+    c_jac = _emit_one_kernel(fn_jac_name, jac_entries, is_jacobian=True) if emit_jacobian else ""
     code = "\n\n".join(part for part in (c_res, c_jac) if part)
     return code, bool(c_res), bool(c_jac), int(nq)
 
@@ -2455,6 +2456,647 @@ def _generate_postprocess_c_kernel(
     return "\n".join(lines)
 
 
+def _normalize_parameter_sensitivities(
+    param_sens_spec: Any,
+    constants: Dict[Any, Any],
+) -> List[Tuple[str, Constant]]:
+    """Normalize `parameter_sensitivities` into sorted `[(design_var_name, dsl.Constant), ...]`."""
+    if not param_sens_spec:
+        return []
+
+    def _var_name_from_const_entry(const_obj: Constant, entry: Any) -> str:
+        if isinstance(entry, tuple) and len(entry) >= 2 and isinstance(entry[0], str):
+            var_obj = entry[1]
+            return var_obj.Name() if hasattr(var_obj, "Name") else str(var_obj)
+        if hasattr(entry, "Name"):
+            return entry.Name()
+        return str(const_obj.name)
+
+    out_map: Dict[str, Constant] = {}
+    if isinstance(param_sens_spec, dict):
+        items = list(param_sens_spec.items())
+        for raw_k, const_obj in items:
+            if not isinstance(const_obj, Constant):
+                raise TypeError(
+                    f"parameter_sensitivities dict values must be dsl.Constant, got {type(const_obj).__name__}."
+                )
+            if const_obj.size != 1:
+                raise ValueError(
+                    f"Parameter sensitivity currently supports scalar Constants (size=1), got shape {const_obj.shape}."
+                )
+            dname = raw_k.Name() if hasattr(raw_k, "Name") else str(raw_k)
+            out_map[dname] = const_obj
+    else:
+        seq = [param_sens_spec] if isinstance(param_sens_spec, (Constant, str)) or hasattr(param_sens_spec, "Name") else list(param_sens_spec)
+        # Build reverse lookup var_name -> Constant
+        by_vname: Dict[str, Constant] = {}
+        for c_obj, c_entry in constants.items():
+            if isinstance(c_obj, Constant):
+                by_vname[_var_name_from_const_entry(c_obj, c_entry)] = c_obj
+        for item in seq:
+            if isinstance(item, Constant):
+                if item.size != 1:
+                    raise ValueError(
+                        f"Parameter sensitivity currently supports scalar Constants (size=1), got shape {item.shape}."
+                    )
+                if item not in constants:
+                    raise ValueError(
+                        f"Constant '{item.name}' requested in parameter_sensitivities is not in `constants`."
+                    )
+                dname = _var_name_from_const_entry(item, constants[item])
+                out_map[dname] = item
+            else:
+                dname = item.Name() if hasattr(item, "Name") else str(item)
+                if dname not in by_vname:
+                    raise ValueError(
+                        f"Design variable '{dname}' requested in parameter_sensitivities does not match any Constant in `constants`."
+                    )
+                c_obj = by_vname[dname]
+                if c_obj.size != 1:
+                    raise ValueError(
+                        f"Parameter sensitivity for '{dname}' requires scalar Constant (size=1), got shape {c_obj.shape}."
+                    )
+                out_map[dname] = c_obj
+
+    return sorted(out_map.items(), key=lambda kv: kv[0])
+
+
+def _generate_shape_sensitivity_c_kernel(
+    fn_name: str,
+    integrand: sp.Expr,
+    spec: GeometryMapSpec,
+    unknown: Coefficient,
+    test_fn: TestFunction,
+    ordered_coeffs: List[Coefficient],
+    coeff_w_offsets: Dict[int, int],
+    ordered_consts: List[Constant],
+    const_c_offsets: Dict[int, int],
+    dof_map_per_block: List[List[List[int]]],
+    num_scalar_dofs: int,
+    quad_degree: int,
+    gp_states: Optional[List[GaussPointState]] = None,
+) -> str:
+    """Emit an exact analytical C99 shape-sensitivity kernel `dF / dX`.
+
+    Writes row-major `A[(a_g * dim + d_g) * num_scalar_dofs + dof_j]` for each
+    geometry node `a_g` (0..num_nodes-1), coordinate direction `d_g` (0..dim-1),
+    and element DOF `dof_j`. Covers measure (`d|det J|/dX`), test gradient
+    (`d(grad v)/dX`), explicit spatial coordinate (`dx/dX`), and coefficient
+    gradient (`d(grad c)/dX`) terms analytically at every quadrature point.
+    """
+    dim = spec.dim
+    tdim = spec.topological_dim
+    gname = spec.kratos_name
+    nn_geom = spec.num_nodes
+    gp_states = list(gp_states or [])
+    mesh = unknown.mesh
+
+    space_geoms: Dict[str, int] = {gname: nn_geom}
+    for blk in unknown.space.blocks:
+        if blk.is_piola:
+            raise NotImplementedError("Analytical shape sensitivity is not yet supported for Piola spaces.")
+        space_geoms[blk.geometry_name] = blk.num_nodes
+    for c in ordered_coeffs:
+        for blk in c.space.blocks:
+            if not blk.is_piola:
+                space_geoms[blk.geometry_name] = blk.num_nodes
+
+    v_comps = []
+    for b_idx, blk in enumerate(unknown.space.blocks):
+        for c_idx in range(blk.value_size):
+            v_comps.append((
+                b_idx, c_idx,
+                test_fn._block_val_syms[b_idx][c_idx],
+                test_fn._block_grad_syms[b_idx][c_idx],
+                blk,
+            ))
+    M = len(v_comps)
+
+    integrand_u = unwrap_stop_grad(integrand)
+    free = integrand_u.free_symbols
+    r0: List[sp.Expr] = [
+        sp.diff(integrand_u, v_comps[i][2]) if v_comps[i][2] in free else sp.S.Zero
+        for i in range(M)
+    ]
+    r1: List[List[sp.Expr]] = [
+        [
+            sp.diff(integrand_u, v_comps[i][3][m]) if v_comps[i][3][m] in free else sp.S.Zero
+            for m in range(dim)
+        ]
+        for i in range(M)
+    ]
+
+    # Pre-collect all coefficient gradient tuples (g_syms_tuple) across ordered_coeffs
+    all_coeff_grad_tuples: List[Tuple[sp.Symbol, ...]] = []
+    for coeff in ordered_coeffs:
+        for b_i, blk in enumerate(coeff.space.blocks):
+            for comp in range(blk.value_size):
+                all_coeff_grad_tuples.append(tuple(coeff._block_grad_syms[b_i][comp]))
+
+    def _build_grad_contraction(expr: sp.Expr) -> List[List[sp.Expr]]:
+        """Return M[d_g][n] = sum_c (d(expr)/d(c_{,n})) * c_{,d_g}."""
+        mat = [[sp.S.Zero for _ in range(dim)] for _ in range(dim)]
+        if expr == 0:
+            return mat
+        efree = expr.free_symbols
+        for g_tup in all_coeff_grad_tuples:
+            for n in range(dim):
+                if g_tup[n] in efree:
+                    deriv_n = sp.diff(expr, g_tup[n])
+                    if deriv_n != 0:
+                        for d_g in range(dim):
+                            mat[d_g][n] = mat[d_g][n] + deriv_n * g_tup[d_g]
+        return mat
+
+    # Collect all symbolic quantities to CSE once per quadrature point
+    expr_entries: List[Tuple[str, sp.Expr]] = []
+    for i in range(M):
+        if r0[i] != 0:
+            expr_entries.append((f"r0_{i}", r0[i]))
+            f0 = r0[i].free_symbols
+            for d_g in range(dim):
+                if mesh._x_syms[d_g] in f0:
+                    dx_e = sp.diff(r0[i], mesh._x_syms[d_g])
+                    if dx_e != 0:
+                        expr_entries.append((f"dr0x_{i}_{d_g}", dx_e))
+            m0 = _build_grad_contraction(r0[i])
+            for d_g in range(dim):
+                for n in range(dim):
+                    if m0[d_g][n] != 0:
+                        expr_entries.append((f"m0_{i}_{d_g}_{n}", m0[d_g][n]))
+        for m in range(dim):
+            if r1[i][m] != 0:
+                expr_entries.append((f"r1_{i}_{m}", r1[i][m]))
+                f1 = r1[i][m].free_symbols
+                for d_g in range(dim):
+                    if mesh._x_syms[d_g] in f1:
+                        dx_e = sp.diff(r1[i][m], mesh._x_syms[d_g])
+                        if dx_e != 0:
+                            expr_entries.append((f"dr1x_{i}_{m}_{d_g}", dx_e))
+                m1 = _build_grad_contraction(r1[i][m])
+                for d_g in range(dim):
+                    for n in range(dim):
+                        if m1[d_g][n] != 0:
+                            expr_entries.append((f"m1_{i}_{m}_{d_g}_{n}", m1[d_g][n]))
+
+    if not expr_entries:
+        return (
+            f"void {fn_name}(double* A, const double* w, const double* c,\n"
+            "    const double* coordinate_dofs, const int* entity_local_index,\n"
+            "    const uint8_t* quadrature_permutation, void* custom_data) {\n"
+            "  (void)A; (void)w; (void)c; (void)coordinate_dofs;\n"
+            "  (void)entity_local_index; (void)quadrature_permutation; (void)custom_data;\n"
+            "}"
+        )
+
+    c_subs: Dict[sp.Symbol, sp.Expr] = {}
+    for d in range(dim):
+        c_subs[mesh._x_syms[d]] = sp.Symbol(f"xq[{d}]", real=True)
+    c_subs[mesh._h_sym] = sp.Symbol("h_cell", real=True)
+    for gi in range(dim):
+        for gj in range(gi, dim):
+            c_subs[mesh._G_syms[gi][gj]] = sp.Symbol(f"G[{gi}][{gj}]", real=True)
+    for const in ordered_consts:
+        off = const_c_offsets[const.count()]
+        for i, ks in enumerate(const._syms):
+            c_subs[ks] = sp.Symbol(f"c[{off + i}]", real=True)
+    for st_idx, st in enumerate(gp_states):
+        for ci, ss in enumerate(st._syms):
+            c_subs[ss] = sp.Symbol(f"gps_{st_idx}_{ci}", real=True)
+
+    coeff_val_cnames: Dict[int, List[List[str]]] = {}
+    coeff_grad_cnames: Dict[int, List[List[List[str]]]] = {}
+    for c_idx, coeff in enumerate(ordered_coeffs):
+        b_vnames = []
+        b_gnames = []
+        for b_i, blk in enumerate(coeff.space.blocks):
+            vn = []
+            gn = []
+            for comp in range(blk.value_size):
+                vname = f"cf{c_idx}_b{b_i}_c{comp}"
+                vn.append(vname)
+                c_subs[coeff._block_val_syms[b_i][comp]] = sp.Symbol(vname, real=True)
+                g_row = []
+                for d in range(dim):
+                    gc = f"gcf{c_idx}_b{b_i}_c{comp}_d{d}"
+                    g_row.append(gc)
+                    c_subs[coeff._block_grad_syms[b_i][comp][d]] = sp.Symbol(gc, real=True)
+                gn.append(g_row)
+            b_vnames.append(vn)
+            b_gnames.append(gn)
+        coeff_val_cnames[coeff.count()] = b_vnames
+        coeff_grad_cnames[coeff.count()] = b_gnames
+
+    cl_calls = _extract_cl_calls([ex for _, ex in expr_entries])
+    used_syms: set = set()
+    for _, ex in expr_entries:
+        used_syms |= ex.free_symbols
+    used_syms |= _cl_call_input_symbols(cl_calls)
+
+    needs_x = any(mesh._x_syms[d] in used_syms for d in range(dim))
+    needs_h = mesh._h_sym in used_syms
+    needs_G = any(mesh._G_syms[gi][gj] in used_syms for gi in range(dim) for gj in range(gi, dim))
+    needed_gp_reads = [
+        (st_idx, ci, st.offset + ci)
+        for st_idx, st in enumerate(gp_states)
+        for ci in range(st.size)
+        if st._syms[ci] in used_syms
+    ]
+    needs_state_ptr = bool(needed_gp_reads) or bool(cl_calls)
+
+    needed_coeff_vals: set = set()
+    needed_coeff_grads: set = set()
+    for coeff in ordered_coeffs:
+        cid = coeff.count()
+        for b_i, blk in enumerate(coeff.space.blocks):
+            for comp in range(blk.value_size):
+                if coeff._block_val_syms[b_i][comp] in used_syms:
+                    needed_coeff_vals.add((cid, b_i, comp))
+                for d in range(dim):
+                    if coeff._block_grad_syms[b_i][comp][d] in used_syms:
+                        needed_coeff_grads.add((cid, b_i, comp, d))
+
+    needed_grad_geoms: set = {gname}
+    for cid, b_i, _, _ in needed_coeff_grads:
+        for c_obj in ordered_coeffs:
+            if c_obj.count() == cid:
+                needed_grad_geoms.add(c_obj.space.blocks[b_i].geometry_name)
+    for i in range(M):
+        if any(r1[i][m] != 0 for m in range(dim)):
+            needed_grad_geoms.add(v_comps[i][4].geometry_name)
+
+    qpts, qwts = make_cell_quadrature(gname, quad_degree)
+    nq = int(qpts.shape[0])
+    tab_N: Dict[str, np.ndarray] = {}
+    tab_dN: Dict[str, np.ndarray] = {}
+    for sg in space_geoms:
+        N_q, dN_q = evaluate_shape_functions(sg, qpts)
+        tab_N[sg] = N_q
+        tab_dN[sg] = dN_q
+
+    cl_lines, no_cl_exprs = _emit_cl_calls_and_replace(
+        cl_calls, [ex for _, ex in expr_entries], c_subs
+    )
+    subbed = [unwrap_stop_grad(ex.xreplace(c_subs)) for ex in no_cl_exprs]
+    cse_repls, cse_reduced = sp.cse(subbed, symbols=sp.numbered_symbols("t"))
+    reduced_map = {k: red for (k, _), red in zip(expr_entries, cse_reduced)}
+
+    lines = [
+        f"void {fn_name}(double* A, const double* w, const double* c,",
+        "    const double* coordinate_dofs, const int* entity_local_index,",
+        "    const uint8_t* quadrature_permutation, void* custom_data) {",
+        "  (void)A; (void)w; (void)c; (void)entity_local_index; (void)quadrature_permutation; (void)custom_data;",
+        f"  static const double QW[{nq}] = {_format_c_array_1d(qwts)};",
+    ]
+    for sg, nn_s in space_geoms.items():
+        lines.append(f"  static const double N_{sg}[{nq}][{nn_s}] = {_format_c_array_2d(tab_N[sg])};")
+        if sg == gname or sg in needed_grad_geoms:
+            lines.append(f"  static const double DN_{sg}[{nq}][{nn_s}][{tdim}] = {_format_c_array_3d(tab_dN[sg])};")
+    for b_idx, blk_map in enumerate(dof_map_per_block):
+        nn_b = len(blk_map)
+        vs_b = len(blk_map[0])
+        rows_str = ", ".join("{" + ", ".join(str(x) for x in r) + "}" for r in blk_map)
+        lines.append(f"  static const int DMAP_{b_idx}[{nn_b}][{vs_b}] = {{{rows_str}}};")
+
+    if needs_h:
+        lines.extend(_emit_cell_diameter_c(dim, spec.num_vertices))
+    if needs_state_ptr:
+        lines.append("  const SandboxElementStateC* sb_st = (const SandboxElementStateC*)custom_data;")
+
+    lines.append(f"  for (int q = 0; q < {nq}; ++q) {{")
+    lines.extend(_emit_jacobian_and_grad_c(dim, tdim, nn_geom, f"DN_{gname}[q]"))
+    if needs_G:
+        lines.extend(_emit_metric_tensor_c(dim, tdim))
+    lines.append("    const double wq = fabs(detJ) * QW[q];")
+
+    for st_idx, ci, slot in needed_gp_reads:
+        lines.append(
+            f"    const double gps_{st_idx}_{ci} = (sb_st && sb_st->committed_state && (size_t)q < sb_st->num_gauss_points) "
+            f"? sb_st->committed_state[(size_t)q * sb_st->state_stride + {slot}] : 0.0;"
+        )
+    if needs_x:
+        lines.append(f"    double xq[{dim}] = {{0}};")
+        lines.append(f"    for (int a = 0; a < {nn_geom}; ++a) {{")
+        lines.append(f"      const double na = N_{gname}[q][a];")
+        for d in range(dim):
+            lines.append(f"      xq[{d}] += na * coordinate_dofs[3 * a + {d}];")
+        lines.append("    }")
+
+    for sg in sorted(needed_grad_geoms):
+        nn_s = space_geoms[sg]
+        lines.append(f"    double dNdx_{sg}[{nn_s}][{dim}];")
+        lines.append(f"    for (int a = 0; a < {nn_s}; ++a) {{")
+        for r in range(dim):
+            terms = " + ".join(f"iJT[{r}][{s}] * DN_{sg}[q][a][{s}]" for s in range(tdim))
+            lines.append(f"      dNdx_{sg}[a][{r}] = {terms};")
+        lines.append("    }")
+
+    for coeff in ordered_coeffs:
+        cid = coeff.count()
+        off = coeff_w_offsets[cid]
+        for b_i, blk in enumerate(coeff.space.blocks):
+            sg = blk.geometry_name
+            nn_b = blk.num_nodes
+            dofs_pn = blk.dofs_per_node
+            for comp in range(blk.value_size):
+                if (cid, b_i, comp) in needed_coeff_vals:
+                    vname = coeff_val_cnames[cid][b_i][comp]
+                    lines.append(f"    double {vname} = 0.0;")
+                    lines.append(
+                        f"    for (int a = 0; a < {nn_b}; ++a) {vname} += N_{sg}[q][a] * w[{off} + a * {dofs_pn} + {comp}];"
+                    )
+                for d in range(dim):
+                    if (cid, b_i, comp, d) in needed_coeff_grads:
+                        gname_c = coeff_grad_cnames[cid][b_i][comp][d]
+                        lines.append(f"    double {gname_c} = 0.0;")
+                        lines.append(
+                            f"    for (int a = 0; a < {nn_b}; ++a) {gname_c} += dNdx_{sg}[a][{d}] * w[{off} + a * {dofs_pn} + {comp}];"
+                        )
+            off += nn_b * dofs_pn
+
+    lines.extend(cl_lines)
+    for sym, ex in cse_repls:
+        lines.append(f"    const double {sym} = {sp.ccode(ex)};")
+    for k, red_ex in reduced_map.items():
+        lines.append(f"    const double s_{k} = {sp.ccode(red_ex)};")
+
+    # Loop over geometry node a_g and coordinate direction d_g
+    lines.append(f"    for (int ag = 0; ag < {nn_geom}; ++ag) {{")
+    lines.append(f"      const double ng = N_{gname}[q][ag];")
+    lines.append("      (void)ng;")
+    for d_g in range(dim):
+        lines.append(f"      const double gn_{d_g} = dNdx_{gname}[ag][{d_g}];")
+    for d_g in range(dim):
+        lines.append(f"      {{")
+        lines.append(f"        const int row_base = (ag * {dim} + {d_g}) * {num_scalar_dofs};")
+        for i in range(M):
+            b_i, c_i, _, _, blk_i = v_comps[i]
+            sg_i = blk_i.geometry_name
+            nn_i = blk_i.num_nodes
+
+            # Build scalar v0 factor for (i, d_g)
+            v0_terms = []
+            if f"r0_{i}" in reduced_map:
+                v0_terms.append(f"s_r0_{i} * gn_{d_g}")
+            if f"dr0x_{i}_{d_g}" in reduced_map:
+                v0_terms.append(f"s_dr0x_{i}_{d_g} * ng")
+            for n in range(dim):
+                if f"m0_{i}_{d_g}_{n}" in reduced_map:
+                    v0_terms.append(f"(-s_m0_{i}_{d_g}_{n} * gn_{n})")
+
+            # Build v1[m] factors for (i, d_g)
+            v1_active: Dict[int, List[str]] = {}
+            for m in range(dim):
+                m_terms = []
+                if f"r1_{i}_{m}" in reduced_map:
+                    m_terms.append(f"s_r1_{i}_{m} * gn_{d_g}")
+                if f"dr1x_{i}_{m}_{d_g}" in reduced_map:
+                    m_terms.append(f"s_dr1x_{i}_{m}_{d_g} * ng")
+                for n in range(dim):
+                    if f"m1_{i}_{m}_{d_g}_{n}" in reduced_map:
+                        m_terms.append(f"(-s_m1_{i}_{m}_{d_g}_{n} * gn_{n})")
+                if m == d_g:
+                    # Term 2: -sum_k r1[i][k] * gn_k multiplied by dNdx[a_v][d_g]
+                    for k in range(dim):
+                        if f"r1_{i}_{k}" in reduced_map:
+                            m_terms.append(f"(-s_r1_{i}_{k} * gn_{k})")
+                if m_terms:
+                    v1_active[m] = m_terms
+
+            if not v0_terms and not v1_active:
+                continue
+
+            if v0_terms:
+                lines.append(f"        const double cv0_{i} = wq * ({' + '.join(v0_terms)});")
+            for m, m_terms in v1_active.items():
+                lines.append(f"        const double cv1_{i}_{m} = wq * ({' + '.join(m_terms)});")
+            lines.append(f"        for (int av = 0; av < {nn_i}; ++av) {{")
+            acc_terms = []
+            if v0_terms:
+                acc_terms.append(f"cv0_{i} * N_{sg_i}[q][av]")
+            for m in v1_active:
+                acc_terms.append(f"cv1_{i}_{m} * dNdx_{sg_i}[av][{m}]")
+            lines.append(f"          A[row_base + DMAP_{b_i}[av][{c_i}]] += {' + '.join(acc_terms)};")
+            lines.append("        }")
+        lines.append("      }")
+    lines.append("    }")
+    lines.append("  }")
+    lines.append("}")
+    return "\n".join(lines)
+
+
+def _generate_scalar_shape_derivative_c_kernel(
+    fn_name: str,
+    integrand: sp.Expr,
+    spec: GeometryMapSpec,
+    mesh,
+    ordered_coeffs: List[Coefficient],
+    coeff_w_offsets: Dict[int, int],
+    ordered_consts: List[Constant],
+    const_c_offsets: Dict[int, int],
+    quad_degree: int,
+    gp_states: Optional[List[GaussPointState]] = None,
+) -> str:
+    """Emit an exact analytical C99 kernel for `dJ / dX` of a scalar cell functional `J = int j dx`.
+
+    Writes `A[ag * dim + d_g]` for each geometry node `ag` (0..num_nodes-1) and coordinate `d_g`.
+    """
+    dim = spec.dim
+    tdim = spec.topological_dim
+    gname = spec.kratos_name
+    nn_geom = spec.num_nodes
+    gp_states = list(gp_states or [])
+
+    j_expr = unwrap_stop_grad(_to_sympy(integrand))
+    if isinstance(j_expr, sp.MatrixBase):
+        j_expr = j_expr[0, 0]
+
+    space_geoms: Dict[str, int] = {gname: nn_geom}
+    all_coeff_grad_tuples: List[Tuple[sp.Symbol, ...]] = []
+    for c in ordered_coeffs:
+        for b_i, blk in enumerate(c.space.blocks):
+            space_geoms[blk.geometry_name] = blk.num_nodes
+            for comp in range(blk.value_size):
+                all_coeff_grad_tuples.append(tuple(c._block_grad_syms[b_i][comp]))
+
+    expr_entries: List[Tuple[str, sp.Expr]] = []
+    if j_expr != 0:
+        expr_entries.append(("j0", j_expr))
+        jfree = j_expr.free_symbols
+        for d_g in range(dim):
+            if mesh._x_syms[d_g] in jfree:
+                dx_e = sp.diff(j_expr, mesh._x_syms[d_g])
+                if dx_e != 0:
+                    expr_entries.append((f"djx_{d_g}", dx_e))
+        mat = [[sp.S.Zero for _ in range(dim)] for _ in range(dim)]
+        for g_tup in all_coeff_grad_tuples:
+            for n in range(dim):
+                if g_tup[n] in jfree:
+                    dn = sp.diff(j_expr, g_tup[n])
+                    if dn != 0:
+                        for d_g in range(dim):
+                            mat[d_g][n] = mat[d_g][n] + dn * g_tup[d_g]
+        for d_g in range(dim):
+            for n in range(dim):
+                if mat[d_g][n] != 0:
+                    expr_entries.append((f"mj_{d_g}_{n}", mat[d_g][n]))
+
+    if not expr_entries:
+        return (
+            f"void {fn_name}(double* A, const double* w, const double* c,\n"
+            "    const double* coordinate_dofs, const int* entity_local_index,\n"
+            "    const uint8_t* quadrature_permutation, void* custom_data) {\n"
+            "  (void)A; (void)w; (void)c; (void)coordinate_dofs;\n"
+            "  (void)entity_local_index; (void)quadrature_permutation; (void)custom_data;\n"
+            "}"
+        )
+
+    c_subs: Dict[sp.Symbol, sp.Expr] = {}
+    for d in range(dim):
+        c_subs[mesh._x_syms[d]] = sp.Symbol(f"xq[{d}]", real=True)
+    c_subs[mesh._h_sym] = sp.Symbol("h_cell", real=True)
+    for const in ordered_consts:
+        off = const_c_offsets[const.count()]
+        for i, ks in enumerate(const._syms):
+            c_subs[ks] = sp.Symbol(f"c[{off + i}]", real=True)
+    for st_idx, st in enumerate(gp_states):
+        for ci, ss in enumerate(st._syms):
+            c_subs[ss] = sp.Symbol(f"gps_{st_idx}_{ci}", real=True)
+
+    coeff_val_cnames: Dict[int, List[List[str]]] = {}
+    coeff_grad_cnames: Dict[int, List[List[List[str]]]] = {}
+    for c_idx, coeff in enumerate(ordered_coeffs):
+        b_vnames, b_gnames = [], []
+        for b_i, blk in enumerate(coeff.space.blocks):
+            vn, gn = [], []
+            for comp in range(blk.value_size):
+                vname = f"cf{c_idx}_b{b_i}_c{comp}"
+                vn.append(vname)
+                c_subs[coeff._block_val_syms[b_i][comp]] = sp.Symbol(vname, real=True)
+                g_row = []
+                for d in range(dim):
+                    gc = f"gcf{c_idx}_b{b_i}_c{comp}_d{d}"
+                    g_row.append(gc)
+                    c_subs[coeff._block_grad_syms[b_i][comp][d]] = sp.Symbol(gc, real=True)
+                gn.append(g_row)
+            b_vnames.append(vn)
+            b_gnames.append(gn)
+        coeff_val_cnames[coeff.count()] = b_vnames
+        coeff_grad_cnames[coeff.count()] = b_gnames
+
+    used_syms: set = set()
+    for _, ex in expr_entries:
+        used_syms |= ex.free_symbols
+    needs_x = any(mesh._x_syms[d] in used_syms for d in range(dim))
+    needs_h = mesh._h_sym in used_syms
+    needed_coeff_vals: set = set()
+    needed_coeff_grads: set = set()
+    for coeff in ordered_coeffs:
+        cid = coeff.count()
+        for b_i, blk in enumerate(coeff.space.blocks):
+            for comp in range(blk.value_size):
+                if coeff._block_val_syms[b_i][comp] in used_syms:
+                    needed_coeff_vals.add((cid, b_i, comp))
+                for d in range(dim):
+                    if coeff._block_grad_syms[b_i][comp][d] in used_syms:
+                        needed_coeff_grads.add((cid, b_i, comp, d))
+    needed_grad_geoms: set = {gname}
+    for cid, b_i, _, _ in needed_coeff_grads:
+        for c_obj in ordered_coeffs:
+            if c_obj.count() == cid:
+                needed_grad_geoms.add(c_obj.space.blocks[b_i].geometry_name)
+
+    qpts, qwts = make_cell_quadrature(gname, quad_degree)
+    nq = int(qpts.shape[0])
+    tab_N, tab_dN = {}, {}
+    for sg in space_geoms:
+        N_q, dN_q = evaluate_shape_functions(sg, qpts)
+        tab_N[sg] = N_q
+        tab_dN[sg] = dN_q
+
+    subbed = [unwrap_stop_grad(ex.xreplace(c_subs)) for _, ex in expr_entries]
+    cse_repls, cse_reduced = sp.cse(subbed, symbols=sp.numbered_symbols("t"))
+    reduced_map = {k: red for (k, _), red in zip(expr_entries, cse_reduced)}
+
+    lines = [
+        f"void {fn_name}(double* A, const double* w, const double* c,",
+        "    const double* coordinate_dofs, const int* entity_local_index,",
+        "    const uint8_t* quadrature_permutation, void* custom_data) {",
+        "  (void)A; (void)w; (void)c; (void)entity_local_index; (void)quadrature_permutation; (void)custom_data;",
+        f"  static const double QW[{nq}] = {_format_c_array_1d(qwts)};",
+    ]
+    for sg, nn_s in space_geoms.items():
+        lines.append(f"  static const double N_{sg}[{nq}][{nn_s}] = {_format_c_array_2d(tab_N[sg])};")
+        if sg == gname or sg in needed_grad_geoms:
+            lines.append(f"  static const double DN_{sg}[{nq}][{nn_s}][{tdim}] = {_format_c_array_3d(tab_dN[sg])};")
+    if needs_h:
+        lines.extend(_emit_cell_diameter_c(dim, spec.num_vertices))
+    lines.append(f"  for (int q = 0; q < {nq}; ++q) {{")
+    lines.extend(_emit_jacobian_and_grad_c(dim, tdim, nn_geom, f"DN_{gname}[q]"))
+    lines.append("    const double wq = fabs(detJ) * QW[q];")
+    if needs_x:
+        lines.append(f"    double xq[{dim}] = {{0}};")
+        lines.append(f"    for (int a = 0; a < {nn_geom}; ++a) {{")
+        lines.append(f"      const double na = N_{gname}[q][a];")
+        for d in range(dim):
+            lines.append(f"      xq[{d}] += na * coordinate_dofs[3 * a + {d}];")
+        lines.append("    }")
+    for sg in sorted(needed_grad_geoms):
+        nn_s = space_geoms[sg]
+        lines.append(f"    double dNdx_{sg}[{nn_s}][{dim}];")
+        lines.append(f"    for (int a = 0; a < {nn_s}; ++a) {{")
+        for r in range(dim):
+            terms = " + ".join(f"iJT[{r}][{s}] * DN_{sg}[q][a][{s}]" for s in range(tdim))
+            lines.append(f"      dNdx_{sg}[a][{r}] = {terms};")
+        lines.append("    }")
+    for coeff in ordered_coeffs:
+        cid = coeff.count()
+        off = coeff_w_offsets[cid]
+        for b_i, blk in enumerate(coeff.space.blocks):
+            sg = blk.geometry_name
+            nn_b = blk.num_nodes
+            dofs_pn = blk.dofs_per_node
+            for comp in range(blk.value_size):
+                if (cid, b_i, comp) in needed_coeff_vals:
+                    vname = coeff_val_cnames[cid][b_i][comp]
+                    lines.append(f"    double {vname} = 0.0;")
+                    lines.append(
+                        f"    for (int a = 0; a < {nn_b}; ++a) {vname} += N_{sg}[q][a] * w[{off} + a * {dofs_pn} + {comp}];"
+                    )
+                for d in range(dim):
+                    if (cid, b_i, comp, d) in needed_coeff_grads:
+                        gname_c = coeff_grad_cnames[cid][b_i][comp][d]
+                        lines.append(f"    double {gname_c} = 0.0;")
+                        lines.append(
+                            f"    for (int a = 0; a < {nn_b}; ++a) {gname_c} += dNdx_{sg}[a][{d}] * w[{off} + a * {dofs_pn} + {comp}];"
+                        )
+            off += nn_b * dofs_pn
+    for sym, ex in cse_repls:
+        lines.append(f"    const double {sym} = {sp.ccode(ex)};")
+    for k, red_ex in reduced_map.items():
+        lines.append(f"    const double s_{k} = {sp.ccode(red_ex)};")
+    lines.append(f"    for (int ag = 0; ag < {nn_geom}; ++ag) {{")
+    lines.append(f"      const double ng = N_{gname}[q][ag];")
+    lines.append("      (void)ng;")
+    for d_g in range(dim):
+        lines.append(f"      const double gn_{d_g} = dNdx_{gname}[ag][{d_g}];")
+    for d_g in range(dim):
+        terms = []
+        if "j0" in reduced_map:
+            terms.append(f"s_j0 * gn_{d_g}")
+        if f"djx_{d_g}" in reduced_map:
+            terms.append(f"s_djx_{d_g} * ng")
+        for n in range(dim):
+            if f"mj_{d_g}_{n}" in reduced_map:
+                terms.append(f"(-s_mj_{d_g}_{n} * gn_{n})")
+        if terms:
+            lines.append(f"      A[ag * {dim} + {d_g}] += wq * ({' + '.join(terms)});")
+    lines.append("    }")
+    lines.append("  }")
+    lines.append("}")
+    return "\n".join(lines)
+
+
 def compile_native_form_to_bundle(
     F: Form,
     unknown: Coefficient,
@@ -2473,11 +3115,14 @@ def compile_native_form_to_bundle(
     gp_state_updates: Optional[Dict[GaussPointState, Any]] = None,
     postprocess: Optional[Dict[Any, Any]] = None,
     postprocess_integration_method: Optional[Any] = None,
+    parameter_sensitivities: Optional[Any] = None,
+    shape_sensitivity: bool = False,
+    assemble_transposed_lhs: bool = False,
     cache_dir: Optional[Path] = None,
     data_communicator=None,
     form_name: str = "",
 ) -> Tuple[Sandbox.SandboxKernelBundle, GeometryMapSpec, Dict[str, Any]]:
-    """Compile a pure BSD `dsl.Form` (plus optional mass/damping/postprocess) into a `SandboxKernelBundle`."""
+    """Compile a pure BSD `dsl.Form` (plus optional mass/damping/postprocess/sensitivities) into a `SandboxKernelBundle`."""
     if not isinstance(F, Form):
         raise TypeError("compile_native_form_to_bundle expects a dsl.Form.")
     if mass_form is not None and not isinstance(mass_form, Form):
@@ -2495,6 +3140,9 @@ def compile_native_form_to_bundle(
     gp_state_updates = dict(gp_state_updates or {})
     postprocess = dict(postprocess or {})
     pp_im_idx = _resolve_integration_method(postprocess_integration_method)
+    normalized_param_sens = _normalize_parameter_sensitivities(parameter_sensitivities, constants)
+    if is_complex and (normalized_param_sens or shape_sensitivity):
+        raise NotImplementedError("Residual sensitivity kernels with complex128 are not supported.")
 
     mesh = F.mesh
     spec = mesh.spec
@@ -2706,6 +3354,8 @@ def compile_native_form_to_bundle(
             coeffs_map[owner.count()] = owner
         elif isinstance(owner, Constant):
             consts_map[owner.count()] = owner
+    for _, p_const in normalized_param_sens:
+        consts_map[p_const.count()] = p_const
     ordered_coeffs = [coeffs_map[k] for k in sorted(coeffs_map.keys())]
     ordered_consts = [consts_map[k] for k in sorted(consts_map.keys())]
 
@@ -2790,7 +3440,7 @@ def compile_native_form_to_bundle(
     sig_payload = json.dumps(
         {
             "abi_version": int(Sandbox.SANDBOX_KERNEL_ABI_VERSION),
-            "backend": "native_bsd_v7",
+            "backend": "native_bsd_v8",
             "scalar_type": scalar_type,
             "F_sig": F.signature(),
             "M_sig": mass_form.signature() if mass_form is not None else "",
@@ -2798,6 +3448,8 @@ def compile_native_form_to_bundle(
             "gp_upd_sig": gp_upd_sig,
             "pp_sig": pp_sig,
             "pp_im_idx": int(pp_im_idx),
+            "param_sens": [dname for dname, _ in normalized_param_sens],
+            "shape_sens": bool(shape_sensitivity),
             "use_constitutive_law": bool(effective_use_cl),
             "metadata": metadata,
             "unknown_blocks": [(b.family, b.geometry_name, b.value_size) for b in u_blocks],
@@ -3038,6 +3690,67 @@ def compile_native_form_to_bundle(
                     "cols": int(pp_cols),
                 })
 
+        # Optional residual sensitivity kernels (CalculateSensitivityMatrix)
+        sensitivity_meta_list: List[Dict[str, Any]] = []
+        cell_itg_entry = grouped.get(("cell", -1))
+        if (normalized_param_sens or shape_sensitivity) and cell_itg_entry is not None:
+            cell_expr, cell_imd = cell_itg_entry
+            cell_qdeg = int(cell_imd.get("quadrature_degree", default_qdeg))
+            for dname, const_obj in normalized_param_sens:
+                sens_sym = f"sandbox_native_sens_param_{_sanitize_c_ident(dname)}"
+                p_sym = const_obj._syms[0]
+                dF_dp = sp.diff(unwrap_stop_grad(cell_expr), p_sym)
+                if dF_dp == 0:
+                    s_code = (
+                        f"void {sens_sym}(double* A, const double* w, const double* c,\n"
+                        "    const double* coordinate_dofs, const int* entity_local_index,\n"
+                        "    const uint8_t* quadrature_permutation, void* custom_data) {\n"
+                        "  (void)A; (void)w; (void)c; (void)coordinate_dofs;\n"
+                        "  (void)entity_local_index; (void)quadrature_permutation; (void)custom_data;\n"
+                        "}"
+                    )
+                else:
+                    s_code, has_s, _, _ = _generate_integral_c_kernels(
+                        sens_sym, f"_unused_{sens_sym}", "cell", dF_dp, spec, unknown, test_fn,
+                        ordered_coeffs, coeff_w_offsets, ordered_consts, const_c_offsets,
+                        dof_map_per_block, num_scalar_dofs, cell_qdeg, is_complex=False,
+                        gp_states=ordered_gp_states, emit_residual=True, emit_jacobian=False,
+                    )
+                    if not has_s:
+                        s_code = (
+                            f"void {sens_sym}(double* A, const double* w, const double* c,\n"
+                            "    const double* coordinate_dofs, const int* entity_local_index,\n"
+                            "    const uint8_t* quadrature_permutation, void* custom_data) {\n"
+                            "  (void)A; (void)w; (void)c; (void)coordinate_dofs;\n"
+                            "  (void)entity_local_index; (void)quadrature_permutation; (void)custom_data;\n"
+                            "}"
+                        )
+                c_parts.append(s_code)
+                export_syms.append(sens_sym)
+                sensitivity_meta_list.append({
+                    "design_variable_name": dname,
+                    "symbol": sens_sym,
+                    "num_rows": 1,
+                    "num_cols": int(num_scalar_dofs),
+                })
+
+            if shape_sensitivity:
+                shape_sym = "sandbox_native_sens_shape"
+                shape_code = _generate_shape_sensitivity_c_kernel(
+                    shape_sym, cell_expr, spec, unknown, test_fn,
+                    ordered_coeffs, coeff_w_offsets, ordered_consts, const_c_offsets,
+                    dof_map_per_block, num_scalar_dofs, cell_qdeg,
+                    gp_states=ordered_gp_states,
+                )
+                c_parts.append(shape_code)
+                export_syms.append(shape_sym)
+                sensitivity_meta_list.append({
+                    "design_variable_name": KM.SHAPE_SENSITIVITY.Name(),
+                    "symbol": shape_sym,
+                    "num_rows": int(spec.num_nodes * spec.dim),
+                    "num_cols": int(num_scalar_dofs),
+                })
+
         c_source = "\n\n".join(c_parts) + "\n"
         so_path, cache_key, cache_hit, _ = compile_c_library(
             c_source=c_source,
@@ -3064,6 +3777,7 @@ def compile_native_form_to_bundle(
             "interior_facet_mass": int_facet_mass_syms,
             "interior_facet_damping": int_facet_damp_syms,
             "postprocess": postprocess_meta_list,
+            "sensitivities": sensitivity_meta_list,
         }
         rank = data_communicator.Rank() if data_communicator is not None else 0
         if rank == 0:
@@ -3084,6 +3798,7 @@ def compile_native_form_to_bundle(
     dyn_lib = Sandbox.SandboxDynamicLibrary(str(so_path))
 
     pp_entries_meta = list(kernel_syms.get("postprocess", []))
+    sens_entries_meta = list(kernel_syms.get("sensitivities", []))
     max_pp_nq = max(
         (int(ppm["num_points"]) for ppm in pp_entries_meta if ppm["kind"] == "gauss_points"),
         default=0,
@@ -3101,6 +3816,7 @@ def compile_native_form_to_bundle(
     bundle.num_dofs = num_dofs
     bundle.use_current_coordinates = bool(use_current_coordinates)
     bundle.is_complex = bool(is_complex)
+    bundle.assemble_transposed_lhs = bool(assemble_transposed_lhs)
     bundle.integration_method = int(pp_im_idx)
     bundle.num_gauss_points = effective_num_gps
     bundle.state_stride = effective_state_stride
@@ -3207,6 +3923,15 @@ def compile_native_form_to_bundle(
         pp_entry.inputs = in_spec
         bundle.add_postprocess_kernel(pp_entry)
 
+    for sm in sens_entries_meta:
+        s_entry = Sandbox.SandboxSensitivityEntry()
+        s_entry.design_variable_name = str(sm["design_variable_name"])
+        s_entry.num_rows = int(sm["num_rows"])
+        s_entry.num_cols = int(sm["num_cols"])
+        s_entry.set_fn_ptr(dyn_lib.get_kernel_ptr(sm["symbol"]))
+        s_entry.inputs = in_spec
+        bundle.add_sensitivity_kernel(s_entry)
+
     c_path = Path(so_path).with_suffix(".c")
     export_meta = {
         "backend": "native",
@@ -3247,6 +3972,7 @@ def compile_native_form_to_bundle(
         "facet_damping_inputs": input_meta,
         "postprocess_entries": pp_entries_meta,
         "postprocess_inputs": input_meta,
+        "sensitivity_entries": sens_entries_meta,
     }
 
     stats = {
@@ -3261,6 +3987,7 @@ def compile_native_form_to_bundle(
         "has_mass": bool(kernel_syms.get("cell_mass") or f_mass_map or if_mass_map),
         "has_damping": bool(kernel_syms.get("cell_damping") or f_damp_map or if_damp_map),
         "has_postprocess": bool(pp_entries_meta),
+        "has_sensitivities": bool(sens_entries_meta),
         "use_constitutive_law": bool(effective_use_cl),
         "needs_dof_transform": any(b.needs_dof_transform for b in u_blocks),
         "export_meta": export_meta,

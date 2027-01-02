@@ -665,7 +665,8 @@ void SandboxElement::CalculateAll(
 
             r_bundle.cell_jacobian_fn(a_buf.data(), p_w, p_c, p_coords, nullptr, p_quad_perm, p_custom_data);
 
-            // Row-major A[i * n_dofs + j] = dF_i / du_j
+            // Row-major A[i * n_dofs + j] = dF_i / du_j (or transposed for adjoint assembly).
+            const bool transpose_lhs = r_bundle.assemble_transposed_lhs;
             for (SizeType i = 0; i < n_dofs; ++i) {
                 const SizeType src_i = has_perm ? mDofPerm[i] : i;
                 const SizeType ki = r_bundle.ufc_to_kratos_dof[src_i];
@@ -673,8 +674,13 @@ void SandboxElement::CalculateAll(
                 const double* p_row = a_buf.data() + i * n_dofs;
                 for (SizeType j = 0; j < n_dofs; ++j) {
                     const SizeType src_j = has_perm ? mDofPerm[j] : j;
+                    const SizeType kj = r_bundle.ufc_to_kratos_dof[src_j];
                     const double s_j = has_signs ? mDofSigns[j] : 1.0;
-                    rLeftHandSideMatrix(ki, r_bundle.ufc_to_kratos_dof[src_j]) = s_i * s_j * p_row[j];
+                    if (transpose_lhs) {
+                        rLeftHandSideMatrix(kj, ki) = s_i * s_j * p_row[j];
+                    } else {
+                        rLeftHandSideMatrix(ki, kj) = s_i * s_j * p_row[j];
+                    }
                 }
             }
         } else {
@@ -1464,6 +1470,183 @@ void SandboxElement::CalculateOnIntegrationPoints(
     rOutput = mConstitutiveLawVector;
 }
 
+void SandboxElement::CalculateFirstDerivativesLHS(
+    MatrixType& rLeftHandSideMatrix,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    KRATOS_TRY
+    const auto& r_bundle = ResolveBundle();
+    MatrixType primal_lhs;
+    CalculateLeftHandSide(primal_lhs, rCurrentProcessInfo);
+    if (r_bundle.assemble_transposed_lhs) {
+        rLeftHandSideMatrix = -primal_lhs;
+    } else {
+        rLeftHandSideMatrix = -trans(primal_lhs);
+    }
+    KRATOS_CATCH("")
+}
+
+void SandboxElement::EvaluateSensitivityKernel(
+    const std::string& rDesignVarName,
+    Matrix& rOutput,
+    const ProcessInfo& rCurrentProcessInfo) const
+{
+    const auto& r_bundle = ResolveBundle();
+    const auto it = r_bundle.sensitivity_kernels.find(rDesignVarName);
+    if (it == r_bundle.sensitivity_kernels.end() || it->second.fn == nullptr) {
+        rOutput.resize(0, 0, false);
+        return;
+    }
+
+    const auto& r_entry = it->second;
+    const auto& r_geom = GetGeometry();
+    const auto& r_props = GetProperties();
+    const SizeType n_nodes = r_bundle.num_nodes;
+    const SizeType n_rows = r_entry.num_rows;
+    const SizeType n_cols = (r_entry.num_cols > 0) ? r_entry.num_cols : r_bundle.num_dofs;
+
+    std::array<double, kStackCoords> coord_stack{};
+    std::vector<double> coord_heap;
+    double* p_coords = coord_stack.data();
+    if (3 * n_nodes > kStackCoords) {
+        coord_heap.resize(3 * n_nodes, 0.0);
+        p_coords = coord_heap.data();
+    }
+    r_bundle.PackCoordinates(r_geom, p_coords);
+
+    const auto& r_spec = r_entry.inputs;
+    std::array<double, kStackW> w_stack{};
+    std::vector<double> w_heap;
+    double* p_w = nullptr;
+    if (r_spec.num_w > 0) {
+        if (r_spec.num_w <= kStackW) {
+            p_w = w_stack.data();
+        } else {
+            w_heap.resize(r_spec.num_w, 0.0);
+            p_w = w_heap.data();
+        }
+        SandboxKernelBundle::PackCoefficients(r_geom, r_spec, p_w);
+        if (!mDofSigns.empty() || !mDofPerm.empty()) {
+            const bool has_signs = !mDofSigns.empty();
+            const bool has_perm = !mDofPerm.empty();
+            const std::size_t n_u = r_bundle.ufc_to_kratos_dof.size();
+            for (const auto& r_coeff : r_spec.coeffs) {
+                if (!r_coeff.apply_dof_transform || r_coeff.w_offset + n_u > r_spec.num_w) {
+                    continue;
+                }
+                double* p_sub = p_w + r_coeff.w_offset;
+                if (has_perm) {
+                    std::vector<double> tmp(n_u);
+                    for (std::size_t u = 0; u < n_u; ++u) {
+                        const double s = has_signs ? mDofSigns[u] : 1.0;
+                        tmp[u] = s * p_sub[mDofPerm[u]];
+                    }
+                    for (std::size_t u = 0; u < n_u; ++u) {
+                        p_sub[u] = tmp[u];
+                    }
+                } else if (has_signs) {
+                    for (std::size_t u = 0; u < n_u; ++u) {
+                        p_sub[u] *= mDofSigns[u];
+                    }
+                }
+            }
+        }
+    }
+
+    std::array<double, kStackC> c_stack{};
+    std::vector<double> c_heap;
+    double* p_c = nullptr;
+    if (r_spec.num_c > 0) {
+        if (r_spec.num_c <= kStackC) {
+            p_c = c_stack.data();
+        } else {
+            c_heap.resize(r_spec.num_c, 0.0);
+            p_c = c_heap.data();
+        }
+        SandboxKernelBundle::PackConstants(r_props, rCurrentProcessInfo, r_spec, p_c);
+    }
+
+    SandboxElementState state_view{};
+    SandboxClEvalContext cl_ctx{};
+    void* p_custom_data = nullptr;
+    if (r_bundle.state_stride > 0 || r_bundle.use_constitutive_law) {
+        const std::size_t total_state = r_bundle.num_gauss_points * r_bundle.state_stride;
+        if (total_state > 0 && mTrialState.size() != total_state) {
+            mTrialState.assign(total_state, 0.0);
+        }
+        if (r_bundle.use_constitutive_law) {
+            EnsureConstitutiveLawsInitialized(r_bundle);
+            cl_ctx.p_geom = &r_geom;
+            cl_ctx.p_props = &r_props;
+            cl_ctx.p_process_info = &rCurrentProcessInfo;
+            cl_ctx.p_cl_vec = &mConstitutiveLawVector;
+            cl_ctx.p_cache = &mLastClCache;
+            cl_ctx.cache_for_commit = false;
+        }
+        state_view.num_gauss_points = r_bundle.num_gauss_points;
+        state_view.state_stride = r_bundle.state_stride;
+        state_view.trial_state = mTrialState.empty() ? nullptr : mTrialState.data();
+        state_view.committed_state = mCommittedState.empty() ? nullptr : mCommittedState.data();
+        state_view.constitutive_laws =
+            mConstitutiveLawVector.empty() ? nullptr : static_cast<void*>(&mConstitutiveLawVector);
+        state_view.eval_constitutive_law =
+            r_bundle.use_constitutive_law ? &SandboxEvalConstitutiveLawCallback : nullptr;
+        state_view.constitutive_law_context =
+            r_bundle.use_constitutive_law ? static_cast<void*>(&cl_ctx) : nullptr;
+        p_custom_data = &state_view;
+    }
+
+    const std::uint8_t* p_quad_perm =
+        r_bundle.needs_facet_permutations ? &mCellPermutation : nullptr;
+    std::vector<double> flat(n_rows * n_cols, 0.0);
+    r_entry.fn(flat.data(), p_w, p_c, p_coords, nullptr, p_quad_perm, p_custom_data);
+
+    if (rOutput.size1() != n_rows || rOutput.size2() != n_cols) {
+        rOutput.resize(n_rows, n_cols, false);
+    }
+
+    const bool has_signs = !mDofSigns.empty();
+    const bool has_perm = !mDofPerm.empty();
+    const bool permute_shape_rows =
+        (rDesignVarName == SHAPE_SENSITIVITY.Name()) &&
+        n_nodes > 0 && (n_rows % n_nodes == 0) &&
+        r_bundle.geom_basix_to_kratos.size() == n_nodes;
+    const SizeType shape_dim = permute_shape_rows ? (n_rows / n_nodes) : 1;
+
+    // Kratos sensitivity convention: CalculateSensitivityMatrix returns (dr/ds)^T = -(dF/ds)^T.
+    for (SizeType r = 0; r < n_rows; ++r) {
+        const SizeType k_row = permute_shape_rows
+            ? (r_bundle.geom_basix_to_kratos[r / shape_dim] * shape_dim + (r % shape_dim))
+            : r;
+        const double* p_row = flat.data() + r * n_cols;
+        for (SizeType j = 0; j < n_cols; ++j) {
+            const SizeType src_j = has_perm ? mDofPerm[j] : j;
+            const double s_j = has_signs ? mDofSigns[j] : 1.0;
+            rOutput(k_row, r_bundle.ufc_to_kratos_dof[src_j]) = -s_j * p_row[j];
+        }
+    }
+}
+
+void SandboxElement::CalculateSensitivityMatrix(
+    const Variable<double>& rDesignVariable,
+    Matrix& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    KRATOS_TRY
+    EvaluateSensitivityKernel(rDesignVariable.Name(), rOutput, rCurrentProcessInfo);
+    KRATOS_CATCH("")
+}
+
+void SandboxElement::CalculateSensitivityMatrix(
+    const Variable<array_1d<double, 3>>& rDesignVariable,
+    Matrix& rOutput,
+    const ProcessInfo& rCurrentProcessInfo)
+{
+    KRATOS_TRY
+    EvaluateSensitivityKernel(rDesignVariable.Name(), rOutput, rCurrentProcessInfo);
+    KRATOS_CATCH("")
+}
+
 int SandboxElement::Check(const ProcessInfo& rCurrentProcessInfo) const
 {
     KRATOS_TRY
@@ -1562,6 +1745,11 @@ int SandboxElement::Check(const ProcessInfo& rCurrentProcessInfo) const
     for (const auto& r_pp : r_bundle.postprocess_kernels) {
         if (r_pp.second.fn != nullptr) {
             check_spec(r_pp.second.inputs);
+        }
+    }
+    for (const auto& r_sens : r_bundle.sensitivity_kernels) {
+        if (r_sens.second.fn != nullptr) {
+            check_spec(r_sens.second.inputs);
         }
     }
 

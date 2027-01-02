@@ -203,6 +203,20 @@ public:
         std::vector<ConstitutiveLaw::Pointer>& rOutput,
         const ProcessInfo& rCurrentProcessInfo) override;
 
+    void CalculateFirstDerivativesLHS(
+        MatrixType& rLeftHandSideMatrix,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    void CalculateSensitivityMatrix(
+        const Variable<double>& rDesignVariable,
+        Matrix& rOutput,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
+    void CalculateSensitivityMatrix(
+        const Variable<array_1d<double, 3>>& rDesignVariable,
+        Matrix& rOutput,
+        const ProcessInfo& rCurrentProcessInfo) override;
+
     int Check(const ProcessInfo& rCurrentProcessInfo) const override;
 
     const Parameters GetSpecifications() const override;
@@ -281,6 +295,11 @@ private:
         const ProcessInfo& rCurrentProcessInfo,
         std::vector<double>& rFlatOut,
         const SandboxPostprocessEntry*& rpEntry) const;
+
+    void EvaluateSensitivityKernel(
+        const std::string& rDesignVarName,
+        Matrix& rOutput,
+        const ProcessInfo& rCurrentProcessInfo) const;
 
     template <std::size_t TSize>
     void CalculateArrayOnIntegrationPoints(

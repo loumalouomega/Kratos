@@ -22,6 +22,7 @@ from test_stabilization import TestStabilizationAndVMS
 from test_dynamics_future import TestDynamicsAndFutureCompatibility
 from test_postprocessing import TestPostprocessingAndVtk
 from test_constitutive_law_bridge import TestConstitutiveLawBridge
+from test_sensitivities import TestAdjointAndSensitivities
 
 
 def AssembleTestSuites():
@@ -51,6 +52,7 @@ def AssembleTestSuites():
             TestDynamicsAndFutureCompatibility,
             TestPostprocessingAndVtk,
             TestConstitutiveLawBridge,
+            TestAdjointAndSensitivities,
         ])
     )
 

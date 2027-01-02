@@ -529,6 +529,20 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
              py::arg("address"),
              "Set the post-processing float64 kernel function pointer.");
 
+    py::class_<SandboxSensitivityEntry>(m, "SandboxSensitivityEntry",
+        "Compiled C kernel specification for residual sensitivity matrices (CalculateSensitivityMatrix).")
+        .def(py::init<>())
+        .def_readwrite("design_variable_name", &SandboxSensitivityEntry::design_variable_name)
+        .def_readwrite("num_rows", &SandboxSensitivityEntry::num_rows)
+        .def_readwrite("num_cols", &SandboxSensitivityEntry::num_cols)
+        .def_readwrite("inputs", &SandboxSensitivityEntry::inputs)
+        .def("set_fn_ptr",
+             [](SandboxSensitivityEntry& rSelf, std::uintptr_t Addr) {
+                 rSelf.fn = reinterpret_cast<SandboxTabulateTensorFloat64>(Addr);
+             },
+             py::arg("address"),
+             "Set the sensitivity float64 kernel function pointer.");
+
     py::class_<SandboxKernelBundle, std::shared_ptr<SandboxKernelBundle>>(
         m, "SandboxKernelBundle",
         "Immutable kernel bundle holding compiled C kernel pointers and DOF/input tables.")
@@ -541,6 +555,7 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def_readwrite("use_current_coordinates", &SandboxKernelBundle::use_current_coordinates)
         .def_readwrite("is_complex", &SandboxKernelBundle::is_complex)
         .def_readwrite("needs_facet_permutations", &SandboxKernelBundle::needs_facet_permutations)
+        .def_readwrite("assemble_transposed_lhs", &SandboxKernelBundle::assemble_transposed_lhs)
         .def_readwrite("integration_method", &SandboxKernelBundle::integration_method)
         .def_readwrite("num_gauss_points", &SandboxKernelBundle::num_gauss_points)
         .def_readwrite("state_stride", &SandboxKernelBundle::state_stride)
@@ -644,6 +659,12 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
              },
              py::arg("entry"),
              "Register a post-processing kernel entry keyed by Kratos variable name.")
+        .def("add_sensitivity_kernel",
+             [](SandboxKernelBundle& rSelf, const SandboxSensitivityEntry& rEntry) {
+                 rSelf.sensitivity_kernels[rEntry.design_variable_name] = rEntry;
+             },
+             py::arg("entry"),
+             "Register a residual sensitivity kernel entry keyed by design variable name.")
         .def("set_library",
              [](SandboxKernelBundle& rSelf, std::shared_ptr<SandboxDynamicLibrary> pLib) {
                  rSelf.p_library = std::move(pLib);
@@ -797,6 +818,33 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
           },
           py::arg("model_part"), py::arg("bundle"), py::arg("chunk_size") = 64,
           "Evaluate elemental LHS and RHS tensors in OpenMP-parallel contiguous chunks.");
+
+    m.def("calculate_element_first_derivatives_lhs",
+          [](Element::Pointer pElem, const ProcessInfo& rProcessInfo) {
+              Matrix lhs;
+              pElem->CalculateFirstDerivativesLHS(lhs, rProcessInfo);
+              return lhs;
+          },
+          py::arg("element"), py::arg("process_info"),
+          "Invoke Element::CalculateFirstDerivativesLHS (returns dr/du^T = -K^T).");
+
+    m.def("calculate_element_sensitivity_matrix_double",
+          [](Element::Pointer pElem, const Variable<double>& rDesignVar, const ProcessInfo& rProcessInfo) {
+              Matrix out;
+              pElem->CalculateSensitivityMatrix(rDesignVar, out, rProcessInfo);
+              return out;
+          },
+          py::arg("element"), py::arg("design_variable"), py::arg("process_info"),
+          "Invoke Element::CalculateSensitivityMatrix for a scalar Variable<double> design parameter.");
+
+    m.def("calculate_element_sensitivity_matrix_array3",
+          [](Element::Pointer pElem, const Variable<array_1d<double, 3>>& rDesignVar, const ProcessInfo& rProcessInfo) {
+              Matrix out;
+              pElem->CalculateSensitivityMatrix(rDesignVar, out, rProcessInfo);
+              return out;
+          },
+          py::arg("element"), py::arg("design_variable"), py::arg("process_info"),
+          "Invoke Element::CalculateSensitivityMatrix for a vector Variable<array_1d<double, 3>> (e.g. SHAPE_SENSITIVITY).");
 
     // Built-in FEniCS-free C P1 Poisson 2D3N kernel pointers for unit testing.
     m.def("_builtin_poisson_2d3n_residual_ptr",

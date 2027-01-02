@@ -39,6 +39,9 @@ class SandboxForm:
         gp_state_updates: Optional[Dict[Any, Any]] = None,
         postprocess: Optional[Dict[Any, Any]] = None,
         postprocess_integration_method: Optional[Any] = None,
+        parameter_sensitivities: Optional[Any] = None,
+        shape_sensitivity: bool = False,
+        assemble_transposed_lhs: bool = False,
         backend: str = "auto",
         cache_dir: Optional[Path] = None,
         name: str = "",
@@ -61,6 +64,9 @@ class SandboxForm:
         self.gp_state_updates = dict(gp_state_updates or {})
         self.postprocess = dict(postprocess or {})
         self.postprocess_integration_method = postprocess_integration_method
+        self.parameter_sensitivities = parameter_sensitivities
+        self.shape_sensitivity = bool(shape_sensitivity)
+        self.assemble_transposed_lhs = bool(assemble_transposed_lhs)
         self.backend = backend.lower()
         self.cache_dir = cache_dir
         self.name = name
@@ -105,6 +111,9 @@ class SandboxForm:
                 gp_state_updates=self.gp_state_updates or None,
                 postprocess=self.postprocess or None,
                 postprocess_integration_method=self.postprocess_integration_method,
+                parameter_sensitivities=self.parameter_sensitivities,
+                shape_sensitivity=self.shape_sensitivity,
+                assemble_transposed_lhs=self.assemble_transposed_lhs,
                 cache_dir=self.cache_dir,
                 data_communicator=data_communicator,
                 form_name=self.name,

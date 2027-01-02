@@ -1188,4 +1188,147 @@ KRATOS_TEST_CASE_IN_SUITE(SandboxElement_ConstitutiveLawCallbackAndHistoryCommit
     KRATOS_EXPECT_EQ(p_cl->GetInitStepCount(), 2);
 }
 
+namespace {
+
+void TestAsymJacobian2D3N(
+    double* A, const double* /*w*/, const double* /*c*/, const double* /*coords*/,
+    const int*, const std::uint8_t*, void*)
+{
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            A[3 * i + j] += static_cast<double>(i + 1) + 3.0 * static_cast<double>(j + 1);
+        }
+    }
+}
+
+void TestScalarParamSens2D3N(
+    double* A, const double* w, const double* /*c*/, const double* /*coords*/,
+    const int*, const std::uint8_t*, void*)
+{
+    // dF/dk = [2*w0, 3*w1, 4*w2]
+    A[0] += 2.0 * w[0];
+    A[1] += 3.0 * w[1];
+    A[2] += 4.0 * w[2];
+}
+
+void TestShapeSens2D3N(
+    double* A, const double* /*w*/, const double* /*c*/, const double* /*coords*/,
+    const int*, const std::uint8_t*, void*)
+{
+    // 6 rows (node_a * 2 + d), 3 cols (dof j): A[r * 3 + j] = (r + 1) * 0.5 + j
+    for (int r = 0; r < 6; ++r) {
+        for (int j = 0; j < 3; ++j) {
+            A[r * 3 + j] += 0.5 * static_cast<double>(r + 1) + static_cast<double>(j);
+        }
+    }
+}
+
+} // anonymous namespace
+
+KRATOS_TEST_CASE_IN_SUITE(SandboxElement_AdjointTransposeAndSensitivityMatrix, KratosSandboxFastSuite)
+{
+    auto p_bundle = MakePoisson2D3NBundle("cpp_test_adjoint_sens_2d3n");
+    p_bundle->cell_jacobian_fn = &TestAsymJacobian2D3N;
+    p_bundle->cell_jacobian_inputs.constants.clear();
+    p_bundle->cell_jacobian_inputs.num_c = 0;
+    // Use non-trivial geom_basix_to_kratos = {0, 2, 1} to verify shape row permutation.
+    p_bundle->geom_basix_to_kratos = {0, 2, 1};
+
+    SandboxSensitivityEntry k_sens;
+    k_sens.design_variable_name = CONDUCTIVITY.Name();
+    k_sens.num_rows = 1;
+    k_sens.num_cols = 3;
+    k_sens.fn = &TestScalarParamSens2D3N;
+    k_sens.inputs = p_bundle->cell_residual_inputs;
+    k_sens.inputs.constants.clear();
+    k_sens.inputs.num_c = 0;
+    p_bundle->sensitivity_kernels[k_sens.design_variable_name] = k_sens;
+
+    SandboxSensitivityEntry x_sens;
+    x_sens.design_variable_name = SHAPE_SENSITIVITY.Name();
+    x_sens.num_rows = 6;
+    x_sens.num_cols = 3;
+    x_sens.fn = &TestShapeSens2D3N;
+    p_bundle->sensitivity_kernels[x_sens.design_variable_name] = x_sens;
+
+    const int kid = KernelRegistry::Instance().Register(p_bundle);
+
+    Model model;
+    auto& r_mp = model.CreateModelPart("AdjointSensTest", 2);
+    r_mp.AddNodalSolutionStepVariable(TEMPERATURE);
+    auto n1 = r_mp.CreateNewNode(1, 0.0, 0.0, 0.0);
+    auto n2 = r_mp.CreateNewNode(2, 1.0, 0.0, 0.0);
+    auto n3 = r_mp.CreateNewNode(3, 0.0, 1.0, 0.0);
+    n1->AddDof(TEMPERATURE);
+    n2->AddDof(TEMPERATURE);
+    n3->AddDof(TEMPERATURE);
+    n1->FastGetSolutionStepValue(TEMPERATURE) = 1.0;
+    n2->FastGetSolutionStepValue(TEMPERATURE) = 2.0;
+    n3->FastGetSolutionStepValue(TEMPERATURE) = 3.0;
+
+    auto p_props = r_mp.CreateNewProperties(1);
+    p_props->SetValue(SANDBOX_KERNEL_ID, kid);
+    p_props->SetValue(SANDBOX_KERNEL_KEY, p_bundle->key);
+    p_props->SetValue(CONDUCTIVITY, 1.0);
+    p_props->SetValue(HEAT_FLUX, 0.0);
+    auto p_elem = r_mp.CreateNewElement("SandboxElement2D3N", 1, {1, 2, 3}, p_props);
+
+    KRATOS_EXPECT_EQ(p_elem->Check(r_mp.GetProcessInfo()), 0);
+
+    Matrix K, dLHS;
+    p_elem->CalculateLeftHandSide(K, r_mp.GetProcessInfo());
+    p_elem->CalculateFirstDerivativesLHS(dLHS, r_mp.GetProcessInfo());
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            KRATOS_EXPECT_NEAR(K(i, j), static_cast<double>(i + 1) + 3.0 * static_cast<double>(j + 1), 1e-12);
+            KRATOS_EXPECT_NEAR(dLHS(i, j), -K(j, i), 1e-12);
+        }
+    }
+
+    // Verify assemble_transposed_lhs flag flips CalculateLeftHandSide while preserving CalculateFirstDerivativesLHS.
+    p_bundle->assemble_transposed_lhs = true;
+    Matrix K_tr, dLHS_tr;
+    p_elem->CalculateLeftHandSide(K_tr, r_mp.GetProcessInfo());
+    p_elem->CalculateFirstDerivativesLHS(dLHS_tr, r_mp.GetProcessInfo());
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            KRATOS_EXPECT_NEAR(K_tr(i, j), K(j, i), 1e-12);
+            KRATOS_EXPECT_NEAR(dLHS_tr(i, j), -K(j, i), 1e-12);
+        }
+    }
+    p_bundle->assemble_transposed_lhs = false;
+
+    // Scalar parameter sensitivity: -(dF/dk)^T
+    Matrix S_k;
+    p_elem->CalculateSensitivityMatrix(CONDUCTIVITY, S_k, r_mp.GetProcessInfo());
+    KRATOS_EXPECT_EQ(S_k.size1(), 1u);
+    KRATOS_EXPECT_EQ(S_k.size2(), 3u);
+    KRATOS_EXPECT_NEAR(S_k(0, 0), -2.0 * 1.0, 1e-12);
+    KRATOS_EXPECT_NEAR(S_k(0, 1), -3.0 * 2.0, 1e-12);
+    KRATOS_EXPECT_NEAR(S_k(0, 2), -4.0 * 3.0, 1e-12);
+
+    // Shape sensitivity: verify row permutation via geom_basix_to_kratos = {0, 2, 1}
+    Matrix S_x;
+    p_elem->CalculateSensitivityMatrix(SHAPE_SENSITIVITY, S_x, r_mp.GetProcessInfo());
+    KRATOS_EXPECT_EQ(S_x.size1(), 6u);
+    KRATOS_EXPECT_EQ(S_x.size2(), 3u);
+    const std::size_t perm[3] = {0, 2, 1};
+    for (std::size_t a_g = 0; a_g < 3; ++a_g) {
+        for (std::size_t d = 0; d < 2; ++d) {
+            const std::size_t u_row = a_g * 2 + d;
+            const std::size_t k_row = perm[a_g] * 2 + d;
+            for (std::size_t j = 0; j < 3; ++j) {
+                const double expected = -(0.5 * static_cast<double>(u_row + 1) + static_cast<double>(j));
+                KRATOS_EXPECT_NEAR(S_x(k_row, j), expected, 1e-12);
+            }
+        }
+    }
+
+    // Unregistered design variable returns empty matrix cleanly.
+    Matrix S_missing;
+    p_elem->CalculateSensitivityMatrix(YOUNG_MODULUS, S_missing, r_mp.GetProcessInfo());
+    KRATOS_EXPECT_EQ(S_missing.size1(), 0u);
+    KRATOS_EXPECT_EQ(S_missing.size2(), 0u);
+}
+
 } // namespace Kratos::Testing

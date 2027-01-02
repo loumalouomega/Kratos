@@ -140,6 +140,21 @@ struct SandboxPostprocessEntry {
 };
 
 /**
+ * @brief Compiled C kernel specification for residual sensitivity matrices (CalculateSensitivityMatrix).
+ *
+ * Tabulates `dF / ds` row-major `[row * num_cols + ufc_col]` (`num_rows` = 1 for scalar
+ * Properties parameter, `num_nodes * dim` for `SHAPE_SENSITIVITY`). SandboxElement negates
+ * the result to return Kratos's `dr / ds^T = -(dF / ds)^T`.
+ */
+struct SandboxSensitivityEntry {
+    std::string design_variable_name;
+    std::size_t num_rows = 1;
+    std::size_t num_cols = 0;
+    SandboxTabulateTensorFloat64 fn = nullptr;
+    SandboxKernelInputSpec inputs;
+};
+
+/**
  * @brief Pair of facet kernels (exterior ds or interior dS) for a subdomain tag.
  */
 struct SandboxFacetKernelPair {
@@ -171,6 +186,7 @@ struct SandboxKernelBundle {
     bool use_current_coordinates = false;
     bool is_complex = false;
     bool needs_facet_permutations = false;
+    bool assemble_transposed_lhs = false;
 
     /// Optional Kratos GeometryData::IntegrationMethod override (-1 = geometry default).
     int integration_method = -1;
@@ -220,6 +236,9 @@ struct SandboxKernelBundle {
 
     /// Elemental post-processing kernels keyed by Kratos variable name.
     std::unordered_map<std::string, SandboxPostprocessEntry> postprocess_kernels;
+
+    /// Residual sensitivity kernels keyed by design variable name (e.g. "CONDUCTIVITY", "SHAPE_SENSITIVITY").
+    std::unordered_map<std::string, SandboxSensitivityEntry> sensitivity_kernels;
 
     /// Optional RAII handle keeping a dynamically loaded .so alive.
     std::shared_ptr<SandboxDynamicLibrary> p_library;
