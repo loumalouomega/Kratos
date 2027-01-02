@@ -236,9 +236,7 @@ public:
                 return std::make_tuple(0.0,0.0,0,0.0,0.0,0);
             });
 
-            if (disp_increase_norm == 0.0) disp_increase_norm = 1.0;
             if (disp_solution_norm == 0.0) disp_solution_norm = 1.0;
-            if (rot_increase_norm == 0.0) rot_increase_norm = 1.0;
             if (rot_solution_norm == 0.0) rot_solution_norm = 1.0;
 
             const double disp_ratio = std::sqrt(disp_increase_norm/disp_solution_norm);

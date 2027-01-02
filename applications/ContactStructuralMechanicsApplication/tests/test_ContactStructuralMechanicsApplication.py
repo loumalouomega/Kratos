@@ -23,6 +23,7 @@ from test_contact_convergence_criteria_factory import TestContactConvergenceCrit
 from test_mpc_contact_criteria import TestMPCContactCriteria as TTestMPCContactCriteria
 from test_alm_frictionless_components_criteria import TestALMFrictionlessComponentsCriteria as TTestALMFrictionlessComponentsCriteria
 from test_residual_contact_criteria import TestResidualContactCriteria    as TTestResidualContactCriteria
+from test_displacement_contact_criteria import TestDisplacementContactCriteria as TTestDisplacementContactCriteria
 from test_alm_pure_slip import TestALMPureSlip                             as TTestALMPureSlip
 from test_symbolic_generation import TestSymbolicGeneration                   as TTestSymbolicGeneration
 from test_double_curvature_integration import TestDoubleCurvatureIntegration as TTestDoubleCurvatureIntegration
@@ -227,6 +228,11 @@ def AssembleTestSuites():
         smallSuite.addTest(TTestResidualContactCriteria('test_frictional_criteria'))
         smallSuite.addTest(TTestResidualContactCriteria('test_frictionless_criteria_parameters'))
         smallSuite.addTest(TTestResidualContactCriteria('test_frictional_criteria_parameters'))
+        smallSuite.addTest(TTestDisplacementContactCriteria('test_displacement_criteria'))
+        smallSuite.addTest(TTestDisplacementContactCriteria('test_frictionless_criteria'))
+        smallSuite.addTest(TTestDisplacementContactCriteria('test_frictionless_mixed_criteria'))
+        smallSuite.addTest(TTestDisplacementContactCriteria('test_frictional_criteria'))
+        smallSuite.addTest(TTestDisplacementContactCriteria('test_frictional_mixed_criteria'))
         smallSuite.addTest(TTestALMPureSlip('test_pure_slip_matching'))
         smallSuite.addTest(TTestALMPureSlip('test_pure_slip_not_matching'))
 

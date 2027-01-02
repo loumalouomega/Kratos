@@ -270,7 +270,6 @@ public:
                 return std::make_tuple(0.0,0.0,0.0,0.0,0,0,0);
             });
 
-            if(lm_increase_norm < Tolerance) lm_increase_norm = 1.0;
             KRATOS_ERROR_IF(mOptions.Is(DisplacementLagrangeMultiplierMixedContactCriteria::ENSURE_CONTACT) && lm_solution_norm < Tolerance) << "ERROR::CONTACT LOST::ARE YOU SURE YOU ARE SUPPOSED TO HAVE CONTACT?" << std::endl;
 
             mDispCurrentResidualNorm = disp_residual_solution_norm;
