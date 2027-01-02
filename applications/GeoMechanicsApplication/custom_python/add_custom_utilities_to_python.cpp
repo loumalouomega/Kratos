@@ -17,6 +17,7 @@
 #include "custom_python/add_custom_utilities_to_python.h"
 
 #include "custom_utilities/excavation_utilities.h"
+#include "custom_utilities/liquefaction_utility.h"
 #include "custom_utilities/node_utilities.h"
 #include "custom_utilities/process_utilities.h"
 #include "custom_workflows/custom_workflow_factory.h"
@@ -50,6 +51,15 @@ void AddCustomUtilitiesToPython(const pybind11::module& rModule)
         .def_static("AddProcessesSubModelPartListToSolverSettings",
                     &ProcessUtilities::AddProcessesSubModelPartListToSolverSettings,
                     pybind11::arg("project_parameters"), pybind11::arg("solver_settings"));
+
+    pybind11::class_<LiquefactionUtility>(rModule, "LiquefactionUtility")
+        .def(pybind11::init<ModelPart&, const std::string&, std::size_t, double>(), pybind11::arg("model_part"),
+             pybind11::arg("method") = "vertical_stress", pybind11::arg("vertical_axis") = 1, pybind11::arg("minimum_stress") = 0.0)
+        .def("SetReference", &LiquefactionUtility::SetReference)
+        .def("Update", [](LiquefactionUtility& rUtility, double Limit) {
+            const auto summary = rUtility.Update(Limit);
+            return pybind11::make_tuple(summary.Maximum, summary.ElementId, summary.LiquefiedSize);
+        }, pybind11::arg("limit") = 0.8);
 
     pybind11::class_<ExcavationUtilities>(rModule, "ExcavationUtilities")
         .def_static("CalculateWallForces", [](ModelPart& rExcavatedModelPart) {

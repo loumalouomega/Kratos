@@ -13,6 +13,7 @@ ProcessUtilities = KratosGeo.ProcessUtilities
 CustomWorkflowFactory = KratosGeo.CustomWorkflowFactory
 NodeUtilities = KratosGeo.NodeUtilities
 ExcavationUtilities = KratosGeo.ExcavationUtilities
+LiquefactionUtility = KratosGeo.LiquefactionUtility
 DeactivateConditionsOnInactiveElements = (
     KratosGeo.DeactivateConditionsOnInactiveElements
 )
@@ -94,6 +95,8 @@ DT_PRESSURE_COEFFICIENT = KratosGeo.DT_PRESSURE_COEFFICIENT
 DT_TEMPERATURE = KratosGeo.DT_TEMPERATURE
 DT_TEMPERATURE_COEFFICIENT = KratosGeo.DT_TEMPERATURE_COEFFICIENT
 DT_WATER_PRESSURE = KratosGeo.DT_WATER_PRESSURE
+PORE_PRESSURE_RATIO = KratosGeo.PORE_PRESSURE_RATIO
+MAXIMUM_PORE_PRESSURE_RATIO = KratosGeo.MAXIMUM_PORE_PRESSURE_RATIO
 EFFECTIVE_SATURATION = KratosGeo.EFFECTIVE_SATURATION
 FLUID_FLUX_VECTOR = KratosGeo.FLUID_FLUX_VECTOR
 GEO_PLASTICITY_STATUS = KratosGeo.GEO_PLASTICITY_STATUS

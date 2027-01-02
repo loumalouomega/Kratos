@@ -86,6 +86,7 @@ from test_solid_law_adapter import TestSolidLawAdapter
 from test_embedded_piles import TestEmbeddedPiles
 from test_slope_limit_equilibrium import TestSlopeLimitEquilibrium
 from test_progressive_excavation import TestProgressiveExcavation
+from test_newmark_sliding import TestSlidingBlock, TestSlipSurface, TestLiquefactionRatio
 
 def AssembleTestSuites():
     ''' Populates the test suites to run.
@@ -175,6 +176,9 @@ def AssembleTestSuites():
                         TestEmbeddedPiles,
                         TestSlopeLimitEquilibrium,
                         TestProgressiveExcavation,
+                        TestSlidingBlock,
+                        TestSlipSurface,
+                        TestLiquefactionRatio,
                         ]
     night_test_cases.extend(small_test_cases)
 

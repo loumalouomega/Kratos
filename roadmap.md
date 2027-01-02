@@ -332,7 +332,7 @@ Smaller observations:
 | [EN-01](#en-01) | Section-cut forces and moments | SMA | High | S | 1 | none | DONE |
 | [EN-02](#en-02) | Verification of existing reinforcement and load envelopes | SMA | High | S | 2 | [PP-01](#pp-01) | DONE |
 | [EN-03](#en-03) | Slope stability by limit equilibrium | Geo | High | M | 2 | none | DONE |
-| [EN-04](#en-04) | Sliding displacement and liquefaction ratio | Geo | Medium | S | 2 | [EN-01](#en-01), [EN-03](#en-03) | TODO |
+| [EN-04](#en-04) | Sliding displacement and liquefaction ratio | Geo | Medium | S | 2 | [EN-01](#en-01), [EN-03](#en-03) | DONE |
 | [EN-05](#en-05) | Seismic fragility curves | SMA | Medium | S | 2 | [DY-03](#dy-03) | TODO |
 | [EN-06](#en-06) | Seismic pressure on liquid tanks | SMA | Medium | S | 2 | none | TODO |
 | [EN-07](#en-07) | Stress linearisation, stress range and fatigue usage | SMA | Medium | M | 2 | none | TODO |
@@ -6609,7 +6609,7 @@ the searches and the plot of the scan. Tests: `tests/test_slope_limit_equilibriu
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | Geo | Medium | S | 2 | [EN-01](#en-01), [EN-03](#en-03) | [CL-14](#cl-14), [DY-04](#dy-04) | none |
+| DONE | Geo | Medium | S | 2 | [EN-01](#en-01), [EN-03](#en-03) | [CL-14](#cl-14), [DY-04](#dy-04) | none |
 
 **Why.** After an earthquake run two questions remain: how far did the slope move, and where did the soil liquefy.
 
@@ -6645,6 +6645,18 @@ of `sslp119a`: factor 1.82.
 
 **Risks.** The sliding block assumes that the strength is constant. With liquefaction or softening the result is not
 safe; use a full nonlinear run.
+
+**Implementation.** In Geo: `newmark_sliding.py` with its process, and `LiquefactionUtility` (C++) with `liquefaction_ratio_process.py`. Tests: `test_newmark_sliding.py`. What was learned:
+
+- The integration of the block is exact for an acceleration that is linear between the points of the record, so it does not depend on the step of the
+  integration. The pulse gives 0.75.
+- The mean acceleration is the one of the mass over the surface, from the accelerations of the nodes, and not the force across the line: both are equal by the balance of
+  momentum (checked within 1 % of the weight) and the first one does not have the error of the stresses.
+- The stresses on the line are a linear fit of the integration points of each element. In the same circle the static factor is 2.612, and 2.620 with Bishop.
+- The yield acceleration can be estimated from the analysis. In place of a regression of the factor there are two, for the strength and for the shear force,
+  because these ones are linear with the acceleration. It gives 0.629 g, and the slices 0.638 g.
+- Ratio `r_u`: in a column with cyclic shear, and without drainage, it is equal to the loss of effective stress, for both definitions.
+- Limits: the surface is in 2D. `sslp119a` (1.82) was not compared, because its data were not read.
 
 <a id="en-05"></a>
 ### EN-05 · Seismic fragility curves

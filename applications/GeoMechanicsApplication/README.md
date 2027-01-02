@@ -70,6 +70,31 @@ because a search can stop in a local minimum.
 (the factor of the first step, for example 0.9 times the result of the slices) and `"initial_increment"` (0.1 by default) save
 steps, and the method `GetSafetyFactor` gives the largest factor with a converged solution.
 
+### Slopes and soils after an earthquake
+
+`newmark_sliding.py` calculates the sliding displacement of a slope with the method of Newmark. `CalculateSlidingDisplacement` integrates a record of
+acceleration against the yield acceleration, for example the critical seismic coefficient of the method of slices multiplied by the gravity, and `SlipSurface`
+gives the mean acceleration of the mass over a surface, its strength and its shear force in a finite element model. `newmark_sliding_process` does it during a dynamic
+analysis:
+
+```json
+{
+    "python_module": "newmark_sliding_process",
+    "kratos_module": "KratosMultiphysics.GeoMechanicsApplication",
+    "process_name":  "NewmarkSlidingProcess",
+    "Parameters":    {
+        "model_part_name":    "PorousDomain.slope",
+        "points":             [[10.2, 4.5], [14.0, 0.9], [20.0, 0.1], [23.0, 0.0]],
+        "yield_acceleration": 1.3,
+        "both_signs":         true,
+        "slope_settings":     {"gravity": 9.81}
+    }
+}
+```
+
+`liquefaction_ratio_process` gives the excess of pore pressure divided by the initial effective stress (vertical or mean) in the elements, `PORE_PRESSURE_RATIO`, and
+its largest value in time, `MAXIMUM_PORE_PRESSURE_RATIO`, with a warning above 0.8. The sliding block has constant strength, so with liquefaction its displacement is not safe.
+
 ### Residual convergence with master-slave constraints
 
 See [residual convergence with master-slave constraints](custom_utilities/README.md#residual-convergence-with-master-slave-constraints)
