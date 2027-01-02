@@ -281,7 +281,7 @@ Smaller observations:
 | [EL-08](#el-08) | Hybrid high-order elements | SMA (new app possible) | Medium | XL | 4 | [FND-08](#fnd-08), [FND-10](#fnd-10) | TODO |
 | [EL-09](#el-09) | Axisymmetric shell and Fourier harmonics | SMA | Low | M | 4 | none | TODO |
 | [EL-10](#el-10) | Pipe element with ovalisation | SMA | Low | XL | 4 | [EL-01](#el-01) | TODO |
-| [EL-11](#el-11) | 3D-beam and shell-beam junctions | SMA | Medium | S | 2 | none | TODO |
+| [EL-11](#el-11) | 3D-beam and shell-beam junctions | SMA | Medium | S | 2 | none | DONE |
 | [EL-12](#el-12) | Beam or pile embedded in solids with an interface law | SMA, CLA | High | M | 2 | none | DONE |
 | [EL-13](#el-13) | Shallow-footing macro-element | SMA, CLA | Medium | M | 2 | [EL-07](#el-07) | TODO |
 
@@ -5331,7 +5331,7 @@ degree elbow. Code checks on the results are in [EN-08](#en-08).
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | Medium | S | 2 | none | none | none |
+| DONE | SMA | Medium | S | 2 | none | none | none |
 
 **Why.** Local 3D detail joined to beams, or columns joined to slabs, without artificial stress.
 
@@ -5365,6 +5365,21 @@ Warping and Poisson contraction remain free, so a beam in tension gives a unifor
 
 **Validation.** Cantilever, half solid and half beam: tip deflection equal to the full beam within the mesh error of
 the solid, and no stress peak at the junction. Code_Aster tests: `sslv159c`, `sslx100b`.
+
+**Implementation.** `JunctionUtility` (C++) and `structural_junction_process.py`, with the tests of `test_structural_junctions.py`. What was learned:
+
+- Step 1: it is a new process. In bending, `RBE3_process` with weights in the nodes has local stresses above 10 % of the
+  largest one in a mesh that is not regular, and the integrals have them below 1e-6 (quadratic hexahedra).
+- The node of the beam can be out of the centroid. The section can also be an area of shells, for a column over a slab.
+- Solid-shell: the functions along the edge are the dual ones, so each node of the edge has its own explicit equations.
+  Only the two rotations in the plane of the shell are joined, and the thickness can contract. If the meshes do not match the
+  integrals are not exact: in a tension patch the error of the stress is 0.6 % with 2 divisions and 0.2 % with the 4 of the
+  default, and zero if the divisions include the sides of the solids. Nodes where shells of different planes meet are refused.
+- Half solid and half beam: deflection within 2 % and twist within 3 % of the theory of beams, without a peak of stress.
+- Large rotation: the constraints are linear in the increment of each step from the updated configuration. A solid and a
+  beam rotated 90 degrees in 30 steps have the same response to a load as without rotation, within 1 %.
+- Not done: the junction of a shell with a pipe with ovalisation (`COQ_TUYAU`), which needs EL-02. The values of `sslv159c`
+  and `sslx100b` were not compared.
 
 <a id="el-12"></a>
 ### EL-12 · Beam or pile embedded in solids with an interface law

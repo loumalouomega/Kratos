@@ -309,6 +309,7 @@ from test_absorbing_boundaries import TestAbsorbingBoundaries as TTestAbsorbingB
 from test_site_response import TestSiteResponse as TTestSiteResponse
 from test_modal_correlation import TestModalCorrelation as TTestModalCorrelation
 from test_floor_spectra import TestFloorSpectra as TTestFloorSpectra
+from test_structural_junctions import TestStructuralJunctions as TTestStructuralJunctions
 from test_phase_field_fracture import TestPhaseFieldFracture as TTestPhaseFieldFracture
 from test_phase_field_fracture import TestPhaseFieldFractureLong as TTestPhaseFieldFractureLong
 from test_embedded_beams import TestEmbeddedBeams as TTestEmbeddedBeams
@@ -537,7 +538,7 @@ def AssembleTestSuites():
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([THarmonicAnalysisTestsWithHDF5]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TDirectHarmonicAnalysisTests]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestStepControllers]))
-    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestArcLengthSnapThrough, TTestPathFollowing, TTestModalTransient, TTestPrestressingLosses, TTestPrestressingTendons, TTestLineSearch, TTestEmbeddedBeams, TTestPeriodicCellHomogenization, TTestStabilityCheck, TTestCrackInsertion, TTestCrackGrowthTools, TTestFatigueCrackGrowth, TTestPhaseFieldFracture, TTestAbsorbingBoundaries, TTestCrackPathExtraction, TTestCrackPathPhaseField, TTestSiteResponse, TTestModalCorrelation, TTestFloorSpectra]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestArcLengthSnapThrough, TTestPathFollowing, TTestModalTransient, TTestPrestressingLosses, TTestPrestressingTendons, TTestLineSearch, TTestEmbeddedBeams, TTestPeriodicCellHomogenization, TTestStabilityCheck, TTestCrackInsertion, TTestCrackGrowthTools, TTestFatigueCrackGrowth, TTestPhaseFieldFracture, TTestAbsorbingBoundaries, TTestCrackPathExtraction, TTestCrackPathPhaseField, TTestSiteResponse, TTestModalCorrelation, TTestFloorSpectra, TTestStructuralJunctions]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestRotatingBodyLoad, TTestFollowerPressure, TTestEnergyBalance, TTestSectionForces, TTestReferenceResidualCriteria, TTestAdaptiveLinearTolerance, TTestEventStepController, TTestCrackFrontGeometry, TTestCrack2D, TTestCrack3D]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestConcreteSectionDesign, TTestReinforcementDesign, TTestReinforcementDesignInShells]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TTestInteractionCurve, TTestReinforcementVerification, TTestLoadCombinationEnvelope, TTestReinforcementVerificationInShells, TTestConcreteSectionInteraction, TTestConcreteBeamVerification]))

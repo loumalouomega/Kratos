@@ -39,6 +39,7 @@
 #include "custom_utilities/stability_analysis_utility.h"
 #include "custom_utilities/periodic_cell_homogenization_utility.h"
 #include "custom_utilities/embedded_entity_utility.h"
+#include "custom_utilities/junction_utility.h"
 #include "custom_utilities/modal_transient_analysis.h"
 #include "custom_utilities/notch_energy_utility.h"
 #include "custom_utilities/rayleigh_damping_coefficients_utilities.h"
@@ -418,6 +419,13 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def_static("ActivateTrusses", &EmbeddedEntityUtility::ActivateTrusses)
         .def_static("LinkBeamInterfaces", &EmbeddedEntityUtility::LinkBeamInterfaces, py::arg("interface_model_part"), py::arg("host_model_part"), py::arg("radius") = 0.0, py::arg("number_of_points") = 8, py::arg("tolerance") = 1.0e-4)
         .def_static("ResetBeamInterfaces", &EmbeddedEntityUtility::ResetBeamInterfaces)
+        ;
+
+    py::class_<JunctionUtility, JunctionUtility::Pointer>(m, "JunctionUtility")
+        .def(py::init<ModelPart&>())
+        .def("JoinBeam", &JunctionUtility::JoinBeam, py::arg("beam_node"), py::arg("section_model_part"), py::arg("host_model_part"))
+        .def("JoinShellToSolid", &JunctionUtility::JoinShellToSolid, py::arg("edge_model_part"), py::arg("shell_model_part"), py::arg("solid_model_part"), py::arg("number_of_divisions") = 4, py::arg("tolerance") = 1.0e-4)
+        .def("Update", &JunctionUtility::Update)
         ;
 
     py::class_<ModalTransientAnalysis, ModalTransientAnalysis::Pointer>(m, "ModalTransientAnalysis")
