@@ -76,12 +76,12 @@ namespace Kratos::Python
           KRATOS_ERROR_IF( info.format != py::format_descriptor<double>::value ) << "Expected a double array\n";
           KRATOS_ERROR_IF( info.ndim != 2 ) << "Buffer dimension of 2 is required, got: " << info.ndim << std::endl;
           DenseMatrix<double> matrix = DenseMatrix<double>(info.shape[0], info.shape[1]);
-          std::array<std::size_t,2> strides {info.strides[0] / static_cast<std::size_t>(info.itemsize),
-                                             info.strides[1] / static_cast<std::size_t>(info.itemsize)};
+          // The strides are negative in the reversed arrays
+          const char* p_data = static_cast<const char*>(info.ptr);
 
           for( int i=0; i<info.shape[0]; ++i ) {
             for( int j=0; j<info.shape[1]; ++j ) {
-              matrix(i,j) = static_cast<double *>(info.ptr)[i * strides[0] + j * strides[1]];
+              matrix(i,j) = *reinterpret_cast<const double *>(p_data + i * info.strides[0] + j * info.strides[1]);
             }
           }
 
@@ -207,14 +207,14 @@ namespace Kratos::Python
           KRATOS_ERROR_IF( info.ndim != 2 ) << "Buffer dimension of 2 is required, got: " << info.ndim << std::endl;
           ComplexMatrix matrix = ComplexMatrix(info.shape[0], info.shape[1]);
 
-          std::size_t count = 0;
+          // The buffer can be a part of another one, or a transposed matrix
+          const char* p_data = static_cast<const char*>(info.ptr);
           //if the python data is complex, copy the values
           if( info.format == py::format_descriptor<std::complex<double>>::value )
           {
             for( int i=0; i<info.shape[0]; ++i ) {
               for( int j=0; j<info.shape[1]; ++j ) {
-                matrix(i,j) = static_cast<std::complex<double> *>(info.ptr)[count];
-                count++;
+                matrix(i,j) = *reinterpret_cast<const std::complex<double> *>(p_data + i * info.strides[0] + j * info.strides[1]);
               }
             }
           }
@@ -223,8 +223,7 @@ namespace Kratos::Python
           {
             for( int i=0; i<info.shape[0]; ++i ) {
               for( int j=0; j<info.shape[1]; ++j ) {
-                matrix(i,j) = std::complex<double>(static_cast<double *>(info.ptr)[count], 0.0);
-                count++;
+                matrix(i,j) = std::complex<double>(*reinterpret_cast<const double *>(p_data + i * info.strides[0] + j * info.strides[1]), 0.0);
               }
             }
           }

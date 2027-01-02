@@ -14,6 +14,7 @@
 // System includes
 
 // External includes
+#include <pybind11/numpy.h>
 #include <pybind11/complex.h>
 
 // Project includes
@@ -220,15 +221,18 @@ void CreateArray1DInterface(pybind11::module& m, const std::string& Name )
     binder.def(py::init( [](py::buffer b)
     {
         py::buffer_info info = b.request();
+        KRATOS_ERROR_IF( info.ndim != 1 ) << "Buffer dimension of 1 is required, got: " << info.ndim << std::endl;
         KRATOS_ERROR_IF(info.shape[0] != TSize)
                 << "Attempting to initialize an array_1d<double," << TSize << "> from a Python buffer of size "
                 << info.shape[0] << ". Input should have size " << TSize <<"." << std::endl;
-        KRATOS_ERROR_IF( info.ndim != 1 ) << "Buffer dimension of 1 is required, got: " << info.ndim << std::endl;
         array_1d<double,TSize> vec(info.shape[0]);
 
+        // The buffer can be a part of another one (strides), and it can have another type, as the arrays of integers
+        const auto values = py::array_t<double, py::array::forcecast>::ensure(b);
+        KRATOS_ERROR_IF_NOT(values) << "Expected an array of numbers" << std::endl;
         for( int i=0; i<info.shape[0]; ++i )
         {
-            vec[i]= static_cast<typename array_1d<double,TSize>::value_type *>(info.ptr)[i];
+            vec[i]= values.at(i);
         }
 
         return vec;
@@ -387,9 +391,11 @@ void  AddVectorToPython(pybind11::module& m)
         KRATOS_ERROR_IF( info.ndim != 1 ) << "Buffer dimension of 1 is required, got: " << info.ndim << std::endl;
         Vector vec(info.shape[0]);
 
+        // The buffer can be a part of another one, as the column of a matrix
+        const char* p_data = static_cast<const char*>(info.ptr);
         for( int i=0; i<info.shape[0]; ++i )
         {
-            vec[i]= static_cast<typename Vector::value_type *>(info.ptr)[i];
+            vec[i]= *reinterpret_cast<const typename Vector::value_type *>(p_data + i * info.strides[0]);
         }
 
         return vec;

@@ -201,6 +201,15 @@ class TestMatrixInterface(KratosUnittest.TestCase):
         reference_matrix = KM.Matrix([])
         self.assertMatrixAlmostEqual(kratos_matrix, reference_matrix)
 
+        # The reversed and the transposed arrays, real and complex
+        for array in (numpy_matrix[::-1, ::-1], numpy_matrix.T, numpy_matrix[:, ::2]):
+            kratos_matrix, complex_matrix, real_matrix = KM.Matrix(array), KM.ComplexMatrix(array * (1.0 + 2.0j)), KM.ComplexMatrix(array)
+            for i, row in enumerate(array):
+                for j, value in enumerate(row):
+                    self.assertEqual(kratos_matrix[i, j], value)
+                    self.assertEqual(complex_matrix[i, j], value * (1.0 + 2.0j))
+                    self.assertEqual(real_matrix[i, j], value)
+
     def test_list_of_list_construction_error_hand(self):
         with self.assertRaisesRegex(RuntimeError, r'Error: Wrong size of a row 1! Expected 2, got 3'):
             KM.Matrix([[1, 2], [4, 5, 6]])

@@ -1,6 +1,7 @@
 ﻿import KratosMultiphysics.KratosUnittest as KratosUnittest
 from KratosMultiphysics import *
 import math
+import numpy
 
 class TestVectorInterface(KratosUnittest.TestCase):
 
@@ -189,6 +190,16 @@ class TestVectorInterface(KratosUnittest.TestCase):
         self.assertAlmostEqual(b[0], 1.0 / 3.0)
         self.assertAlmostEqual(b[1], 2.0 / 3.0)
         self.assertAlmostEqual(b[2], 3.0 / 3.0)
+
+    def test_buffer_construction(self):
+        """Parts of other arrays, whose components are not contiguous, and reversed ones"""
+        table = numpy.arange(12.0).reshape((3, 4))
+        for values in (table[:, 1], table[1, ::2], table[2, ::-1], (table[0] + 1.0j * table[1]).real):
+            self.assertEqual(list(Vector(values)), list(values))
+        for values in (table[:, 1], table[1, :3], table[:, 2][::-1], numpy.array([1, 2, 3]), numpy.array([1.5, 2.5, 3.5], dtype=numpy.float32)):
+            self.assertEqual(list(Array3(values)), list(values))
+        with self.assertRaisesRegex(RuntimeError, "Input should have size 3"): Array3(numpy.zeros(4))
+        with self.assertRaisesRegex(RuntimeError, "Buffer dimension of 1"): Array3(numpy.zeros((3, 3)))
 
 if __name__ == '__main__':
     KratosUnittest.main()

@@ -258,7 +258,7 @@ Smaller observations:
 | [DY-10](#dy-10) | Implicit integrators and modal damping | Core, SMA | Medium | M | 2 | [FND-13](#fnd-13) | TODO |
 | [DY-11](#dy-11) | Rotordynamics | SMA | Medium | M | 3 | [DY-05](#dy-05) | TODO |
 | [DY-12](#dy-12) | Equivalent-linear soil column | SMA, Geo | Medium | S | 2 | [DY-03](#dy-03) | DONE |
-| [DY-13](#dy-13) | Test-analysis correlation: MAC and expansion | SMA, SysId | Medium | S | 2 | [FND-13](#fnd-13) | TODO |
+| [DY-13](#dy-13) | Test-analysis correlation: MAC and expansion | SMA, SysId | Medium | S | 2 | [FND-13](#fnd-13) | DONE |
 | [DY-14](#dy-14) | Nonlinear normal modes | SMA | Low | L | 4 | [FR-07](#fr-07), [FND-13](#fnd-13) | TODO |
 | [DY-15](#dy-15) | Soil impedance and soil-structure interaction | SMA | Low | XL | 4 | [DY-04](#dy-04), [DY-06](#dy-06) | TODO |
 | [DY-16](#dy-16) | Reduced frequency sweeps with a greedy basis | ROM, SMA | Medium | M | 3 | [FND-06](#fnd-06) | TODO |
@@ -4573,7 +4573,7 @@ without accelerogram. *Checks:* value below; surface to base and back recovers t
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA, SysId | Medium | S | 2 | [FND-13](#fnd-13) | none | [DY-18](#dy-18) |
+| DONE | SMA, SysId | Medium | S | 2 | [FND-13](#fnd-13) | none | [DY-18](#dy-18) |
 
 **Why.** Comparing computed modes with measured ones is needed for model updating, which SysId now addresses only for
 static measurements.
@@ -4603,6 +4603,19 @@ force from response:    f(w) = argmin | H(w) f - y(w) |^2 + reg |f|^2      H: tr
 7. For updating with incomplete data see [DY-18](#dy-18).
 
 **Validation.** Updating the stiffness of one part of a beam from three synthetic frequencies.
+
+**Implementation.** The comparison is in `StructuralMechanicsApplication` (`modal_correlation.py`) and the measurements and the updating in `SystemIdentificationApplication`. Tests: `test_modal_correlation.py` and `test_modal_identification.py`.
+
+- **MAC and pairing.** With or without the mass, also for complex modes. The pairs are the largest values of the matrix, one after another, so modes that swap their order are followed.
+- **Sensors.** `CalculateSensorModes` puts each mode in the model and asks the sensors of SysId, so all their types are valid. The displacements are restored.
+- **Expansion.** Exact without noise. The estimated deviation of each dof agrees with the one of 400 samples within 15 % of the largest.
+- **UNV.** Datasets 15, 2411 and 55 in text format, real and complex. The sample was written with the library pyuff. Binary files and local systems give an error.
+- **Sensitivity.** `ModalBasisUtility::CalculatePropertySensitivities` has the derivatives for a property of each element, from copies of the element initialised with the modified property. So the thickness of the shells is valid, and threads do not share the modified properties. Only for linear models. Young's modulus, density, thickness and Poisson's ratio agree with differences of the complete analysis within 1e-4. Repeated eigenvalues give an error with the numbers of the modes.
+- **Response.** `EigenfrequencyResponse` works with the algorithms and controls of OptimizationApplication. In 25 iterations of the steepest descent the stiffness of the damaged part is within 0.05 of 0.6.
+- **Forces.** One force with 5 % of noise has an error below 5 %. For two near forces the error is 49 % without regularisation, 42 % with cross-validation and 32 % with the best value, so the resultant is better known than the parts.
+- **Validation.** `FrequencyUpdating` (Gauss and Newton, not in the initial list) finds the factor 0.6 of a quarter of a cantilever plate from three frequencies with an error of 1e-5, and its covariance agrees with samples.
+- **Defect found.** `KM.Vector(array)` and `KM.Array3(array)` ignored the strides, so a column of a NumPy matrix or the real part of a complex array gave other numbers without any message; `KM.Array3` of integers did too, and `KM.ComplexMatrix` of a transposed one. Corrected in the core, with tests.
+- **Not done.** FRF files (dataset 58), and the Code_Aster tests.
 
 <a id="dy-14"></a>
 ### DY-14 · Nonlinear normal modes

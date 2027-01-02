@@ -107,6 +107,27 @@ public:
      */
     IndexType CountEigenvaluesBelow(const double Shift) const;
 
+    /**
+     * @brief Derivatives of the products u^T (K - lambda M) v with respect to a property of each element
+     * @details With u = v = phi, a mode with unit generalised mass, and its eigenvalue lambda, it is the derivative of the eigenvalue, see R.L. Fox, M.P. Kapoor, Rates of change of eigenvalues and eigenvectors,
+     * AIAA Journal 6, 1968. The derivatives of the matrices are central differences between copies of the element that are initialised with the modified property, so they are exact for linear and quadratic functions, as the
+     * Young's modulus and the density, and the elements of the model part do not change. The copies do not have the history of the element, so it is for linear models.
+     * @param rElements The elements. Their nodes must be in the model part
+     * @param rVariable The property
+     * @param rLeft The vectors u, one in each row
+     * @param rRight The vectors v
+     * @param rEigenvalues The value lambda of each row
+     * @param RelativePerturbation Increment of the property divided by its value
+     * @return One row for each product, and one column for each element, in the order of the container
+     */
+    Matrix CalculatePropertySensitivities(
+        ModelPart::ElementsContainerType& rElements,
+        const Variable<double>& rVariable,
+        const Matrix& rLeft,
+        const Matrix& rRight,
+        const Vector& rEigenvalues,
+        const double RelativePerturbation = 1.0e-4) const;
+
     /// Copies a vector to the dofs of the nodes, so that the results of the elements can be computed with it
     void SetSolution(const Vector& rVector) const;
 
