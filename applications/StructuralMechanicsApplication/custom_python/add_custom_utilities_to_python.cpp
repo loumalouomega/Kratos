@@ -37,6 +37,7 @@
 #include "custom_utilities/phase_field_utility.h"
 #include "custom_utilities/interface_insertion_utility.h"
 #include "custom_utilities/local_approach_fracture_utility.h"
+#include "custom_utilities/complex_modulus_utility.h"
 #include "custom_utilities/modal_basis_utility.h"
 #include "custom_utilities/stability_analysis_utility.h"
 #include "custom_utilities/periodic_cell_homogenization_utility.h"
@@ -76,6 +77,11 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
     // ElementResultsUtilities
     auto element_results_utilities = m.def_submodule("ElementResultsUtilities", "Integrals of the results of the elements");
     element_results_utilities.def("CalculateIntegral", &ElementResultsUtilities::CalculateIntegral);
+    element_results_utilities.def("CalculateStresses", [](Element& rElement, const ProcessInfo& rProcessInfo) {
+        std::vector<ElementResultsUtilities::SymmetricTensorType> stresses;
+        ElementResultsUtilities::CalculateStresses(rElement, stresses, rProcessInfo);
+        return stresses;
+    }, py::arg("element"), py::arg("process_info"), "Cauchy stress of each integration point of a solid element: XX, YY, ZZ, XY, YZ, XZ");
     element_results_utilities.def("CalculateWeights", &ElementResultsUtilities::CalculateWeights);
     element_results_utilities.def("GetResults", &ElementResultsUtilities::GetResults<double>);
     element_results_utilities.def("GetResultsLayout", &ElementResultsUtilities::GetResultsLayout<double>);
@@ -498,6 +504,17 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def("GetIntegrationPoints", &PeriodicCellHomogenizationUtility::GetIntegrationPoints)
         ;
 
+    py::class_<ComplexModulusUtility, ComplexModulusUtility::Pointer>(m, "ComplexModulusUtility")
+        .def(py::init<ModelPart&>())
+        .def("NumberOfParts", &ComplexModulusUtility::NumberOfParts)
+        .def("GetPart", &ComplexModulusUtility::GetPart, py::return_value_policy::reference_internal)
+        .def("GetProperties", &ComplexModulusUtility::GetProperties, py::return_value_policy::reference_internal)
+        .def_static("HasComplexModulus", &ComplexModulusUtility::HasComplexModulus)
+        .def("CalculateFactor", [](const ComplexModulusUtility& rUtility, const std::size_t Index, const double AngularFrequency) {
+            const auto factor = rUtility.CalculateFactor(Index, AngularFrequency);
+            return std::make_pair(factor.real(), factor.imag()); }, py::arg("index"), py::arg("angular_frequency"), "Real and imaginary parts")
+        ;
+
     py::class_<ModalBasisUtility, ModalBasisUtility::Pointer>(m,"ModalBasisUtility")
         .def(py::init<ModelPart&>())
         .def(py::init<ModelPart&, LinearSolverPointerTypeSparse>())
@@ -506,6 +523,7 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def("MultiplyStiffness", &ModalBasisUtility::MultiplyStiffness)
         .def("AssembleMatrix", &ModalBasisUtility::AssembleMatrix, py::arg("model_part"), py::arg("matrix_name"))
         .def("Condense", &ModalBasisUtility::Condense)
+        .def_static("CombineMatrices", &ModalBasisUtility::CombineMatrices, py::arg("matrices"), py::arg("factors"))
         .def("CondenseVector", &ModalBasisUtility::CondenseVector)
         .def("ExpandVector", &ModalBasisUtility::ExpandVector)
         .def("SolveStatic", &ModalBasisUtility::SolveStatic)

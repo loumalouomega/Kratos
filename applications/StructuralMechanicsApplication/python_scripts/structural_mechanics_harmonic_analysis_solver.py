@@ -47,6 +47,7 @@ class HarmonicAnalysisSolver(MechanicalSolver):
         self.settings["direct_harmonic_analysis_settings"].ValidateAndAssignDefaults(
             KratosMultiphysics.Parameters(r'''{
                 "assemble_damping_matrix"         : false,
+                "reassemble_matrices"             : true,
                 "real_load_sub_model_part_list"        : [],
                 "imaginary_load_sub_model_part_list" : [],
                 "complex_linear_solver_settings"  : {
@@ -164,6 +165,7 @@ class HarmonicAnalysisSolver(MechanicalSolver):
 
             strategy_settings = KratosMultiphysics.Parameters(r'''{}''')
             strategy_settings.AddValue("assemble_damping_matrix", direct_settings["assemble_damping_matrix"])
+            strategy_settings.AddValue("reassemble_matrices", direct_settings["reassemble_matrices"])
             strategy_settings.AddValue("real_load_sub_model_part_list", direct_settings["real_load_sub_model_part_list"])
             strategy_settings.AddValue("imaginary_load_sub_model_part_list", direct_settings["imaginary_load_sub_model_part_list"])
 

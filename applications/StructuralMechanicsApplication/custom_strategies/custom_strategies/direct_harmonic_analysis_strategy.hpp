@@ -19,6 +19,7 @@
 
 // Application includes
 #include "structural_mechanics_application_variables.h"
+#include "custom_utilities/complex_modulus_utility.h"
 
 namespace Kratos
 {
@@ -100,6 +101,8 @@ public:
             << "Complex linear solver is null." << std::endl;
 
         mAssembleDampingMatrix        = ThisParameters["assemble_damping_matrix"].GetBool();
+
+        mReassembleMatrices           = ThisParameters["reassemble_matrices"].GetBool();
 
         mpBuilderAndSolver->SetDofSetIsInitializedFlag(false);
         mpBuilderAndSolver->SetReshapeMatrixFlag(mReformDofSetAtEachStep);
@@ -342,11 +345,14 @@ public:
         const bool master_slave_constraints_defined =
             r_model_part.NumberOfMasterSlaveConstraints() != 0;
 
+        const bool assemble_matrices = mReassembleMatrices || !mMatricesAreAssembled;
+        EntitiesUtilities::InitializeNonLinearIterationAllEntities(r_model_part);
+        if (assemble_matrices) {
+
         // Assemble M
         r_process_info[BUILD_LEVEL] = 1;
         TSparseSpace::SetToZero(r_mass_matrix);
 
-        EntitiesUtilities::InitializeNonLinearIterationAllEntities(r_model_part);
         mpBuilderAndSolver->Build(mpScheme, r_model_part, r_mass_matrix, b);
 
         if (master_slave_constraints_defined) {
@@ -378,6 +384,12 @@ public:
             }
         }
 
+        // One stiffness matrix for each part with a complex modulus
+        AssembleComplexParts(r_stiffness_matrix, b);
+        mMatricesAreAssembled = true;
+
+        } // assemble_matrices
+
         // Assemble RHS  manually to avoid the residual formulation
         TSparseSpace::SetToZero(r_real_load_vector);
         TSparseSpace::SetToZero(r_imaginary_load_vector);
@@ -392,10 +404,10 @@ public:
             BuildRHS(r_model_part.GetSubModelPart(r_sub_model_part_name), r_imaginary_load_vector);
         }
         
-        // Keep this consistent with your current infrastructure.
+        // The matrices already have the constraints
         if (master_slave_constraints_defined) {
-            mpBuilderAndSolver->ApplyConstraints(mpScheme, r_model_part, r_stiffness_matrix, r_real_load_vector);
-            mpBuilderAndSolver->ApplyConstraints(mpScheme, r_model_part, r_stiffness_matrix, r_imaginary_load_vector);
+            mpBuilderAndSolver->ApplyRHSConstraints(mpScheme, r_model_part, r_real_load_vector);
+            mpBuilderAndSolver->ApplyRHSConstraints(mpScheme, r_model_part, r_imaginary_load_vector);
         }
 
         EntitiesUtilities::FinalizeNonLinearIterationAllEntities(r_model_part);
@@ -413,6 +425,8 @@ public:
 
         KRATOS_INFO_IF("DirectHarmonicAnalysisStrategy", BaseType::GetEchoLevel() > 0)
             << "Direct harmonic solve time: " << solve_time << std::endl;
+
+        CalculateSlaveSolution(*mpComplexSolution);
 
         // Assign results to DISPLACEMENT and DISPLACEMENT_IMAGINARY
         AssignVariables(*mpComplexSolution);
@@ -485,6 +499,9 @@ public:
         }
 
         mInitializeWasPerformed = false;
+        mMatricesAreAssembled = false;
+        mComplexPartMatrices.clear();
+        mpComplexModulus = nullptr;
         mRayleighAlpha = 0.0;
         mRayleighBeta = 0.0;
 
@@ -530,6 +547,7 @@ public:
     {
         return Parameters(R"({
             "assemble_damping_matrix"            : false,
+            "reassemble_matrices"                : true,
             "real_load_sub_model_part_list"      : [],
             "imaginary_load_sub_model_part_list" : []
         })");
@@ -556,11 +574,36 @@ private:
     bool mInitializeWasPerformed = false;
     bool mReformDofSetAtEachStep = false;
     bool mAssembleDampingMatrix = false;
+    bool mReassembleMatrices = true;
+    bool mMatricesAreAssembled = false;
+
+    ComplexModulusUtility::Pointer mpComplexModulus;            /// Parts with hysteretic or viscoelastic damping
+    std::vector<SparseMatrixPointerType> mComplexPartMatrices;  /// Their stiffness with the reference modulus
 
     double mRayleighAlpha = 0.0;
     double mRayleighBeta = 0.0;
 
 private:
+    void AssembleComplexParts(
+        const SparseMatrixType& rStiffnessMatrix,
+        SparseVectorType& rVector)
+    {
+        ModelPart& r_model_part = BaseType::GetModelPart();
+        mpComplexModulus = Kratos::make_shared<ComplexModulusUtility>(r_model_part);
+        mComplexPartMatrices.clear();
+        r_model_part.GetProcessInfo()[BUILD_LEVEL] = 2;
+        for (std::size_t i = 0; i < mpComplexModulus->NumberOfParts(); ++i) {
+            auto p_matrix = Kratos::make_shared<SparseMatrixType>(rStiffnessMatrix);
+            TSparseSpace::SetToZero(*p_matrix);
+            TSparseSpace::SetToZero(rVector);
+            mpBuilderAndSolver->Build(mpScheme, mpComplexModulus->GetPart(i), *p_matrix, rVector);
+            if (r_model_part.NumberOfMasterSlaveConstraints() != 0) {
+                mpBuilderAndSolver->ApplyConstraints(mpScheme, r_model_part, *p_matrix, rVector);
+            }
+            mComplexPartMatrices.push_back(p_matrix);
+        }
+    }
+
     void BuildComplexDynamicSystem(const double omega)
     {
         auto& rK = *mpStiffnessMatrix;
@@ -587,6 +630,11 @@ private:
         // Real part: K - omega^2 M
         AddRealMatrixToComplex(rA, rK, ComplexType(1.0, 0.0));
         AddRealMatrixToComplex(rA, rM, ComplexType(-omega * omega, 0.0));
+
+        // Complex modulus: K already has the stiffness with the reference modulus
+        for (std::size_t i = 0; i < mComplexPartMatrices.size(); ++i) {
+            AddRealMatrixToComplex(rA, *mComplexPartMatrices[i], mpComplexModulus->CalculateFactor(i, omega) - 1.0);
+        }
 
         // Imaginary part: i*omega*C
         if (mAssembleDampingMatrix) {
@@ -640,6 +688,15 @@ private:
             scaling_factors[k] = dof_iterator->IsFixed() ? 0.0 : 1.0;
         });
 
+        // The rows of the slaves are empty, except the diagonal, which would be a combination of the ones of M, C and K
+        const auto& r_process_info = BaseType::GetModelPart().GetProcessInfo();
+        MasterSlaveConstraint::EquationIdVectorType slave_ids, master_ids;
+        for (const auto& r_constraint : BaseType::GetModelPart().MasterSlaveConstraints()) {
+            if (!r_constraint.IsActive()) continue;
+            r_constraint.EquationIdVector(slave_ids, master_ids, r_process_info);
+            for (const auto id : slave_ids) scaling_factors[id] = 0.0;
+        }
+
         // Ensure diagonal exists on fixed rows
         for (std::size_t k = 0; k < system_size; ++k) {
             if (scaling_factors[k] == 0.0) {
@@ -690,6 +747,34 @@ private:
         KRATOS_CATCH("")
     }
     
+    /// Values of the slaves from the ones of their masters. The constants of the constraints do not belong to the harmonic part
+    void CalculateSlaveSolution(ComplexVectorType& rSolution) const
+    {
+        KRATOS_TRY
+
+        const ModelPart& r_model_part = BaseType::GetModelPart();
+        const auto& r_process_info = r_model_part.GetProcessInfo();
+        MasterSlaveConstraint::EquationIdVectorType slave_ids, master_ids;
+        Matrix relation;
+        Vector constant;
+        std::vector<std::pair<std::size_t, ComplexType>> values;
+        for (const auto& r_constraint : r_model_part.MasterSlaveConstraints()) {
+            if (!r_constraint.IsActive()) continue;
+            r_constraint.EquationIdVector(slave_ids, master_ids, r_process_info);
+            r_constraint.CalculateLocalSystem(relation, constant, r_process_info);
+            for (std::size_t i = 0; i < slave_ids.size(); ++i) {
+                ComplexType value(0.0, 0.0);
+                for (std::size_t j = 0; j < master_ids.size(); ++j) value += relation(i, j) * rSolution[master_ids[j]];
+                values.emplace_back(slave_ids[i], value);
+            }
+        }
+        // Several constraints can have the same slave
+        for (const auto& r_value : values) rSolution[r_value.first] = ComplexType(0.0, 0.0);
+        for (const auto& r_value : values) rSolution[r_value.first] += r_value.second;
+
+        KRATOS_CATCH("")
+    }
+
     void AssignVariables(const ComplexVectorType& rSolution)
     {
         ModelPart& r_model_part = BaseType::GetModelPart();

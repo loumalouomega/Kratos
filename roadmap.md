@@ -252,8 +252,8 @@ Smaller observations:
 | [DY-04](#dy-04) | Absorbing boundaries, incident waves, domain reduction | SMA, Geo | High | L | 2 | [FND-14](#fnd-14) | DONE |
 | [DY-05](#dy-05) | Quadratic eigenproblem and complex modes | SMA, LinSolvers | Medium | M | 2 | [FND-13](#fnd-13) | DONE |
 | [DY-06](#dy-06) | Craig-Bampton, superelements, cyclic symmetry | SMA | High | L | 3 | [FND-13](#fnd-13) | TODO |
-| [DY-07](#dy-07) | Hysteretic and viscoelastic damping in frequency | SMA | Medium | M | 2 | [FND-06](#fnd-06) | TODO |
-| [DY-08](#dy-08) | Random vibration | SMA | Medium | M | 2 | [FND-13](#fnd-13) | TODO |
+| [DY-07](#dy-07) | Hysteretic and viscoelastic damping in frequency | SMA | Medium | M | 2 | [FND-06](#fnd-06) | DONE |
+| [DY-08](#dy-08) | Random vibration | SMA | Medium | M | 2 | [FND-13](#fnd-13) | DONE |
 | [DY-09](#dy-09) | Vibro-acoustics with the symmetric u-p-phi form | SMA | Medium | L | 3 | [FND-06](#fnd-06) | TODO |
 | [DY-10](#dy-10) | Implicit integrators and modal damping | Core, SMA | Medium | M | 2 | [FND-13](#fnd-13) | TODO |
 | [DY-11](#dy-11) | Rotordynamics | SMA | Medium | M | 3 | [DY-05](#dy-05) | TODO |
@@ -4331,7 +4331,7 @@ from a model part and saves it to HDF5. `CyclicSymmetryProcess` for eigenvalues.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | Medium | M | 2 | [FND-06](#fnd-06) | none | none |
+| DONE | SMA | Medium | M | 2 | [FND-06](#fnd-06) | none | none |
 
 **Why.** Rubber and constrained-layer damping cannot be represented by Rayleigh coefficients. In frequency response
 their stiffness is complex and depends on frequency.
@@ -4363,12 +4363,19 @@ strategy keeps one real matrix per viscoelastic part and combines them at each f
 
 **Validation.** One degree of freedom at resonance: amplitude `F / (eta k)`, phase -90 degrees.
 
+**Implementation.** SMA: `custom_utilities/complex_modulus_utility.{h,cpp}` (parts by Properties), `DirectHarmonicAnalysisStrategy` (one real matrix for each part, `"reassemble_matrices"`), `python_scripts/viscoelastic_damping.py` (`PronySeries`, `FractionalZener`, `MasterCurve`, `AssignModulus`, `ViscoelasticStructure`, `ViscoelasticModes`), `tests/test_viscoelastic_damping.py`. New variables `FREQUENCY` and `LOSS_FACTOR`.
+
+- Data: `LOSS_FACTOR` in the properties, or tables `FREQUENCY` -> `LOSS_FACTOR` and `FREQUENCY` -> `YOUNG_MODULUS`, so no new law is needed and the materials JSON already reads them. The Poisson ratio is constant.
+- Defects found in the direct harmonic strategy with master-slave constraints, and corrected: the load vectors applied the constraints to the stiffness again (it added the diagonal value of the slave to its master), the diagonal of the slaves became `1 - w^2 + ...`, singular at `w` = 1 rad/s, and the slaves kept a zero displacement.
+- Modes: the real problem `K' + b K''` of the frequency of each mode first (the n-th mode is the n-th one of its own matrix), and then inverse iteration in complex arithmetic. The loss factor is `Im(l) / Re(l)`.
+- Checked: one mass in its resonance, Zener closed form, constraints against a dense solution, strain energy within 3 percent of the complex modes (loss factors 0.04 and 0.2 in two parts), sandwich cantilever against published values (0.5 percent in frequency, 2 percent in loss factor), modes and static response as a basis, and the law of [CL-17](#cl-17) in time with the same Prony series (1e-3 in amplitude and phase).
+
 <a id="dy-08"></a>
 ### DY-08 · Random vibration
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | Medium | M | 2 | [FND-13](#fnd-13) | [DY-03](#dy-03), [FR-09](#fr-09) | none |
+| DONE | SMA | Medium | M | 2 | [FND-13](#fnd-13) | [DY-03](#dy-03), [FR-09](#fr-09) | none |
 
 **Why.** Wind, traffic, launch and turbulence loads are known through their spectral density. Mean square stress and
 fatigue follow directly in the frequency domain.
@@ -4406,6 +4413,15 @@ here is the most common error.
   0.12582 for `S0` = 1, 2 Hz, 5 %.
 - Narrow-band damage 0.0423 for `rms` = 50 MPa, `m` = 5, `A` = 1e15, `v` = 2 Hz, `T` = 3600 s.
 - Code_Aster tests: `sdld101a`, `sdld23a`, `zzzz180a`, and `szlz106a` for fatigue under random load.
+
+**Implementation.** SMA: `python_scripts/random_vibration.py` (`SpectralDensity`, `SpectralMoments`, `RandomLoad`, `RandomVibration`, `CalculateFatigueDamage`, tables of wind and roads), `random_vibration_process.py`, `tests/test_random_vibration.py`, and the Python binding `ElementResultsUtilities.CalculateStresses`.
+
+- Inside, all the densities are one-sided and per Hz. The factors of other conventions are in only one place, `SpectralDensity.GetFactor`.
+- The frequencies of the integrals have points around each mode, with equal increments of the integral of its resonance (`f_i (1 + z tan(t))`). With 800 points by mode, the error in white noise is less than 1e-4.
+- All the cross terms of the modes are kept. Absolute accelerations include the motion of the base. The coherence can be complex (waves), and then the loads and modes give the same densities as a dense solution (1e-8).
+- von Mises stress: density `trace(A G)` of its square, with the exact quadratic mean. It gives the moments for the fatigue, as an equivalent uniaxial stress.
+- Dirlik agrees within 12 percent with rainflow cycles of 12 histories of 600 s, with the mean of the peak factors within 5 percent of Davenport. It changes to the narrow band formula if the irregularity is over 0.9999, where its parameters are 0 / 0.
+- The traffic of several wheels (delay between axles) can be given with a complex coherence, but there is no ready function.
 
 <a id="dy-09"></a>
 ### DY-09 · Vibro-acoustics with the symmetric u-p-phi form

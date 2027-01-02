@@ -378,6 +378,25 @@ ModalBasisUtility::SparseMatrixType ModalBasisUtility::Condense(const SparseMatr
 /***********************************************************************************/
 /***********************************************************************************/
 
+ModalBasisUtility::SparseMatrixType ModalBasisUtility::CombineMatrices(
+    const std::vector<const SparseMatrixType*>& rMatrices,
+    const std::vector<double>& rFactors)
+{
+    KRATOS_ERROR_IF(rMatrices.empty() || rMatrices.size() != rFactors.size()) << "There are " << rMatrices.size() << " matrices and " << rFactors.size() << " factors." << std::endl;
+    std::vector<std::vector<std::pair<IndexType, double>>> rows(rMatrices.front()->size1());
+    for (IndexType m = 0; m < rMatrices.size(); ++m) {
+        const auto& r_matrix = *rMatrices[m];
+        KRATOS_ERROR_IF(r_matrix.size1() != rows.size() || r_matrix.size2() != rows.size()) << "The matrices must have the same size." << std::endl;
+        for (IndexType i = 0; i < rows.size(); ++i) {
+            for (IndexType k = r_matrix.index1_data()[i]; k < r_matrix.index1_data()[i + 1]; ++k) rows[i].emplace_back(r_matrix.index2_data()[k], rFactors[m] * r_matrix.value_data()[k]);
+        }
+    }
+    return CreateMatrix(rows);
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 Vector ModalBasisUtility::CondenseVector(const Vector& rVector) const
 {
     CheckSize(rVector);
