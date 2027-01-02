@@ -398,3 +398,22 @@ class SandboxForm:
             namespace=namespace,
             generate_cmake=generate_cmake,
         )
+
+    def compile_gpu_runtime(
+        self,
+        backend: str = "kokkos",
+        cache_dir=None,
+        class_name: Optional[str] = None,
+        namespace: str = "Kratos::SandboxGPU",
+    ):
+        """Compile and load a live `SandboxGPURuntime` batched evaluator & CSR assembler."""
+        from .gpu_runtime import SandboxGPURuntime
+
+        return SandboxGPURuntime(
+            self,
+            backend=backend,
+            cache_dir=cache_dir,
+            class_name=class_name,
+            namespace=namespace,
+        )
+
