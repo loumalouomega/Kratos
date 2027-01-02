@@ -99,7 +99,6 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 | `automatic_differentiation/penalty_frictionless_mortar_condition/README.md` | Names the frictionless-ALM script and output instead of the penalty ones. | Documentation only; the correct files are listed in [Automatic differentiation](../Theory/Automatic_Differentiation.html). |
 | `automatic_differentiation/ALM_frictional_mortar_condition/alm_frictional_mortar_contact_condition.tex` | Unfilled template stub; the components `.tex` is byte-identical to the frictionless one. | Documentation only. |
 | `tests/test_ContactStructuralMechanicsApplication.py` | `TALMHertzSphereTestContact` / `TComponentsALMHertzSphereTestContact` (axisymmetric, memory), `TALMIroningTestContact`, `TALMIroningDieTestContact`, `TMultiLayerContactTest` are commented out; one Components elimination test is skipped on Windows. | Reduced coverage of the validation suite. |
-| `tests/ALM_frictionless_contact_test_2D/contact_patch_complex_geom_test*` | The reference has no values, so the two tests only check that the case runs. The solution (dynamic, a block which rests on one corner) changes completely with the time step, so it is not valid as reference. | Reduced coverage of the tests. |
 | `automatic_differentiation/*` | The generators need sympy 1.2 (symbol-to-function conversion removed in 1.3). | Regeneration requires a dedicated environment. |
 | `README.md` of the application | Advertised test counts are outdated (the runner registers 122 active tests, 91 gtests). | Documentation only. |
 
