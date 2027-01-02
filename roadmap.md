@@ -261,7 +261,7 @@ Smaller observations:
 | [DY-13](#dy-13) | Test-analysis correlation: MAC and expansion | SMA, SysId | Medium | S | 2 | [FND-13](#fnd-13) | DONE |
 | [DY-14](#dy-14) | Nonlinear normal modes | SMA | Low | L | 4 | [FR-07](#fr-07), [FND-13](#fnd-13) | TODO |
 | [DY-15](#dy-15) | Soil impedance and soil-structure interaction | SMA | Low | XL | 4 | [DY-04](#dy-04), [DY-06](#dy-06) | TODO |
-| [DY-16](#dy-16) | Reduced frequency sweeps with a greedy basis | ROM, SMA | Medium | M | 3 | [FND-06](#fnd-06) | TODO |
+| [DY-16](#dy-16) | Reduced frequency sweeps with a greedy basis | ROM, SMA | Medium | M | 3 | [FND-06](#fnd-06) | DONE |
 | [DY-17](#dy-17) | Time-domain soil impedance by convolution quadrature | SMA | Medium | M | 3 | none | TODO |
 | [DY-18](#dy-18) | Model updating by constitutive relation error | SysId | Medium | M | 3 | [DY-13](#dy-13) | TODO |
 | [DY-19](#dy-19) | Floor spectra with equipment interaction | SMA | Medium | S | 2 | [DY-03](#dy-03) | DONE |
@@ -4855,7 +4855,7 @@ limit; coherency of 0.334 for `a` = 0.2, 5 Hz, `d` = 50 m, `Vs` = 300 m/s; rigid
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | ROM, SMA | Medium | M | 3 | [FND-06](#fnd-06) | [DY-07](#dy-07), [DY-09](#dy-09) | none |
+| DONE | ROM, SMA | Medium | M | 3 | [FND-06](#fnd-06) | [DY-07](#dy-07), [DY-09](#dy-09) | none |
 
 **Why.** Frequency sweeps with many frequencies and a few parameters repeat almost the same linear solve. A small
 basis chosen by the residual cuts the cost.
@@ -4882,6 +4882,22 @@ Residual norms are computed from small precomputed products, so the search over 
 4. Link with [DY-07](#dy-07) and [DY-09](#dy-09). *Check:* speed-up reported on a vibro-acoustic model.
 
 **Validation.** Sweep of 500 frequencies: response error below 1 % at all of them.
+
+**Implementation.** Done. `python_scripts/reduced_frequency_sweep.py` in Structural Mechanics: `AffineModel` (any list of sparse matrices with
+complex factors, and `FromStructure` for the structures of [DY-07](#dy-07)) and `GreedyReducedBasis` (`Build`, `Sweep`,
+`CalculateResidual`, `EstimateError`, `Verify`). Tests: `tests/test_reduced_frequency_sweep.py`.
+
+- It is not in `RomApplication`: it does not need its projection of elements, only the assembled matrices.
+- The residual is calculated in an orthonormal basis of `b` and `A_k V`, and not with the products of these vectors, which
+  lose half of the digits.
+- The unknowns are scaled with the diagonal of the stiffness, so displacements and rotations can be in the same norm.
+- Cantilever with two materials and damping: 500 frequencies up to 1000 Hz with 13 complete solutions, and an error of 2e-7 in
+  the response. With two moduli as parameters there are less than 40 solutions for 360 candidates.
+- The residual does not fall at every step, as the plan said: near a resonance that the basis does not have it grows (1, 6, 15,
+  7.9 ... 4.5e-4). This is normal in problems that are not coercive.
+- The estimation of the error uses the smallest singular value of the reduced matrix. It is not a strict bound. In the random
+  points of the tests it was always larger than the error, by a factor of 70 or more. `Verify` solves some complete problems.
+- Pending: the vibro-acoustic model of step 4, with [DY-09](#dy-09).
 
 <a id="dy-17"></a>
 ### DY-17 · Time-domain soil impedance by convolution quadrature
