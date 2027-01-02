@@ -217,6 +217,7 @@ public:
     SizeType WorkingSpaceDimension() override { return 2; }
     SizeType GetStrainSize() const override { return 3; }
 
+    bool RequiresInitializeMaterialResponse() override { return false; }
     bool RequiresFinalizeMaterialResponse() override { return true; }
 
     bool Has(const Variable<double>& rThisVariable) override {

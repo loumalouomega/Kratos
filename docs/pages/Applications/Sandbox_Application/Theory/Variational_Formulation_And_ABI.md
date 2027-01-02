@@ -45,7 +45,7 @@ typedef void (*SandboxTabulateTensorFloat64)(
 Additional entry points in `kernel_abi.h`:
 - `SandboxTabulateTensorComplex128`: identical signature with interleaved `(re, im)` `double*` arrays for `complex128` kernels.
 - `SandboxTabulateBatchFloat64`: chunked batch signature used by `SandboxBatchEvaluator`.
-- `SandboxElementState`: POD struct passed through `custom_data` providing per-element trial/committed Gauss-point history arrays and an opaque handle to cloned Kratos `ConstitutiveLaw` instances.
+- `SandboxElementState`: POD struct passed through `custom_data` providing per-element trial/committed Gauss-point history arrays, an opaque handle to cloned Kratos `ConstitutiveLaw` instances, and the plain-C `SandboxConstitutiveLawEvalFn` callback (`eval_constitutive_law` + `constitutive_law_context`) used by `dsl.constitutive_law(...)`.
 
 Argument contract:
 - `A`: output tensor (zero-initialized by `SandboxElement`/`SandboxCondition` before invocation; kernels accumulate via `+=`).

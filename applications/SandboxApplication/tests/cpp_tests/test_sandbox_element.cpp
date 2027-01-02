@@ -995,4 +995,197 @@ KRATOS_TEST_CASE_IN_SUITE(SandboxElement_PostprocessOnIntegrationPointsAndCalcul
     KRATOS_EXPECT_EQ(specs["output"]["entity"].size(), 1u);
 }
 
+namespace {
+
+class CppTestStatefulClLaw : public ConstitutiveLaw {
+public:
+    KRATOS_CLASS_POINTER_DEFINITION(CppTestStatefulClLaw);
+
+    CppTestStatefulClLaw() = default;
+    CppTestStatefulClLaw(const CppTestStatefulClLaw& rOther)
+        : ConstitutiveLaw(rOther),
+          mCommittedPeak(rOther.mCommittedPeak),
+          mInitStepCount(rOther.mInitStepCount)
+    {}
+
+    ConstitutiveLaw::Pointer Clone() const override {
+        return Kratos::make_shared<CppTestStatefulClLaw>(*this);
+    }
+
+    SizeType WorkingSpaceDimension() override { return 2; }
+    SizeType GetStrainSize() const override { return 3; }
+
+    bool RequiresInitializeMaterialResponse() override { return true; }
+    bool RequiresFinalizeMaterialResponse() override { return true; }
+
+    bool Has(const Variable<double>& rVar) override {
+        return (rVar == ERROR_RATIO);
+    }
+
+    double& GetValue(const Variable<double>& rVar, double& rVal) override {
+        if (rVar == ERROR_RATIO) {
+            rVal = mCommittedPeak;
+        }
+        return rVal;
+    }
+
+    void InitializeMaterial(
+        const Properties& /*rProps*/,
+        const GeometryType& /*rGeom*/,
+        const Vector& /*rN*/) override
+    {
+        mCommittedPeak = 0.0;
+        mInitStepCount = 0;
+    }
+
+    void InitializeMaterialResponseCauchy(Parameters& /*rValues*/) override {
+        ++mInitStepCount;
+    }
+
+    void CalculateMaterialResponseCauchy(Parameters& rValues) override {
+        const auto& r_eps = rValues.GetStrainVector();
+        const double eq = std::abs(r_eps[0]);
+        const double peak = std::max(mCommittedPeak, eq);
+        const double E_eff = 100.0 / (1.0 + peak);
+        const auto& r_opts = rValues.GetOptions();
+        if (r_opts.Is(COMPUTE_STRESS)) {
+            auto& r_sig = rValues.GetStressVector();
+            r_sig.resize(3, false);
+            r_sig[0] = E_eff * r_eps[0];
+            r_sig[1] = 0.0;
+            r_sig[2] = 0.0;
+        }
+        if (r_opts.Is(COMPUTE_CONSTITUTIVE_TENSOR)) {
+            auto& r_C = rValues.GetConstitutiveMatrix();
+            r_C.resize(3, 3, false);
+            noalias(r_C) = ZeroMatrix(3, 3);
+            r_C(0, 0) = (eq > mCommittedPeak)
+                            ? (100.0 / ((1.0 + peak) * (1.0 + peak)))
+                            : E_eff;
+        }
+    }
+
+    void FinalizeMaterialResponseCauchy(Parameters& rValues) override {
+        const auto& r_eps = rValues.GetStrainVector();
+        mCommittedPeak = std::max(mCommittedPeak, std::abs(r_eps[0]));
+    }
+
+    int GetInitStepCount() const { return mInitStepCount; }
+
+private:
+    double mCommittedPeak = 0.0;
+    int mInitStepCount = 0;
+};
+
+extern "C" void TestClCallback2D3NResidual(
+    double* A, const double* w, const double* /*c*/, const double* /*coords*/,
+    const int* /*entity_local_index*/, const std::uint8_t* /*perm*/, void* custom_data)
+{
+    const auto* p_st = static_cast<const SandboxElementState*>(custom_data);
+    if (!p_st || !p_st->eval_constitutive_law) {
+        return;
+    }
+    const double eps[3] = {w[1] - w[0], 0.0, 0.0};
+    double sig[3] = {0.0, 0.0, 0.0};
+    p_st->eval_constitutive_law(
+        p_st->constitutive_law_context, 0, 0, 3, eps, nullptr, 2, 1.0, 0, sig, nullptr);
+    A[0] -= sig[0];
+    A[1] += sig[0];
+}
+
+extern "C" void TestClCallback2D3NJacobian(
+    double* A, const double* w, const double* /*c*/, const double* /*coords*/,
+    const int* /*entity_local_index*/, const std::uint8_t* /*perm*/, void* custom_data)
+{
+    const auto* p_st = static_cast<const SandboxElementState*>(custom_data);
+    if (!p_st || !p_st->eval_constitutive_law) {
+        return;
+    }
+    const double eps[3] = {w[1] - w[0], 0.0, 0.0};
+    double sig[3] = {0.0, 0.0, 0.0};
+    double C[9] = {0.0};
+    p_st->eval_constitutive_law(
+        p_st->constitutive_law_context, 0, 0, 3, eps, nullptr, 2, 1.0, 1, sig, C);
+    A[0 * 3 + 0] += C[0];
+    A[0 * 3 + 1] -= C[0];
+    A[1 * 3 + 0] -= C[0];
+    A[1 * 3 + 1] += C[0];
+}
+
+} // anonymous namespace
+
+KRATOS_TEST_CASE_IN_SUITE(SandboxElement_ConstitutiveLawCallbackAndHistoryCommit, KratosSandboxFastSuite)
+{
+    auto p_bundle = MakePoisson2D3NBundle("cpp_test_cl_callback_2d3n");
+    p_bundle->num_gauss_points = 1;
+    p_bundle->use_constitutive_law = true;
+    p_bundle->cell_residual_fn = &TestClCallback2D3NResidual;
+    p_bundle->cell_jacobian_fn = &TestClCallback2D3NJacobian;
+    p_bundle->cell_residual_inputs.constants.clear();
+    p_bundle->cell_residual_inputs.num_c = 0;
+    p_bundle->cell_jacobian_inputs = p_bundle->cell_residual_inputs;
+    const int kid = KernelRegistry::Instance().Register(p_bundle);
+
+    Model model;
+    auto& r_mp = model.CreateModelPart("ClCallbackTest", 2);
+    r_mp.AddNodalSolutionStepVariable(TEMPERATURE);
+    auto n1 = r_mp.CreateNewNode(1, 0.0, 0.0, 0.0);
+    auto n2 = r_mp.CreateNewNode(2, 1.0, 0.0, 0.0);
+    auto n3 = r_mp.CreateNewNode(3, 0.0, 1.0, 0.0);
+    n1->AddDof(TEMPERATURE);
+    n2->AddDof(TEMPERATURE);
+    n3->AddDof(TEMPERATURE);
+
+    auto p_props = r_mp.CreateNewProperties(1);
+    p_props->SetValue(SANDBOX_KERNEL_ID, kid);
+    p_props->SetValue(SANDBOX_KERNEL_KEY, p_bundle->key);
+    auto p_elem = r_mp.CreateNewElement("SandboxElement2D3N", 1, {1, 2, 3}, p_props);
+
+    // Missing CONSTITUTIVE_LAW must fail Check()
+    KRATOS_EXPECT_EXCEPTION_IS_THROWN(p_elem->Check(r_mp.GetProcessInfo()), "CONSTITUTIVE_LAW");
+
+    // Attach stateful ConstitutiveLaw and verify Check() + Initialize()
+    p_props->SetValue(CONSTITUTIVE_LAW, Kratos::make_shared<CppTestStatefulClLaw>());
+    KRATOS_EXPECT_EQ(p_elem->Check(r_mp.GetProcessInfo()), 0);
+    p_elem->Initialize(r_mp.GetProcessInfo());
+
+    // Step 1: strain = 1.0 -> E_eff = 100/(1+1) = 50, tangent = 100/4 = 25
+    n1->FastGetSolutionStepValue(TEMPERATURE) = 0.0;
+    n2->FastGetSolutionStepValue(TEMPERATURE) = 1.0;
+    p_elem->InitializeSolutionStep(r_mp.GetProcessInfo());
+    Matrix lhs;
+    Vector rhs;
+    p_elem->CalculateLocalSystem(lhs, rhs, r_mp.GetProcessInfo());
+    KRATOS_EXPECT_NEAR(rhs[1], -50.0, 1e-12);
+    KRATOS_EXPECT_NEAR(lhs(1, 1), 25.0, 1e-12);
+
+    // Not yet committed -> ERROR_RATIO still 0.0
+    std::vector<double> peaks;
+    p_elem->CalculateOnIntegrationPoints(ERROR_RATIO, peaks, r_mp.GetProcessInfo());
+    KRATOS_EXPECT_EQ(peaks.size(), 1u);
+    KRATOS_EXPECT_NEAR(peaks[0], 0.0, 1e-12);
+
+    // FinalizeSolutionStep commits peak = 1.0
+    p_elem->FinalizeSolutionStep(r_mp.GetProcessInfo());
+    p_elem->CalculateOnIntegrationPoints(ERROR_RATIO, peaks, r_mp.GetProcessInfo());
+    KRATOS_EXPECT_NEAR(peaks[0], 1.0, 1e-12);
+
+    // Step 2: unload to strain = 0.5 (< committed peak 1.0) -> secant E_eff = 50, tangent = 50
+    n2->FastGetSolutionStepValue(TEMPERATURE) = 0.5;
+    p_elem->InitializeSolutionStep(r_mp.GetProcessInfo());
+    p_elem->CalculateLocalSystem(lhs, rhs, r_mp.GetProcessInfo());
+    KRATOS_EXPECT_NEAR(rhs[1], -25.0, 1e-12);
+    KRATOS_EXPECT_NEAR(lhs(1, 1), 50.0, 1e-12);
+    p_elem->FinalizeSolutionStep(r_mp.GetProcessInfo());
+    p_elem->CalculateOnIntegrationPoints(ERROR_RATIO, peaks, r_mp.GetProcessInfo());
+    KRATOS_EXPECT_NEAR(peaks[0], 1.0, 1e-12);
+
+    std::vector<ConstitutiveLaw::Pointer> cls;
+    p_elem->CalculateOnIntegrationPoints(CONSTITUTIVE_LAW, cls, r_mp.GetProcessInfo());
+    KRATOS_EXPECT_EQ(cls.size(), 1u);
+    auto p_cl = std::dynamic_pointer_cast<CppTestStatefulClLaw>(cls[0]);
+    KRATOS_EXPECT_NE(p_cl, nullptr);
+    KRATOS_EXPECT_EQ(p_cl->GetInitStepCount(), 2);
+}
+
 } // namespace Kratos::Testing

@@ -43,10 +43,10 @@ pip install fenics-ufl==2026.3.0 fenics-ffcx==0.12.0 fenics-basix==0.12.0
 # 1. Import check
 python3 -c "import KratosMultiphysics.SandboxApplication as S; print(S.SANDBOX_KERNEL_ABI_VERSION)"
 
-# 2. C++ GTests (10 tests; requires no Python backends)
+# 2. C++ GTests (11 tests; requires no Python backends)
 LD_LIBRARY_PATH=bin/Release/libs bin/Release/test/KratosSandboxCoreTest
 
-# 3. Pure BSD native DSL, stabilization, dynamics & post-processing tests (27 tests; blocks ufl/ffcx/basix imports)
+# 3. Pure BSD native DSL, stabilization, dynamics, post-processing & CL bridge tests (31 tests; blocks ufl/ffcx/basix imports)
 PYTHONPATH=bin/Release LD_LIBRARY_PATH=bin/Release/libs \
   python3 applications/SandboxApplication/tests/test_native_dsl.py
 PYTHONPATH=bin/Release LD_LIBRARY_PATH=bin/Release/libs \
@@ -55,8 +55,10 @@ PYTHONPATH=bin/Release LD_LIBRARY_PATH=bin/Release/libs \
   python3 applications/SandboxApplication/tests/test_dynamics_future.py
 PYTHONPATH=bin/Release LD_LIBRARY_PATH=bin/Release/libs \
   python3 applications/SandboxApplication/tests/test_postprocessing.py
+PYTHONPATH=bin/Release LD_LIBRARY_PATH=bin/Release/libs \
+  python3 applications/SandboxApplication/tests/test_constitutive_law_bridge.py
 
-# 4. Full Python test suite (63 tests across 19 modules)
+# 4. Full Python test suite (67 tests across 20 modules)
 PYTHONPATH=bin/Release LD_LIBRARY_PATH=bin/Release/libs \
   python3 applications/SandboxApplication/tests/test_SandboxApplication.py
 ```

@@ -257,5 +257,40 @@ form = SandboxForm(
 
 See `applications/SandboxApplication/tests/test_postprocessing.py` for 2D/3D elasticity vs `SmallDisplacementElement`, `VtkOutput`, P2 residual-based a posteriori error estimation, 3D Neo-Hookean `GI_GAUSS_3`, and standalone C++20 post-processing export.
 
+## 12. High-Level `dsl.constitutive_law` Bridge (Kratos `ConstitutiveLaw` Coupling)
+
+Use `dsl.constitutive_law(strain, *, deformation_gradient=None, stress_measure="Cauchy", strain_size=None, voigt_output=False)` to invoke any Kratos `ConstitutiveLaw` attached to `Properties[CONSTITUTIVE_LAW]` directly inside pure-BSD C99 JIT kernels (zero Python/GIL during assembly, automatic consistent tangent via SymPy `fdiff`, and automatic `InitializeSolutionStep` / `FinalizeSolutionStep` history commit for stateful plasticity/damage laws):
+
+```python
+import KratosMultiphysics as KM
+import KratosMultiphysics.StructuralMechanicsApplication as SMA
+from KratosMultiphysics.SandboxApplication import dsl
+from KratosMultiphysics.SandboxApplication.forms import SandboxForm
+
+# Small-strain or thermo-elastic / stateful damage
+mesh = dsl.Mesh("Quadrilateral2D4")
+V = dsl.FunctionSpace(mesh, shape=(2,))
+u, v = dsl.Coefficient(V), dsl.TestFunction(V)
+sigma = dsl.constitutive_law(dsl.sym(dsl.grad(u)))  # calls Properties[CONSTITUTIVE_LAW]
+
+form = SandboxForm(
+    dsl.inner(sigma, dsl.sym(dsl.grad(v))) * dsl.dx,
+    unknown=u,
+    variables={u: KM.DISPLACEMENT},
+    metadata={"quadrature_degree": 2},
+    postprocess={KM.CAUCHY_STRESS_VECTOR: dsl.voigt_stress(sigma)},
+)
+props[KM.CONSTITUTIVE_LAW] = SMA.LinearElasticPlaneStrain2DLaw()  # or any stateful / anisotropic / MFront CL
+
+# Finite-strain Total Lagrangian (exact material + geometric stiffness automatically differentiated):
+F_def = dsl.Identity(2) + dsl.grad(u)
+E_gl = 0.5 * (dsl.transpose(F_def) * F_def - dsl.Identity(2))
+S_pk2 = dsl.constitutive_law(E_gl, deformation_gradient=F_def, stress_measure="PK2")
+F_tl = dsl.inner(S_pk2, dsl.sym(dsl.transpose(F_def) * dsl.grad(v))) * dsl.dx
+```
+
+See `applications/SandboxApplication/tests/test_constitutive_law_bridge.py` for 2D/3D/anisotropic laws, coupled thermo-elasticity, finite-strain PK2, stateful cyclic damage, and standalone C++20 `export_cpp(mode="kernel")` examples.
+
+
 
 

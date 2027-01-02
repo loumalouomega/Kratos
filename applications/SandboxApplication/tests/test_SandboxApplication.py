@@ -21,6 +21,7 @@ from test_native_dsl import TestNativeBSDPipeline
 from test_stabilization import TestStabilizationAndVMS
 from test_dynamics_future import TestDynamicsAndFutureCompatibility
 from test_postprocessing import TestPostprocessingAndVtk
+from test_constitutive_law_bridge import TestConstitutiveLawBridge
 
 
 def AssembleTestSuites():
@@ -49,6 +50,7 @@ def AssembleTestSuites():
             TestStabilizationAndVMS,
             TestDynamicsAndFutureCompatibility,
             TestPostprocessingAndVtk,
+            TestConstitutiveLawBridge,
         ])
     )
 
