@@ -34,8 +34,8 @@ FiberSection::FiberSection(Kratos::Parameters Settings)
     for (auto bars : Settings["bars"]) AddBars(bars);
     if (Settings["fibers"].size() > 0) {
         const Matrix fibers = Settings["fibers"].GetMatrix();
-        KRATOS_ERROR_IF(fibers.size2() != 4) << "The rows of \"fibers\" are y, z, area and properties id." << std::endl;
-        for (std::size_t i = 0; i < fibers.size1(); ++i) Add(fibers(i, 0), fibers(i, 1), fibers(i, 2), static_cast<int>(std::lround(fibers(i, 3))));
+        KRATOS_ERROR_IF(fibers.size2() != 4 && fibers.size2() != 5) << "The rows of \"fibers\" are y, z, area and properties id, and optionally the warping." << std::endl;
+        for (std::size_t i = 0; i < fibers.size1(); ++i) Add(fibers(i, 0), fibers(i, 1), fibers(i, 2), static_cast<int>(std::lround(fibers(i, 3))), fibers.size2() == 5 ? fibers(i, 4) : 0.0);
     }
     KRATOS_ERROR_IF(mFibers.empty()) << "The section does not have fibres." << std::endl;
     KRATOS_ERROR_IF_NOT(GetArea() > 0.0) << "The area of the section is not positive." << std::endl;
@@ -54,12 +54,13 @@ void FiberSection::Add(
     const double Y,
     const double Z,
     const double Area,
-    const int PropertiesId)
+    const int PropertiesId,
+    const double Warping)
 {
     KRATOS_ERROR_IF(PropertiesId < 0) << "The \"properties_id\" of a patch or of a bar of the section is missing." << std::endl;
     auto it_material = std::find(mMaterials.begin(), mMaterials.end(), static_cast<std::size_t>(PropertiesId));
     if (it_material == mMaterials.end()) it_material = mMaterials.insert(mMaterials.end(), PropertiesId);
-    mFibers.push_back({Y, Z, Area, static_cast<std::size_t>(it_material - mMaterials.begin())});
+    mFibers.push_back({Y, Z, Area, static_cast<std::size_t>(it_material - mMaterials.begin()), Warping});
 }
 
 void FiberSection::AddPatch(Kratos::Parameters Settings)
@@ -190,12 +191,13 @@ void FiberSection::AddBars(Kratos::Parameters Settings)
 
 void FiberSection::save(Serializer& rSerializer) const
 {
-    Matrix fibers(mFibers.size(), 4);
+    Matrix fibers(mFibers.size(), 5);
     for (std::size_t i = 0; i < mFibers.size(); ++i) {
         fibers(i, 0) = mFibers[i].Y;
         fibers(i, 1) = mFibers[i].Z;
         fibers(i, 2) = mFibers[i].Area;
         fibers(i, 3) = static_cast<double>(mFibers[i].Material);
+        fibers(i, 4) = mFibers[i].Warping;
     }
     rSerializer.save("Fibers", fibers);
     rSerializer.save("Materials", mMaterials);
@@ -207,7 +209,7 @@ void FiberSection::load(Serializer& rSerializer)
     rSerializer.load("Fibers", fibers);
     rSerializer.load("Materials", mMaterials);
     mFibers.resize(fibers.size1());
-    for (std::size_t i = 0; i < mFibers.size(); ++i) mFibers[i] = {fibers(i, 0), fibers(i, 1), fibers(i, 2), static_cast<std::size_t>(std::lround(fibers(i, 3)))};
+    for (std::size_t i = 0; i < mFibers.size(); ++i) mFibers[i] = {fibers(i, 0), fibers(i, 1), fibers(i, 2), static_cast<std::size_t>(std::lround(fibers(i, 3))), fibers(i, 4)};
 }
 
 /***********************************************************************************/
@@ -323,10 +325,11 @@ template<std::size_t TStrainSize>
 std::array<double, 3> FiberSectionConstitutiveLaw<TStrainSize>::CalculateElasticStiffness(const Properties& rMaterialProperties) const
 {
     const double shear_modulus = ConstitutiveLawUtilities<3>::CalculateShearModulus(rMaterialProperties);
+    // Without shear area the shear force is zero, which is only possible with warping, where the elements do not have shear strain
     const auto get_value = [&](const std::size_t Index, const Variable<double>& rVariable) {
-        return shear_modulus * (mElasticConstants[Index] > 0.0 ? mElasticConstants[Index] : rMaterialProperties[rVariable]);
+        return shear_modulus * (mElasticConstants[Index] > 0.0 || !rMaterialProperties.Has(rVariable) ? mElasticConstants[Index] : rMaterialProperties[rVariable]);
     };
-    return {get_value(0, AREA_EFFECTIVE_Y), TStrainSize == 6 ? get_value(1, AREA_EFFECTIVE_Z) : 0.0, TStrainSize == 6 ? get_value(2, IT) : 0.0};
+    return {get_value(0, AREA_EFFECTIVE_Y), TStrainSize != 3 ? get_value(1, AREA_EFFECTIVE_Z) : 0.0, TStrainSize != 3 ? get_value(2, IT) : 0.0};
 }
 
 /***********************************************************************************/
@@ -361,14 +364,19 @@ void FiberSectionConstitutiveLaw<TStrainSize>::ForEachFiber(
         expansion.push_back(mFiberTemperatures.size() > 0 && r_properties.Has(THERMAL_EXPANSION_COEFFICIENT) ? r_properties[THERMAL_EXPANSION_COEFFICIENT] : 0.0);
     }
 
-    std::array<double, 3> derivatives{1.0, 0.0, 0.0};
+    DerivativesType derivatives{1.0, 0.0, 0.0, 0.0, 0.0};
     for (std::size_t i = 0; i < r_fibers.size(); ++i) {
         const auto& r_fiber = r_fibers[i];
         double total_strain;
-        if constexpr (TStrainSize == 6) {
+        if constexpr (TStrainSize != 3) {
             derivatives[1] = r_fiber.Z;
             derivatives[2] = -r_fiber.Y;
             total_strain = rStrainVector[0] + r_fiber.Z * rStrainVector[2] - r_fiber.Y * rStrainVector[3];
+            if constexpr (TStrainSize == 8) {
+                derivatives[3] = r_fiber.Warping;
+                derivatives[4] = r_fiber.Y * r_fiber.Y + r_fiber.Z * r_fiber.Z;
+                total_strain += derivatives[3] * rStrainVector[6] + derivatives[4] * rStrainVector[7];
+            }
         } else {
             derivatives[1] = -r_fiber.Y;
             total_strain = rStrainVector[0] - r_fiber.Y * rStrainVector[1];
@@ -395,9 +403,9 @@ void FiberSectionConstitutiveLaw<TStrainSize>::CalculateMaterialResponseCauchy(C
     Vector strain_vector(rValues.GetStrainVector());
     AddInitialStrainVectorContribution(strain_vector);
 
-    std::array<double, 3> forces{};
-    BoundedMatrix<double, 3, 3> stiffness = ZeroMatrix(3, 3);
-    ForEachFiber(rValues, strain_vector, [&](const std::size_t Index, const double Area, const double, const double, const std::array<double, 3>& rDerivatives, ConstitutiveLaw::Parameters& rFiberValues) {
+    DerivativesType forces{};
+    BoundedMatrix<double, 5, 5> stiffness = ZeroMatrix(5, 5);
+    ForEachFiber(rValues, strain_vector, [&](const std::size_t Index, const double Area, const double, const double, const DerivativesType& rDerivatives, ConstitutiveLaw::Parameters& rFiberValues) {
         auto& r_law = *mFiberLaws[Index];
         Matrix& r_tangent = rFiberValues.GetConstitutiveMatrix();
         r_tangent(0, 0) = std::numeric_limits<double>::quiet_NaN();
@@ -413,13 +421,13 @@ void FiberSectionConstitutiveLaw<TStrainSize>::CalculateMaterialResponseCauchy(C
 
     const auto elastic_stiffness = CalculateElasticStiffness(rValues.GetMaterialProperties());
     // Position of the components of the fibres
-    constexpr std::array<std::size_t, 3> positions = TStrainSize == 6 ? std::array<std::size_t, 3>{0, 2, 3} : std::array<std::size_t, 3>{0, 1, 0};
+    constexpr std::array<std::size_t, 5> positions = TStrainSize != 3 ? std::array<std::size_t, 5>{0, 2, 3, 6, 7} : std::array<std::size_t, 5>{0, 1, 0, 0, 0};
 
     if (compute_stress) {
         Vector& r_stress_vector = rValues.GetStressVector();
         if (r_stress_vector.size() != TStrainSize) r_stress_vector.resize(TStrainSize, false);
         for (std::size_t i = 0; i < NumberOfFiberStrains; ++i) r_stress_vector[positions[i]] = forces[i];
-        if constexpr (TStrainSize == 6) {
+        if constexpr (TStrainSize != 3) {
             r_stress_vector[1] = elastic_stiffness[2] * strain_vector[1];
             r_stress_vector[4] = elastic_stiffness[0] * strain_vector[4];
             r_stress_vector[5] = elastic_stiffness[1] * strain_vector[5];
@@ -433,7 +441,7 @@ void FiberSectionConstitutiveLaw<TStrainSize>::CalculateMaterialResponseCauchy(C
         if (r_matrix.size1() != TStrainSize || r_matrix.size2() != TStrainSize) r_matrix.resize(TStrainSize, TStrainSize, false);
         r_matrix.clear();
         for (std::size_t i = 0; i < NumberOfFiberStrains; ++i) for (std::size_t j = 0; j < NumberOfFiberStrains; ++j) r_matrix(positions[i], positions[j]) = stiffness(i, j);
-        if constexpr (TStrainSize == 6) {
+        if constexpr (TStrainSize != 3) {
             r_matrix(1, 1) = elastic_stiffness[2];
             r_matrix(4, 4) = elastic_stiffness[0];
             r_matrix(5, 5) = elastic_stiffness[1];
@@ -455,7 +463,7 @@ void FiberSectionConstitutiveLaw<TStrainSize>::FinalizeMaterialResponseCauchy(Co
 
     Vector strain_vector(rValues.GetStrainVector());
     AddInitialStrainVectorContribution(strain_vector);
-    ForEachFiber(rValues, strain_vector, [&](const std::size_t Index, const double, const double TotalStrain, const double ThermalStrain, const std::array<double, 3>&, ConstitutiveLaw::Parameters& rFiberValues) {
+    ForEachFiber(rValues, strain_vector, [&](const std::size_t Index, const double, const double TotalStrain, const double ThermalStrain, const DerivativesType&, ConstitutiveLaw::Parameters& rFiberValues) {
         auto& r_law = *mFiberLaws[Index];
         // First the stress, because the state changes, and some laws change the strain
         r_law.CalculateMaterialResponsePK2(rFiberValues);
@@ -508,12 +516,13 @@ Matrix& FiberSectionConstitutiveLaw<TStrainSize>::GetValue(const Variable<Matrix
 {
     if (rThisVariable == FIBER_GEOMETRY && mpSection) {
         const auto& r_fibers = mpSection->GetFibers();
-        rValue.resize(r_fibers.size(), 4, false);
+        rValue.resize(r_fibers.size(), TStrainSize == 8 ? 5 : 4, false);
         for (std::size_t i = 0; i < r_fibers.size(); ++i) {
             rValue(i, 0) = r_fibers[i].Y;
             rValue(i, 1) = r_fibers[i].Z;
             rValue(i, 2) = r_fibers[i].Area;
             rValue(i, 3) = static_cast<double>(mpSection->GetMaterials()[r_fibers[i].Material]);
+            if constexpr (TStrainSize == 8) rValue(i, 4) = r_fibers[i].Warping;
         }
     }
     return rValue;
@@ -550,14 +559,16 @@ int FiberSectionConstitutiveLaw<TStrainSize>::Check(
         r_law.Check(r_properties, rElementGeometry, rCurrentProcessInfo);
     }
     // The elements use these ones, also for the mass, the loads and the shape functions
-    std::vector<const Variable<double>*> variables = {&YOUNG_MODULUS, &CROSS_AREA, &I33, &AREA_EFFECTIVE_Y};
+    std::vector<const Variable<double>*> variables = {&YOUNG_MODULUS, &CROSS_AREA, &I33};
+    if constexpr (TStrainSize != 8) variables.push_back(&AREA_EFFECTIVE_Y);
     if constexpr (TStrainSize == 6) variables.insert(variables.end(), {&I22, &AREA_EFFECTIVE_Z});
     for (const auto* p_variable : variables) {
         KRATOS_ERROR_IF_NOT(rMaterialProperties.Has(*p_variable)) << "The properties " << rMaterialProperties.Id() << " of a fibre section need " << p_variable->Name() << "." << std::endl;
     }
-    KRATOS_ERROR_IF(TStrainSize == 6 && mElasticConstants[2] <= 0.0 && !rMaterialProperties.Has(IT)) << "The fibre section of the properties " << rMaterialProperties.Id() << " needs \"torsion_constant\" or IT." << std::endl;
+    KRATOS_ERROR_IF(TStrainSize != 3 && mElasticConstants[2] <= 0.0 && !rMaterialProperties.Has(IT)) << "The fibre section of the properties " << rMaterialProperties.Id() << " needs \"torsion_constant\" or IT." << std::endl;
     const auto stiffness = CalculateElasticStiffness(rMaterialProperties);
-    KRATOS_ERROR_IF(stiffness[0] <= 0.0 || (TStrainSize == 6 && (stiffness[1] <= 0.0 || stiffness[2] <= 0.0))) << "The shear areas and the torsion constant of the fibre section of the properties "
+    KRATOS_ERROR_IF(TStrainSize == 8 && stiffness[2] <= 0.0) << "The torsion constant of the fibre section of the properties " << rMaterialProperties.Id() << " must be positive." << std::endl;
+    KRATOS_ERROR_IF(TStrainSize != 8 && (stiffness[0] <= 0.0 || (TStrainSize == 6 && (stiffness[1] <= 0.0 || stiffness[2] <= 0.0)))) << "The shear areas and the torsion constant of the fibre section of the properties "
         << rMaterialProperties.Id() << " must be positive." << std::endl;
     return 0;
 
@@ -596,5 +607,6 @@ void FiberSectionConstitutiveLaw<TStrainSize>::load(Serializer& rSerializer)
 
 template class FiberSectionConstitutiveLaw<3>;
 template class FiberSectionConstitutiveLaw<6>;
+template class FiberSectionConstitutiveLaw<8>;
 
 } // namespace Kratos

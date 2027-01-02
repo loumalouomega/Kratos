@@ -106,6 +106,7 @@
 #include "custom_elements/beam_elements/timoshenko_curved_beam_element_2D3N.h"
 #include "custom_elements/beam_elements/timoshenko_curved_beam_element_3D3N.h"
 #include "custom_elements/beam_elements/force_based_beam_element.h"
+#include "custom_elements/beam_elements/warping_beam_element.h"
 #include "custom_elements/interface_elements/cohesive_interface_element.h"
 #include "custom_geometries/double_sided_interface_geometry.h"
 
@@ -151,6 +152,7 @@
 #include "custom_constitutive/timoshenko_beam_elastic_constitutive_law.h"
 #include "custom_constitutive/timoshenko_beam_elastic_constitutive_law_3d.h"
 #include "custom_constitutive/fiber_section_constitutive_law.h"
+#include "custom_constitutive/warping_beam_elastic_constitutive_law.h"
 #include "custom_constitutive/timoshenko_plane_strain_beam_elastic_constitutive_law.h"
 #include "custom_constitutive/reissner_mindlin_shell_elastic_constitutive_law.h"
 
@@ -332,6 +334,8 @@ private:
     const NonLinearTimoshenkoBeamElement3D2N mNonLinearTimoshenkoBeamElement3D2N;
     const ForceBasedBeamElement<2> mForceBasedBeamElement2D2N;
     const ForceBasedBeamElement<3> mForceBasedBeamElement3D2N;
+    const WarpingBeamElement<false> mWarpingBeamElement3D2N;
+    const WarpingBeamElement<true> mLargeRotationWarpingBeamElement3D2N;
     const LinearTimoshenkoBeamElement2D3N mLinearTimoshenkoBeamElement2D3N;
     const LinearTimoshenkoCurvedBeamElement2D3N mLinearTimoshenkoCurvedBeamElement2D3N;
     const LinearTimoshenkoCurvedBeamElement3D3N mLinearTimoshenkoCurvedBeamElement3D3N;
@@ -680,6 +684,8 @@ private:
     const TimoshenkoBeamElasticConstitutiveLaw3D mTimoshenkoBeamElasticConstitutiveLaw3D;
     const FiberSectionConstitutiveLaw<6> mFiberSectionConstitutiveLaw;
     const FiberSectionConstitutiveLaw<3> mFiberSectionConstitutiveLaw2D;
+    const FiberSectionConstitutiveLaw<8> mFiberSectionWithWarpingConstitutiveLaw;
+    const WarpingBeamElasticConstitutiveLaw mWarpingBeamElasticConstitutiveLaw;
     const TimoshenkoBeamPlaneStrainElasticConstitutiveLaw mTimoshenkoBeamPlaneStrainElasticConstitutiveLaw;
     const ReissnerMindlinShellElasticConstitutiveLaw mReissnerMindlinShellElasticConstitutiveLaw;
     const ThermalTrussConstitutiveLaw mThermalTrussConstitutiveLaw;

@@ -286,12 +286,14 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
             result["torsion_constant"] = r_results.TorsionConstant;
             result["shear_center"] = py::make_tuple(r_results.ShearCenter[0], r_results.ShearCenter[1]);
             result["warping_constant"] = r_results.WarpingConstant;
+            result["wagner_coefficient_y"] = r_results.WagnerCoefficientY;
+            result["wagner_coefficient_z"] = r_results.WagnerCoefficientZ;
             result["shear_area_y"] = r_results.ShearAreaY;
             result["shear_area_z"] = r_results.ShearAreaZ;
             result["shear_coupling"] = r_results.ShearCoupling;
             return result;
         })
-        .def("GetFibers", &SectionPropertiesUtility::GetFibers, py::arg("order") = 1)
+        .def("GetFibers", &SectionPropertiesUtility::GetFibers, py::arg("order") = 1, py::arg("with_warping") = false)
         .def("GetWarpingFunction", &SectionPropertiesUtility::GetWarpingFunction)
         .def_static("InterpolateVariable", &SectionPropertiesUtility::InterpolateVariable)
         ;

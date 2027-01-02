@@ -54,6 +54,8 @@ public:
         double TorsionConstant = 0.0;
         array_1d<double, 2> ShearCenter = ZeroVector(2);
         double WarpingConstant = 0.0;
+        double WagnerCoefficientY = 0.0; /// Integral of z (y^2 + z^2) from the centroid, divided by Iyy, minus twice the coordinate z of the shear centre from the centroid
+        double WagnerCoefficientZ = 0.0; /// Integral of y (y^2 + z^2) from the centroid, divided by Izz, minus twice the coordinate y of the shear centre from the centroid
         double ShearAreaY = 0.0; /// AREA_EFFECTIVE_Y of the beams
         double ShearAreaZ = 0.0; /// AREA_EFFECTIVE_Z of the beams
         double ShearCoupling = 0.0; /// Inverse of the area that couples both shear forces, 0 with an axis of symmetry
@@ -67,8 +69,9 @@ public:
 
     const Results& GetResults() const { return mResults; }
 
-    /// Fibres for FiberSection: rows [y, z, area, properties id], with the coordinates from the centroid. Each element has Order points of Gauss in each direction, and the area is the real one
-    Matrix GetFibers(const int Order = 1) const;
+    /// Fibres for FiberSection: rows [y, z, area, properties id], with the coordinates from the centroid. Each element has Order points of Gauss in each direction, and the area is the real one. With WithWarping
+    /// there is a fifth value, the warping function
+    Matrix GetFibers(const int Order = 1, const bool WithWarping = false) const;
 
     /// Warping function from the shear centre, for each node in the order of the model part
     const Vector& GetWarpingFunction() const { return mWarping; }

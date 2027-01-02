@@ -31,7 +31,7 @@ namespace Kratos
  *      "circle": "center", "radius" and "inner_radius". The divisions are the ones of the radius and of the angle
  * - "bars": each one with "properties_id" and "diameter" or "area", and with its position "y" and "z", or with "start", "end" and "number" for a row of equal bars. With "displaced_properties_id"
  *   the area of the bar is taken from that material
- * - "fibers": rows [y, z, area, properties id], like the ones of SectionPropertiesUtility::GetFibers
+ * - "fibers": rows [y, z, area, properties id], like the ones of SectionPropertiesUtility::GetFibers. A fifth value is the warping function from the shear centre, for the laws of beams with warping
  */
 class KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) FiberSection
 {
@@ -44,6 +44,7 @@ public:
         double Z = 0.0;
         double Area = 0.0;
         std::size_t Material = 0; /// Position in the list of the identifiers of the properties
+        double Warping = 0.0;     /// Axial displacement for an unit rate of twist
     };
 
     FiberSection() = default;
@@ -61,7 +62,7 @@ private:
     std::vector<Fiber> mFibers;
     std::vector<std::size_t> mMaterials;
 
-    void Add(const double Y, const double Z, const double Area, const int PropertiesId);
+    void Add(const double Y, const double Z, const double Area, const int PropertiesId, const double Warping = 0.0);
 
     void AddPatch(Kratos::Parameters Settings);
 
@@ -89,7 +90,10 @@ private:
  *
  * See E. Spacone, F. C. Filippou, F. F. Taucer, Fibre beam-column model for non-linear analysis of R/C frames, Earthquake Eng. Struct. Dyn. 25 (1996) 711-742
  *
- * @tparam TStrainSize 6 in 3D (axial, torsion, curvature y, curvature z, shear y, shear z) or 3 in 2D (axial, curvature, shear), where only the coordinate y is used
+ * With warping there are two more strains: the derivative b of the rate of twist, and half of its square, t. They add w b + (y^2 + z^2) t to the strain of the fibres, where w is its warping. The second term is
+ * the helix of the fibres in a large twist, the one of Wagner. Their stresses are the bimoment, sum(s w A), and sum(s (y^2 + z^2) A).
+ *
+ * @tparam TStrainSize 6 in 3D (axial, torsion, curvature y, curvature z, shear y, shear z), 8 in 3D with warping (the same ones and the last two), or 3 in 2D (axial, curvature, shear), where only the coordinate y is used
  */
 template<std::size_t TStrainSize>
 class KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) FiberSectionConstitutiveLaw
@@ -110,7 +114,7 @@ public:
     /// With "section", see FiberSection, and "shear", with "area_y", "area_z" and "torsion_constant". If they are zero, they are the ones of the properties
     ConstitutiveLaw::Pointer Create(Kratos::Parameters NewParameters) const override;
 
-    SizeType WorkingSpaceDimension() override { return TStrainSize == 6 ? 3 : 2; }
+    SizeType WorkingSpaceDimension() override { return TStrainSize == 3 ? 2 : 3; }
 
     SizeType GetStrainSize() const override { return TStrainSize; }
 
@@ -167,8 +171,11 @@ public:
         const ProcessInfo& rCurrentProcessInfo) const override;
 
 private:
-    /// Axial force and bending moments
-    static constexpr std::size_t NumberOfFiberStrains = TStrainSize == 6 ? 3 : 2;
+    /// Axial force and bending moments, and with warping the two stresses of the twist
+    static constexpr std::size_t NumberOfFiberStrains = TStrainSize == 8 ? 5 : (TStrainSize == 6 ? 3 : 2);
+
+    /// Derivatives of the strain of a fibre
+    using DerivativesType = std::array<double, 5>;
 
     FiberSection::Pointer mpSection;
     std::array<double, 3> mElasticConstants{}; /// Shear areas and torsion constant, or zero to use the ones of the properties

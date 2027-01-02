@@ -272,7 +272,7 @@ Smaller observations:
 | ID | Title | Target | Value | Size | Phase | Depends on | Status |
 |---|---|---|---|---|---|---|---|
 | [EL-01](#el-01) | Fibre section and section solver for beams | SMA, CLA | High | M | 1 | [CL-04](#cl-04) | DONE |
-| [EL-02](#el-02) | Beam with warping and general section properties | SMA | Medium | M | 3 | [EL-01](#el-01) | TODO |
+| [EL-02](#el-02) | Beam with warping and general section properties | SMA | Medium | M | 3 | [EL-01](#el-01) | DONE |
 | [EL-03](#el-03) | Three-field u-p-theta solid with log strain | SMA | High | L | 3 | [FND-10](#fnd-10) | DONE |
 | [EL-04](#el-04) | Eight-node solid-shell | SMA | Medium | L | 3 | [FND-10](#fnd-10) | TODO |
 | [EL-05](#el-05) | Reinforcement grids | SMA, CLA | Medium | M | 2 | [CL-04](#cl-04) | DONE |
@@ -5210,7 +5210,7 @@ the element with forces.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | Medium | M | 3 | [EL-01](#el-01) | none | none |
+| DONE | SMA | Medium | M | 3 | [EL-01](#el-01) | none | none |
 
 **Why.** Open thin-walled steel sections twist and warp; without warping, lateral buckling loads are wrong.
 
@@ -5237,6 +5237,25 @@ geometric stiffness with Wagner term  integral sigma (y^2 + z^2) th'^2
 
 **Validation.** Cantilever with warping blocked at the support and torque `T` at the tip: `th(L) = (T/GJ)( L -
 tanh(kL)/k )` with `k = sqrt(GJ/EIw)`; the factor on `T L / GJ` is 0.518 for `k L` = 2.
+
+**Implementation.** Done in `StructuralMechanicsApplication`. Tests: `test_warping_beams.py`.
+
+- `WarpingBeamElement3D2N` is linear, and `LargeRotationWarpingBeamElement3D2N` corotational, with the terms of second order inside
+  of the element (elongation by the slopes, and the helix `phi'^2 / 2` of the fibres, which is the term of Wagner). Both have 14
+  dofs: displacement of the centroid, rotation and `WARPING`. The derivatives come from second order dual numbers.
+- The section laws have eight strains: the six of the other beams, `phi''` and the helix. `WarpingBeamElasticConstitutiveLaw` uses
+  constants, and `FiberSectionWithWarpingConstitutiveLaw` any uniaxial law in the fibres. `section_properties_solver` gives the
+  constants, the coefficients of Wagner and the warping of each fibre.
+- Restrained torsion: 0.518 at `kL` = 2, with an error below 1e-4 with four elements. Shear centre of a channel in any direction of
+  space: a force there does not twist it.
+- Buckling with a constant moment: 0.4 % with 16 elements, also with sections without symmetry (Wagner coefficient of 0.08 m
+  and -0.08 m). The stiffness of bending has to be large, because the formula neglects the deflection before the buckling: with
+  the real section the moment is higher. Column with the shear centre out of the centroid: 0.1 % from the cubic equation.
+- Right angle frame (240 x 30 x 0.6): 1.088 and 0.680 for both directions of the force. They are different only if the corner is in
+  equilibrium with the turns. Bend of 45 degrees: 46.95, 15.60, 53.56 (Simo and Vu-Quoc: 47.23, 15.79, 53.37).
+- Bimoment of plasticity: the one of the flanges for 0.5, 2 and 20 times the elastic curvature, within 1 %.
+- `warping_joint_process.py`: "block", "free" and "transmit" with a factor. The last two separate the node with constraints.
+- Not included: the inertia of the warping, the shear strain of bending, and the yield by the shear stresses of torsion.
 
 <a id="el-03"></a>
 ### EL-03 · Three-field u-p-theta solid with log strain

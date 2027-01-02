@@ -20,11 +20,19 @@ class SectionPropertiesSolver:
                                (SMA.AREA_EFFECTIVE_Z, "shear_area_z")):
             properties.SetValue(variable, self.results[name])
 
-    def CreateFiberSectionSettings(self, order=1):
+    def AssignWarpingToProperties(self, properties):
+        """Also the ones of the beams with warping. They use the local axes of the section, which must be the principal ones in the elastic law."""
+        self.AssignToProperties(properties)
+        for variable, name in ((SMA.WARPING_CONSTANT, "warping_constant"), (SMA.WAGNER_COEFFICIENT_Y, "wagner_coefficient_y"), (SMA.WAGNER_COEFFICIENT_Z, "wagner_coefficient_z")):
+            properties.SetValue(variable, self.results[name])
+        for variable, center, centroid in zip((SMA.SHEAR_CENTER_Y, SMA.SHEAR_CENTER_Z), self.results["shear_center"], self.results["centroid"]): properties.SetValue(variable, center - centroid)
+
+    def CreateFiberSectionSettings(self, order=1, with_warping=False):
         """Settings of "constitutive_law" for a beam with the FiberSectionConstitutiveLaw, where each element of the mesh has order points of Gauss in each direction. The identifiers of the sub
-        properties are the ones of the properties of the mesh."""
+        properties are the ones of the properties of the mesh. With with_warping it is the law of the beams with warping."""
         settings = KM.Parameters("""{"name" : "FiberSectionConstitutiveLaw", "section" : {}, "shear" : {"model" : "elastic"}}""")
-        settings["section"].AddMatrix("fibers", self.utility.GetFibers(order))
+        settings["section"].AddMatrix("fibers", self.utility.GetFibers(order, with_warping))
+        if with_warping: settings["name"].SetString("FiberSectionWithWarpingConstitutiveLaw")
         for name, value in (("area_y", "shear_area_y"), ("area_z", "shear_area_z"), ("torsion_constant", "torsion_constant")):
             settings["shear"].AddDouble(name, self.results[value])
         return settings

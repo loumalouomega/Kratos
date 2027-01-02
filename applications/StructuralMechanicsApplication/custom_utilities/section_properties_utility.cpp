@@ -223,8 +223,13 @@ void SectionPropertiesUtility::Calculate()
     for (const auto& r_point : points) {
         double value = 0.0;
         for (std::size_t i = 0; i < r_point.Indices.size(); ++i) value += r_point.N[i] * mWarping[r_point.Indices[i]];
-        mResults.WarpingConstant += r_point.Weight * r_point.ElasticFactor * value * value;
+        const double weight = r_point.Weight * r_point.ElasticFactor, square = r_point.Y * r_point.Y + r_point.Z * r_point.Z;
+        mResults.WarpingConstant += weight * value * value;
+        mResults.WagnerCoefficientY += weight * r_point.Z * square / Iyy;
+        mResults.WagnerCoefficientZ += weight * r_point.Y * square / Izz;
     }
+    mResults.WagnerCoefficientY -= 2.0 * center_z;
+    mResults.WagnerCoefficientZ -= 2.0 * center_y;
 
     KRATOS_CATCH("")
 }
@@ -232,13 +237,15 @@ void SectionPropertiesUtility::Calculate()
 /***********************************************************************************/
 /***********************************************************************************/
 
-Matrix SectionPropertiesUtility::GetFibers(const int Order) const
+Matrix SectionPropertiesUtility::GetFibers(const int Order, const bool WithWarping) const
 {
     KRATOS_TRY
 
     KRATOS_ERROR_IF(Order < 1 || Order > 5) << "The order of the fibres must be between 1 and 5." << std::endl;
     const auto method = static_cast<GeometryData::IntegrationMethod>(Order - 1);
-    std::vector<array_1d<double, 4>> fibers;
+    std::vector<array_1d<double, 5>> fibers;
+    std::unordered_map<std::size_t, std::size_t> indices;
+    for (const auto& r_node : mrModelPart.Nodes()) indices.emplace(r_node.Id(), indices.size());
     Vector jacobians;
     array_1d<double, 3> coordinates;
     for (const auto& r_element : mrModelPart.Elements()) {
@@ -247,16 +254,19 @@ Matrix SectionPropertiesUtility::GetFibers(const int Order) const
         r_geometry.DeterminantOfJacobian(jacobians, method);
         for (std::size_t g = 0; g < r_points.size(); ++g) {
             r_geometry.GlobalCoordinates(coordinates, r_points[g].Coordinates());
-            array_1d<double, 4> fiber;
+            array_1d<double, 5> fiber;
             fiber[0] = coordinates[0] - mResults.Centroid[0];
             fiber[1] = coordinates[1] - mResults.Centroid[1];
             fiber[2] = std::abs(jacobians[g]) * r_points[g].Weight();
             fiber[3] = static_cast<double>(r_element.GetProperties().Id());
+            fiber[4] = 0.0;
+            const Matrix& r_N = r_geometry.ShapeFunctionsValues(method);
+            for (std::size_t i = 0; i < r_geometry.size(); ++i) fiber[4] += r_N(g, i) * mWarping[indices.at(r_geometry[i].Id())];
             fibers.push_back(fiber);
         }
     }
-    Matrix result(fibers.size(), 4);
-    for (std::size_t i = 0; i < fibers.size(); ++i) noalias(row(result, i)) = fibers[i];
+    Matrix result(fibers.size(), WithWarping ? 5 : 4);
+    for (std::size_t i = 0; i < result.size1(); ++i) for (std::size_t j = 0; j < result.size2(); ++j) result(i, j) = fibers[i][j];
     return result;
 
     KRATOS_CATCH("")
