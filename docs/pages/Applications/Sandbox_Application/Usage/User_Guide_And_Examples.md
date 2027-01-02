@@ -162,16 +162,16 @@ analysis = SandboxAnalysis(model, parameters, form_factory=build_my_form)
 analysis.Run()
 ```
 
-## 8. Extended Spaces, 20 Geometries & Optional UFL / FFCx Fallback
+## 8. Extended Spaces, 27 Geometries, IGA NURBS & Optional UFL / FFCx Fallback
 
 All extended spaces and integrals work natively in the **pure BSD-3-Clause `dsl` + `native` backend** (with zero FEniCSx dependency), and are also supported by the optional `ffcx` fallback for legacy `ufl.Form` scripts:
 
 - **Discontinuous Galerkin (`DG` / `DG0`–`DG2` + `dS`)** interior facet `avg`/`jump`/`u('+')`/`u('-')` integrals,
 - **$H(\mathrm{div})$ (`RT1`) and $H(\mathrm{curl})$ (`N1curl`)** Piola spaces with automatic edge-orientation `SetDofTransform`,
-- **`complex128` frequency-domain forms** (e.g. Helmholtz with `dsl.conj` / sesquilinear `dsl.inner` and absorbing Robin BCs mapped to real `(RE, IM)` Kratos variable pairs), and
-- **All 20 Kratos geometries**: 1D curves (`Line2D2/2D3/3D2/3D3`), 2D/3D volumes (`Triangle2D3/2D6`, `Quadrilateral2D4/2D9`, `Tetrahedra3D4/3D10`, `Hexahedra3D8/3D27`, `Prism3D6/3D15`, `Pyramid3D5/3D13`), and 3D embedded surfaces (`Triangle3D3/3D6`, `Quadrilateral3D4/3D9` for Laplace–Beltrami / membrane / shell formulations).
+- **`complex128` frequency-domain forms** (e.g. Helmholtz with `dsl.conj` / sesquilinear `dsl.inner` and absorbing Robin BCs mapped to real `(RE, IM)` Kratos variable pairs),
+- **All 27 Kratos geometries**: 1D curves (`Line2D2/2D3/2D4/2D5/3D2/3D3`), 2D/3D volumes & serendipity (`Triangle2D3/2D6/2D10/2D15`, `Quadrilateral2D4/2D8/2D9`, `Tetrahedra3D4/3D10`, `Hexahedra3D8/3D20/3D27`, `Prism3D6/3D15`, `Pyramid3D5/3D13`), and 3D embedded surfaces (`Triangle3D3/3D6`, `Quadrilateral3D4/3D8/3D9` for Laplace–Beltrami / membrane / shell formulations), plus pure-BSD **IGA NURBS** (`iga_nurbs.py`).
 
-See `applications/SandboxApplication/tests/test_native_dsl.py` and `test_extended_spaces.py` for complete runnable examples of each.
+See `applications/SandboxApplication/tests/test_native_dsl.py`, `test_extended_spaces.py`, and `test_higher_order_serendipity_nurbs.py` for complete runnable examples of each.
 
 ## 9. Stabilized Formulations, VMS Subscales (ASGS / OSS / DSS) & Discontinuity Capturing
 

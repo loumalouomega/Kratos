@@ -3,7 +3,7 @@ title: Benchmarks and Test Suite Reference
 keywords: benchmarks, performance, mms, convergence, verification, tests, gtest, unittest, native, bsd, cpp_exporter
 tags: [sandbox, validation, benchmarks, tests, SandboxApplication]
 sidebar: sandbox_application
-summary: Verification matrix (13 C++ GTests + 85 Python tests across 28 modules) and performance benchmarks comparing Native BSD, FFCx, and native Kratos elements.
+summary: Verification matrix (13 C++ GTests + 93 Python tests across 31 modules) and performance benchmarks comparing Native BSD, FFCx, and native Kratos elements.
 ---
 
 ## 1. Performance Benchmarks
@@ -38,7 +38,7 @@ Because both the pure-BSD pointwise C99 compiler and the optional FFCx backend e
 | `SandboxElement_AdjointTransposeAndSensitivityMatrix` | `CalculateFirstDerivativesLHS` ($-\mathbf{K}^T$), `assemble_transposed_lhs`, and both `CalculateSensitivityMatrix` overloads (`Variable<double>` and `Variable<array_1d<double, 3>>` with Basix↔Kratos row mapping, `1e-12`). |
 | `SandboxBlockBuilderAndSolver_MatchesStandardBuilder` | SIMD batched `SandboxBlockBuilderAndSolver::Build`/`BuildLHS`/`BuildRHS` matches `ResidualBasedBlockBuilderAndSolver` (`1e-12`). |
 
-### Python `KratosUnittest` Suite (`test_SandboxApplication.py` — 85 tests across 28 modules)
+### Python `KratosUnittest` Suite (`test_SandboxApplication.py` — 93 tests across 31 modules)
 
 | Module | Count | Verification Criteria |
 | :--- | :---: | :--- |
@@ -65,8 +65,11 @@ Because both the pure-BSD pointwise C99 compiler and the optional FFCx backend e
 | `test_sensitivities.py` | 3 | Pure BSD-3-Clause discrete adjoint & parameter/shape sensitivity suite (blocking `ufl`/`ffcx`/`basix`): non-symmetric advection–diffusion, nonlinear diffusion, and 2D Q4 elasticity compliance (`dC/dE = -C/E < 1e-10`, nodal `SHAPE_SENSITIVITY` vs central FD `< 1e-6`). |
 | `test_batched_builder.py` | 3 | Pure BSD-3-Clause `SandboxBlockBuilderAndSolver` SIMD batched assembly (blocking `ufl`/`ffcx`/`basix`): Q4 Poisson + Neumann, nonlinear Newton diffusion, and 2D elasticity matching standard `ResidualBasedBlockBuilderAndSolver` (`< 1e-12`) + dynamic fallback safety. |
 | `test_ale_fsi.py` | 3 | Pure BSD-3-Clause Updated Lagrangian / ALE & FSI suite (blocking `ufl`/`ffcx`/`basix`): UL vs TL Neo-Hookean (`< 1e-10`), ALE GCL (`< 1e-12`), and Aitken partitioned FSI (`< 1e-9`) + `CoSimulationApplication` JSON schema. |
-| `test_cutfem_mortar.py` | 2 | Pure BSD-3-Clause Cut-FEM & non-matching Mortar suite (blocking `ufl`/`ffcx`/`basix`): tilted level-set Cut-FEM Nitsche (`< 1e-11` + $O(h^2)$) and non-matching `3×3` vs `5×5` Tri3/Quad4 Mortar (`< 1e-11`). |
+| `test_cutfem_mortar.py` | 2 | Pure BSD-3-Clause 2D Cut-FEM & non-matching Mortar suite (blocking `ufl`/`ffcx`/`basix`): tilted level-set Cut-FEM Nitsche (`< 1e-11` + $O(h^2)$) and non-matching `3×3` vs `5×5` Tri3/Quad4 Mortar (`< 1e-11`). |
 | `test_field_split.py` | 2 | Pure BSD-3-Clause field-split DOF index sets & Schur GMRES (blocking `ufl`/`ffcx`/`basix`): Taylor–Hood P2–P1 & stabilized P1–P1 Stokes disjoint `EquationId` splits, Schur GMRES vs monolithic (`< 1e-10`), and `LinearSolversApplication`/`TrilinosApplication` JSON validation. |
 | `test_aot_cache.py` | 2 | Pure BSD-3-Clause HPC AOT & cache management (blocking `ufl`/`ffcx`/`basix`): `inspect_cache`, LRU `enforce_cache_quota`, `clear_cache`, `aot_cli precompile/verify/inspect`, and relocatable read-only (`0500`) compiler-free `KRATOS_SANDBOX_AOT_ONLY=1` solve (`< 1e-12`). |
 | `test_benchmark_and_ci.py` | 2 | Pure BSD-3-Clause benchmark runner (`run_benchmarks`, Markdown/JSON reports, baseline regression gate) & `.github/workflows/sandbox_application.yml` CI matrix schema validation. |
 | `test_gpu_codegen.py` | 1 | Pure BSD-3-Clause GPU codegen (blocking `ufl`/`ffcx`/`basix`): Kokkos, SYCL, and OpenMP-target batched Q4 elasticity kernels compiled with `g++ -std=c++20 -O2 -Wall -Wextra` and verified against CPU `SandboxElement` (`< 1e-10`). |
+| `test_higher_order_serendipity_nurbs.py` | 4 | Pure BSD-3-Clause higher-order ($p \ge 3$), Serendipity Q8/H20 & IGA NURBS suite (blocking `ufl`/`ffcx`/`basix`): Kronecker/POU/FD-grad/Hessians across all 7 new geometries (`Line2D4/5`, `Triangle2D10/15`, `Quadrilateral2D8/3D8`, `Hexahedra3D20`), exact cubic/quartic/serendipity recovery (`< 1e-11`), and exact NURBS circular arcs (`< 1e-14`) with $O(h^3)$ convergence. |
+| `test_cutfem_mortar_3d.py` | 2 | Pure BSD-3-Clause 3D Marching-Tetrahedra Cut-FEM & 3D non-matching surface Mortar suite (blocking `ufl`/`ffcx`/`basix`): tilted-plane 3D Cut-FEM Nitsche (`< 1e-11`) on `Tetrahedra3D4` & `Hexahedra3D8`, and `2×2×2` vs `3×3×3` 3D planar Mortar (`< 1e-11`) on `Hexahedra3D8` & `Tetrahedra3D4`. |
+| `test_gpu_runtime.py` | 2 | Pure BSD-3-Clause live GPU runtime CSR assembly suite (blocking `ufl`/`ffcx`/`basix`): live compile + cache-hit + parallel atomic CSR assembly (`< 1e-10`) & linear solve (`< 1e-11`) across Kokkos/SYCL/OpenMP-target on 2D `Quadrilateral2D4` elasticity, plus 3D nonlinear `Tetrahedra3D4` Newton matching CPU (`< 1e-11`). |

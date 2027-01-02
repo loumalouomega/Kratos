@@ -23,10 +23,10 @@ Process-wide singleton guarded by `std::shared_mutex`:
 - `Register(bundle)` deduplicates by `bundle->key` and returns an integer `SANDBOX_KERNEL_ID`.
 - `GetById(id)` and `GetByKey(key)` resolve bundles for elements and restart.
 - `RegisterElementAlias(name, geometry)` and `RegisterConditionAlias(name, boundary_geometry)` register user-chosen prototype names into `KratosComponents<Element>` / `KratosComponents<Condition>`.
-- `GetGeometryIntegrationPoints(geometry, method)` queries Kratos's exact reference Gauss points for any of the 20 geometries so post-processing kernels match `VtkOutput`/`GiD` point-for-point.
+- `GetGeometryIntegrationPoints(geometry, method)` queries Kratos's exact reference Gauss points for any of the 27 geometries so post-processing kernels match `VtkOutput`/`GiD` point-for-point.
 
 ### `SandboxElement` (`custom_elements/sandbox_element.h/.cpp`)
-Single non-templated `Element` class instantiated for all 20 geometries:
+Single non-templated `Element` class instantiated for all 27 geometries:
 - `Initialize()` resolves and caches `mpBundle` so assembly never touches `KernelRegistry` or any mutex; initializes per-element `SandboxElementState` buffers and cloned `ConstitutiveLaw`s if configured.
 - `CalculateLocalSystem` uses stack-allocated buffers (`constexpr std::size_t` fast path up to 27 nodes / 81 DOFs, heap fallback for larger mixed spaces) for zero-allocation OpenMP assembly.
 - `CalculateMassMatrix`, `CalculateDampingMatrix`, `CalculateLumpedMassVector` (row-sum), `GetFirstDerivativesVector`, and `GetSecondDerivativesVector` evaluate optional mass/damping kernels (returning `(0, 0)` matrices when absent) and unlock legacy Kratos dynamic schemes (Bossak, BDF, Newmark, explicit) as well as `Kratos::Future::BDFScheme` / `ImplicitScheme`.
@@ -36,7 +36,7 @@ Single non-templated `Element` class instantiated for all 20 geometries:
 - `Check()` validates all required DOF variables, historical/non-historical coefficient variables, buffer sizes, `Properties`/`ProcessInfo` constants (across residual, Jacobian, mass, damping, and post-processing inputs), and `Properties[CONSTITUTIVE_LAW]` (invoking `ConstitutiveLaw::Check`) when `use_constitutive_law` is active.
 
 ### `SandboxCondition` (`custom_conditions/sandbox_condition.h/.cpp`)
-Single non-templated `Condition` class supporting both exterior (`ds` / `ds(tag)`) and paired interior (`dS`) facets across all 10 boundary geometries:
+Single non-templated `Condition` class supporting both exterior (`ds` / `ds(tag)`) and paired interior (`dS`) facets across all 13 boundary geometries:
 - For exterior facets, delegates `EquationIdVector`, `GetDofList`, `GetValuesVector`, `GetFirstDerivativesVector`, and `GetSecondDerivativesVector` to `mpParentElement`, and evaluates optional boundary `CalculateMassMatrix` / `CalculateDampingMatrix` kernels (e.g. Lysmer–Kuhlemeyer dampers).
 - For interior facets (`SetInteriorFacetParents`), combines `(+)` and `(-)` adjacent elements' DOF lists, coordinates, and coefficients and calls the interior facet kernel with `entity_local_index = {facet_plus, facet_minus}` (used by DG SIPG and continuous-mesh CIP).
 
