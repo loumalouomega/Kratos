@@ -262,7 +262,7 @@ Smaller observations:
 | [DY-14](#dy-14) | Nonlinear normal modes | SMA | Low | L | 4 | [FR-07](#fr-07), [FND-13](#fnd-13) | TODO |
 | [DY-15](#dy-15) | Soil impedance and soil-structure interaction | SMA | Low | XL | 4 | [DY-04](#dy-04), [DY-06](#dy-06) | TODO |
 | [DY-16](#dy-16) | Reduced frequency sweeps with a greedy basis | ROM, SMA | Medium | M | 3 | [FND-06](#fnd-06) | DONE |
-| [DY-17](#dy-17) | Time-domain soil impedance by convolution quadrature | SMA | Medium | M | 3 | none | TODO |
+| [DY-17](#dy-17) | Time-domain soil impedance by convolution quadrature | SMA | Medium | M | 3 | none | DONE |
 | [DY-18](#dy-18) | Model updating by constitutive relation error | SysId | Medium | M | 3 | [DY-13](#dy-13) | TODO |
 | [DY-19](#dy-19) | Floor spectra with equipment interaction | SMA | Medium | S | 2 | [DY-03](#dy-03) | DONE |
 | [DY-20](#dy-20) | Random matrices for model uncertainty | SMA | Low | S | 3 | [FND-13](#fnd-13) | TODO |
@@ -4895,8 +4895,8 @@ complex factors, and `FromStructure` for the structures of [DY-07](#dy-07)) and 
   the response. With two moduli as parameters there are less than 40 solutions for 360 candidates.
 - The residual does not fall at every step, as the plan said: near a resonance that the basis does not have it grows (1, 6, 15,
   7.9 ... 4.5e-4). This is normal in problems that are not coercive.
-- The estimation of the error uses the smallest singular value of the reduced matrix. It is not a strict bound. In the random
-  points of the tests it was always larger than the error, by a factor of 70 or more. `Verify` solves some complete problems.
+- The estimation of the error uses the smallest singular value of the reduced matrix. It is not a strict bound. In the 30 random
+  frequencies of the first test it is larger than the error by a factor of 70 or more, and always larger in the second one. `Verify` solves some complete problems.
 - Pending: the vibro-acoustic model of step 4, with [DY-09](#dy-09).
 
 <a id="dy-17"></a>
@@ -4904,7 +4904,7 @@ complex factors, and `FromStructure` for the structures of [DY-07](#dy-07)) and 
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | Medium | M | 3 | none | [DY-15](#dy-15) | none |
+| DONE | SMA | Medium | M | 3 | none | [DY-15](#dy-15) | none |
 
 **Why.** The soil under a large foundation has a stiffness that depends on frequency, while uplift and cracking need a
 time-domain run. This method brings the first into the second without a soil mesh.
@@ -4946,6 +4946,23 @@ frequencies; tables at real frequencies only are not enough.
 
 **Risks.** Changing the time step means computing the weights again. Accuracy falls towards the end of the window, so
 make it about 1.5 times longer than the analysis.
+
+**Implementation.** Done. `python_scripts/convolution_quadrature.py` (`CalculateWeights`, `GetLaplacePoints`, `RegularPart`, `Convolution`,
+`CreateDiskImpedance`) and `soil_impedance_process.py` in Structural Mechanics. Tests: `tests/test_soil_impedance.py`.
+
+- There is no new condition: `Z_0` and the terms of inertia and damping are the matrices of a `Superelement`
+  ([DY-06](#dy-06)) in the nodes of the foundation, and the past is its load. So it works with any solver and scheme.
+- Impedance: a function of `s`, a file with the values in `GetLaplacePoints` (boundary elements), or a rigid disk on a
+  half-space with the cone models of Wolf, with the translations, rocking and torsion.
+- `M s^2 + C s + K` of the high frequencies goes to the time scheme (`"regular_part" : "automatic"`), from a fit.
+- Static stage (`"static_time"`) with `Z(0)`, and then the quadrature with the change of displacement.
+- Memory: the first weights of a window are summed, and the other ones are a recursion from the singular values of their
+  Hankel matrix. In the rod, 3000 steps of the past become 64 numbers, with an error below 1e-3 in the reaction.
+- Checked: five weights and their sum; oscillator with second order against Runge and Kutta; rod with 6.245 within 2 %; disk
+  with the exact static stiffness and plane waves in high frequencies; tower of 1000 t on a disk with a base that can lift:
+  without uplift it is the solution in frequency (error below 0.6 %, second order), and with uplift the motion is larger.
+- The reference of the last check is a transform of Fourier, because [DY-15](#dy-15) does not exist yet.
+- The seismic motion without the structure is given with `SetFreeFieldMotion`.
 
 <a id="dy-18"></a>
 ### DY-18 · Model updating by constitutive relation error
