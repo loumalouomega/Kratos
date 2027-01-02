@@ -31,6 +31,7 @@ from test_aot_cache import TestAOTAndCacheManagement
 from test_benchmark_and_ci import TestBenchmarkAndCIWorkflow
 from test_gpu_codegen import TestGPUKernelCodegen
 from test_higher_order_serendipity_nurbs import TestHigherOrderSerendipityAndNURBS
+from test_cutfem_mortar_3d import TestCutFEMAndMortar3D
 
 
 def AssembleTestSuites():
@@ -69,6 +70,7 @@ def AssembleTestSuites():
             TestBenchmarkAndCIWorkflow,
             TestGPUKernelCodegen,
             TestHigherOrderSerendipityAndNURBS,
+            TestCutFEMAndMortar3D,
         ])
     )
 
