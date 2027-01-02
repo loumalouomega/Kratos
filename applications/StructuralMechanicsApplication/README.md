@@ -124,6 +124,19 @@ The application includes tests to check the proper functioning of the applicatio
 
     * *Floor spectra*: `floor_spectrum_process` writes the spectra of the acceleration of a node, with broadening and smoothing. If the equipment is a fixed mass in the model, its interaction with the floor is added with `seismic/floor_spectra.py`
 
+    * *Fragility curves*: `seismic/fragility.py` fits the probability of failure against the intensity of the earthquake, from the failures (`FitLikelihood`) or from the responses (`FitRegression`), with the band of a bootstrap. `FragilityStudy` runs the analyses in several processes, can continue a study that stopped, and asks what to do with the runs that do not converge:
+
+        ```python
+        from KratosMultiphysics.StructuralMechanicsApplication.seismic.fragility import FragilityStudy, SampleParameters
+        parameters = SampleParameters({"young_modulus": (30.0e9, 0.2), "damping": (0.05, 0.3)}, 200)
+        samples = [{"intensity": intensities[i], "record": i, **values} for i, values in enumerate(parameters)]
+        study = FragilityStudy(run_analysis, samples, limit=0.02, file_name="runs.txt", number_of_processes=8, not_converged="failure").Run()
+        curve = study.FitLikelihood(bootstrap=500)
+        print(curve.median, curve.deviation, curve.CalculateBand([0.5, 1.0]), curve.CalculateSafeIntensity())
+        ```
+
+    * *Liquid tanks*: `tank_seismic_pressure_process` applies the pressures equivalent to an earthquake in an anchored cylindrical tank (rigid and flexible impulsive, convective, vertical and breathing), and gives the height of the waves, the base shear and the overturning moments. The frequencies of the tank with the liquid are data.
+
     * *Comparison with measurements*: `modal_correlation.py` has the modal assurance criterion (MAC) and the pairs of modes, the expansion of a few measured points to all the dofs with its error, and the identification of harmonic forces from the response. The reading of measured modes and the updating of the properties are in `SystemIdentificationApplication`
 
     * *Response spectrum analysis*: `response_spectrum_process` runs after an eigenvalue analysis, with the spectra of EN 1998-1, ASCE 7 or tables. It has the rules SRSS, CQC, absolute sum, double sum, ten percent, grouping and Gupta for the modes, the missing mass, the quadratic and Newmark rules for the directions, several supports with different motions, results with sign, and the steel of concrete shells with the simultaneous forces. Each mode gives its displacements, reactions, accelerations or any linear result of the elements before the combination. See `python_scripts/seismic/response_spectrum_analysis.py`

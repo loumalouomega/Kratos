@@ -333,8 +333,8 @@ Smaller observations:
 | [EN-02](#en-02) | Verification of existing reinforcement and load envelopes | SMA | High | S | 2 | [PP-01](#pp-01) | DONE |
 | [EN-03](#en-03) | Slope stability by limit equilibrium | Geo | High | M | 2 | none | DONE |
 | [EN-04](#en-04) | Sliding displacement and liquefaction ratio | Geo | Medium | S | 2 | [EN-01](#en-01), [EN-03](#en-03) | DONE |
-| [EN-05](#en-05) | Seismic fragility curves | SMA | Medium | S | 2 | [DY-03](#dy-03) | TODO |
-| [EN-06](#en-06) | Seismic pressure on liquid tanks | SMA | Medium | S | 2 | none | TODO |
+| [EN-05](#en-05) | Seismic fragility curves | SMA | Medium | S | 2 | [DY-03](#dy-03) | DONE |
+| [EN-06](#en-06) | Seismic pressure on liquid tanks | SMA | Medium | S | 2 | none | DONE |
 | [EN-07](#en-07) | Stress linearisation, stress range and fatigue usage | SMA | Medium | M | 2 | none | TODO |
 | [EN-08](#en-08) | Piping checks with stress indices and moment relaxation | SMA | Medium | M | 3 | [EN-07](#en-07) | TODO |
 
@@ -6663,7 +6663,7 @@ safe; use a full nonlinear run.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | Medium | S | 2 | [DY-03](#dy-03) | none | none |
+| DONE | SMA | Medium | S | 2 | [DY-03](#dy-03) | none | none |
 
 **Why.** Seismic risk studies need the probability of failure as a function of shaking, not one result.
 
@@ -6695,12 +6695,21 @@ confidence:  bootstrap: resample runs, fit again, take 5 % and 95 % curves
 
 **Validation.** Draw 200 runs from `A_m` = 0.68, `b` = 0.25 and recover both within the bootstrap band.
 
+**Implementation.** `seismic/fragility.py` in SMA, with `FragilityCurve`, `FitLikelihood`, `FitRegression`, `SampleParameters` and `FragilityStudy`. Tests: `test_fragility.py`. What was learned:
+
+- The likelihood is concave in `1/b` and `ln(A_m)/b`, so the fit uses these variables and the method of Newton, and not `ln A_m` and `ln b`.
+- There is no curve either if the intensities with failure and without it do not overlap, and the message gives the interval of the median.
+- The direct quantiles of the bootstrap have the exact curve less times than they should: 84 % in the tails with 200 runs (1000 trials). With the correction of the bias of Efron it is 85 to 91 %.
+  So the band of 90 % is a little narrow far from the median.
+- A study can stop and continue, and the runs without convergence stop the fit until the user chooses if they are failures.
+- The test of the study has an elastoplastic oscillator in Python, not a finite element model. `FragilityStudy` only needs a function, so an analysis of Kratos is called in it.
+
 <a id="en-06"></a>
 ### EN-06 · Seismic pressure on liquid tanks
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | Medium | S | 2 | none | [FND-13](#fnd-13), [DY-09](#dy-09) | none |
+| DONE | SMA | Medium | S | 2 | none | [FND-13](#fnd-13), [DY-09](#dy-09) | none |
 
 **Why.** Seismic design of tanks uses pressure formulas. Applying them by hand to a shell model is slow and
 error-prone.
@@ -6740,6 +6749,16 @@ mass: 0.300, 0.548 and 0.763 for `H/R` = 0.5, 1 and 2, as tabulated in EN 1998-4
 ratios: 0.660, 0.432, 0.227.
 
 **Risks.** The formulas hold for anchored tanks with a flat bottom. Uplift needs [CT-01](#ct-01).
+
+**Implementation.** `seismic/liquid_tank.py` (formulas) and `tank_seismic_pressure_process.py` in SMA. Tests: `test_tank_pressure.py`. What was learned:
+
+- The pressures are also in the bottom, with the complete solution in `r`, and the flexible impulsive part has any shape of the wall, with its participation factor. They were compared with finite differences.
+- The Bessel functions come from their integrals with an exponential scale, so SciPy is not needed.
+- The masses (0.300, 0.548, 0.763) and the heights with the bottom (1.460, 0.721, 0.500) of EN 1998-4 are obtained. The heights without the bottom are 0.399, 0.404 and 0.423 and the ones that we remember of the table of the code are
+  0.400, 0.419 and 0.448. Ours agree with the integral of the pressure, and with the balance of a rigid body, so the difference is in the simplified table.
+- The pressure of the waves is not zero in the surface of the liquid. The nodal pressures go to zero in the next row of faces, which adds a force (4.6 % in the test), so the conditions have to end in the surface. There is a warning.
+- The process finds the side of the normals and chooses `POSITIVE_FACE_PRESSURE` or `NEGATIVE_FACE_PRESSURE`.
+- Limits: anchored tanks with a flat bottom. The frequencies of the tank with the liquid are data, and the inertia of the wall is not in the pressures.
 
 <a id="en-07"></a>
 ### EN-07 · Stress linearisation, stress range and fatigue usage
