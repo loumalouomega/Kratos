@@ -264,7 +264,7 @@ Smaller observations:
 | [DY-16](#dy-16) | Reduced frequency sweeps with a greedy basis | ROM, SMA | Medium | M | 3 | [FND-06](#fnd-06) | TODO |
 | [DY-17](#dy-17) | Time-domain soil impedance by convolution quadrature | SMA | Medium | M | 3 | none | TODO |
 | [DY-18](#dy-18) | Model updating by constitutive relation error | SysId | Medium | M | 3 | [DY-13](#dy-13) | TODO |
-| [DY-19](#dy-19) | Floor spectra with equipment interaction | SMA | Medium | S | 2 | [DY-03](#dy-03) | TODO |
+| [DY-19](#dy-19) | Floor spectra with equipment interaction | SMA | Medium | S | 2 | [DY-03](#dy-03) | DONE |
 | [DY-20](#dy-20) | Random matrices for model uncertainty | SMA | Low | S | 3 | [FND-13](#fnd-13) | TODO |
 
 **Structural elements**
@@ -4796,7 +4796,7 @@ part 0.0834547, `u = (-0.95742, 0.03811, 0.49458)`. This is code_aster test `sdl
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | Medium | S | 2 | [DY-03](#dy-03) | none | none |
+| DONE | SMA | Medium | S | 2 | [DY-03](#dy-03) | none | none |
 
 **Why.** Heavy equipment changes the motion of the floor that carries it. Usual floor spectra ignore this and can be
 much too severe near resonance.
@@ -4830,6 +4830,14 @@ corrected motion:  A_new(p) = A(p) T_B / T_A,   back to time, then the response 
 **Validation.** `m_1` = 1, `k_1` = 4000, `x_1` = 0.07, equipment masses 0.05, 0.025, 0.025 with stiffness 200, 800, 50
 and damping 0.05. Near 10 Hz, `|T_B/T_A|` = 0.263. With a 20 Hz sine at the base, code_aster test `sdld109` lists
 spectrum values 0.4259, 1.4405, 1.9375, 3.3982 and 1.4601 at 5, 10, 15, 20 and 25 Hz.
+
+**Implementation.** In `StructuralMechanicsApplication`: `python_scripts/seismic/floor_spectra.py` and `floor_spectrum_process.py`. Tests: `test_floor_spectra.py`.
+
+- The factor is written as `1 / (1 + H sum m_i (T_i - 1))`, with the acceleration `H` of the floor for a unit force on it in the model with the equipment as mass. With one mode it is `T_B / T_A`, and it is exact for buildings with any number of modes. Without all the modes, use their residual static flexibility.
+- `|T_B / T_A|` = 0.263 near 10 Hz. The five values of `sdld109` are obtained within 0.2 %, with a damping of 5 % and 20 s of the sine.
+- With three floors and two pieces of equipment, the history and the spectrum agree with the complete system within 1 %. The spectrum without interaction is more than 1.5 times larger near the equipment.
+- Broadening and smoothing are never below the curve, and the smoothing is at most the tolerance over it.
+- The frequencies of the process depend on the damping: with 40 per decade and a damping of 2 %, peaks between two of them were 14 % lower.
 
 <a id="dy-20"></a>
 ### DY-20 · Random matrices for model uncertainty

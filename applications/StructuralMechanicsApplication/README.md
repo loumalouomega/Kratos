@@ -122,6 +122,8 @@ The application includes tests to check the proper functioning of the applicatio
         column.ApplyToModelPart(model_part, surface_level=0.0, rayleigh_frequencies=(2.0, 8.0))
         ```
 
+    * *Floor spectra*: `floor_spectrum_process` writes the spectra of the acceleration of a node, with broadening and smoothing. If the equipment is a fixed mass in the model, its interaction with the floor is added with `seismic/floor_spectra.py`
+
     * *Comparison with measurements*: `modal_correlation.py` has the modal assurance criterion (MAC) and the pairs of modes, the expansion of a few measured points to all the dofs with its error, and the identification of harmonic forces from the response. The reading of measured modes and the updating of the properties are in `SystemIdentificationApplication`
 
     * *Response spectrum analysis*: `response_spectrum_process` runs after an eigenvalue analysis, with the spectra of EN 1998-1, ASCE 7 or tables. It has the rules SRSS, CQC, absolute sum, double sum, ten percent, grouping and Gupta for the modes, the missing mass, the quadratic and Newmark rules for the directions, several supports with different motions, results with sign, and the steel of concrete shells with the simultaneous forces. Each mode gives its displacements, reactions, accelerations or any linear result of the elements before the combination. See `python_scripts/seismic/response_spectrum_analysis.py`
