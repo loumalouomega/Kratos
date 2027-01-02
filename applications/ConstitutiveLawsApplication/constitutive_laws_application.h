@@ -46,6 +46,7 @@
 #include "custom_constitutive/small_strains/explicit/models/concrete_creep_model.h"
 #include "custom_constitutive/small_strains/explicit/models/mu_damage_model.h"
 #include "custom_constitutive/small_strains/explicit/models/phase_field_elastic_model.h"
+#include "custom_constitutive/small_strains/explicit/models/norton_hoff_model.h"
 #include "custom_constitutive/small_strains/explicit/models/swelling_clay_model.h"
 #include "custom_constitutive/small_strains/implicit/small_strain_implicit_law.h"
 #include "custom_constitutive/small_strains/implicit/models/multiphase_steel_model.h"
@@ -409,6 +410,9 @@ private:
     const SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep, MuDamageModel>, 6> mSmallStrainBurgersCreepMuDamage3D;
     const SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep, MuDamageModel>, 4> mSmallStrainBurgersCreepMuDamageAxisymmetric2D;
     const SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep, MuDamageModel>, 3> mSmallStrainBurgersCreepMuDamagePlaneStrain2D;
+    const SmallStrainExplicitLaw<NortonHoffModel, 6> mSmallStrainNortonHoff3D;
+    const SmallStrainExplicitLaw<NortonHoffModel, 4> mSmallStrainNortonHoffAxisymmetric2D;
+    const SmallStrainExplicitLaw<NortonHoffModel, 3> mSmallStrainNortonHoffPlaneStrain2D;
     const SmallStrainExplicitLaw<SwellingClayModel, 6> mSmallStrainSwellingClay3D;
     const SmallStrainExplicitLaw<SwellingClayModel, 4> mSmallStrainSwellingClayAxisymmetric2D;
     const SmallStrainExplicitLaw<SwellingClayModel, 3> mSmallStrainSwellingClayPlaneStrain2D;

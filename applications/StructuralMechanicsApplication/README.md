@@ -113,6 +113,13 @@ The application includes tests to check the proper functioning of the applicatio
         reduction.SetSolution(superelement.GetDisplacements())      # To see the displacements and stresses in the mesh of the part
         ```
 
+    * *Limit analysis*: the module `limit_analysis` gives the collapse load of a rigid-plastic structure without its loading history, with an upper bound and an estimate of the lower one. It needs the elements `SmallDisplacementMixedUPThetaElement` and the laws `SmallStrainNortonHoff...Law` of `ConstitutiveLawsApplication`:
+
+        ```python
+        from KratosMultiphysics.StructuralMechanicsApplication.limit_analysis import LimitAnalysis
+        results = LimitAnalysis(model_part, KM.Parameters("""{"loads_sub_model_part_list" : ["pressure"]}""")).Run()
+        print(results[-1].upper_bound, results[-1].lower_estimate)
+        ```
     * *Rotordynamics*: the module `rotor_dynamics` has `RotorModel`, shafts of beams with gyroscopic moments, discs, bearings with tables of the speed and damping that turns: Campbell diagram with the whirl of each mode, critical speeds, limit of stability and response to unbalances. `rotor_process` applies the same in the time, with any speed. Solids in a frame that turns are in `CalculateRotatingFrameModes` (Coriolis, centrifugal softening and prestress). A crack that opens and closes is the component `breathing_crack` of `DiscreteLaw` (ConstitutiveLawsApplication)
 
         ```python

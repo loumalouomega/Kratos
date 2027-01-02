@@ -32,6 +32,8 @@ namespace Kratos
  * - n is 3, and 2 in plane strain, where the law must keep the strain out of the plane equal to zero. There PRESSURE is the mean of the two stresses of the plane.
  * - The geometries of second order fulfil the inf-sup condition (Taylor and Hood). The linear triangles and tetrahedra do not, and have a term with the difference of the pressure and its mean in the element,
  *       - STABILIZATION_FACTOR / G  integral (p - mean(p)) (dp - mean(dp)),    with the factor 1 by default. It needs the elastic constants in the properties. Linear quadrilaterals and hexahedra have it too.
+ * - PENALTY_COEFFICIENT (a stress) in the properties, only with small strains, adds 1/2 penalty (tr(e) - t)^2 to the energy. The solution does not change, but the displacements fulfil the relation between the volumes in each point and not only
+ *   in mean, which the strains concentrated in an element need. See limit_analysis.py
  * - The laws with 4 strains are axisymmetric, around the axis Y.
  * - The damping of Rayleigh has the mass and the matrix of the displacements without the one of the pressure, so RAYLEIGH_BETA does not damp the changes of volume.
  *

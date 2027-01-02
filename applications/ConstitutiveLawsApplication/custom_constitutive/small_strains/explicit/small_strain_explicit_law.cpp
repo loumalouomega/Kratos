@@ -15,6 +15,7 @@
 #include "custom_constitutive/small_strains/explicit/models/concrete_creep_model.h"
 #include "custom_constitutive/small_strains/explicit/models/mu_damage_model.h"
 #include "custom_constitutive/small_strains/explicit/models/phase_field_elastic_model.h"
+#include "custom_constitutive/small_strains/explicit/models/norton_hoff_model.h"
 #include "custom_constitutive/small_strains/explicit/models/swelling_clay_model.h"
 #include "custom_constitutive/small_strains/implicit/implicit_model_utilities.h"
 #include "custom_utilities/dual_number.h"
@@ -327,6 +328,9 @@ template class SmallStrainExplicitLaw<ConcreteCreepModel<KelvinChainCreep, MuDam
 template class SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep, MuDamageModel>, 3>;
 template class SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep, MuDamageModel>, 4>;
 template class SmallStrainExplicitLaw<ConcreteCreepModel<BurgersCreep, MuDamageModel>, 6>;
+template class SmallStrainExplicitLaw<NortonHoffModel, 3>;
+template class SmallStrainExplicitLaw<NortonHoffModel, 4>;
+template class SmallStrainExplicitLaw<NortonHoffModel, 6>;
 template class SmallStrainExplicitLaw<SwellingClayModel, 3>;
 template class SmallStrainExplicitLaw<SwellingClayModel, 4>;
 template class SmallStrainExplicitLaw<SwellingClayModel, 6>;

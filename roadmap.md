@@ -310,7 +310,7 @@ Smaller observations:
 | [NU-02](#nu-02) | Nonlinear preconditioning (RASPEN) | Core, Trilinos | Medium | L | 3 | [FND-12](#fnd-12) | TODO |
 | [NU-03](#nu-03) | Arlequin coupling | SMA | Medium | XL | 4 | none | TODO |
 | [NU-04](#nu-04) | Low-rank direct solvers and robust domain decomposition | LinSolvers | Medium | M | 3 | none | TODO |
-| [NU-05](#nu-05) | Limit analysis by regularisation | SMA | Medium | S | 3 | [CL-02](#cl-02), [EL-03](#el-03) | TODO |
+| [NU-05](#nu-05) | Limit analysis by regularisation | SMA | Medium | S | 3 | [CL-02](#cl-02), [EL-03](#el-03) | DONE |
 | [NU-06](#nu-06) | Homogenised periodic cells and plates with local recovery | SMA | High | M | 2 | none | DONE |
 | [NU-07](#nu-07) | Stability check during nonlinear runs | SMA | High | M | 2 | none | DONE |
 | [NU-08](#nu-08) | Manufactured-solution tests for solids and heat | SMA, ConvDiff | High | S | 1 | none | DONE |
@@ -6106,7 +6106,7 @@ a stiffness contrast of 1e4. For each solver report time, peak memory and iterat
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | Medium | S | 3 | [CL-02](#cl-02), [EL-03](#el-03) | none | none |
+| DONE | SMA | Medium | S | 3 | [CL-02](#cl-02), [EL-03](#el-03) | none | none |
 
 **Why.** Collapse load in one analysis, without following the whole load path.
 
@@ -6135,6 +6135,16 @@ upper bound decreases with `m`; the gap closes as `m` tends to 1; cylinder below
 
 **Validation.** Thick cylinder: `2/sqrt(3) ln(b/a)` = 0.8004 `s_y` for `b/a = 2`. Code_Aster test `ssnv124a` stores
 14.6837 and 11.547 as reference results.
+
+**Implementation.** Module `limit_analysis.py` (SMA) with the laws `SmallStrainNortonHoff{3D,Axisymmetric2D,PlaneStrain2D}Law` (CLA, `norton_hoff_model.h`) and the elements of EL-03. Tests: `test_limit_analysis.py`, `test_norton_hoff_law.py`. What was learned:
+
+- *Solver.* Newton's method with the external power as an additional equation and a line search. The reference rate of the law is set to the mean strain rate of the mechanism after the first solution.
+- *The upper bound was not one.* The elements of EL-03 only impose the volume in a weak sense. Near `m` = 1 the mechanism of the punch concentrates in some elements and changes its volume inside them, and the bound fell to 0.89 of the exact load. `PENALTY_COEFFICIENT`, new in `SmallDisplacementMixedUPThetaElement`, adds `1/2 K (tr(e) - theta)^2`. With it the bound of the punch is 1.006 and 1.003 in two meshes.
+- *Drucker-Prager.* The normality rule is imposed with a penalty, which has to grow in steps because the relation between the strains is nonlinear. So the upper value is also an estimate.
+- *Results.* Thick cylinder: upper bound within 0.2 % of 0.8004 `s_y`, lower estimate within 2 %. Punch `(2 + pi) k`: upper bound +0.3 %, lower estimate -4 %. Drucker-Prager with 20 degrees: cylinder +0.1 %, bearing capacity of a strip +2 %.
+- *Second route.* Plasticity with `PathFollowingStrategy` gives 0.7995 `s_y` in the cylinder. It needs a small hardening: with perfect plasticity the matrix is singular in the collapse.
+
+Not done: models with master-slave constraints, and the comparison with the two reference values of `ssnv124a`, whose data are not available here.
 
 <a id="nu-06"></a>
 ### NU-06 · Homogenised periodic cells and plates with local recovery

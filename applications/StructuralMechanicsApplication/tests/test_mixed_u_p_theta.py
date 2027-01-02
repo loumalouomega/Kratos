@@ -171,7 +171,7 @@ class TestMixedUPTheta(KratosUnittest.TestCase):
         for kind in LAWS:
             for geometry in ("2D3N", "2D6N", "3D10N", "3D8N"):
                 model = KM.Model()
-                model_part, _, _ = _create_mesh(model, geometry, [1] * int(geometry[0]), kind=kind, law=_get_law(LAWS[kind][geometry[0]]), YOUNG_MODULUS=10.0, POISSON_RATIO=0.3)
+                model_part, _, _ = _create_mesh(model, geometry, [1] * int(geometry[0]), kind=kind, law=_get_law(LAWS[kind][geometry[0]]), YOUNG_MODULUS=10.0, POISSON_RATIO=0.3, PENALTY_COEFFICIENT=5.0)
                 for node in model_part.Nodes:
                     node.SetSolutionStepValue(KM.DISPLACEMENT, KM.Array3((0.1 * random.random(3) * np.array([1.0, 1.0, 1.0 if geometry[0] == "3" else 0.0])).tolist()))
                     node.X, node.Y, node.Z = (initial + value for initial, value in zip((node.X0, node.Y0, node.Z0), node.GetSolutionStepValue(KM.DISPLACEMENT)))

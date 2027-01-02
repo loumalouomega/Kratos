@@ -192,6 +192,9 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainBurgersCreepMuDamage3DLaw", mSmallStrainBurgersCreepMuDamage3D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainBurgersCreepMuDamageAxisymmetric2DLaw", mSmallStrainBurgersCreepMuDamageAxisymmetric2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainBurgersCreepMuDamagePlaneStrain2DLaw", mSmallStrainBurgersCreepMuDamagePlaneStrain2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainNortonHoff3DLaw", mSmallStrainNortonHoff3D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainNortonHoffAxisymmetric2DLaw", mSmallStrainNortonHoffAxisymmetric2D);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainNortonHoffPlaneStrain2DLaw", mSmallStrainNortonHoffPlaneStrain2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainSwellingClay3DLaw", mSmallStrainSwellingClay3D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainSwellingClayAxisymmetric2DLaw", mSmallStrainSwellingClayAxisymmetric2D);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("SmallStrainSwellingClayPlaneStrain2DLaw", mSmallStrainSwellingClayPlaneStrain2D);
@@ -747,6 +750,10 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_VARIABLE(LOCAL_INTEGRATION_FAILED)
     KRATOS_REGISTER_VARIABLE(OUT_OF_PLANE_STRESS)
     KRATOS_REGISTER_VARIABLE(OUT_OF_PLANE_STRAIN)
+    KRATOS_REGISTER_VARIABLE(NORTON_HOFF_VOLUMETRIC_PENALTY)
+    KRATOS_REGISTER_VARIABLE(DRUCKER_PRAGER_COEFFICIENT)
+    KRATOS_REGISTER_VARIABLE(NORTON_HOFF_REFERENCE_RATE)
+    KRATOS_REGISTER_VARIABLE(NORTON_HOFF_EXPONENT)
     KRATOS_REGISTER_VARIABLE(AUSTENITE_COMPACTNESS_STRAIN)
     KRATOS_REGISTER_VARIABLE(AUSTENITE_THERMAL_EXPANSION)
     KRATOS_REGISTER_VARIABLE(ANNEALING_RESIDUAL_HARDENING)

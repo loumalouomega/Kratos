@@ -419,6 +419,9 @@ void MixedUPThetaElement<TIsFinite>::CalculateAll(
     if (is_axisymmetric) components.push_back({2, 2});
     const SizeType number_of_components = components.size();
 
+    const double penalty = !TIsFinite && GetProperties().Has(PENALTY_COEFFICIENT) ? GetProperties()[PENALTY_COEFFICIENT] : 0.0;
+    const auto is_volumetric = [&](const IndexType Component) { return components[Component][0] == components[Component][1] && components[Component][0] < n; };
+
     // Products of the pressure functions, for the stabilisation
     const bool is_stabilised = number_of_corners == number_of_nodes;
     BoundedMatrix<double, 8, 8> products = ZeroMatrix(8, 8);
@@ -486,6 +489,13 @@ void MixedUPThetaElement<TIsFinite>::CalculateAll(
                     rRightHandSideVector[node * dimension + i] += weight * (kinematic_variables.N[node] * body_force[i] - internal);
                 }
             }
+            if (penalty > 0.0) {
+                const double excess = weight * penalty * (data.Volume - data.VolumetricStrain);
+                for (IndexType i = 0; i < pressure_index; ++i) {
+                    for (IndexType a = 0; a < number_of_components; ++a) if (is_volumetric(a)) rRightHandSideVector[i] -= excess * gradient_operator(a, i);
+                }
+                for (IndexType i = 0; i < number_of_corners; ++i) rRightHandSideVector[volume_index + i] += excess * data.LinearFunctions[i];
+            }
             for (IndexType i = 0; i < number_of_corners; ++i) {
                 rRightHandSideVector[pressure_index + i] -= weight * data.LinearFunctions[i] * (data.Volume - data.VolumetricStrain);
                 rRightHandSideVector[volume_index + i] -= weight * data.LinearFunctions[i] * (law_pressure - data.Pressure);
@@ -535,6 +545,16 @@ void MixedUPThetaElement<TIsFinite>::CalculateAll(
             const Tensor first_increment = prod(stress_increment, trans(inverse_F));
             for (IndexType a = 0; a < number_of_components; ++a) volume_derivative[a] = first_increment(components[a][0], components[a][1]);
 
+            if (penalty > 0.0) {
+                for (IndexType a = 0; a < number_of_components; ++a) {
+                    for (IndexType b = 0; b < number_of_components; ++b) if (is_volumetric(a) && is_volumetric(b)) tangent(a, b) += penalty;
+                    if (is_volumetric(a)) {
+                        pressure_derivative[a] -= penalty;
+                        volume_derivative[a] -= penalty;
+                    }
+                }
+            }
+            const double volumetric_stiffness = bulk + penalty;
             noalias(auxiliary) = prod(tangent, gradient_operator);
             for (IndexType i = 0; i < pressure_index; ++i) {
                 for (IndexType j = 0; j < pressure_index; ++j) {
@@ -561,7 +581,7 @@ void MixedUPThetaElement<TIsFinite>::CalculateAll(
                     const double product = weight * data.LinearFunctions[i] * data.LinearFunctions[j];
                     rLeftHandSideMatrix(pressure_index + i, volume_index + j) -= product;
                     rLeftHandSideMatrix(volume_index + i, pressure_index + j) -= product;
-                    rLeftHandSideMatrix(volume_index + i, volume_index + j) += bulk * product;
+                    rLeftHandSideMatrix(volume_index + i, volume_index + j) += volumetric_stiffness * product;
                 }
             }
         }
