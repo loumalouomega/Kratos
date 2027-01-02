@@ -16,6 +16,7 @@
 #include "testing/testing.h"
 #include "utilities/geometrical_projection_utilities.h"
 #include "geometries/line_3d_2.h"
+#include "geometries/quadrilateral_3d_4.h"
 #include "geometries/triangle_3d_3.h"
 
 namespace Kratos::Testing
@@ -240,6 +241,31 @@ KRATOS_TEST_CASE_IN_SUITE(GeometricalProjectionUtilitiesFastProjectDirectionPoin
     GeometryPointType::Pointer p_geom = CreateTriangle3D3NForTestPoint();
 
     TestFastProjectDirection(*p_geom);
+}
+
+KRATOS_TEST_CASE_IN_SUITE(GeometricalProjectionUtilitiesFastProjectDirectionWarped, KratosCoreFastSuite)
+{
+    // On a warped quadrilateral the plane of the projection goes through the center, so the result does not depend on the first node
+    const std::vector<Point> points = {Point(0.0, 0.0, 0.1), Point(1.0, 0.0, -0.1), Point(1.1, 1.0, 0.1), Point(0.0, 0.9, -0.1)};
+    const Point point_to_project(0.3, 0.6, 1.0);
+    array_1d<double, 3> direction = ZeroVector(3);
+    direction[2] = -1.0;
+
+    for (std::size_t first = 0; first < 4; ++first) {
+        PointerVector<Point> rotated_points;
+        for (std::size_t i = 0; i < 4; ++i) rotated_points.push_back(Kratos::make_shared<Point>(points[(first + i) % 4]));
+        const Quadrilateral3D4<Point> geometry(rotated_points);
+        array_1d<double, 3> local_center;
+        geometry.PointLocalCoordinates(local_center, geometry.Center());
+        const array_1d<double, 3> normal = geometry.UnitNormal(local_center);
+
+        Point projected_point;
+        GeometricalProjectionUtilities::FastProjectDirection(geometry, point_to_project, projected_point, direction, normal);
+        const array_1d<double, 3> distance = projected_point.Coordinates() - geometry.Center().Coordinates();
+        KRATOS_EXPECT_NEAR(projected_point.X(), 0.3, 1.0e-12);
+        KRATOS_EXPECT_NEAR(projected_point.Y(), 0.6, 1.0e-12);
+        KRATOS_EXPECT_NEAR(inner_prod(distance, normal), 0.0, 1.0e-12);
+    }
 }
 
 KRATOS_TEST_CASE_IN_SUITE(GeometricalProjectionUtilitiesFastProjectOnGeometryNode, KratosCoreFastSuite)

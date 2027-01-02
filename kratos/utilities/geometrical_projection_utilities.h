@@ -109,7 +109,7 @@ static inline double FastProjectDirection(
         return std::numeric_limits<double>::max();
     }
 
-    const array_1d<double, 3> point_to_plane = rGeometryToProject[0].Coordinates() - rPointToProject.Coordinates();
+    const array_1d<double, 3> point_to_plane = rGeometryToProject.Center().Coordinates() - rPointToProject.Coordinates();
     const double alpha = inner_prod(point_to_plane, rGeometryToProjectNormal) / denom;
 
     // Set exact projected point on master surface

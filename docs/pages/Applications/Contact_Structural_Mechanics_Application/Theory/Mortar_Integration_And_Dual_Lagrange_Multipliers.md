@@ -185,7 +185,7 @@ The composite $$N_l^{(2)} \circ \chi_h$$ is evaluated by `MortarExplicitContribu
 
 1. the slave Gauss point is mapped to global coordinates with the *parent* slave geometry (`GlobalCoordinates`);
 2. the unit normal at that point is interpolated from the nodal averaged normals, $$\mathbf{n}_g = \sum_k N_k^{(1)} \mathbf{n}_k / \| \cdot \|$$ (`MortarUtilities::GaussPointUnitNormal`);
-3. the point is projected onto the master geometry **along** $$-\mathbf{n}_g$$ with `GeometricalProjectionUtilities::FastProjectDirection(master, point, projected, NormalMaster, -gp_normal)`;
+3. the point is projected onto the master geometry **along** $$-\mathbf{n}_g$$ with `GeometricalProjectionUtilities::FastProjectDirection(master, point, projected, gp_normal, NormalMaster)`, on the plane through the center of the master face;
 4. the local coordinates of the projected point on the master are recovered (`PointLocalCoordinates`) and `NMaster` is evaluated there (`ShapeFunctionsValues`).
 
 The mapping is thus a *normal projection from the slave*, the natural choice for a slave-integrated method (it uses the smooth, averaged slave normal and never requires the inverse mapping master → slave). Its linearization — the derivative of the projected local coordinate $$\Delta\xi_g^{(2)}$$ (thesis eq. 4.98b) — is part of `DerivativesUtilities::CalculateDeltaN`.

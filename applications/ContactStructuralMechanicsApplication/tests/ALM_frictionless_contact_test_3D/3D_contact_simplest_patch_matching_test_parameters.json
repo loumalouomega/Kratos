@@ -27,7 +27,7 @@
             "max_number_splits"              : 1
         },
         "time_stepping"                      : {
-            "time_step" : 0.5
+            "time_step" : 0.25
         },
         "clear_storage"                      : true,
         "reform_dofs_at_each_step"           : true,
