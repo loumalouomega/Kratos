@@ -5,6 +5,7 @@ import KratosMultiphysics
 import KratosMultiphysics.KratosUnittest as KratosUnittest
 
 from test_perfect_plasticity_implementation_verification import TestPerfectPlasticityImplementationVerification
+from test_material_identification import TestMaterialIdentification
 from test_material_point_analysis import TestMaterialPointAnalysis, TestLawRobustnessSuite
 from test_implicit_laws import TestImplicitLaws
 from test_axisymmetric_finite_strain_elements import TestAxisymmetricFiniteStrainElements
@@ -104,6 +105,7 @@ def AssembleTestSuites():
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestCompositeShellShear, TestMaterialStability, TestMaterialStabilityInElements, TestEnergyOfMaterials]))
     smallSuite.addTest(PlaneStressJ2Plasticity('test_execution'))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestMaterialPointAnalysis]))
+    smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestMaterialIdentification]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestUmatLaw, TestMGISLaw]))
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestHyperelasticPotentials, TestHyperelasticFit]))
 

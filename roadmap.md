@@ -323,7 +323,7 @@ Smaller observations:
 | [PP-02](#pp-02) | Residual and goal-oriented error estimators | SMA | Medium | M | 3 | none | TODO |
 | [PP-03](#pp-03) | Centrifugal load, energy balance, localisation indicator | SMA, CLA | High | S | 1 | none | DONE |
 | [PP-04](#pp-04) | Progressive excavation release | Geo | Medium | S | 2 | none | DONE |
-| [PP-05](#pp-05) | Material parameter identification | CLA, SysId | Medium | S | 2 | [FND-07](#fnd-07) | TODO |
+| [PP-05](#pp-05) | Material parameter identification | CLA, SysId | Medium | S | 2 | [FND-07](#fnd-07) | DONE |
 
 **Engineering checks**
 
@@ -6354,7 +6354,7 @@ elasticity; lining pressure against the closed form.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CLA, SysId | Medium | S | 2 | [FND-07](#fnd-07) | none | none |
+| DONE | CLA, SysId | Medium | S | 2 | [FND-07](#fnd-07) | none | none |
 
 **Why.** The laws of this roadmap need parameters. Fitting curves with the point driver is fast and repeatable.
 
@@ -6376,6 +6376,19 @@ report; presets for tension, cyclic, creep, triaxial and oedometer tests; option
 parameters that the data cannot determine.
 
 ---
+
+**Implementation.** `material_identification.py` in CLA, with the tests of `test_material_identification.py`. What was learned:
+
+- The simulation follows the measured path, with the measure as the end of each part, so no interpolation is needed and the cyclic tests
+  and the noise of the control are not a problem. In place of the integral the sum is over the measures, with the noise of each
+  column, which is what the covariance needs.
+- The optimiser is a method of Levenberg and Marquardt with bounds in NumPy, and SciPy is not used. The Jacobian comes from differences. The other
+  processes for it are started again ("spawn"), because a copy of one with the threads of Kratos is not safe.
+- Checks: eight parameters of Chaboche from a tension and a cyclic test with 1 % of noise, all inside of their intervals;
+  the intervals of 95 % have the exact value in 95 % of 800 cases; in one tension test the isotropic and the kinematic
+  hardening are reported as not determined, and they are with a cycle; Lemaitre creep and Cam clay are recovered too.
+- Any function can be a test (`FunctionExperiment`), for example a finite element model. It was only tested with simple functions.
+  `ssna110a` and `ssnv228b` were not compared. `Plot` was not run, because there is no matplotlib here.
 
 <a id="track-en"></a>
 ## 7.10 Engineering checks (EN)
