@@ -29,6 +29,7 @@ from test_cutfem_mortar import TestCutFEMAndMortar
 from test_field_split import TestFieldSplitAndSchur
 from test_aot_cache import TestAOTAndCacheManagement
 from test_benchmark_and_ci import TestBenchmarkAndCIWorkflow
+from test_gpu_codegen import TestGPUKernelCodegen
 
 
 def AssembleTestSuites():
@@ -65,6 +66,7 @@ def AssembleTestSuites():
             TestFieldSplitAndSchur,
             TestAOTAndCacheManagement,
             TestBenchmarkAndCIWorkflow,
+            TestGPUKernelCodegen,
         ])
     )
 

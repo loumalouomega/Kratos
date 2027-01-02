@@ -4152,3 +4152,379 @@ void {class_name}<TDim, TNumNodes>::load(Serializer& rSerializer)
         written["cmake"] = cmk_path
 
     return written
+
+
+# ---------------------------------------------------------------------------
+# Section 9.4: Portable GPU / Kokkos / SYCL / OpenMP-Target Batched Codegen
+# ---------------------------------------------------------------------------
+
+def _annotate_device_kernels(sanitized_c: str, func_macro: str) -> str:
+    """Prefix extracted `void sandbox_gpu_*` functions with a device-callable qualifier macro."""
+    return re.sub(
+        r"\bvoid\s+(sandbox_gpu_[A-Za-z0-9_]+)\s*\(",
+        rf"{func_macro} void \1(",
+        sanitized_c,
+    )
+
+
+def export_gpu_kernel(
+    export_meta: Dict[str, Any],
+    output_dir: Path,
+    class_name: str,
+    backend: str = "kokkos",
+    namespace: str = "Kratos::SandboxGPU",
+    generate_cmake: bool = True,
+) -> Dict[str, Path]:
+    """Emit device-callable GPU batched assembly kernels for Kokkos, SYCL, or OpenMP-target.
+
+    Each generated header compiles both on target GPU toolchains (when
+    `SANDBOX_ENABLE_KOKKOS`, `SANDBOX_ENABLE_SYCL`, or `SANDBOX_ENABLE_OMP_TARGET`
+    is defined) AND cleanly in standard host C++20 mode (`g++ -std=c++20 -O2`)
+    for CI verification against Kratos's CPU `SandboxElement`.
+    """
+    backend_low = backend.lower().strip()
+    if backend_low not in ("kokkos", "sycl", "openmp_target"):
+        raise ValueError(
+            f"Unsupported GPU backend '{backend}'. Choose 'kokkos', 'sycl', or 'openmp_target'."
+        )
+    if export_meta.get("is_complex", False):
+        raise ValueError("GPU kernel export currently supports float64 forms only.")
+    if export_meta.get("use_constitutive_law", False):
+        raise ValueError("GPU kernel export currently supports stateless algebraic forms (no CPU ConstitutiveLaw callback).")
+
+    c_path = Path(export_meta["c_path"])
+    if not c_path.is_file():
+        raise FileNotFoundError(f"Generated C source '{c_path}' not found for GPU kernel export.")
+    c_source = c_path.read_text(encoding="utf-8")
+
+    sym_map: Dict[str, str] = {}
+    res_sym = export_meta.get("cell_residual_sym")
+    jac_sym = export_meta.get("cell_jacobian_sym")
+    mass_sym = export_meta.get("cell_mass_sym")
+    damp_sym = export_meta.get("cell_damping_sym")
+    if res_sym:
+        sym_map[res_sym] = "sandbox_gpu_cell_residual"
+    if jac_sym:
+        sym_map[jac_sym] = "sandbox_gpu_cell_jacobian"
+    if mass_sym:
+        sym_map[mass_sym] = "sandbox_gpu_cell_mass"
+    if damp_sym:
+        sym_map[damp_sym] = "sandbox_gpu_cell_damping"
+    if not sym_map:
+        raise ValueError("No cell kernels found in export_meta for GPU export.")
+
+    sanitized = extract_sanitized_c_kernels(c_source, sym_map)
+    annotated = _annotate_device_kernels(sanitized, "SANDBOX_GPU_FUNC")
+
+    num_nodes = int(export_meta["num_nodes"])
+    num_dofs = int(export_meta["num_dofs"])
+    res_in = export_meta.get("cell_residual_inputs") or {}
+    jac_in = export_meta.get("cell_jacobian_inputs") or res_in
+    num_w = max(int(res_in.get("num_w", 0)), int(jac_in.get("num_w", 0)))
+    num_c = max(int(res_in.get("num_c", 0)), int(jac_in.get("num_c", 0)))
+    ufc_to_kratos = [int(i) for i in export_meta.get("ufc_to_kratos_dof", list(range(num_dofs)))]
+    perm_init = ", ".join(str(i) for i in ufc_to_kratos)
+
+    if backend_low == "kokkos":
+        guard_macro = "SANDBOX_ENABLE_KOKKOS"
+        backend_prologue = """#ifdef SANDBOX_ENABLE_KOKKOS
+#include <Kokkos_Core.hpp>
+#define SANDBOX_GPU_FUNC KOKKOS_INLINE_FUNCTION
+#else
+#define SANDBOX_GPU_FUNC inline
+#endif"""
+        declare_begin = ""
+        declare_end = ""
+        res_launch_impl = """#ifdef SANDBOX_ENABLE_KOKKOS
+        Kokkos::parallel_for(
+            "{class_name}_CellResidualBatch",
+            num_elements,
+            KOKKOS_LAMBDA(const std::size_t e) {{
+                EvaluateCellResidualDevice(
+                    e, rhs_batch, coords_batch, w_batch, c_batch);
+            }});
+        Kokkos::fence();
+#else
+        #ifdef _OPENMP
+        #pragma omp parallel for schedule(static)
+        #endif
+        for (std::ptrdiff_t e = 0; e < static_cast<std::ptrdiff_t>(num_elements); ++e) {{
+            EvaluateCellResidualDevice(
+                static_cast<std::size_t>(e), rhs_batch, coords_batch, w_batch, c_batch);
+        }}
+#endif""".format(class_name=class_name)
+        jac_launch_impl = """#ifdef SANDBOX_ENABLE_KOKKOS
+        Kokkos::parallel_for(
+            "{class_name}_CellJacobianBatch",
+            num_elements,
+            KOKKOS_LAMBDA(const std::size_t e) {{
+                EvaluateCellJacobianDevice(
+                    e, lhs_batch, coords_batch, w_batch, c_batch);
+            }});
+        Kokkos::fence();
+#else
+        #ifdef _OPENMP
+        #pragma omp parallel for schedule(static)
+        #endif
+        for (std::ptrdiff_t e = 0; e < static_cast<std::ptrdiff_t>(num_elements); ++e) {{
+            EvaluateCellJacobianDevice(
+                static_cast<std::size_t>(e), lhs_batch, coords_batch, w_batch, c_batch);
+        }}
+#endif""".format(class_name=class_name)
+        sycl_extra = ""
+        cmake_opt = f"""option(SANDBOX_ENABLE_KOKKOS "Enable Kokkos GPU backend" OFF)
+if(SANDBOX_ENABLE_KOKKOS)
+    find_package(Kokkos REQUIRED)
+endif()
+"""
+    elif backend_low == "sycl":
+        guard_macro = "SANDBOX_ENABLE_SYCL"
+        backend_prologue = """#ifdef SANDBOX_ENABLE_SYCL
+#include <sycl/sycl.hpp>
+#define SANDBOX_GPU_FUNC SYCL_EXTERNAL inline
+#else
+#define SANDBOX_GPU_FUNC inline
+#endif"""
+        declare_begin = ""
+        declare_end = ""
+        res_launch_impl = """#ifdef _OPENMP
+        #pragma omp parallel for schedule(static)
+        #endif
+        for (std::ptrdiff_t e = 0; e < static_cast<std::ptrdiff_t>(num_elements); ++e) {
+            EvaluateCellResidualDevice(
+                static_cast<std::size_t>(e), rhs_batch, coords_batch, w_batch, c_batch);
+        }"""
+        jac_launch_impl = """#ifdef _OPENMP
+        #pragma omp parallel for schedule(static)
+        #endif
+        for (std::ptrdiff_t e = 0; e < static_cast<std::ptrdiff_t>(num_elements); ++e) {
+            EvaluateCellJacobianDevice(
+                static_cast<std::size_t>(e), lhs_batch, coords_batch, w_batch, c_batch);
+        }"""
+        sycl_extra = """
+#ifdef SANDBOX_ENABLE_SYCL
+    static void LaunchCellResidualBatchSycl(
+        sycl::queue& rQueue,
+        std::size_t num_elements,
+        double* rhs_batch,
+        const double* coords_batch,
+        const double* w_batch,
+        const double* c_batch)
+    {
+        rQueue.parallel_for(sycl::range<1>(num_elements), [=](sycl::id<1> idx) {
+            EvaluateCellResidualDevice(idx[0], rhs_batch, coords_batch, w_batch, c_batch);
+        }).wait();
+    }
+
+    static void LaunchCellJacobianBatchSycl(
+        sycl::queue& rQueue,
+        std::size_t num_elements,
+        double* lhs_batch,
+        const double* coords_batch,
+        const double* w_batch,
+        const double* c_batch)
+    {
+        rQueue.parallel_for(sycl::range<1>(num_elements), [=](sycl::id<1> idx) {
+            EvaluateCellJacobianDevice(idx[0], lhs_batch, coords_batch, w_batch, c_batch);
+        }).wait();
+    }
+#endif
+"""
+        cmake_opt = """option(SANDBOX_ENABLE_SYCL "Enable SYCL GPU backend" OFF)
+"""
+    else:
+        guard_macro = "SANDBOX_ENABLE_OMP_TARGET"
+        backend_prologue = """#define SANDBOX_GPU_FUNC inline"""
+        declare_begin = """#ifdef SANDBOX_ENABLE_OMP_TARGET
+#pragma omp declare target
+#endif"""
+        declare_end = """#ifdef SANDBOX_ENABLE_OMP_TARGET
+#pragma omp end declare target
+#endif"""
+        res_launch_impl = """#ifdef SANDBOX_ENABLE_OMP_TARGET
+        const std::size_t n_rhs = num_elements * kNumDofs;
+        const std::size_t n_xyz = num_elements * kCoordStride;
+        const std::size_t n_w = num_elements * (kNumW > 0 ? kNumW : 1);
+        const std::size_t n_c = num_elements * (kNumC > 0 ? kNumC : 1);
+        #pragma omp target teams distribute parallel for \
+            map(to: coords_batch[0:n_xyz], w_batch[0:n_w], c_batch[0:n_c]) \
+            map(from: rhs_batch[0:n_rhs])
+        for (std::size_t e = 0; e < num_elements; ++e) {
+            EvaluateCellResidualDevice(e, rhs_batch, coords_batch, w_batch, c_batch);
+        }
+#else
+        #ifdef _OPENMP
+        #pragma omp parallel for schedule(static)
+        #endif
+        for (std::ptrdiff_t e = 0; e < static_cast<std::ptrdiff_t>(num_elements); ++e) {
+            EvaluateCellResidualDevice(
+                static_cast<std::size_t>(e), rhs_batch, coords_batch, w_batch, c_batch);
+        }
+#endif"""
+        jac_launch_impl = """#ifdef SANDBOX_ENABLE_OMP_TARGET
+        const std::size_t n_lhs = num_elements * kNumDofs * kNumDofs;
+        const std::size_t n_xyz = num_elements * kCoordStride;
+        const std::size_t n_w = num_elements * (kNumW > 0 ? kNumW : 1);
+        const std::size_t n_c = num_elements * (kNumC > 0 ? kNumC : 1);
+        #pragma omp target teams distribute parallel for \
+            map(to: coords_batch[0:n_xyz], w_batch[0:n_w], c_batch[0:n_c]) \
+            map(from: lhs_batch[0:n_lhs])
+        for (std::size_t e = 0; e < num_elements; ++e) {
+            EvaluateCellJacobianDevice(e, lhs_batch, coords_batch, w_batch, c_batch);
+        }
+#else
+        #ifdef _OPENMP
+        #pragma omp parallel for schedule(static)
+        #endif
+        for (std::ptrdiff_t e = 0; e < static_cast<std::ptrdiff_t>(num_elements); ++e) {
+            EvaluateCellJacobianDevice(
+                static_cast<std::size_t>(e), lhs_batch, coords_batch, w_batch, c_batch);
+        }
+#endif"""
+        sycl_extra = ""
+        cmake_opt = """option(SANDBOX_ENABLE_OMP_TARGET "Enable OpenMP target GPU offload" OFF)
+"""
+
+    res_call = (
+        "sandbox_gpu_cell_residual(A_ufc, w_e, c_e, xyz_e, nullptr, nullptr, nullptr);"
+        if res_sym
+        else "(void)w_e; (void)c_e; (void)xyz_e;"
+    )
+    jac_call = (
+        "sandbox_gpu_cell_jacobian(A_ufc, w_e, c_e, xyz_e, nullptr, nullptr, nullptr);"
+        if jac_sym
+        else "(void)w_e; (void)c_e; (void)xyz_e;"
+    )
+
+    snake = _camel_to_snake(class_name)
+    hdr_name = f"{snake}_gpu_{backend_low}.hpp"
+    guard = f"KRATOS_SANDBOX_GPU_{snake.upper()}_{backend_low.upper()}_HPP"
+
+    header = f"""{_KRATOS_BANNER}// Auto-generated GPU batched assembly kernel ({backend_low}) for geometry {export_meta["geometry_name"]}.
+// Enable device offload via -D{guard_macro} (falls back cleanly to OpenMP/CPU host execution).
+
+#pragma once
+#ifndef {guard}
+#define {guard}
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+
+{backend_prologue}
+
+namespace {namespace} {{
+
+{declare_begin}
+namespace detail_{snake}_{backend_low} {{
+
+{annotated}
+
+}} // namespace detail_{snake}_{backend_low}
+
+struct {class_name}GPUKernel {{
+    static constexpr const char* kBackendName = "{backend_low}";
+    static constexpr const char* kGeometryName = "{export_meta["geometry_name"]}";
+    static constexpr std::size_t kDim = {int(export_meta["dim"])};
+    static constexpr std::size_t kNumNodes = {num_nodes};
+    static constexpr std::size_t kCoordStride = {num_nodes * 3};
+    static constexpr std::size_t kNumDofs = {num_dofs};
+    static constexpr std::size_t kNumW = {num_w};
+    static constexpr std::size_t kNumC = {num_c};
+    static constexpr std::size_t kUfcToKratosDof[{num_dofs}] = {{ {perm_init} }};
+
+    SANDBOX_GPU_FUNC static void EvaluateCellResidualDevice(
+        std::size_t e,
+        double* rhs_batch,
+        const double* coords_batch,
+        const double* w_batch,
+        const double* c_batch)
+    {{
+        double A_ufc[kNumDofs];
+        for (std::size_t i = 0; i < kNumDofs; ++i) {{
+            A_ufc[i] = 0.0;
+        }}
+        const double* xyz_e = coords_batch + e * kCoordStride;
+        const double* w_e = (kNumW > 0 && w_batch != nullptr) ? (w_batch + e * kNumW) : nullptr;
+        const double* c_e = (kNumC > 0 && c_batch != nullptr) ? (c_batch + e * kNumC) : nullptr;
+        detail_{snake}_{backend_low}::{res_call}
+        double* rhs_e = rhs_batch + e * kNumDofs;
+        for (std::size_t i = 0; i < kNumDofs; ++i) {{
+            rhs_e[kUfcToKratosDof[i]] = -A_ufc[i]; // Kratos convention: RHS = -F
+        }}
+    }}
+
+    SANDBOX_GPU_FUNC static void EvaluateCellJacobianDevice(
+        std::size_t e,
+        double* lhs_batch,
+        const double* coords_batch,
+        const double* w_batch,
+        const double* c_batch)
+    {{
+        double A_ufc[kNumDofs * kNumDofs];
+        for (std::size_t i = 0; i < kNumDofs * kNumDofs; ++i) {{
+            A_ufc[i] = 0.0;
+        }}
+        const double* xyz_e = coords_batch + e * kCoordStride;
+        const double* w_e = (kNumW > 0 && w_batch != nullptr) ? (w_batch + e * kNumW) : nullptr;
+        const double* c_e = (kNumC > 0 && c_batch != nullptr) ? (c_batch + e * kNumC) : nullptr;
+        detail_{snake}_{backend_low}::{jac_call}
+        double* lhs_e = lhs_batch + e * kNumDofs * kNumDofs;
+        for (std::size_t i = 0; i < kNumDofs; ++i) {{
+            const std::size_t ki = kUfcToKratosDof[i];
+            for (std::size_t j = 0; j < kNumDofs; ++j) {{
+                lhs_e[ki * kNumDofs + kUfcToKratosDof[j]] = A_ufc[i * kNumDofs + j];
+            }}
+        }}
+    }}
+{declare_end}
+
+    static void LaunchCellResidualBatch(
+        std::size_t num_elements,
+        double* rhs_batch,
+        const double* coords_batch,
+        const double* w_batch,
+        const double* c_batch)
+    {{
+{res_launch_impl}
+    }}
+
+    static void LaunchCellJacobianBatch(
+        std::size_t num_elements,
+        double* lhs_batch,
+        const double* coords_batch,
+        const double* w_batch,
+        const double* c_batch)
+    {{
+{jac_launch_impl}
+    }}
+{sycl_extra}}};
+
+}} // namespace {namespace}
+
+#endif // {guard}
+"""
+
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    written: Dict[str, Path] = {}
+    hdr_path = out_dir / hdr_name
+    hdr_path.write_text(header, encoding="utf-8")
+    written["gpu_hpp"] = hdr_path
+
+    if generate_cmake:
+        cmk = f"""cmake_minimum_required(VERSION 3.20)
+project({class_name}_gpu_{backend_low} LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+{cmake_opt}
+add_library({snake}_gpu_{backend_low} INTERFACE)
+target_include_directories({snake}_gpu_{backend_low} INTERFACE ${{CMAKE_CURRENT_SOURCE_DIR}})
+"""
+        cmk_path = out_dir / f"CMakeLists_{backend_low}.txt"
+        cmk_path.write_text(cmk, encoding="utf-8")
+        written["cmake"] = cmk_path
+
+    return written
+

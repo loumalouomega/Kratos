@@ -376,3 +376,25 @@ class SandboxForm:
             generate_cmake=generate_cmake,
             generate_registration=generate_registration,
         )
+
+    def export_gpu_cpp(
+        self,
+        output_dir,
+        class_name: str,
+        backend: str = "kokkos",
+        namespace: str = "Kratos::SandboxGPU",
+        generate_cmake: bool = True,
+    ) -> Dict[str, Path]:
+        """Export device-callable GPU batched assembly kernels (`kokkos`, `sycl`, or `openmp_target`)."""
+        from .cpp_exporter import export_gpu_kernel
+
+        if self.bundle is None or "export_meta" not in self.compile_stats:
+            self.compile()
+        return export_gpu_kernel(
+            export_meta=self.compile_stats["export_meta"],
+            output_dir=Path(output_dir),
+            class_name=class_name,
+            backend=backend,
+            namespace=namespace,
+            generate_cmake=generate_cmake,
+        )
