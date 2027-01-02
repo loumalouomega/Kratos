@@ -13,10 +13,10 @@ length, density, area, young_modulus, inertia_y, inertia_z = 10.0, 7850.0, 0.01,
 beam_mass = density * area * length
 
 
-def _create_beam(model, number_of_elements=20, fixed_nodes=(1,), inertia_ratio=1.0, split_node=None):
+def _create_beam(model, number_of_elements=20, fixed_nodes=(1,), inertia_ratio=1.0, split_node=None, variables=()):
     """Beam along X. If split_node is given, that node is duplicated and both nodes are joined with constraints."""
     mp = model.CreateModelPart("beam_{}".format(len(list(model.GetModelPartNames()))))
-    for variable in (KM.DISPLACEMENT, KM.REACTION, KM.ROTATION, KM.REACTION_MOMENT, KM.VOLUME_ACCELERATION):
+    for variable in (KM.DISPLACEMENT, KM.REACTION, KM.ROTATION, KM.REACTION_MOMENT, KM.VOLUME_ACCELERATION) + tuple(variables):
         mp.AddNodalSolutionStepVariable(variable)
     mp.ProcessInfo[KM.DOMAIN_SIZE] = 3
     for i in range(number_of_elements + 1):
@@ -77,6 +77,7 @@ def _solve_eigenvalue_problem(mp, number_of_modes=None):
     eigenvalues, vectors = np.linalg.eigh(inverse @ transformation.T @ stiffness @ transformation @ inverse.T)
     modes = (transformation @ inverse.T @ vectors).T
     _save_modes(mp, eigenvalues[:number_of_modes], modes[:number_of_modes], ids, names)
+    return utility, eigenvalues[:number_of_modes], modes[:number_of_modes]
 
 
 def _save_modes(mp, eigenvalues, modes, ids, names):

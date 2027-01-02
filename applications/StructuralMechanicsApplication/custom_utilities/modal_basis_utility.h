@@ -140,6 +140,11 @@ public:
     /// T^T A T for the free dofs: without the fixed ones and the slaves, where T is the relation matrix of the constraints
     SparseMatrixType Condense(const SparseMatrixType& rMatrix) const;
 
+    /// Sum of some matrices, each one with a factor
+    static SparseMatrixType CombineMatrices(
+        const std::vector<const SparseMatrixType*>& rMatrices,
+        const std::vector<double>& rFactors);
+
     /// T^T f for the free dofs
     Vector CondenseVector(const Vector& rVector) const;
 
@@ -163,6 +168,9 @@ public:
     ///@{
 
     IndexType GetNumberOfDofs() const;
+
+    /// The dof of each component of the vectors
+    const std::vector<Dof<double>::Pointer>& GetDofs() const { return mDofs; }
 
     /// Component of the vectors that corresponds to a dof
     IndexType GetDofIndex(

@@ -255,7 +255,7 @@ Smaller observations:
 | [DY-07](#dy-07) | Hysteretic and viscoelastic damping in frequency | SMA | Medium | M | 2 | [FND-06](#fnd-06) | DONE |
 | [DY-08](#dy-08) | Random vibration | SMA | Medium | M | 2 | [FND-13](#fnd-13) | DONE |
 | [DY-09](#dy-09) | Vibro-acoustics with the symmetric u-p-phi form | SMA | Medium | L | 3 | [FND-06](#fnd-06) | TODO |
-| [DY-10](#dy-10) | Implicit integrators and modal damping | Core, SMA | Medium | M | 2 | [FND-13](#fnd-13) | TODO |
+| [DY-10](#dy-10) | Implicit integrators and modal damping | Core, SMA | Medium | M | 2 | [FND-13](#fnd-13) | DONE |
 | [DY-11](#dy-11) | Rotordynamics | SMA | Medium | M | 3 | [DY-05](#dy-05) | TODO |
 | [DY-12](#dy-12) | Equivalent-linear soil column | SMA, Geo | Medium | S | 2 | [DY-03](#dy-03) | DONE |
 | [DY-13](#dy-13) | Test-analysis correlation: MAC and expansion | SMA, SysId | Medium | S | 2 | [FND-13](#fnd-13) | DONE |
@@ -4478,7 +4478,7 @@ versions print it wrongly, so derive it again in the pull request.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | Core, SMA | Medium | M | 2 | [FND-13](#fnd-13) | none | none |
+| DONE | Core, SMA | Medium | M | 2 | [FND-13](#fnd-13) | none | none |
 
 **Why.** Kratos has Newmark, Bossak and BDF schemes. Problems with contact and long earthquakes gain from controlled
 dissipation and from damping given mode by mode.
@@ -4514,6 +4514,21 @@ right-hand side implicit through a few iterations.
 **Validation.** `r = 0.8` gives `am` = 0.3333, `af` = 0.4444, `g` = 0.6111, `b` = 0.3086. Measured numerical damping
 and period error against the published curves. Code_Aster test for step 6: `sdld110` (`k1` = 1e7, `k2` = 1, unit
 masses, `u1 = sin 2t`).
+
+**Implementation.** In the StructuralMechanicsApplication, not in the core: `StructuralDynamicsScheme` (`custom_strategies/custom_schemes/structural_dynamics_scheme.h`) with generalised-alpha, HHT, Bossak,
+Newmark and TR-BDF2, for displacements and rotations; `ModalDampingBuilderAndSolver` (`custom_strategies/custom_builder_and_solvers/`) with the identity of Woodbury; `modal_damping.py`; and options of the implicit dynamic
+solver: `"scheme_type"`, `"spectral_radius"`, `"adaptive_time_step_settings"`, `"modal_damping_settings"`. Tests: `test_structural_dynamics_scheme.py`.
+
+- The average of forces is `af R_n + (1 - af) R_n+1`, with `R_n` computed again in each entity before the laws are finalised, so the laws only see the states of the steps. The first one is `M a_0 + C v_0`.
+- All the amplification matrices are the ones of the equations, and the damping and the period error of free vibrations too. The core Bossak results are recovered with `af = 0`. Order 2 in all the methods.
+- The acceleration of generalised-alpha is the one of `t - (af - am) dt`. Compared with the exact one at `t` it has only order 1. It matters with few steps per period, as in the chain of step 6.
+- TR-BDF2 needs two steps of Kratos for each one. The step is not repeated when the error is too large: the next one corrects it. Repeating it needs the state of the laws of two steps before.
+- The damping of the modes replaces the Rayleigh one in them, so Rayleigh is the residual value for the rest.
+- Energy: `EnergyBalanceUtility` does not see the modal damping. Its work is in `GetDissipatedEnergy` of the builder, and with both the balance closes to 1e-9 with the average acceleration.
+- Not done: the energy-conserving form for nonlinear problems of Krenk, which is not in the steps.
+- Found, not fixed: `LinearTrussElement3D2N` has neither mass nor damping matrix, so its `DENSITY` is ignored without a message in dynamics, and its `Check` crashes before `Initialize`. The core Bossak scheme does
+  not update the angular velocities and accelerations, which shells and beams read.
+- Found, not fixed: `test_custom_scipy_base_solver` fails at random, in about 5 % of the runs, also in the code before this roadmap: `eigsh` starts from a random vector and the tolerance of the comparison is too close to its error.
 
 <a id="dy-11"></a>
 ### DY-11 · Rotordynamics

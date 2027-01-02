@@ -34,6 +34,7 @@
 #include "custom_strategies/custom_schemes/eigensolver_dynamic_scheme.hpp"
 #include "custom_strategies/custom_schemes/structural_mechanics_bossak_scheme.h"
 #include "custom_strategies/custom_schemes/structural_mechanics_static_scheme.h"
+#include "custom_strategies/custom_schemes/structural_dynamics_scheme.h"
 
 // Convergence criterias
 #include "solving_strategies/convergencecriterias/convergence_criteria.h"
@@ -42,6 +43,7 @@
 #include "custom_strategies/custom_convergencecriterias/error_mesh_criteria.h"
 
 // Builders and solvers
+#include "custom_strategies/custom_builder_and_solvers/modal_damping_builder_and_solver.h"
 
 // Linear solvers
 #include "linear_solvers/linear_solver.h"
@@ -188,6 +190,22 @@ void  AddCustomStrategiesToPython(pybind11::module& m)
     // Implicit Bossak Scheme Type
     py::class_<StructuralMechanicsBossakSchemeType, typename StructuralMechanicsBossakSchemeType::Pointer, BaseBossakSchemeType>(m, "StructuralMechanicsBossakScheme")
         .def(py::init<Parameters>())
+        ;
+
+    using StructuralDynamicsSchemeType = StructuralDynamicsScheme<SparseSpaceType, LocalSpaceType>;
+    py::class_<StructuralDynamicsSchemeType, typename StructuralDynamicsSchemeType::Pointer, BaseSchemeType>(m, "StructuralDynamicsScheme")
+        .def(py::init<Parameters>())
+        .def_static("GetFractionOfFirstStage", &StructuralDynamicsSchemeType::GetFractionOfFirstStage)
+        .def("NextStageIsFirst", &StructuralDynamicsSchemeType::NextStageIsFirst)
+        .def("GetErrorEstimate", &StructuralDynamicsSchemeType::GetErrorEstimate)
+        .def("GetCoefficients", &StructuralDynamicsSchemeType::GetCoefficients)
+        ;
+
+    using ModalDampingBuilderAndSolverType = ModalDampingBuilderAndSolver<SparseSpaceType, LocalSpaceType, LinearSolverType>;
+    py::class_<ModalDampingBuilderAndSolverType, typename ModalDampingBuilderAndSolverType::Pointer, ResidualBasedBlockBuilderAndSolver<SparseSpaceType, LocalSpaceType, LinearSolverType>>(m, "ModalDampingBuilderAndSolver")
+        .def(py::init<LinearSolverType::Pointer, Parameters>())
+        .def("SetModes", &ModalDampingBuilderAndSolverType::SetModes)
+        .def("GetDissipatedEnergy", &ModalDampingBuilderAndSolverType::GetDissipatedEnergy)
         ;
 
     // Implicit Static Scheme Type
