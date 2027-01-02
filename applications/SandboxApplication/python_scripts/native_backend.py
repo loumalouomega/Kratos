@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -45,7 +46,11 @@ from .dsl import (
     SubSpaceSpec,
     TestFunction,
     TrialFunction,
+    _CL_CALL_SPECS,
+    _ConstitutiveStressComp,
     _SYMBOL_OWNER_MAP,
+    _canonicalize_cl_expr,
+    _collect_expr_free_symbols,
     _to_sympy,
     unwrap_stop_grad,
 )
@@ -560,6 +565,125 @@ def _emit_facet_diameter_c(
     return lines
 
 
+_CL_TANGENT_SYM_RE = re.compile(r"^__sb_cl_(\d+)_C_(\d+)_(\d+)$")
+
+
+def _extract_cl_calls(exprs: Sequence[sp.Expr]) -> Dict[int, Tuple[bool, bool]]:
+    """Return `{cl_id: (needs_stress, needs_tangent)}` for all CL references in `exprs`."""
+    calls: Dict[int, List[bool]] = {}
+    for ex in exprs:
+        if hasattr(ex, "atoms"):
+            for atom in ex.atoms(_ConstitutiveStressComp):
+                cid = int(atom.args[0])
+                entry = calls.setdefault(cid, [False, False])
+                entry[0] = True
+        if hasattr(ex, "free_symbols"):
+            for sym in ex.free_symbols:
+                m = _CL_TANGENT_SYM_RE.match(sym.name)
+                if m:
+                    cid = int(m.group(1))
+                    entry = calls.setdefault(cid, [False, False])
+                    entry[1] = True
+    return {cid: (v[0], v[1]) for cid, v in sorted(calls.items())}
+
+
+def _cl_call_input_symbols(cl_calls: Dict[int, Tuple[bool, bool]]) -> set:
+    """Collect all free symbols required to evaluate strain and optional F/detF for `cl_calls`."""
+    syms: set = set()
+    for cid in cl_calls:
+        spec = _CL_CALL_SPECS[cid]
+        for ex in spec.strain_voigt:
+            if hasattr(ex, "free_symbols"):
+                syms |= ex.free_symbols
+        if spec.def_grad_flat is not None:
+            for ex in spec.def_grad_flat:
+                if hasattr(ex, "free_symbols"):
+                    syms |= ex.free_symbols
+        if spec.det_f is not None and hasattr(spec.det_f, "free_symbols"):
+            syms |= spec.det_f.free_symbols
+    return syms
+
+
+def _emit_cl_calls_and_replace(
+    cl_calls: Dict[int, Tuple[bool, bool]],
+    exprs: Sequence[sp.Expr],
+    c_subs: Dict[sp.Symbol, sp.Expr],
+) -> Tuple[List[str], List[sp.Expr]]:
+    """Emit C99 ConstitutiveLaw callback invocations and substitute stress/tangent symbols in `exprs`."""
+    if not cl_calls:
+        return [], list(exprs)
+
+    cl_lines: List[str] = []
+    tangent_subs: Dict[sp.Symbol, sp.Symbol] = {}
+
+    for cid, (needs_stress, needs_tangent) in sorted(cl_calls.items()):
+        spec = _CL_CALL_SPECS[cid]
+        s = spec.strain_size
+        dim_cl = spec.dim
+        m_code = spec.stress_measure_code
+
+        pre_list = [unwrap_stop_grad(ex.xreplace(c_subs)) for ex in spec.strain_voigt]
+        has_f = spec.def_grad_flat is not None and spec.det_f is not None
+        if has_f:
+            assert spec.def_grad_flat is not None and spec.det_f is not None
+            pre_list.extend(unwrap_stop_grad(ex.xreplace(c_subs)) for ex in spec.def_grad_flat)
+            pre_list.append(unwrap_stop_grad(spec.det_f.xreplace(c_subs)))
+
+        pre_repls, pre_red = sp.cse(pre_list, symbols=sp.numbered_symbols(f"clt{cid}_"))
+        for psym, pex in pre_repls:
+            cl_lines.append(f"    const double {psym} = {sp.ccode(pex)};")
+
+        eps_init = ", ".join(sp.ccode(e) for e in pre_red[:s])
+        cl_lines.append(f"    const double cl_eps_{cid}[{s}] = {{{eps_init}}};")
+        if has_f:
+            f_len = dim_cl * dim_cl
+            f_init = ", ".join(sp.ccode(e) for e in pre_red[s : s + f_len])
+            cl_lines.append(f"    const double cl_F_{cid}[{f_len}] = {{{f_init}}};")
+            cl_lines.append(f"    const double cl_detF_{cid} = {sp.ccode(pre_red[s + f_len])};")
+            f_ptr = f"cl_F_{cid}"
+            detf_expr = f"cl_detF_{cid}"
+        else:
+            f_ptr = "NULL"
+            detf_expr = "1.0"
+
+        cl_lines.append(f"    double cl_sig_{cid}[{s}] = {{0}};")
+        if needs_tangent:
+            cl_lines.append(f"    double cl_C_{cid}[{s * s}] = {{0}};")
+            c_ptr = f"cl_C_{cid}"
+            comp_t = 1
+            for a in range(s):
+                for b in range(s):
+                    tangent_subs[sp.Symbol(f"__sb_cl_{cid}_C_{a}_{b}", real=True)] = sp.Symbol(
+                        f"cl_C_{cid}[{a * s + b}]", real=True
+                    )
+        else:
+            c_ptr = "NULL"
+            comp_t = 0
+
+        cl_lines.append("    if (sb_st && sb_st->eval_constitutive_law) {")
+        cl_lines.append(
+            f"      sb_st->eval_constitutive_law(sb_st->constitutive_law_context, (size_t)q, "
+            f"{m_code}, {s}, cl_eps_{cid}, {f_ptr}, {dim_cl}, {detf_expr}, {comp_t}, "
+            f"cl_sig_{cid}, {c_ptr});"
+        )
+        cl_lines.append("    }")
+        if not needs_stress:
+            cl_lines.append(f"    (void)cl_sig_{cid};")
+
+    def _sub_stress(cid_arg, comp_arg, *_args):
+        return sp.Symbol(f"cl_sig_{int(cid_arg)}[{int(comp_arg)}]", real=True)
+
+    replaced: List[sp.Expr] = []
+    for ex in exprs:
+        cur = ex
+        if hasattr(cur, "has") and cur.has(_ConstitutiveStressComp):
+            cur = cur.replace(_ConstitutiveStressComp, _sub_stress)
+        if tangent_subs and hasattr(cur, "xreplace"):
+            cur = cur.xreplace(tangent_subs)
+        replaced.append(cur)
+    return cl_lines, replaced
+
+
 def _generate_integral_c_kernels(
     fn_res_name: str,
     fn_jac_name: str,
@@ -845,11 +969,18 @@ def _generate_integral_c_kernels(
         if not nonzero_entries and not extra_updates:
             return ""
 
+        cl_calls = _extract_cl_calls(
+            [ex for _, ex in nonzero_entries] + [uex for _, uex in extra_updates]
+        )
+        if cl_calls and is_complex:
+            raise NotImplementedError("dsl.constitutive_law with complex128 is not supported.")
+
         used_syms = set()
         for _, ex in nonzero_entries:
             used_syms |= ex.free_symbols
         for _, uex in extra_updates:
             used_syms |= uex.free_symbols
+        used_syms |= _cl_call_input_symbols(cl_calls)
 
         needs_x = any(mesh._x_syms[d] in used_syms for d in range(dim))
         needs_h = mesh._h_sym in used_syms
@@ -863,7 +994,7 @@ def _generate_integral_c_kernels(
             for ci in range(st.size)
             if st._syms[ci] in used_syms
         ]
-        needs_state_ptr = bool(needed_gp_reads) or bool(extra_updates)
+        needs_state_ptr = bool(needed_gp_reads) or bool(extra_updates) or bool(cl_calls)
 
         needed_coeff_vals: set = set()
         needed_coeff_grads: set = set()
@@ -939,14 +1070,18 @@ def _generate_integral_c_kernels(
             for sg in needed_hess_geoms:
                 _ensure_ddn_table(sg)
 
-        # Substitute DSL symbols -> C names, unwrap _StopGrad, split Re/Im when complex, and run CSE
+        # Substitute CL calls & DSL symbols -> C names, unwrap _StopGrad, split Re/Im when complex, and run CSE
         all_cse_entries = list(nonzero_entries) + [
             (f"gp_upd_{u_i}", uex) for u_i, (_, uex) in enumerate(extra_updates)
         ]
+        cl_lines, all_no_cl = _emit_cl_calls_and_replace(
+            cl_calls, [ex for _, ex in all_cse_entries], c_subs
+        )
+        all_cse_no_cl = [(k, ex) for (k, _), ex in zip(all_cse_entries, all_no_cl)]
         if is_complex:
             split_keys: List[str] = []
             split_exprs: List[sp.Expr] = []
-            for k, ex in all_cse_entries:
+            for k, ex in all_cse_no_cl:
                 subbed = sp.expand(unwrap_stop_grad(ex.xreplace(c_subs)), complex=True)
                 re_p = sp.re(subbed)
                 im_p = sp.im(subbed)
@@ -961,9 +1096,9 @@ def _generate_integral_c_kernels(
             cse_repls, cse_reduced = sp.cse(split_exprs, symbols=sp.numbered_symbols("t"))
             reduced_map = dict(zip(split_keys, cse_reduced))
         else:
-            subbed_exprs = [unwrap_stop_grad(ex.xreplace(c_subs)) for _, ex in all_cse_entries]
+            subbed_exprs = [unwrap_stop_grad(ex.xreplace(c_subs)) for _, ex in all_cse_no_cl]
             cse_repls, cse_reduced = sp.cse(subbed_exprs, symbols=sp.numbered_symbols("t"))
-            reduced_map = {k: red for (k, _), red in zip(all_cse_entries, cse_reduced)}
+            reduced_map = {k: red for (k, _), red in zip(all_cse_no_cl, cse_reduced)}
 
         lines = [
             f"void {fn_name}(double* A, const double* w, const double* c,",
@@ -1235,7 +1370,8 @@ def _generate_integral_c_kernels(
                                 )
                 off += nn_b * dofs_pn * stride
 
-        # CSE temporaries
+        # ConstitutiveLaw callbacks (if any) & CSE temporaries
+        lines.extend(cl_lines)
         for sym, ex in cse_repls:
             lines.append(f"    const double {sym} = {sp.ccode(ex)};")
 
@@ -2002,10 +2138,12 @@ def _generate_postprocess_c_kernel(
     sym_pairs: List[Tuple[int, int]] = [(i, j) for i in range(dim) for j in range(i, dim)]
     P = len(sym_pairs)
 
+    cl_calls = _extract_cl_calls(flat_exprs)
     used_syms: set = set()
     for ex in flat_exprs:
         if hasattr(ex, "free_symbols"):
             used_syms |= ex.free_symbols
+    used_syms |= _cl_call_input_symbols(cl_calls)
 
     needs_x = any(mesh._x_syms[d] in used_syms for d in range(dim))
     needs_h = mesh._h_sym in used_syms
@@ -2016,7 +2154,7 @@ def _generate_postprocess_c_kernel(
         for ci in range(st.size)
         if st._syms[ci] in used_syms
     ]
-    needs_state_ptr = bool(needed_gp_reads)
+    needs_state_ptr = bool(needed_gp_reads) or bool(cl_calls)
 
     needed_coeff_vals: set = set()
     needed_coeff_grads: set = set()
@@ -2121,7 +2259,8 @@ def _generate_postprocess_c_kernel(
         for ci, ksym in enumerate(const._syms):
             c_subs[ksym] = sp.Symbol(f"c[{off + ci}]", real=True)
 
-    subbed_exprs = [unwrap_stop_grad(ex.xreplace(c_subs)) for ex in flat_exprs]
+    cl_lines, flat_no_cl = _emit_cl_calls_and_replace(cl_calls, flat_exprs, c_subs)
+    subbed_exprs = [unwrap_stop_grad(ex.xreplace(c_subs)) for ex in flat_no_cl]
     cse_repls, cse_reduced = sp.cse(subbed_exprs, symbols=sp.numbered_symbols("t"))
 
     needs_jacobian = (
@@ -2300,6 +2439,7 @@ def _generate_postprocess_c_kernel(
                         )
             off += nn_b * dofs_pn
 
+    lines.extend(cl_lines)
     for sym, ex in cse_repls:
         lines.append(f"    const double {sym} = {sp.ccode(ex)};")
 
@@ -2382,8 +2522,7 @@ def compile_native_form_to_bundle(
                     raise ValueError(f"GaussPointState '{st_obj.name}' is scalar but update has shape {ue.shape}.")
                 ue = ue[0, 0]
             gp_update_slots.append((st_obj.offset, ue))
-            if hasattr(ue, "free_symbols"):
-                extra_update_syms |= ue.free_symbols
+            extra_update_syms |= _collect_expr_free_symbols(ue)
         else:
             if not isinstance(ue, sp.MatrixBase):
                 raise ValueError(
@@ -2396,8 +2535,7 @@ def compile_native_form_to_bundle(
                 )
             for ci, fe in enumerate(flat_entries):
                 gp_update_slots.append((st_obj.offset + ci, fe))
-                if hasattr(fe, "free_symbols"):
-                    extra_update_syms |= fe.free_symbols
+                extra_update_syms |= _collect_expr_free_symbols(fe)
 
     # Normalize optional postprocess entries: [(var_name, kind, flat_exprs, rows, cols, pp_qdeg), ...]
     normalized_postprocess: List[Tuple[str, str, List[sp.Expr], int, int, int]] = []
@@ -2412,8 +2550,7 @@ def compile_native_form_to_bundle(
             pp_kind, pp_flat, pp_rows, pp_cols, pp_qdeg = _normalize_postprocess_item(raw_v, default_qdeg)
             normalized_postprocess.append((var_name, pp_kind, pp_flat, pp_rows, pp_cols, pp_qdeg))
             for ex in pp_flat:
-                if hasattr(ex, "free_symbols"):
-                    extra_update_syms |= ex.free_symbols
+                extra_update_syms |= _collect_expr_free_symbols(ex)
 
     for sym in extra_update_syms:
         owner = _SYMBOL_OWNER_MAP.get(sym)
@@ -2424,6 +2561,16 @@ def compile_native_form_to_bundle(
         int(state_stride),
         max((st.offset + st.size for st in ordered_gp_states), default=0),
     )
+    has_cl_calls = (
+        F.has_constitutive_law()
+        or any(hasattr(uex, "has") and uex.has(_ConstitutiveStressComp) for _, uex in gp_update_slots)
+        or any(
+            hasattr(ex, "has") and ex.has(_ConstitutiveStressComp)
+            for _, _, pflat, _, _, _ in normalized_postprocess
+            for ex in pflat
+        )
+    )
+    effective_use_cl = bool(use_constitutive_law or has_cl_calls)
 
     # Build Kratos DOF table (equal-order fast path, mixed-order / Piola / complex128 dof_entries)
     u_blocks = unknown.space.blocks
@@ -2617,20 +2764,33 @@ def compile_native_form_to_bundle(
             for ci, ss in enumerate(st._syms):
                 upd_subs[ss] = sp.Symbol(f"US{new_i}_off{st.offset}_{ci}", real=True)
         if gp_update_slots:
-            gp_upd_sig = hashlib.sha256(
-                "|".join(f"{slot}:{sp.srepr(uex.xreplace(upd_subs))}" for slot, uex in gp_update_slots).encode("utf-8")
-            ).hexdigest()
+            cl_map_u: Dict[int, int] = {}
+            cl_meta_u: List[str] = []
+            u_parts = [
+                f"{slot}:{sp.srepr(_canonicalize_cl_expr(uex, upd_subs, cl_map_u, cl_meta_u))}"
+                for slot, uex in gp_update_slots
+            ]
+            if cl_meta_u:
+                u_parts.append("cl=" + ";".join(cl_meta_u))
+            gp_upd_sig = hashlib.sha256("|".join(u_parts).encode("utf-8")).hexdigest()
         if normalized_postprocess:
             pp_parts = []
+            cl_map_p: Dict[int, int] = {}
+            cl_meta_p: List[str] = []
             for vname, pkind, pflat, prows, pcols, pqdeg in normalized_postprocess:
-                ex_str = ",".join(sp.srepr(ex.xreplace(upd_subs)) for ex in pflat)
+                ex_str = ",".join(
+                    sp.srepr(_canonicalize_cl_expr(ex, upd_subs, cl_map_p, cl_meta_p))
+                    for ex in pflat
+                )
                 pp_parts.append(f"{vname}:{pkind}:{prows}x{pcols}:q{pqdeg}:{ex_str}")
+            if cl_meta_p:
+                pp_parts.append("cl=" + ";".join(cl_meta_p))
             pp_sig = hashlib.sha256("|".join(pp_parts).encode("utf-8")).hexdigest()
 
     sig_payload = json.dumps(
         {
             "abi_version": int(Sandbox.SANDBOX_KERNEL_ABI_VERSION),
-            "backend": "native_bsd_v6",
+            "backend": "native_bsd_v7",
             "scalar_type": scalar_type,
             "F_sig": F.signature(),
             "M_sig": mass_form.signature() if mass_form is not None else "",
@@ -2638,6 +2798,7 @@ def compile_native_form_to_bundle(
             "gp_upd_sig": gp_upd_sig,
             "pp_sig": pp_sig,
             "pp_im_idx": int(pp_im_idx),
+            "use_constitutive_law": bool(effective_use_cl),
             "metadata": metadata,
             "unknown_blocks": [(b.family, b.geometry_name, b.value_size) for b in u_blocks],
             "dof_map": dof_map_per_block,
@@ -2692,14 +2853,19 @@ def compile_native_form_to_bundle(
             "#include <stddef.h>",
             "#include <stdint.h>",
         ]
-        if ordered_gp_states or gp_update_slots:
+        if ordered_gp_states or gp_update_slots or effective_use_cl:
             c_parts.append(
+                "typedef void (*SandboxConstitutiveLawEvalFnC)(\n"
+                "  void*, size_t, int, size_t, const double*, const double*,\n"
+                "  size_t, double, int, double*, double*);\n"
                 "typedef struct {\n"
                 "  size_t num_gauss_points;\n"
                 "  size_t state_stride;\n"
                 "  double* trial_state;\n"
                 "  const double* committed_state;\n"
                 "  void* constitutive_laws;\n"
+                "  SandboxConstitutiveLawEvalFnC eval_constitutive_law;\n"
+                "  void* constitutive_law_context;\n"
                 "} SandboxElementStateC;"
             )
         export_syms: List[str] = []
@@ -2917,7 +3083,16 @@ def compile_native_form_to_bundle(
 
     dyn_lib = Sandbox.SandboxDynamicLibrary(str(so_path))
 
-    effective_num_gps = int(num_gauss_points) if int(num_gauss_points) > 0 else (cell_nq if effective_state_stride > 0 else 0)
+    pp_entries_meta = list(kernel_syms.get("postprocess", []))
+    max_pp_nq = max(
+        (int(ppm["num_points"]) for ppm in pp_entries_meta if ppm["kind"] == "gauss_points"),
+        default=0,
+    )
+    effective_num_gps = max(
+        int(num_gauss_points),
+        cell_nq if (effective_state_stride > 0 or effective_use_cl) else 0,
+        max_pp_nq if effective_use_cl else 0,
+    )
 
     bundle = Sandbox.SandboxKernelBundle()
     bundle.key = f"native_{cache_key}"
@@ -2929,7 +3104,7 @@ def compile_native_form_to_bundle(
     bundle.integration_method = int(pp_im_idx)
     bundle.num_gauss_points = effective_num_gps
     bundle.state_stride = effective_state_stride
-    bundle.use_constitutive_law = bool(use_constitutive_law)
+    bundle.use_constitutive_law = effective_use_cl
 
     for dv in dof_vars:
         bundle.add_dof_variable(dv)
@@ -3017,7 +3192,6 @@ def compile_native_form_to_bundle(
             ipair.damping_inputs = in_spec
         bundle.add_interior_facet_kernel(ipair)
 
-    pp_entries_meta = list(kernel_syms.get("postprocess", []))
     for ppm in pp_entries_meta:
         pp_entry = Sandbox.SandboxPostprocessEntry()
         pp_entry.variable_name = str(ppm["variable_name"])
@@ -3044,6 +3218,8 @@ def compile_native_form_to_bundle(
         "use_current_coordinates": bool(use_current_coordinates),
         "is_complex": bool(is_complex),
         "integration_method": int(pp_im_idx),
+        "use_constitutive_law": bool(effective_use_cl),
+        "num_gauss_points": int(effective_num_gps),
         "dof_vars": [dv.Name() for dv in dof_vars],
         "dof_first_deriv_vars": [dv.Name() if dv is not None else None for dv in dof_first_deriv_vars],
         "dof_second_deriv_vars": [dv.Name() if dv is not None else None for dv in dof_second_deriv_vars],
@@ -3085,6 +3261,7 @@ def compile_native_form_to_bundle(
         "has_mass": bool(kernel_syms.get("cell_mass") or f_mass_map or if_mass_map),
         "has_damping": bool(kernel_syms.get("cell_damping") or f_damp_map or if_damp_map),
         "has_postprocess": bool(pp_entries_meta),
+        "use_constitutive_law": bool(effective_use_cl),
         "needs_dof_transform": any(b.needs_dof_transform for b in u_blocks),
         "export_meta": export_meta,
     }

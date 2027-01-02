@@ -1256,6 +1256,46 @@ def export_element_kernel_mode(
     num_w_pp = max(1, int(pp_in["num_w"]))
     num_c_pp = max(1, int(pp_in["num_c"]))
     has_dynamic = has_cell_mass or has_cell_damp
+    has_cl = bool(export_meta.get("use_constitutive_law", False))
+    n_cl_gps = max(1, int(export_meta.get("num_gauss_points", 0))) if has_cl else 0
+
+    cl_header_includes = '\n#include <vector>\n#include "includes/constitutive_law.h"' if has_cl else ""
+    cl_header_types = (
+        """
+    struct ClGpCache {
+        int stress_measure = 0;
+        std::size_t dim = 0;
+        double det_f = 1.0;
+        Vector strain;
+        Matrix def_grad;
+        bool valid = false;
+    };"""
+        if has_cl
+        else ""
+    )
+    cl_header_ops = (
+        """
+    void Initialize(const ProcessInfo& rCurrentProcessInfo) override;
+
+    void InitializeSolutionStep(const ProcessInfo& rCurrentProcessInfo) override;
+
+    void FinalizeSolutionStep(const ProcessInfo& rCurrentProcessInfo) override;
+
+    void CalculateOnIntegrationPoints(
+        const Variable<ConstitutiveLaw::Pointer>& rVariable,
+        std::vector<ConstitutiveLaw::Pointer>& rOutput,
+        const ProcessInfo& rCurrentProcessInfo) override;"""
+        if has_cl
+        else ""
+    )
+    cl_header_private = (
+        """
+    mutable std::vector<ConstitutiveLaw::Pointer> mConstitutiveLawVector;
+    mutable std::vector<ClGpCache> mLastClCache;
+    void EnsureConstitutiveLawsInitialized() const;"""
+        if has_cl
+        else ""
+    )
 
     dyn_header_decls = ""
     if has_dynamic:
@@ -1352,7 +1392,7 @@ def export_element_kernel_mode(
 
 // Project includes
 #include "includes/element.h"
-#include "includes/variables.h"
+#include "includes/variables.h"{cl_header_includes}
 
 namespace {namespace} {{
 
@@ -1368,7 +1408,7 @@ public:
 
     KRATOS_CLASS_INTRUSIVE_POINTER_DEFINITION({class_name});
 
-    using BaseType = Element;
+    using BaseType = Element;{cl_header_types}
 
     ///@}}
     ///@name Life Cycle
@@ -1402,7 +1442,7 @@ public:
     Element::Pointer Clone(
         IndexType NewId,
         NodesArrayType const& ThisNodes) const override;
-
+{cl_header_ops}
     void CalculateLocalSystem(
         MatrixType& rLeftHandSideMatrix,
         VectorType& rRightHandSideVector,
@@ -1435,7 +1475,7 @@ public:
 
     ///@}}
 
-private:
+private:{cl_header_private}
     void CalculateAll(
         MatrixType& rLeftHandSideMatrix,
         VectorType& rRightHandSideVector,
@@ -1451,13 +1491,24 @@ private:
 }} // namespace {namespace}
 """
 
+    cl_custom_data_arg = "p_custom_data" if has_cl else "nullptr"
+    cl_calc_setup = (
+        """    EnsureConstitutiveLawsInitialized();
+    ExportedClEvalContext cl_ctx{&r_geom, &r_props, &rCurrentProcessInfo, &mConstitutiveLawVector, &mLastClCache, (ComputeRHS || ComputeLHS)};
+    SandboxElementStateC state_view{kNumConstitutiveLaws, 0, nullptr, nullptr, &mConstitutiveLawVector, &EvalExportedConstitutiveLaw, &cl_ctx};
+    void* p_custom_data = &state_view;
+"""
+        if has_cl
+        else ""
+    )
+
     rhs_eval = (
         f"""        std::array<double, {num_w_res}> w_buf{{}};
         std::array<double, {num_c_res}> c_buf{{}};
         std::array<double, kNumDofs> b_buf{{}};
         PackResidualCoefficients(r_geom, w_buf.data());
         PackResidualConstants(r_props, rCurrentProcessInfo, c_buf.data());
-        TabulateCellResidual(b_buf.data(), w_buf.data(), c_buf.data(), coords.data(), nullptr, nullptr, nullptr);
+        TabulateCellResidual(b_buf.data(), w_buf.data(), c_buf.data(), coords.data(), nullptr, nullptr, {cl_custom_data_arg});
         for (std::size_t i = 0; i < kNumDofs; ++i) {{
             rRightHandSideVector[kUfcToKratosDof[i]] = -b_buf[i];
         }}"""
@@ -1470,7 +1521,7 @@ private:
         std::vector<double> a_buf(kNumDofs * kNumDofs, 0.0);
         PackJacobianCoefficients(r_geom, w_buf.data());
         PackJacobianConstants(r_props, rCurrentProcessInfo, c_buf.data());
-        TabulateCellJacobian(a_buf.data(), w_buf.data(), c_buf.data(), coords.data(), nullptr, nullptr, nullptr);
+        TabulateCellJacobian(a_buf.data(), w_buf.data(), c_buf.data(), coords.data(), nullptr, nullptr, {cl_custom_data_arg});
         for (std::size_t i = 0; i < kNumDofs; ++i) {{
             const std::size_t ki = kUfcToKratosDof[i];
             for (std::size_t j = 0; j < kNumDofs; ++j) {{
@@ -1479,6 +1530,219 @@ private:
         }}"""
         if has_cell_jac
         else "        noalias(rLeftHandSideMatrix) = ZeroMatrix(kNumDofs, kNumDofs);"
+    )
+
+    cl_anon_defs = (
+        f"""constexpr std::size_t kNumConstitutiveLaws = {n_cl_gps};
+
+typedef void (*SandboxConstitutiveLawEvalFnC)(
+    void*, std::size_t, int, std::size_t, const double*, const double*,
+    std::size_t, double, int, double*, double*);
+
+struct SandboxElementStateC {{
+    std::size_t num_gauss_points;
+    std::size_t state_stride;
+    double* trial_state;
+    const double* committed_state;
+    void* constitutive_laws;
+    SandboxConstitutiveLawEvalFnC eval_constitutive_law;
+    void* constitutive_law_context;
+}};
+
+ConstitutiveLaw::StressMeasure DecodeStressMeasure(int Code)
+{{
+    switch (Code) {{
+        case 1: return ConstitutiveLaw::StressMeasure_PK2;
+        case 2: return ConstitutiveLaw::StressMeasure_PK1;
+        case 3: return ConstitutiveLaw::StressMeasure_Kirchhoff;
+        default: return ConstitutiveLaw::StressMeasure_Cauchy;
+    }}
+}}
+
+struct ExportedClEvalContext {{
+    const Element::GeometryType* p_geom = nullptr;
+    const Properties* p_props = nullptr;
+    const ProcessInfo* p_process_info = nullptr;
+    std::vector<ConstitutiveLaw::Pointer>* p_cl_vec = nullptr;
+    std::vector<{class_name}::ClGpCache>* p_cache = nullptr;
+    bool cache_for_commit = false;
+}};
+
+void EvalExportedConstitutiveLaw(
+    void* pContext,
+    std::size_t GpIndex,
+    int StressMeasure,
+    std::size_t StrainSize,
+    const double* pStrainVoigt,
+    const double* pDefGradF,
+    std::size_t Dim,
+    double DetF,
+    int ComputeTangent,
+    double* pStressVoigtOut,
+    double* pTangentOut)
+{{
+    auto* p_ctx = static_cast<ExportedClEvalContext*>(pContext);
+    auto& rp_cl = (*p_ctx->p_cl_vec)[GpIndex];
+    ConstitutiveLaw::Parameters values(*p_ctx->p_geom, *p_ctx->p_props, *p_ctx->p_process_info);
+    Flags& r_opts = values.GetOptions();
+    r_opts.Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, true);
+    r_opts.Set(ConstitutiveLaw::COMPUTE_STRESS, true);
+    r_opts.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, ComputeTangent != 0);
+    Vector strain(StrainSize);
+    for (std::size_t i = 0; i < StrainSize; ++i) {{ strain[i] = pStrainVoigt[i]; }}
+    values.SetStrainVector(strain);
+    Matrix def_grad;
+    if (pDefGradF != nullptr && Dim > 0) {{
+        def_grad.resize(Dim, Dim, false);
+        for (std::size_t i = 0; i < Dim; ++i) {{
+            for (std::size_t j = 0; j < Dim; ++j) {{
+                def_grad(i, j) = pDefGradF[i * Dim + j];
+            }}
+        }}
+        values.SetDeformationGradientF(def_grad);
+        values.SetDeterminantF(DetF);
+    }}
+    Vector stress(StrainSize, 0.0);
+    values.SetStressVector(stress);
+    Matrix tangent;
+    if (ComputeTangent != 0) {{
+        tangent.resize(StrainSize, StrainSize, false);
+        noalias(tangent) = ZeroMatrix(StrainSize, StrainSize);
+    }}
+    values.SetConstitutiveMatrix(tangent);
+    rp_cl->CalculateMaterialResponse(values, DecodeStressMeasure(StressMeasure));
+    if (pStressVoigtOut != nullptr) {{
+        for (std::size_t i = 0; i < StrainSize; ++i) {{ pStressVoigtOut[i] = stress[i]; }}
+    }}
+    if (ComputeTangent != 0 && pTangentOut != nullptr) {{
+        for (std::size_t i = 0; i < StrainSize; ++i) {{
+            for (std::size_t j = 0; j < StrainSize; ++j) {{
+                pTangentOut[i * StrainSize + j] = tangent(i, j);
+            }}
+        }}
+    }}
+    if (p_ctx->cache_for_commit && p_ctx->p_cache != nullptr) {{
+        if (p_ctx->p_cache->size() < p_ctx->p_cl_vec->size()) {{
+            p_ctx->p_cache->resize(p_ctx->p_cl_vec->size());
+        }}
+        auto& r_slot = (*p_ctx->p_cache)[GpIndex];
+        r_slot.stress_measure = StressMeasure;
+        r_slot.dim = Dim;
+        r_slot.det_f = DetF;
+        r_slot.strain = strain;
+        if (pDefGradF != nullptr && Dim > 0) {{ r_slot.def_grad = def_grad; }}
+        else {{ r_slot.def_grad.resize(0, 0, false); }}
+        r_slot.valid = true;
+    }}
+}}
+"""
+        if has_cl
+        else ""
+    )
+
+    cl_cpp_methods = (
+        f"""
+void {class_name}::EnsureConstitutiveLawsInitialized() const
+{{
+    if (mConstitutiveLawVector.size() == kNumConstitutiveLaws) {{
+        return;
+    }}
+    KRATOS_ERROR_IF_NOT(this->HasProperties() && this->GetProperties().Has(CONSTITUTIVE_LAW))
+        << this->Info() << " requires CONSTITUTIVE_LAW on Properties." << std::endl;
+    const auto& r_proto_cl = this->GetProperties().GetValue(CONSTITUTIVE_LAW);
+    KRATOS_ERROR_IF(r_proto_cl == nullptr)
+        << this->Info() << " has a null CONSTITUTIVE_LAW pointer on Properties." << std::endl;
+    mConstitutiveLawVector.resize(kNumConstitutiveLaws);
+    const auto& r_geom = GetGeometry();
+    const Matrix& r_N = r_geom.ShapeFunctionsValues();
+    for (std::size_t gp = 0; gp < kNumConstitutiveLaws; ++gp) {{
+        mConstitutiveLawVector[gp] = r_proto_cl->Clone();
+        Vector n_gp = (gp < r_N.size1()) ? Vector(row(r_N, gp)) : Vector(r_geom.size(), 1.0 / static_cast<double>(r_geom.size()));
+        mConstitutiveLawVector[gp]->InitializeMaterial(this->GetProperties(), r_geom, n_gp);
+    }}
+    mLastClCache.assign(kNumConstitutiveLaws, ClGpCache{{}});
+}}
+
+void {class_name}::Initialize(const ProcessInfo& rCurrentProcessInfo)
+{{
+    KRATOS_TRY
+    (void)rCurrentProcessInfo;
+    if (this->HasProperties() && this->GetProperties().Has(CONSTITUTIVE_LAW)) {{
+        EnsureConstitutiveLawsInitialized();
+    }}
+    KRATOS_CATCH("")
+}}
+
+void {class_name}::InitializeSolutionStep(const ProcessInfo& rCurrentProcessInfo)
+{{
+    KRATOS_TRY
+    if (!mConstitutiveLawVector.empty() && this->HasProperties()) {{
+        const auto& r_geom = GetGeometry();
+        const auto& r_props = GetProperties();
+        for (std::size_t gp = 0; gp < mConstitutiveLawVector.size(); ++gp) {{
+            auto& rp_cl = mConstitutiveLawVector[gp];
+            if (rp_cl == nullptr || !rp_cl->RequiresInitializeMaterialResponse()) continue;
+            ConstitutiveLaw::Parameters values(r_geom, r_props, rCurrentProcessInfo);
+            const int measure = (gp < mLastClCache.size() && mLastClCache[gp].valid) ? mLastClCache[gp].stress_measure : 0;
+            rp_cl->InitializeMaterialResponse(values, DecodeStressMeasure(measure));
+        }}
+    }}
+    KRATOS_CATCH("")
+}}
+
+void {class_name}::FinalizeSolutionStep(const ProcessInfo& rCurrentProcessInfo)
+{{
+    KRATOS_TRY
+    if (!mConstitutiveLawVector.empty() && this->HasProperties()) {{
+        const auto& r_geom = GetGeometry();
+        const auto& r_props = GetProperties();
+        for (std::size_t gp = 0; gp < mConstitutiveLawVector.size(); ++gp) {{
+            auto& rp_cl = mConstitutiveLawVector[gp];
+            if (rp_cl == nullptr || !rp_cl->RequiresFinalizeMaterialResponse()) continue;
+            if (gp >= mLastClCache.size() || !mLastClCache[gp].valid) continue;
+            const auto& r_slot = mLastClCache[gp];
+            ConstitutiveLaw::Parameters values(r_geom, r_props, rCurrentProcessInfo);
+            Flags& r_opts = values.GetOptions();
+            r_opts.Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN, true);
+            r_opts.Set(ConstitutiveLaw::COMPUTE_STRESS, false);
+            r_opts.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR, false);
+            Vector strain = r_slot.strain;
+            values.SetStrainVector(strain);
+            if (r_slot.def_grad.size1() > 0 && r_slot.def_grad.size2() > 0) {{
+                Matrix F = r_slot.def_grad;
+                values.SetDeformationGradientF(F);
+                values.SetDeterminantF(r_slot.det_f);
+            }}
+            Vector dummy_stress(strain.size(), 0.0);
+            values.SetStressVector(dummy_stress);
+            rp_cl->FinalizeMaterialResponse(values, DecodeStressMeasure(r_slot.stress_measure));
+        }}
+    }}
+    KRATOS_CATCH("")
+}}
+
+void {class_name}::CalculateOnIntegrationPoints(
+    const Variable<ConstitutiveLaw::Pointer>& /*rVariable*/,
+    std::vector<ConstitutiveLaw::Pointer>& rOutput,
+    const ProcessInfo& /*rCurrentProcessInfo*/)
+{{
+    rOutput = mConstitutiveLawVector;
+}}
+"""
+        if has_cl
+        else ""
+    )
+
+    cl_check_extra = (
+        """    KRATOS_ERROR_IF_NOT(this->HasProperties() && this->GetProperties().Has(CONSTITUTIVE_LAW))
+        << this->Info() << " requires CONSTITUTIVE_LAW on Properties." << std::endl;
+    const auto& r_proto_cl = this->GetProperties().GetValue(CONSTITUTIVE_LAW);
+    KRATOS_ERROR_IF(r_proto_cl == nullptr)
+        << this->Info() << " has a null CONSTITUTIVE_LAW pointer on Properties." << std::endl;
+    r_proto_cl->Check(this->GetProperties(), GetGeometry(), rCurrentProcessInfo);
+"""
+        if has_cl
+        else ""
     )
 
     dyn_cpp_defs = ""
@@ -1606,11 +1870,36 @@ void {class_name}::CalculateLumpedMassVector(
                 f'        rRows = {prows};\n'
                 f'        rCols = {pcols};\n'
                 f'        rOut.assign({npts * prows * pcols}, 0.0);\n'
-                f'        TabulatePostprocess_{pp_idx}(rOut.data(), w_buf.data(), c_buf.data(), coords.data(), nullptr, nullptr, nullptr);\n'
+                f'        TabulatePostprocess_{pp_idx}(rOut.data(), w_buf.data(), c_buf.data(), coords.data(), nullptr, nullptr, pCustomData);\n'
                 f'        return true;\n'
                 f'    }}'
             )
         pp_cases_str = "\n".join(pp_cases)
+        pp_cl_setup = (
+            """    EnsureConstitutiveLawsInitialized();
+    const auto& r_geom_pp = GetGeometry();
+    const auto& r_props_pp = GetProperties();
+    ExportedClEvalContext cl_ctx_pp{&r_geom_pp, &r_props_pp, &rCurrentProcessInfo, &mConstitutiveLawVector, &mLastClCache, false};
+    SandboxElementStateC state_view_pp{kNumConstitutiveLaws, 0, nullptr, nullptr, &mConstitutiveLawVector, &EvalExportedConstitutiveLaw, &cl_ctx_pp};
+    void* p_pp_custom = &state_view_pp;
+"""
+            if has_cl
+            else "    void* p_pp_custom = nullptr;\n"
+        )
+        pp_cl_fallback_double = (
+            """    if (!mConstitutiveLawVector.empty() && mConstitutiveLawVector[0]->Has(rVariable)) {
+        rOutput.resize(mConstitutiveLawVector.size());
+        for (std::size_t q = 0; q < mConstitutiveLawVector.size(); ++q) {
+            mConstitutiveLawVector[q]->GetValue(rVariable, rOutput[q]);
+        }
+        return;
+    }
+"""
+            if has_cl
+            else ""
+        )
+        pp_cl_fallback_vec = pp_cl_fallback_double
+        pp_cl_fallback_mat = pp_cl_fallback_double
         pp_anon_helpers = f"""
 void PackPostprocessCoefficients(const Geometry<Node>& rGeometry, double* pW)
 {{
@@ -1626,6 +1915,7 @@ bool EvalExportedPostprocess(
     const Geometry<Node>& rGeom,
     const Properties& rProps,
     const ProcessInfo& rProcessInfo,
+    void* pCustomData,
     const std::string& rVarName,
     std::vector<double>& rOut,
     bool& rIsGaussPoints,
@@ -1633,6 +1923,7 @@ bool EvalExportedPostprocess(
     std::size_t& rRows,
     std::size_t& rCols)
 {{
+    (void)pCustomData;
     std::array<double, 3 * kNumNodes> coords{{}};
     std::array<double, {num_w_pp}> w_buf{{}};
     std::array<double, {num_c_pp}> c_buf{{}};
@@ -1648,13 +1939,14 @@ void FillArrayOnIntegrationPoints(
     const Geometry<Node>& rGeom,
     const Properties& rProps,
     const ProcessInfo& rProcessInfo,
+    void* pCustomData,
     const std::string& rVarName,
     std::vector<array_1d<double, TSize>>& rOutput)
 {{
     std::vector<double> flat;
     bool is_gp = false;
     std::size_t n_pts = 0, rows = 0, cols = 0;
-    if (!EvalExportedPostprocess(rGeom, rProps, rProcessInfo, rVarName, flat, is_gp, n_pts, rows, cols) || !is_gp) {{
+    if (!EvalExportedPostprocess(rGeom, rProps, rProcessInfo, pCustomData, rVarName, flat, is_gp, n_pts, rows, cols) || !is_gp) {{
         rOutput.clear();
         return;
     }}
@@ -1675,6 +1967,7 @@ void FillArrayElemental(
     const Geometry<Node>& rGeom,
     const Properties& rProps,
     const ProcessInfo& rProcessInfo,
+    void* pCustomData,
     const std::string& rVarName,
     array_1d<double, TSize>& rOutput)
 {{
@@ -1682,7 +1975,7 @@ void FillArrayElemental(
     std::vector<double> flat;
     bool is_gp = false;
     std::size_t n_pts = 0, rows = 0, cols = 0;
-    if (!EvalExportedPostprocess(rGeom, rProps, rProcessInfo, rVarName, flat, is_gp, n_pts, rows, cols)) {{
+    if (!EvalExportedPostprocess(rGeom, rProps, rProcessInfo, pCustomData, rVarName, flat, is_gp, n_pts, rows, cols)) {{
         return;
     }}
     const std::size_t val_size = rows * cols;
@@ -1714,10 +2007,10 @@ void {class_name}::Calculate(
 {{
     KRATOS_TRY
     rOutput = 0.0;
-    std::vector<double> flat;
+{pp_cl_setup}    std::vector<double> flat;
     bool is_gp = false;
     std::size_t n_pts = 0, rows = 0, cols = 0;
-    if (!EvalExportedPostprocess(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), flat, is_gp, n_pts, rows, cols) || flat.empty()) {{
+    if (!EvalExportedPostprocess(GetGeometry(), GetProperties(), rCurrentProcessInfo, p_pp_custom, rVariable.Name(), flat, is_gp, n_pts, rows, cols) || flat.empty()) {{
         return;
     }}
     if (!is_gp) {{
@@ -1738,7 +2031,7 @@ void {class_name}::Calculate(
     array_1d<double, 3>& rOutput,
     const ProcessInfo& rCurrentProcessInfo)
 {{
-    FillArrayElemental<3>(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), rOutput);
+{pp_cl_setup}    FillArrayElemental<3>(GetGeometry(), GetProperties(), rCurrentProcessInfo, p_pp_custom, rVariable.Name(), rOutput);
 }}
 
 void {class_name}::Calculate(
@@ -1746,7 +2039,7 @@ void {class_name}::Calculate(
     array_1d<double, 6>& rOutput,
     const ProcessInfo& rCurrentProcessInfo)
 {{
-    FillArrayElemental<6>(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), rOutput);
+{pp_cl_setup}    FillArrayElemental<6>(GetGeometry(), GetProperties(), rCurrentProcessInfo, p_pp_custom, rVariable.Name(), rOutput);
 }}
 
 void {class_name}::Calculate(
@@ -1755,10 +2048,10 @@ void {class_name}::Calculate(
     const ProcessInfo& rCurrentProcessInfo)
 {{
     KRATOS_TRY
-    std::vector<double> flat;
+{pp_cl_setup}    std::vector<double> flat;
     bool is_gp = false;
     std::size_t n_pts = 0, rows = 0, cols = 0;
-    if (!EvalExportedPostprocess(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), flat, is_gp, n_pts, rows, cols)) {{
+    if (!EvalExportedPostprocess(GetGeometry(), GetProperties(), rCurrentProcessInfo, p_pp_custom, rVariable.Name(), flat, is_gp, n_pts, rows, cols)) {{
         rOutput.resize(0, false);
         return;
     }}
@@ -1785,10 +2078,10 @@ void {class_name}::Calculate(
     const ProcessInfo& rCurrentProcessInfo)
 {{
     KRATOS_TRY
-    std::vector<double> flat;
+{pp_cl_setup}    std::vector<double> flat;
     bool is_gp = false;
     std::size_t n_pts = 0, rows = 0, cols = 0;
-    if (!EvalExportedPostprocess(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), flat, is_gp, n_pts, rows, cols)) {{
+    if (!EvalExportedPostprocess(GetGeometry(), GetProperties(), rCurrentProcessInfo, p_pp_custom, rVariable.Name(), flat, is_gp, n_pts, rows, cols)) {{
         rOutput.resize(0, 0, false);
         return;
     }}
@@ -1819,10 +2112,10 @@ void {class_name}::CalculateOnIntegrationPoints(
     const ProcessInfo& rCurrentProcessInfo)
 {{
     KRATOS_TRY
-    std::vector<double> flat;
+{pp_cl_setup}    std::vector<double> flat;
     bool is_gp = false;
     std::size_t n_pts = 0, rows = 0, cols = 0;
-    if (EvalExportedPostprocess(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), flat, is_gp, n_pts, rows, cols) && is_gp) {{
+    if (EvalExportedPostprocess(GetGeometry(), GetProperties(), rCurrentProcessInfo, p_pp_custom, rVariable.Name(), flat, is_gp, n_pts, rows, cols) && is_gp) {{
         const std::size_t val_size = rows * cols;
         rOutput.resize(n_pts);
         for (std::size_t q = 0; q < n_pts; ++q) {{
@@ -1840,7 +2133,7 @@ void {class_name}::CalculateOnIntegrationPoints(
         }}
         return;
     }}
-    rOutput.clear();
+{pp_cl_fallback_double}    rOutput.clear();
     KRATOS_CATCH("")
 }}
 
@@ -1849,7 +2142,7 @@ void {class_name}::CalculateOnIntegrationPoints(
     std::vector<array_1d<double, 3>>& rOutput,
     const ProcessInfo& rCurrentProcessInfo)
 {{
-    FillArrayOnIntegrationPoints<3>(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), rOutput);
+{pp_cl_setup}    FillArrayOnIntegrationPoints<3>(GetGeometry(), GetProperties(), rCurrentProcessInfo, p_pp_custom, rVariable.Name(), rOutput);
 }}
 
 void {class_name}::CalculateOnIntegrationPoints(
@@ -1857,7 +2150,7 @@ void {class_name}::CalculateOnIntegrationPoints(
     std::vector<array_1d<double, 4>>& rOutput,
     const ProcessInfo& rCurrentProcessInfo)
 {{
-    FillArrayOnIntegrationPoints<4>(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), rOutput);
+{pp_cl_setup}    FillArrayOnIntegrationPoints<4>(GetGeometry(), GetProperties(), rCurrentProcessInfo, p_pp_custom, rVariable.Name(), rOutput);
 }}
 
 void {class_name}::CalculateOnIntegrationPoints(
@@ -1865,7 +2158,7 @@ void {class_name}::CalculateOnIntegrationPoints(
     std::vector<array_1d<double, 6>>& rOutput,
     const ProcessInfo& rCurrentProcessInfo)
 {{
-    FillArrayOnIntegrationPoints<6>(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), rOutput);
+{pp_cl_setup}    FillArrayOnIntegrationPoints<6>(GetGeometry(), GetProperties(), rCurrentProcessInfo, p_pp_custom, rVariable.Name(), rOutput);
 }}
 
 void {class_name}::CalculateOnIntegrationPoints(
@@ -1873,7 +2166,7 @@ void {class_name}::CalculateOnIntegrationPoints(
     std::vector<array_1d<double, 9>>& rOutput,
     const ProcessInfo& rCurrentProcessInfo)
 {{
-    FillArrayOnIntegrationPoints<9>(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), rOutput);
+{pp_cl_setup}    FillArrayOnIntegrationPoints<9>(GetGeometry(), GetProperties(), rCurrentProcessInfo, p_pp_custom, rVariable.Name(), rOutput);
 }}
 
 void {class_name}::CalculateOnIntegrationPoints(
@@ -1882,11 +2175,11 @@ void {class_name}::CalculateOnIntegrationPoints(
     const ProcessInfo& rCurrentProcessInfo)
 {{
     KRATOS_TRY
-    std::vector<double> flat;
+{pp_cl_setup}    std::vector<double> flat;
     bool is_gp = false;
     std::size_t n_pts = 0, rows = 0, cols = 0;
-    if (!EvalExportedPostprocess(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), flat, is_gp, n_pts, rows, cols) || !is_gp) {{
-        rOutput.clear();
+    if (!EvalExportedPostprocess(GetGeometry(), GetProperties(), rCurrentProcessInfo, p_pp_custom, rVariable.Name(), flat, is_gp, n_pts, rows, cols) || !is_gp) {{
+{pp_cl_fallback_vec}        rOutput.clear();
         return;
     }}
     const std::size_t val_size = rows * cols;
@@ -1907,11 +2200,11 @@ void {class_name}::CalculateOnIntegrationPoints(
     const ProcessInfo& rCurrentProcessInfo)
 {{
     KRATOS_TRY
-    std::vector<double> flat;
+{pp_cl_setup}    std::vector<double> flat;
     bool is_gp = false;
     std::size_t n_pts = 0, rows = 0, cols = 0;
-    if (!EvalExportedPostprocess(GetGeometry(), GetProperties(), rCurrentProcessInfo, rVariable.Name(), flat, is_gp, n_pts, rows, cols) || !is_gp) {{
-        rOutput.clear();
+    if (!EvalExportedPostprocess(GetGeometry(), GetProperties(), rCurrentProcessInfo, p_pp_custom, rVariable.Name(), flat, is_gp, n_pts, rows, cols) || !is_gp) {{
+{pp_cl_fallback_mat}        rOutput.clear();
         return;
     }}
     const std::size_t val_size = rows * cols;
@@ -1934,6 +2227,7 @@ void {class_name}::CalculateOnIntegrationPoints(
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <math.h>
@@ -1992,6 +2286,7 @@ void PackJacobianConstants(const Properties& rProperties, const ProcessInfo& rPr
 {_emit_pack_consts_body(jac_in)}
 }}
 
+{cl_anon_defs}
 {sanitized_kernels}
 {pp_anon_helpers}
 
@@ -2040,7 +2335,7 @@ Element::Pointer {class_name}::Clone(
     p_new->Set(Flags(*this));
     return p_new;
 }}
-
+{cl_cpp_methods}
 void {class_name}::CalculateAll(
     MatrixType& rLeftHandSideMatrix,
     VectorType& rRightHandSideVector,
@@ -2053,7 +2348,7 @@ void {class_name}::CalculateAll(
     const auto& r_props = GetProperties();
     std::array<double, 3 * kNumNodes> coords{{}};
     PackCoordinates(r_geom, coords.data());
-
+{cl_calc_setup}
     if (ComputeRHS) {{
         if (rRightHandSideVector.size() != kNumDofs) {{
             rRightHandSideVector.resize(kNumDofs, false);
@@ -2099,7 +2394,7 @@ void {class_name}::CalculateRightHandSide(
 int {class_name}::Check(const ProcessInfo& rCurrentProcessInfo) const
 {{
     KRATOS_TRY
-{_emit_check_body(export_meta, entity_kind="Element")}
+{cl_check_extra}{_emit_check_body(export_meta, entity_kind="Element")}
     KRATOS_CATCH("")
 }}
 

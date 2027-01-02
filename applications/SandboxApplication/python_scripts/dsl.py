@@ -720,7 +720,7 @@ def as_matrix(rows: Sequence[Sequence[Any]]) -> _DslMatrix:
 
 def _infer_mesh_from_expr(expr) -> Mesh:
     e = _to_sympy(expr)
-    syms = e.free_symbols if hasattr(e, "free_symbols") else set()
+    syms = _collect_expr_free_symbols(e)
     for s in syms:
         if s in _SYMBOL_MESH_MAP:
             return _SYMBOL_MESH_MAP[s]
@@ -990,6 +990,221 @@ def pos_part(x, eps: float = 1e-12):
     return sp.Rational(1, 2) * (ex + smooth_abs(ex, eps=eps))
 
 
+_STRESS_MEASURE_CODES: Dict[str, int] = {
+    "cauchy": 0,
+    "pk2": 1,
+    "second_piola_kirchhoff": 1,
+    "pk1": 2,
+    "first_piola_kirchhoff": 2,
+    "kirchhoff": 3,
+}
+
+
+@dataclass(frozen=True)
+class _ConstitutiveLawCallSpec:
+    """Metadata describing a single `dsl.constitutive_law(...)` evaluation point."""
+
+    cl_id: int
+    strain_size: int
+    stress_measure_code: int
+    stress_measure_name: str
+    strain_voigt: Tuple[sp.Expr, ...]
+    def_grad_flat: Optional[Tuple[sp.Expr, ...]]
+    dim: int
+    det_f: Optional[sp.Expr]
+
+
+_CL_CALL_SPECS: Dict[int, _ConstitutiveLawCallSpec] = {}
+
+
+class _ConstitutiveStressComp(sp.Function):
+    """Opaque Voigt stress component backed by a Kratos `ConstitutiveLaw` callback.
+
+    Arguments are `(cl_id_int, comp_a_int, e_0, ..., e_{s-1})`.
+    Differentiating w.r.t. strain component `e_b` (`argindex = 3 + b`) returns
+    the symbolic algorithmic tangent entry `__sb_cl_{cl_id}_C_{comp_a}_{b}`,
+    so `sp.diff` automatically produces exact material, geometric, and coupled
+    tangent blocks without hand-written B-matrices.
+    """
+
+    is_real = True
+
+    def fdiff(self, argindex=1):
+        if argindex <= 2:
+            return sp.S.Zero
+        cl_id = int(self.args[0])
+        comp_a = int(self.args[1])
+        comp_b = argindex - 3
+        return sp.Symbol(f"__sb_cl_{cl_id}_C_{comp_a}_{comp_b}", real=True)
+
+
+def _collect_expr_free_symbols(expr) -> set:
+    """Collect all free symbols in `expr`, including auxiliary `deformation_gradient` expressions."""
+    if not hasattr(expr, "free_symbols"):
+        return set()
+    syms = set(expr.free_symbols)
+    if hasattr(expr, "atoms"):
+        seen_ids = set()
+        for atom in expr.atoms(_ConstitutiveStressComp):
+            cid = int(atom.args[0])
+            if cid in seen_ids:
+                continue
+            seen_ids.add(cid)
+            spec = _CL_CALL_SPECS.get(cid)
+            if spec is not None:
+                if spec.def_grad_flat is not None:
+                    for fe in spec.def_grad_flat:
+                        if hasattr(fe, "free_symbols"):
+                            syms |= fe.free_symbols
+                if spec.det_f is not None and hasattr(spec.det_f, "free_symbols"):
+                    syms |= spec.det_f.free_symbols
+    return syms
+
+
+def _canonicalize_cl_expr(
+    expr: sp.Expr,
+    subs: Dict[sp.Symbol, sp.Symbol],
+    cl_id_map: Dict[int, int],
+    cl_meta_parts: List[str],
+) -> sp.Expr:
+    """Canonicalize `_ConstitutiveStressComp` IDs and record CL metadata for deterministic cache keys."""
+    if not hasattr(expr, "has") or not expr.has(_ConstitutiveStressComp):
+        return expr.xreplace(subs) if hasattr(expr, "xreplace") else expr
+
+    def _remap(cl_id_arg, comp_arg, *strain_args):
+        orig_id = int(cl_id_arg)
+        if orig_id not in cl_id_map:
+            new_id = len(cl_id_map)
+            cl_id_map[orig_id] = new_id
+            spec = _CL_CALL_SPECS.get(orig_id)
+            if spec is not None:
+                fg_str = (
+                    ",".join(sp.srepr(fe.xreplace(subs)) for fe in spec.def_grad_flat)
+                    if spec.def_grad_flat is not None
+                    else "none"
+                )
+                cl_meta_parts.append(
+                    f"cl{new_id}:m{spec.stress_measure_code}:s{spec.strain_size}:d{spec.dim}:F[{fg_str}]"
+                )
+        new_id = cl_id_map[orig_id]
+        sub_strains = tuple(sa.xreplace(subs) if hasattr(sa, "xreplace") else sa for sa in strain_args)
+        return _ConstitutiveStressComp(sp.Integer(new_id), comp_arg, *sub_strains)
+
+    remapped = expr.replace(_ConstitutiveStressComp, _remap)
+    return remapped.xreplace(subs)
+
+
+def constitutive_law(
+    strain,
+    *,
+    deformation_gradient=None,
+    stress_measure: str = "Cauchy",
+    strain_size: Optional[int] = None,
+    voigt_output: bool = False,
+) -> _DslMatrix:
+    """Evaluate a Kratos `ConstitutiveLaw` attached to `Properties[CONSTITUTIVE_LAW]` at each Gauss point.
+
+    Args:
+        strain: Symmetric 2x2 or 3x3 strain tensor (e.g. `dsl.sym(dsl.grad(u))` or Green–Lagrange
+            `0.5*(F^T*F - I)`), or an engineering Voigt strain column vector of length 3, 4, or 6.
+        deformation_gradient: Optional dim x dim deformation gradient `F` (e.g. `I + dsl.grad(u)`)
+            forwarded to `ConstitutiveLaw::Parameters::SetDeformationGradientF` and `SetDeterminantF`
+            for finite-strain constitutive laws.
+        stress_measure: Stress measure passed to `ConstitutiveLaw::CalculateMaterialResponse`:
+            `"Cauchy"` (default), `"PK2"`, `"PK1"`, or `"Kirchhoff"`.
+        strain_size: Optional explicit Voigt length (`3`, `4`, or `6`). Inferred automatically from
+            `strain` when omitted (`2x2 -> 3`, `3x3 -> 6`, or vector length).
+        voigt_output: If `True`, return the Kratos Voigt stress column vector `(strain_size, 1)`
+            directly; otherwise (default) reconstruct the symmetric tensor (`2x2` for size 3,
+            `3x3` for size 6; for size 4 returns `2x2` if `strain` was `2x2` else `3x3`).
+
+    Returns:
+        `_DslMatrix` of symbolic stress components whose derivatives with respect to `strain`
+        automatically resolve to the Kratos `ConstitutiveLaw`'s algorithmic tangent matrix `C`.
+    """
+    sm_key = stress_measure.strip().lower()
+    if sm_key not in _STRESS_MEASURE_CODES:
+        raise ValueError(
+            f"Unsupported stress_measure '{stress_measure}'. "
+            f"Expected one of 'Cauchy', 'PK2', 'PK1', 'Kirchhoff'."
+        )
+    sm_code = _STRESS_MEASURE_CODES[sm_key]
+
+    S = _to_sympy(strain)
+    if not isinstance(S, sp.MatrixBase):
+        raise ValueError(
+            f"dsl.constitutive_law expects a 2x2/3x3 strain matrix or Voigt vector, got {type(strain).__name__}."
+        )
+
+    input_was_2x2 = False
+    if S.rows == S.cols and S.rows in (2, 3):
+        dim_in = S.rows
+        input_was_2x2 = (dim_in == 2)
+        target_size = (3 if dim_in == 2 else 6) if strain_size is None else int(strain_size)
+        v_strain = voigt_strain(S, size=target_size)
+        strain_voigt = tuple(v_strain[i, 0] for i in range(target_size))
+    elif S.cols == 1 or S.rows == 1:
+        flat = [S[i] for i in range(S.rows * S.cols)]
+        if len(flat) not in (3, 4, 6):
+            raise ValueError(f"Voigt strain vector length must be 3, 4, or 6, got {len(flat)}.")
+        target_size = len(flat) if strain_size is None else int(strain_size)
+        if target_size != len(flat):
+            raise ValueError(f"Explicit strain_size={target_size} mismatches Voigt vector length {len(flat)}.")
+        dim_in = 2 if target_size in (3, 4) else 3
+        strain_voigt = tuple(flat)
+    else:
+        raise ValueError(f"Unsupported strain shape {S.shape} for dsl.constitutive_law.")
+
+    def_grad_flat: Optional[Tuple[sp.Expr, ...]] = None
+    det_f: Optional[sp.Expr] = None
+    dim = dim_in
+    if deformation_gradient is not None:
+        Fm = _to_sympy(deformation_gradient)
+        if not isinstance(Fm, sp.MatrixBase) or Fm.rows != Fm.cols or Fm.rows not in (2, 3):
+            raise ValueError(
+                f"deformation_gradient must be a 2x2 or 3x3 matrix, got {getattr(Fm, 'shape', type(Fm))}."
+            )
+        dim = Fm.rows
+        def_grad_flat = tuple(Fm[i, j] for i in range(dim) for j in range(dim))
+        det_f = Fm.det()
+
+    cl_id = _next_id()
+    _CL_CALL_SPECS[cl_id] = _ConstitutiveLawCallSpec(
+        cl_id=cl_id,
+        strain_size=target_size,
+        stress_measure_code=sm_code,
+        stress_measure_name=stress_measure,
+        strain_voigt=strain_voigt,
+        def_grad_flat=def_grad_flat,
+        dim=dim,
+        det_f=det_f,
+    )
+
+    stress_comps = [
+        _ConstitutiveStressComp(sp.Integer(cl_id), sp.Integer(a), *strain_voigt)
+        for a in range(target_size)
+    ]
+
+    if voigt_output:
+        return _DslMatrix(target_size, 1, lambda i, _: stress_comps[i])
+
+    if target_size == 3:
+        s0, s1, s2 = stress_comps
+        return _DslMatrix([[s0, s2], [s2, s1]])
+    if target_size == 4:
+        s0, s1, s2, s3 = stress_comps
+        if input_was_2x2:
+            return _DslMatrix([[s0, s3], [s3, s1]])
+        return _DslMatrix([[s0, s3, sp.S.Zero], [s3, s1, sp.S.Zero], [sp.S.Zero, sp.S.Zero, s2]])
+    # target_size == 6: [s_xx, s_yy, s_zz, s_xy, s_yz, s_xz]
+    s0, s1, s2, s3, s4, s5 = stress_comps
+    return _DslMatrix([
+        [s0, s3, s5],
+        [s3, s1, s4],
+        [s5, s4, s2],
+    ])
+
+
 @dataclass(frozen=True)
 class Integral:
     """Single cell (`dx`), exterior facet (`ds`), or interior facet (`dS`) integral term."""
@@ -1019,7 +1234,7 @@ class Form:
     def coefficients(self) -> List[Coefficient]:
         found: Dict[int, Coefficient] = {}
         for itg in self._integrals:
-            for s in itg.integrand.free_symbols:
+            for s in _collect_expr_free_symbols(itg.integrand):
                 owner = _SYMBOL_OWNER_MAP.get(s)
                 if isinstance(owner, Coefficient):
                     found[owner.count()] = owner
@@ -1028,7 +1243,7 @@ class Form:
     def constants(self) -> List[Constant]:
         found: Dict[int, Constant] = {}
         for itg in self._integrals:
-            for s in itg.integrand.free_symbols:
+            for s in _collect_expr_free_symbols(itg.integrand):
                 owner = _SYMBOL_OWNER_MAP.get(s)
                 if isinstance(owner, Constant):
                     found[owner.count()] = owner
@@ -1037,7 +1252,7 @@ class Form:
     def gp_states(self) -> List[GaussPointState]:
         found: Dict[int, GaussPointState] = {}
         for itg in self._integrals:
-            for s in itg.integrand.free_symbols:
+            for s in _collect_expr_free_symbols(itg.integrand):
                 owner = _SYMBOL_OWNER_MAP.get(s)
                 if isinstance(owner, GaussPointState):
                     found[owner.count()] = owner
@@ -1046,11 +1261,17 @@ class Form:
     def test_functions(self) -> List[TestFunction]:
         found: Dict[int, TestFunction] = {}
         for itg in self._integrals:
-            for s in itg.integrand.free_symbols:
+            for s in _collect_expr_free_symbols(itg.integrand):
                 owner = _SYMBOL_OWNER_MAP.get(s)
                 if isinstance(owner, TestFunction):
                     found[owner.count()] = owner
         return [found[k] for k in sorted(found.keys())]
+
+    def has_constitutive_law(self) -> bool:
+        return any(
+            hasattr(itg.integrand, "has") and itg.integrand.has(_ConstitutiveStressComp)
+            for itg in self._integrals
+        )
 
     def signature(self) -> str:
         """Deterministic SHA-256 signature independent of Python object memory addresses."""
@@ -1110,11 +1331,15 @@ class Form:
             parts.append(
                 "tspace=" + ",".join(f"{b.family}:{b.degree}:{b.shape}" for b in t.space.blocks)
             )
+        cl_id_map: Dict[int, int] = {}
+        cl_meta_parts: List[str] = []
         for itg in self._integrals:
-            canon = sp.srepr(itg.integrand.xreplace(subs))
+            canon = sp.srepr(_canonicalize_cl_expr(itg.integrand, subs, cl_id_map, cl_meta_parts))
             parts.append(
                 f"{itg.integral_type}:{itg.subdomain_id}:{sorted(itg.metadata.items())}:{canon}"
             )
+        if cl_meta_parts:
+            parts.append("cl=" + ";".join(cl_meta_parts))
         return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
 
     def __add__(self, other: "Form") -> "Form":
