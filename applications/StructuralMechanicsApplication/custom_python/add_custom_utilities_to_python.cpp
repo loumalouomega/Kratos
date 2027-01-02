@@ -20,6 +20,8 @@
 //Utilities
 #include "custom_utilities/element_results_utilities.h"
 #include "custom_utilities/fatigue_analysis_utility.h"
+#include "custom_utilities/multiaxial_fatigue_utility.h"
+#include "custom_utilities/smallest_enclosing_ball.h"
 #include "custom_utilities/reinforcement_design_utility.h"
 #include "custom_utilities/reinforcement_verification_utility.h"
 #include "custom_utilities/concrete_section_interaction.h"
@@ -389,6 +391,40 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def("CalculateSafeVibrationAmplitude", &FatigueAnalysisUtility::CalculateSafeVibrationAmplitude, py::arg("modal_ratios"), py::arg("fatigue_limit"), py::arg("ultimate_stress"), py::arg("rule") = "goodman")
         .def("NumberOfPoints", &FatigueAnalysisUtility::NumberOfPoints)
         .def("GetResidue", [](const FatigueAnalysisUtility& rUtility, const std::size_t Index) { return rUtility.GetCounter(Index).GetResidue(); })
+        ;
+
+    m.def("CalculateSmallestEnclosingBall", [](const Matrix& rPoints) {
+        const auto calculate = [&rPoints](auto Dimension) {
+            constexpr std::size_t size = decltype(Dimension)::value;
+            std::vector<std::array<double, size>> points(rPoints.size1());
+            for (std::size_t i = 0; i < points.size(); ++i) for (std::size_t j = 0; j < size; ++j) points[i][j] = rPoints(i, j);
+            const SmallestEnclosingBall<size> ball(points);
+            return std::make_pair(std::vector<double>(ball.Center().begin(), ball.Center().end()), ball.Radius());
+        };
+        if (rPoints.size2() == 2) return calculate(std::integral_constant<std::size_t, 2>{});
+        KRATOS_ERROR_IF(rPoints.size2() != 5) << "The points must have 2 or 5 components." << std::endl;
+        return calculate(std::integral_constant<std::size_t, 5>{});
+    }, py::arg("points"), "Returns the center and the radius. Each row is a point, with 2 or 5 components");
+
+    py::class_<MultiaxialFatigueCriterion>(m, "MultiaxialFatigueCriterion")
+        .def(py::init<Parameters>())
+        .def_static("GetDefaultParameters", &MultiaxialFatigueCriterion::GetDefaultParameters)
+        .def("Calculate", [](const MultiaxialFatigueCriterion& rCriterion, const std::vector<MultiaxialFatigueCriterion::TensorType>& rStresses, const std::vector<MultiaxialFatigueCriterion::TensorType>& rStrains) {
+            const auto result = rCriterion.Calculate(rStresses, rStrains);
+            return std::make_tuple(result.Index, result.Damage, result.Normal);
+        }, py::arg("stresses"), py::arg("strains") = std::vector<MultiaxialFatigueCriterion::TensorType>(), "Returns the index, the damage and the normal of the critical plane")
+        .def("CalculateUpperBound", &MultiaxialFatigueCriterion::CalculateUpperBound, py::arg("stresses"))
+        ;
+
+    py::class_<MultiaxialFatigueUtility, MultiaxialFatigueUtility::Pointer>(m, "MultiaxialFatigueUtility")
+        .def(py::init<ModelPart&, Parameters>())
+        .def_static("GetDefaultParameters", &MultiaxialFatigueUtility::GetDefaultParameters)
+        .def("Update", &MultiaxialFatigueUtility::Update)
+        .def("SetCombinations", &MultiaxialFatigueUtility::SetCombinations)
+        .def("Calculate", [](MultiaxialFatigueUtility& rUtility) {
+            const auto summary = rUtility.Calculate();
+            return std::make_tuple(summary.Value, summary.ElementId, summary.EvaluatedPoints);
+        }, "Returns the largest damage (or index), its element and the number of evaluated points")
         ;
 
     py::class_<ProjectVectorOnSurfaceUtility>(m,"ProjectVectorOnSurfaceUtility")

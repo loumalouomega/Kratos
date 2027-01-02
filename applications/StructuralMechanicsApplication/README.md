@@ -93,6 +93,13 @@ The application includes tests to check the proper functioning of the applicatio
     * *A *GiDIO* utility for eigen values*
     * *Process to compute the global mass of the system*
     * *Fatigue*: `fatigue_process` counts the cycles of any stress of the elements, or of a nodal variable, with the rainflow method, and gives the damage and the life. It has S-N curves (also with several slopes or a table), strain life curves with the rule of Neuber for notches, corrections of the mean stress, and linear or nonlinear accumulation, see `FatigueDamageModel`. `FatigueAnalysisUtility` also combines unit load cases or modes with load histories, and computes the largest safe amplitude of a vibration
+    * *Multiaxial fatigue*: `multiaxial_fatigue_process` stores the stress tensors of an analysis, for loads that are not proportional or whose principal directions change. It has the criteria of Dang Van, Crossland, Matake and Findley (`FATIGUE_INDEX`, which is smaller than 1 without failure), and the life of Fatemi and Socie with the shear strains (`FATIGUE_DAMAGE`, `FATIGUE_LIFE`). `FATIGUE_PLANE_NORMAL` is the normal of the critical plane. The equations and the settings are in `MultiaxialFatigueCriterion`, which can be also used in Python for any history:
+
+        ```python
+        criterion = SMA.MultiaxialFatigueCriterion(KM.Parameters("""{"criterion": "dang_van", "tension_fatigue_limit": 320.0, "torsion_fatigue_limit": 200.0}"""))
+        index, damage, normal = criterion.Calculate(stresses) # A row for each time, with xx, yy, zz, xy, yz and xz
+        ```
+
     * *Rotating bodies*: `rotating_body_load_process` applies the centrifugal force, and the one of the angular acceleration, in the initial position for any element, or in the current position with its tangent matrix for solids (`RotatingBodyLoadCondition`), for large displacements and critical speeds
     * *Energy balance*: `energy_balance_process` writes the kinetic, internal, strain, dissipated, damping, external and contact energies of each step, and the residual, for any element
     * *Constants of beam sections*: `section_properties_solver` gives the area, inertias, torsion constant, shear centre, shear areas and warping constant of any section with one or several materials from a mesh of it, and its fibres

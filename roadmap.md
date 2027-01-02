@@ -235,7 +235,7 @@ Smaller observations:
 | [FR-07](#fr-07) | Path-following framework and IMPL-EX | Core | High | M | 2 | [FND-02](#fnd-02) | DONE |
 | [FR-08](#fr-08) | Local approach to fracture: Beremin, Rice-Tracey, Bordet | SMA | High | S | 1 | none | DONE |
 | [FR-09](#fr-09) | Uniaxial fatigue post-processing | SMA, CLA | High | S | 1 | none | DONE |
-| [FR-10](#fr-10) | Multiaxial and critical-plane fatigue | SMA, CLA | Medium | M | 2 | [FR-09](#fr-09) | TODO |
+| [FR-10](#fr-10) | Multiaxial and critical-plane fatigue | SMA, CLA | Medium | M | 2 | [FR-09](#fr-09) | DONE |
 | [FR-11](#fr-11) | XFEM for solids | SMA | Medium | XL | 4 | [FR-01](#fr-01), [FR-03](#fr-03) | TODO |
 | [FR-12](#fr-12) | Dam joints with hydro-mechanical coupling | Dam, Poro | Medium | M | 3 | [FR-03](#fr-03) | TODO |
 | [FR-13](#fr-13) | J-integral with residual stress or prior plasticity | SMA | Medium | M | 3 | [FR-01](#fr-01) | TODO |
@@ -3671,7 +3671,7 @@ Not done: the history in the restart files for the process (the counter itself c
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA, CLA | Medium | M | 2 | [FR-09](#fr-09) | [CL-01](#cl-01) | none |
+| DONE | SMA, CLA | Medium | M | 2 | [FR-09](#fr-09) | [CL-01](#cl-01) | none |
 
 **Why.** Combined bending and torsion, contact and rotating principal axes make uniaxial methods wrong.
 
@@ -3712,6 +3712,19 @@ The shear amplitude on a plane is the radius of the smallest circle that enclose
 
 **Validation.** Out-of-phase tension-torsion data of [Fatemi & Socie 1988](#ref-fatemisocie1988). Code_Aster tests
 (R7.04.04): `sslv135a` to `d`, `szlz107a`.
+
+**Implementation.** In SMA: `SmallestEnclosingBall` (header only), `MultiaxialFatigueCriterion`, `MultiaxialFatigueUtility` and `multiaxial_fatigue_process.py`. Tests: `test_multiaxial_fatigue.py`. What was learned:
+
+- Criteria: Dang Van in both forms, Crossland, Matake, Findley and Fatemi-Socie. The constants of Findley for the limits `f` and `t` are `a = (2 - f/t) / (2 sqrt(f/t - 1))` and `t sqrt(1 + a^2)`.
+- The smallest circle and hypersphere are exact (Welzl with the pivot of Gartner) and were compared with all the possible supports, also with repeated, aligned and regular points.
+- The plane search was compared with 4000 planes for random histories, and it is the same in any axes.
+- The normal stress of a cycle is the largest one in its own time. The cycles that are closed by the repetition of the history go through its end.
+- Variable amplitude: the equivalent amplitude is the one of an uniaxial reversed load with the same value of the criterion. Findley and Fatemi-Socie use the plane with the largest damage. With Matake that would not agree with the uniaxial
+  damage, so its plane is the one with the largest shear amplitude.
+- With the strains of the law of Chaboche and the same largest equivalent strain, the life with 90 degrees of phase is less than 80 % of the one in phase.
+- The cheap bound is used with `only_worst_point`. In the test less than a quarter of the points are calculated.
+- All the tensors are stored: 48 bytes by point and step (96 with strains). For long histories use unit cases with `SetCombinations`.
+- Not done: the comparison with the data of Fatemi and Socie, and with `sslv135a` to `d` and `szlz107a`.
 
 <a id="fr-11"></a>
 ### FR-11 · XFEM for solids
