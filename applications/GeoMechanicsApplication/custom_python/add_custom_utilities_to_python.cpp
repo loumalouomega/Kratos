@@ -16,6 +16,7 @@
 // Project includes
 #include "custom_python/add_custom_utilities_to_python.h"
 
+#include "custom_utilities/excavation_utilities.h"
 #include "custom_utilities/node_utilities.h"
 #include "custom_utilities/process_utilities.h"
 #include "custom_workflows/custom_workflow_factory.h"
@@ -49,6 +50,12 @@ void AddCustomUtilitiesToPython(const pybind11::module& rModule)
         .def_static("AddProcessesSubModelPartListToSolverSettings",
                     &ProcessUtilities::AddProcessesSubModelPartListToSolverSettings,
                     pybind11::arg("project_parameters"), pybind11::arg("solver_settings"));
+
+    pybind11::class_<ExcavationUtilities>(rModule, "ExcavationUtilities")
+        .def_static("CalculateWallForces", [](ModelPart& rExcavatedModelPart) {
+            const auto result = ExcavationUtilities::CalculateWallForces(rExcavatedModelPart);
+            return pybind11::make_tuple(result.NodeIds, result.Forces, result.Normals, result.Area);
+        }, pybind11::arg("excavated_model_part"));
 }
 
 } // Namespace Kratos::Python.

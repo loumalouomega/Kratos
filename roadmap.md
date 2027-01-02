@@ -322,7 +322,7 @@ Smaller observations:
 | [PP-01](#pp-01) | Reinforcement design for concrete shells | SMA | High | S | 1 | none | DONE |
 | [PP-02](#pp-02) | Residual and goal-oriented error estimators | SMA | Medium | M | 3 | none | TODO |
 | [PP-03](#pp-03) | Centrifugal load, energy balance, localisation indicator | SMA, CLA | High | S | 1 | none | DONE |
-| [PP-04](#pp-04) | Progressive excavation release | Geo | Medium | S | 2 | none | TODO |
+| [PP-04](#pp-04) | Progressive excavation release | Geo | Medium | S | 2 | none | DONE |
 | [PP-05](#pp-05) | Material parameter identification | CLA, SysId | Medium | S | 2 | [FND-07](#fnd-07) | TODO |
 
 **Engineering checks**
@@ -6311,7 +6311,7 @@ with `LOCALIZATION_INDICATOR` in a CLA utility, searched on a coarse grid of nor
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | Geo | Medium | S | 2 | none | none | none |
+| DONE | Geo | Medium | S | 2 | none | none | none |
 
 **Why.** Tunnel design by the convergence-confinement method needs to release the ground pressure in parts. The
 present excavation process removes the elements at once.
@@ -6335,6 +6335,19 @@ elasticity; lining pressure against the closed form.
 
 **Validation.** Elastic circular tunnel: `u_R = l s0 R / (2 G)`. Panet release at the face 0.25 and at one radius
 0.862.
+
+**Implementation.** `ExcavationUtilities::CalculateWallForces` (C++) and `progressive_excavation_process.py` in Geo, with the tests of
+`test_progressive_excavation.py`. What was learned:
+
+- The forces are the residuals of the removed elements in the nodes that they share with other active ones, so they have the stresses,
+  the water pressure and the weight, and `l = 0` is exactly in equilibrium.
+- The lining has its own nodes, tied to the displaced wall with a constant (`EmbeddedEntityUtility`, EL-12). With shared
+  nodes it would start with the strains of the displacements before it.
+- Checks: elastic tunnel within 0.2 % of the solution of Lame, also with the ratios of Panet; the one of a clay without
+  drainage (`u = s_u R / (2 G) exp((s0 - p) / s_u - 1)`) within 3 % with the implicit Mohr-Coulomb law; pressure on the lining
+  within 2 % of the closed form; drained and impermeable walls within 1 %; a cut with weight equal to the direct excavation.
+- It works in several stages, if each one has the process.
+- Panet's formula is refused ahead of the face. `sslp105a` was not compared.
 
 <a id="pp-05"></a>
 ### PP-05 · Material parameter identification

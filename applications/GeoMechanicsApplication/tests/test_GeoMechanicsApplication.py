@@ -85,6 +85,7 @@ from prestress_tests.test_prestress import KratosGeoMechanicsPrestressTests
 from test_solid_law_adapter import TestSolidLawAdapter
 from test_embedded_piles import TestEmbeddedPiles
 from test_slope_limit_equilibrium import TestSlopeLimitEquilibrium
+from test_progressive_excavation import TestProgressiveExcavation
 
 def AssembleTestSuites():
     ''' Populates the test suites to run.
@@ -173,6 +174,7 @@ def AssembleTestSuites():
                         TestSolidLawAdapter,
                         TestEmbeddedPiles,
                         TestSlopeLimitEquilibrium,
+                        TestProgressiveExcavation,
                         ]
     night_test_cases.extend(small_test_cases)
 

@@ -13,6 +13,7 @@ Documented processes:
 - [ApplyComponentTableProcess](#Apply-Component-Table-Process)
 - [ApplySeepageBoundaryProcess](#apply-seepage-boundary-process)
 - [SetAbsorbingBoundaryParametersProcess](#set-absorbing-boundary-parameters-process)
+- [ProgressiveExcavationProcess](#progressive-excavation-process)
 
 ## $c-\phi$ reduction process
 For the assessment of a safety factor to characterize slope stability, a Mohr-Coulomb material based $c-\phi$ reduction 
@@ -288,6 +289,37 @@ in the normal direction and $\rho v_s \dot{u}$ in the tangential ones, and a spr
   the stiffness of the material. The spring always has the stiffness of the skeleton, which is the one of the long term.
 - `main_frequency`: optional main frequency of the load in Hz. There is a warning if it is above a tenth of
   $b^2 \mu / (2 \pi \rho k)$, where the permeability $k$ is large enough for the water to flow during a period.
+
+## Progressive Excavation Process
+Removes elements and releases the forces that they had on the rest of the ground in parts, for tunnels with the convergence-confinement method.
+`ApplyExcavationProcess` removes them at once.
+
+```json
+{
+    "python_module": "progressive_excavation_process",
+    "kratos_module": "KratosMultiphysics.GeoMechanicsApplication",
+    "process_name":  "ProgressiveExcavationProcess",
+    "Parameters":    {
+        "excavated_model_part_name": "PorousDomain.tunnel",
+        "excavation_time":           1.0,
+        "release_table":             [[1.0, 0.0], [2.0, 0.4], [4.0, 1.0]],
+        "release_water_pressure":    false,
+        "lining_model_part_name":    "PorousDomain.lining",
+        "lining_release":            0.4,
+        "output_file_name":          "reaction_curve.txt"
+    }
+}
+```
+
+- The load on the wall is $(1 - \lambda) F_0$, where $F_0$ are the forces of the elements before the excavation and $\lambda$ is the release
+  ratio. Instead of `release_table`, `"tunnel_face": {"radius": 3.0, "distance_table": [[1.0, 0.0], [5.0, 12.0]]}` gives the
+  distance to the face of the tunnel in time, and the ratio is $0.25 + 0.75 (1 - (0.75 / (0.75 + x / R))^2)$.
+- The lining has its own nodes, in the wall, and its mesh does not have to match the one of the ground. It starts without stresses in
+  the step after the one that reaches `lining_release`. `rebuild_level` has to be 2.
+- The output has the ground reaction curve: time, release ratio, mean pressure on the wall without the one of the lining, and mean
+  convergence of the wall.
+- The excavation can continue in other stages, with the process in each one. The linings also need the process
+  `ApplyFinalStressesOfPreviousStageToInitialState`, as other structures.
 
 ## References
 <a id="1">[1]</a> Brinkgreve, R.B.J., Bakker, H.L., 1991. Non-linear finite element analysis of safety factors, Computer Methods and Advances in Geomechanics, Beer, Booker & Carterr (eds), Balkema, Rotterdam.

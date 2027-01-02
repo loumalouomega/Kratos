@@ -12,6 +12,7 @@ KratosGeoMechanicsApplication = KratosGeo.KratosGeoMechanicsApplication
 ProcessUtilities = KratosGeo.ProcessUtilities
 CustomWorkflowFactory = KratosGeo.CustomWorkflowFactory
 NodeUtilities = KratosGeo.NodeUtilities
+ExcavationUtilities = KratosGeo.ExcavationUtilities
 DeactivateConditionsOnInactiveElements = (
     KratosGeo.DeactivateConditionsOnInactiveElements
 )

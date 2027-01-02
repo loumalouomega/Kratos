@@ -41,6 +41,8 @@ conditions)
 
 - Safety of slopes with the method of slices (Bishop, Spencer and Morgenstern-Price), and with strength reduction
 
+- [Progressive excavation](custom_processes/README.md#progressive-excavation-process) of tunnels, with the release ratio and the lining of the convergence-confinement method
+
 ### Slope stability
 
 `slope_limit_equilibrium.py` gives the safety factor of a slope, or the horizontal seismic coefficient of its failure, in some
