@@ -17,6 +17,8 @@ class ComputeEnergyReleaseRateProcess(KM.Process):
         - "compute_modes": stress intensity factors and T-stress. If not, they are zero.
         - "extrapolation_distance": if it is positive, the intensity factors are also computed with the displacements of the lips up to that distance, as a second estimate.
         - "quarter_points": moves the nodes in the middle of the edges that start in the front to a quarter of their length, before the analysis. Only with quadratic elements.
+        - "initial_state_time": the state at the end of the first step that reaches this time is the initial one of the crack, as the residual stress of a weld, which must be in equilibrium. Open the crack
+          after it, for example with crack_release_process. Before this time there are no results. If it is negative there is no initial state.
         - "output_file": a line for each step, ring and node of the front.
 
     "history" has for each step the time and an array [ring, node, column] with "columns". In plane strain and in 3D, G_IRWIN is the energy release rate given by the intensity factors: if it is not
@@ -46,6 +48,7 @@ class ComputeEnergyReleaseRateProcess(KM.Process):
             "compute_modes"          : true,
             "extrapolation_distance" : 0.0,
             "quarter_points"         : false,
+            "initial_state_time"     : -1.0,
             "output_file"            : ""
         }""")
         defaults.AddMissingParameters(SMA.CrackFrontUtility.GetDefaultParameters())
@@ -78,6 +81,10 @@ class ComputeEnergyReleaseRateProcess(KM.Process):
         time = self.model_part.ProcessInfo[KM.TIME]
         compute_modes = self.settings["compute_modes"].GetBool()
         distance = self.settings["extrapolation_distance"].GetDouble()
+        initial_time = self.settings["initial_state_time"].GetDouble()
+        if initial_time >= 0.0 and not self.utility.HasInitialState():
+            if time >= initial_time * (1.0 - 1.0e-12): self.utility.SetInitialState()
+            return
         if self.settings["accumulated_work"].GetBool():
             self.utility.Update()
             if self.utility.GetNonProportionality() > 0.1 and not self.is_not_proportional:

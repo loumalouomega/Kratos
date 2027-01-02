@@ -400,10 +400,10 @@ public:
             const auto& r_process_info = BaseType::GetModelPart().GetProcessInfo();
 
             block_for_each(r_constraints_array, [&r_process_info](MasterSlaveConstraint& rConstraint){
-                rConstraint.ResetSlaveDofs(r_process_info);
+                if (rConstraint.IsActive()) rConstraint.ResetSlaveDofs(r_process_info);
             });
             block_for_each(r_constraints_array, [&r_process_info](MasterSlaveConstraint& rConstraint){
-                rConstraint.Apply(r_process_info);
+                if (rConstraint.IsActive()) rConstraint.Apply(r_process_info);
             });
 
             //the following is needed since we need to eventually compute time derivatives after applying

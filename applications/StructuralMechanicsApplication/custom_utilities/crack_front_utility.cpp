@@ -94,7 +94,8 @@ Parameters CrackFrontUtility::GetDefaultParameters()
         "symmetry"         : false,
         "smoothing"        : {"type" : "legendre", "degree" : 5, "number_of_points" : 0},
         "accumulated_work" : false,
-        "finite_strain"    : false
+        "finite_strain"    : false,
+        "initial_strain_inner_radius" : 0.0
     })");
 }
 
@@ -115,6 +116,7 @@ CrackFrontUtility::CrackFrontUtility(
     mSymmetry = ThisParameters["symmetry"].GetBool();
     mAccumulatedWork = ThisParameters["accumulated_work"].GetBool();
     mFiniteStrain = ThisParameters["finite_strain"].GetBool();
+    mInitialStrainRadius = ThisParameters["initial_strain_inner_radius"].GetDouble();
     KRATOS_ERROR_IF(mFiniteStrain && !mAccumulatedWork) << "With \"finite_strain\", \"accumulated_work\" must be true." << std::endl;
     mSmoothingType = ThisParameters["smoothing"]["type"].GetString();
     KRATOS_ERROR_IF_NOT(mSmoothingType == "legendre" || mSmoothingType == "linear") << "The smoothing must be \"legendre\" or \"linear\", and not \"" << mSmoothingType << "\"." << std::endl;
@@ -622,6 +624,75 @@ void CrackFrontUtility::Update()
 /***********************************************************************************/
 /***********************************************************************************/
 
+void CrackFrontUtility::SetInitialState()
+{
+    KRATOS_TRY
+
+    KRATOS_ERROR_IF(mFiniteStrain) << "The initial state is only for small strains." << std::endl;
+    KRATOS_ERROR_IF_NOT(mHasElasticConstants) << "YOUNG_MODULUS and POISSON_RATIO are needed for the initial state." << std::endl;
+    mInitialStrains.assign(mElements.size(), {});
+    std::vector<Matrix3> nodal_strains(mNodes.size(), ZeroMatrix(3, 3));
+    std::vector<double> number_of_elements(mNodes.size(), 0.0);
+    IndexPartition<std::size_t>(mElements.size()).for_each([&](const std::size_t e) {
+        Element& r_element = *mElements[e];
+        const auto& r_geometry = r_element.GetGeometry();
+        std::vector<PointGeometry> geometry;
+        std::vector<PointState> states;
+        CalculateGeometry(r_geometry, r_element.GetIntegrationMethod(), mIsAxisymmetric, geometry);
+        CalculateStates(r_element, geometry, states);
+        const double young_modulus = r_element.GetProperties()[YOUNG_MODULUS], nu = r_element.GetProperties()[POISSON_RATIO];
+        auto& r_strains = mInitialStrains[e];
+        r_strains.resize(states.size());
+        for (std::size_t g = 0; g < states.size(); ++g) {
+            auto& r_state = states[g];
+            const double trace = r_state.Stress(0, 0) + r_state.Stress(1, 1) + r_state.Stress(2, 2);
+            const Matrix3 elastic_strain = (1.0 + nu) / young_modulus * r_state.Stress - nu / young_modulus * trace * IdentityMatrix(3);
+            noalias(r_strains[g]) = 0.5 * (r_state.Gradient + trans(r_state.Gradient)) - elastic_strain;
+            r_state.Work = 0.0;
+            for (std::size_t i = 0; i < 3; ++i) for (std::size_t j = 0; j < 3; ++j) r_state.Work += 0.5 * r_state.Stress(i, j) * elastic_strain(i, j);
+        }
+
+        // Linear function that fits the values of the integration points, or the mean if there are few of them
+        const std::size_t number_of_points = states.size();
+        const std::size_t size = number_of_points > mDimension ? mDimension + 1 : 1;
+        Array3 center = ZeroVector(3);
+        for (const auto& r_point : geometry) noalias(center) += r_point.Coordinates / static_cast<double>(number_of_points);
+        const double length = norm_2(r_geometry[0].GetInitialPosition().Coordinates() - center);
+        const auto get_function = [&](const Array3& rPoint, const std::size_t Index) { return Index == 0 ? 1.0 : (rPoint[Index - 1] - center[Index - 1]) / length; };
+        Matrix mass = ZeroMatrix(size, size), coefficients = ZeroMatrix(size, 9);
+        for (std::size_t g = 0; g < number_of_points; ++g) {
+            for (std::size_t i = 0; i < size; ++i) {
+                const double function = get_function(geometry[g].Coordinates, i);
+                for (std::size_t j = 0; j < size; ++j) mass(i, j) += function * get_function(geometry[g].Coordinates, j);
+                for (std::size_t k = 0; k < 9; ++k) coefficients(i, k) += function * r_strains[g](k / 3, k % 3);
+            }
+        }
+        SolveCrackSystem(mass, coefficients);
+        for (const auto& r_node : r_geometry) {
+            const std::size_t index = mNodeIndices.at(r_node.Id());
+            for (std::size_t k = 0; k < 9; ++k) {
+                double value = 0.0;
+                for (std::size_t i = 0; i < size; ++i) value += coefficients(i, k) * get_function(r_node.GetInitialPosition().Coordinates(), i);
+                AtomicAdd(nodal_strains[index](k / 3, k % 3), value);
+            }
+            AtomicAdd(number_of_elements[index], 1.0);
+        }
+        mHistory[e] = states;
+    });
+    for (std::size_t i = 0; i < mNodes.size(); ++i) nodal_strains[i] /= number_of_elements[i];
+    mNodalInitialStrains = nodal_strains;
+    mInitialTemperatures.assign(mNodes.size(), 0.0);
+    if (mNodes[0]->SolutionStepsDataHas(TEMPERATURE)) {
+        for (std::size_t i = 0; i < mNodes.size(); ++i) mInitialTemperatures[i] = mNodes[i]->FastGetSolutionStepValue(TEMPERATURE);
+    }
+    mNonProportionality = 0.0;
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 void CrackFrontUtility::CalculateAsymptoticSolution(
     const std::size_t Mode,
     const Projection& rProjection,
@@ -766,7 +837,7 @@ void CrackFrontUtility::AddEndFace(
     const auto& r_geometry = r_element.GetGeometry();
     const std::size_t number_of_nodes = r_geometry.size();
     const bool has_temperature = r_geometry[0].SolutionStepsDataHas(TEMPERATURE);
-    const double reference_temperature = GetCrackReferenceTemperature(r_element);
+    const double reference_temperature = HasInitialState() ? 0.0 : GetCrackReferenceTemperature(r_element);
     std::vector<PointGeometry> geometry;
     CalculateGeometry(*rFace.pGeometry, GeometryData::IntegrationMethod::GI_GAUSS_3, false, geometry);
 
@@ -783,18 +854,24 @@ void CrackFrontUtility::AddEndFace(
         Array3 local_coordinates = prod(trans(rFace.LocalCoordinates), r_point.N);
         r_geometry.ShapeFunctionsValues(N, local_coordinates);
         r_geometry.ShapeFunctionsLocalGradients(DN_De, local_coordinates);
-        Matrix3 jacobian = ZeroMatrix(3, 3), inverse, local_gradient = ZeroMatrix(3, 3);
+        Matrix3 jacobian = ZeroMatrix(3, 3), inverse, local_gradient = ZeroMatrix(3, 3), initial_strain = ZeroMatrix(3, 3);
         double determinant, temperature = 0.0;
         for (std::size_t a = 0; a < number_of_nodes; ++a) {
             noalias(jacobian) += outer_prod(r_geometry[a].GetInitialPosition().Coordinates(), row(DN_De, a));
             noalias(local_gradient) += outer_prod(r_geometry[a].FastGetSolutionStepValue(DISPLACEMENT), row(DN_De, a));
             if (has_temperature) temperature += N[a] * r_geometry[a].FastGetSolutionStepValue(TEMPERATURE);
+            if (HasInitialState()) {
+                const std::size_t index = mNodeIndices.at(r_geometry[a].Id());
+                noalias(initial_strain) += N[a] * mNodalInitialStrains[index];
+                temperature -= N[a] * mInitialTemperatures[index];
+            }
         }
         MathUtils<double>::InvertMatrix(jacobian, inverse, determinant, -1.0);
         const Matrix3 gradient = prod(local_gradient, inverse);
         const double thermal_strain = has_temperature ? mConstants.Expansion * (temperature - reference_temperature) : 0.0;
-        const double pressure = mConstants.Lambda * (gradient(0, 0) + gradient(1, 1) + gradient(2, 2)) - (3.0 * mConstants.Lambda + 2.0 * mConstants.ShearModulus) * thermal_strain;
-        const Matrix3 stress = mConstants.ShearModulus * (gradient + trans(gradient)) + pressure * IdentityMatrix(3);
+        const Matrix3 strain = 0.5 * (gradient + trans(gradient)) - initial_strain;
+        const double pressure = mConstants.Lambda * (strain(0, 0) + strain(1, 1) + strain(2, 2)) - (3.0 * mConstants.Lambda + 2.0 * mConstants.ShearModulus) * thermal_strain;
+        const Matrix3 stress = 2.0 * mConstants.ShearModulus * strain + pressure * IdentityMatrix(3);
         Array3 traction = prod(stress, rFace.Normal);
         for (std::size_t i = 0; i < 3; ++i) if (!is_fixed[i]) traction[i] = 0.0;
         for (std::size_t mode = 0; mode < 4; ++mode) {
@@ -830,7 +907,7 @@ void CrackFrontUtility::AddElement(
 
     const bool has_temperature = r_geometry[0].SolutionStepsDataHas(TEMPERATURE) && r_properties.Has(THERMAL_EXPANSION_COEFFICIENT);
     const double expansion = has_temperature ? r_properties[THERMAL_EXPANSION_COEFFICIENT] : 0.0;
-    const double reference_temperature = GetCrackReferenceTemperature(r_element);
+    const bool has_initial_state = HasInitialState();
     const double density = r_properties.Has(DENSITY) ? r_properties[DENSITY] : 0.0;
     const bool has_body_force = density != 0.0 && r_geometry[0].SolutionStepsDataHas(VOLUME_ACCELERATION);
     const bool has_inertia = density != 0.0 && r_geometry[0].SolutionStepsDataHas(ACCELERATION);
@@ -845,11 +922,23 @@ void CrackFrontUtility::AddElement(
 
         Array3 temperature_gradient = ZeroVector(3), body_force = ZeroVector(3), displacement = ZeroVector(3), acceleration = ZeroVector(3);
         Matrix3 force_gradient = ZeroMatrix(3, 3);
+        double temperature_change = has_initial_state ? 0.0 : r_state.Temperature - GetCrackReferenceTemperature(r_element);
+        std::array<Matrix3, 3> initial_strain_gradient;
+        initial_strain_gradient.fill(ZeroMatrix(3, 3));
+        const bool has_initial_gradient = has_initial_state && Project(r_point.Coordinates).Distance >= mInitialStrainRadius;
         for (std::size_t a = 0; a < number_of_nodes; ++a) {
             const auto& r_node = r_geometry[a];
             const Array3 gradient = row(r_point.DN_DX, a);
             noalias(displacement) += r_point.N[a] * r_node.FastGetSolutionStepValue(DISPLACEMENT);
-            if (has_temperature) noalias(temperature_gradient) += r_node.FastGetSolutionStepValue(TEMPERATURE) * gradient;
+            if (has_temperature) {
+                double temperature = r_node.FastGetSolutionStepValue(TEMPERATURE);
+                if (has_initial_state) {
+                    temperature -= mInitialTemperatures[mNodeIndices.at(r_node.Id())];
+                    temperature_change += r_point.N[a] * temperature;
+                }
+                noalias(temperature_gradient) += temperature * gradient;
+            }
+            if (has_initial_gradient) for (std::size_t k = 0; k < 3; ++k) noalias(initial_strain_gradient[k]) += gradient[k] * mNodalInitialStrains[mNodeIndices.at(r_node.Id())];
             if (has_body_force) {
                 const Array3 force = density * r_node.FastGetSolutionStepValue(VOLUME_ACCELERATION);
                 noalias(body_force) += r_point.N[a] * force;
@@ -871,21 +960,29 @@ void CrackFrontUtility::AddElement(
             }
         };
 
+        // Work of a stress with the gradient of the initial strain
+        const auto calculate_initial_source = [&](const Matrix3& rStress) {
+            Array3 result = ZeroVector(3);
+            if (!has_initial_gradient) return result;
+            for (std::size_t k = 0; k < 3; ++k) for (std::size_t i = 0; i < 3; ++i) for (std::size_t j = 0; j < 3; ++j) result[k] += rStress(i, j) * initial_strain_gradient[k](i, j);
+            return result;
+        };
+
         double work;
         if (mAccumulatedWork) {
             work = mHistory[ElementIndex].empty() ? 0.0 : mHistory[ElementIndex][g].Work;
         } else {
             work = 0.0;
-            const double thermal_strain = expansion * (r_state.Temperature - reference_temperature);
+            const double thermal_strain = expansion * temperature_change;
             for (std::size_t i = 0; i < 3; ++i) {
-                for (std::size_t j = 0; j < 3; ++j) work += 0.5 * r_state.Stress(i, j) * (r_state.Gradient(i, j) - (i == j ? thermal_strain : 0.0));
+                for (std::size_t j = 0; j < 3; ++j) work += 0.5 * r_state.Stress(i, j) * (r_state.Gradient(i, j) - (i == j ? thermal_strain : 0.0) - (has_initial_state ? mInitialStrains[ElementIndex][g](i, j) : 0.0));
             }
         }
         const double stress_trace = r_state.Stress(0, 0) + r_state.Stress(1, 1) + r_state.Stress(2, 2);
         Matrix3 flux = prod(trans(r_state.Gradient), r_state.Stress);
         noalias(flux) += (inner_prod(body_force, displacement) - work) * IdentityMatrix(3);
         Array3 source = expansion * stress_trace * temperature_gradient;
-        noalias(source) += prod(trans(force_gradient), displacement) + prod(trans(r_state.Gradient), acceleration);
+        noalias(source) += prod(trans(force_gradient), displacement) + prod(trans(r_state.Gradient), acceleration) + calculate_initial_source(r_state.Stress);
         add(0, flux, source);
         if (!ComputeModes) continue;
 
@@ -901,6 +998,7 @@ void CrackFrontUtility::AddElement(
             noalias(flux) += (inner_prod(body_force, fields.Displacement) - mutual_work) * IdentityMatrix(3);
             noalias(source) = expansion * (fields.Stress(0, 0) + fields.Stress(1, 1) + fields.Stress(2, 2)) * temperature_gradient;
             noalias(source) += prod(trans(force_gradient), fields.Displacement) + prod(trans(fields.Gradient), acceleration) + prod(trans(r_state.Gradient), fields.StressDivergence);
+            noalias(source) += calculate_initial_source(fields.Stress);
             if (fields.Curvature != 0.0) {
                 // Gradient of the part of the strain that is not related with the stress
                 const double q = fields.Curvature;
@@ -1156,9 +1254,18 @@ Matrix CrackFrontUtility::Calculate(
         const auto it_stress = mFrontNormalStress.find(mNodeIds[n]);
         const double normal_stress = it_stress == mFrontNormalStress.end() ? 0.0 : it_stress->second[0] / it_stress->second[1];
         const Node& r_node = mrFrontModelPart.GetNode(mNodeIds[n]);
-        const double thermal_strain = r_node.SolutionStepsDataHas(TEMPERATURE) ? mConstants.Expansion * (r_node.FastGetSolutionStepValue(TEMPERATURE) - mConstants.ReferenceTemperature) : 0.0;
-        results(n, 5) = mIsPlaneStress ? plane_modulus * (values[4] - thermal_strain) + nu * normal_stress
-            : plane_modulus * (values[4] + nu * tangent_strain[n] - (1.0 + nu) * thermal_strain) + nu / (1.0 - nu) * normal_stress;
+        double thermal_strain = r_node.SolutionStepsDataHas(TEMPERATURE) ? mConstants.Expansion * (r_node.FastGetSolutionStepValue(TEMPERATURE) - mConstants.ReferenceTemperature) : 0.0;
+        double direction_strain = values[4], front_strain = tangent_strain[n];
+        if (HasInitialState()) {
+            const std::size_t index = mNodeIndices.at(r_node.Id());
+            const Matrix3& r_strain = mNodalInitialStrains[index];
+            const auto project = [&](const Array3& rAxis) { return inner_prod(rAxis, Array3(prod(r_strain, rAxis))); };
+            thermal_strain = r_node.SolutionStepsDataHas(TEMPERATURE) ? mConstants.Expansion * (r_node.FastGetSolutionStepValue(TEMPERATURE) - mInitialTemperatures[index]) : 0.0;
+            direction_strain -= project(mFront[n].Direction);
+            front_strain -= project(mFront[n].Tangent);
+        }
+        results(n, 5) = mIsPlaneStress ? plane_modulus * (direction_strain - thermal_strain) + nu * normal_stress
+            : plane_modulus * (direction_strain + nu * front_strain - (1.0 + nu) * thermal_strain) + nu / (1.0 - nu) * normal_stress;
     }
     return results;
 
@@ -1174,7 +1281,7 @@ std::vector<Matrix> CrackFrontUtility::CalculateModes(
 {
     KRATOS_TRY
 
-    KRATOS_ERROR_IF(mAccumulatedWork) << "The modes do not have accumulated work." << std::endl;
+    KRATOS_ERROR_IF(mAccumulatedWork || HasInitialState()) << "The modes do not have accumulated work, nor an initial state." << std::endl;
     // Nodes used: the ones of the ring and the front
     const bool has_acceleration = mNodes[0]->SolutionStepsDataHas(ACCELERATION);
     KRATOS_ERROR_IF_NOT(has_acceleration) << "ACCELERATION is needed in the nodes for the inertia of the modes." << std::endl;

@@ -124,6 +124,8 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
         .def("CalculateModes", &CrackFrontUtility::CalculateModes, py::arg("eigenvalues"), py::arg("ring_index") = 0)
         .def("CalculateWithDisplacementExtrapolation", &CrackFrontUtility::CalculateWithDisplacementExtrapolation)
         .def("Update", &CrackFrontUtility::Update)
+        .def("SetInitialState", &CrackFrontUtility::SetInitialState)
+        .def("HasInitialState", &CrackFrontUtility::HasInitialState)
         .def("GetNonProportionality", &CrackFrontUtility::GetNonProportionality)
         .def_static("MoveMidNodesToQuarterPoints", &CrackFrontUtility::MoveMidNodesToQuarterPoints);
 

@@ -48,6 +48,13 @@ namespace Kratos
  * The material must be isotropic for the intensity factors. With plasticity, the integral is the J of Rice if W is the accumulated work, see Update. It only has
  * its meaning with loads that always increase, which can be checked with GetNonProportionality.
  *
+ * With an initial state, as the residual stress of a weld, SetInitialState must be called before the crack is opened. Then eps_0 is the part of the strain at that moment that does not come from the
+ * stress (plastic, thermal...), W = s_0 : eps_e0 / 2 + int s : d eps, and the integral has the term that Lei, O'Dowd and Webster (2000) propose, without which it changes with the ring:
+ *
+ *     + int [ S : (grad eps_0 . theta) ] dV
+ *
+ * The same one is in the interaction integrals. Its gradient comes from the values in the nodes, which are the mean of the linear functions that fit each element.
+ *
  * Settings:
  * - "crack_front_part": nodes of the front. In 3D they are sorted with its lines, or with the edges of the elements if there are not conditions.
  * - "crack_lips_part": nodes of the two lips. Its conditions are only needed if they have loads.
@@ -58,10 +65,12 @@ namespace Kratos
  * - "smoothing": {"type" : "legendre", "degree" : 5}, or {"type" : "linear", "number_of_points" : 0}, where 0 uses the nodes of the front (without the ones in the middle of the edges).
  *   In the closed fronts the polynomials are replaced by trigonometric functions of the same degree.
  * - "accumulated_work": W is the work given by Update in each step, instead of the linear elastic energy
+ * - "initial_strain_inner_radius": the gradient of eps_0 is zero nearer to the front than this distance. It is useful if the initial strain is not smooth there, and about three elements are enough
  * - "finite_strain": the elements use large displacements. The integral is in the initial position, and it needs the accumulated work
  *
  * References: P. Destuynder, M. Djaoua, S. Lescure, J. Mec. Theor. Appl. 2, 1983. J.F. Yau, S.S. Wang, H.T. Corten, J. Appl. Mech. 47, 1980.
  * F.Z. Li, C.F. Shih, A. Needleman, Eng. Fract. Mech. 21, 1985. T. Nakamura, D.M. Parks, Int. J. Solids Struct. 29, 1992 (T-stress).
+ * Y. Lei, N.P. O'Dowd, G.A. Webster, Int. J. Fracture 106, 2000 (initial state).
  */
 class KRATOS_API(STRUCTURAL_MECHANICS_APPLICATION) CrackFrontUtility
 {
@@ -128,6 +137,11 @@ public:
 
     /// Adds the work of the last step. It must be called at the end of each one if "accumulated_work" is true
     void Update();
+
+    /// The present state is the initial one of the crack, see the class. In the accumulated work it takes the place of Update in this step
+    void SetInitialState();
+
+    bool HasInitialState() const { return !mInitialStrains.empty(); }
 
     /// Largest value in the time of 1 - s : ds / (|s| |ds|), with s the deviator of the stress. It is the average in the rings with the weight |s| |ds|, because in the points with little
     /// stress the value has no meaning. It is 0 with proportional loads, and 2 if all the ring unloads
@@ -240,6 +254,10 @@ private:
     std::vector<Projection> mProjections;
     std::vector<EndFace> mEndFaces;
     std::vector<std::vector<PointState>> mHistory;                  /// For the accumulated work
+    std::vector<std::vector<Matrix3>> mInitialStrains;              /// eps_0 of the integration points. Empty if there is not an initial state
+    std::vector<Matrix3> mNodalInitialStrains;
+    std::vector<double> mInitialTemperatures;                       /// In the nodes
+    double mInitialStrainRadius;
 
     void CreateFront(Parameters ThisParameters);
 

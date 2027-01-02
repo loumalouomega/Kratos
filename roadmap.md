@@ -238,7 +238,7 @@ Smaller observations:
 | [FR-10](#fr-10) | Multiaxial and critical-plane fatigue | SMA, CLA | Medium | M | 2 | [FR-09](#fr-09) | DONE |
 | [FR-11](#fr-11) | XFEM for solids | SMA | Medium | XL | 4 | [FR-01](#fr-01), [FR-03](#fr-03) | TODO |
 | [FR-12](#fr-12) | Dam joints with hydro-mechanical coupling | Dam, Poro | Medium | M | 3 | [FR-03](#fr-03) | DONE |
-| [FR-13](#fr-13) | J-integral with residual stress or prior plasticity | SMA | Medium | M | 3 | [FR-01](#fr-01) | TODO |
+| [FR-13](#fr-13) | J-integral with residual stress or prior plasticity | SMA | Medium | M | 3 | [FR-01](#fr-01) | DONE |
 | [FR-14](#fr-14) | Crack path and opening from a damage field | SMA | Medium | S | 2 | none | DONE |
 | [FR-15](#fr-15) | Micro-dilation regularisation for soils | Geo | Medium | M | 3 | none | TODO |
 
@@ -3848,7 +3848,7 @@ displacement without stiffness that is coupled with a pressure: use the eliminat
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | Medium | M | 3 | [FR-01](#fr-01) | none | none |
+| DONE | SMA | Medium | M | 3 | [FR-01](#fr-01) | none | none |
 
 **Why.** Cracks often sit in welds. There the stress exists before the crack, and plastic strain was made by the weld,
 not by the load. The usual `J` then depends on the ring that is chosen, so it cannot be used.
@@ -3885,6 +3885,27 @@ of radius 10 mm under 100 MPa tension, `E` = 197000 MPa, `nu` = 0.3. With `x = a
 and `F = (1 - 0.5 x + 0.148 x^3)/sqrt(1-x)`: `K` = 160.8 MPa sqrt(mm), `J` = 0.1194 N/mm. Code_Aster test: `ssnv259`,
 which quotes 0.118. Then a weld-like field in a plate, by superposition: `K` of the residual field on the lips plus
 `K` of the load, in elasticity.
+
+**Implementation.** Done. `CrackFrontUtility::SetInitialState` and the settings `"initial_state_time"` and `"initial_strain_inner_radius"` of
+`compute_energy_release_rate_process`; `crack_release_process.py` ties or fixes the lips and releases them little by
+little. Tests: `tests/test_residual_stress_fracture.py`.
+
+- `eps_0` is the total strain minus the elastic strain of the stress at that time. It is a linear field by element, and its
+  mean goes to the nodes. `W` starts with the elastic energy of the initial stress. The interaction integrals (`K_I`,
+  `K_II`, `K_III`) have the same term. Not with finite strain.
+- Elasticity, field of a weld in a wide plate plus tension: `K` and `J` within 0.5 % of the superposition (stress on the
+  lips), for a residual stress from a strain or from a temperature; spread over four rings below 0.2 %, against more than
+  10 % with the plain formula, also with the integrals that touch the front. The result is the same for 1 and 5 steps of
+  release, and for a model of one half with fixed lips or a full one with tied lips.
+- Plasticity: same `J` as the plain formula without residual stress; with 100 MPa of residual stress the spread over the four
+  rings is 3.5 %, and 1.1 % without the first one. The penny crack gives 0.1176 N/mm, and `ssnv259` quotes 0.118; the
+  formula for `K` of the validation has an error near 1 %, so the 0.1194 is not exact.
+- The warning about a stress that is not proportional appears with the release. It is right: with plasticity, `J` after the
+  release is a parameter of the load step, not an energy.
+- Defect of the core found here and corrected: `ResidualBasedNewtonRaphsonStrategy` and `ResidualBasedLinearStrategy`
+  applied the constraints with `ACTIVE` false to the prediction of each step, so the lips closed again at the start of
+  each one.
+- `SmallStrainJ2PlasticityPlaneStrain2DLaw` ignores the initial state without any message. Use the implicit laws.
 
 <a id="fr-14"></a>
 ### FR-14 · Crack path and opening from a damage field

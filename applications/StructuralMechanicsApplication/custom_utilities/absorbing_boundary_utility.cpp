@@ -17,6 +17,7 @@
 
 // Project includes
 #include "includes/kratos_components.h"
+#include "utilities/reduction_utilities.h"
 #include "utilities/atomic_utilities.h"
 #include "utilities/math_utils.h"
 #include "utilities/parallel_utilities.h"
