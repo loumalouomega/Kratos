@@ -46,16 +46,22 @@ public:
     friend SecondOrderDualNumber operator-(const SecondOrderDualNumber& rA, const SecondOrderDualNumber& rB) { return Combine(rA, rB, rA.Value - rB.Value, 1.0, -1.0, 0.0); }
     friend SecondOrderDualNumber operator*(const SecondOrderDualNumber& rA, const SecondOrderDualNumber& rB) { return Combine(rA, rB, rA.Value * rB.Value, rB.Value, rA.Value, 1.0); }
 
+    /// f(a), with the value and the two derivatives of f
+    SecondOrderDualNumber Compose(const double FunctionValue, const double First, const double Second) const
+    {
+        SecondOrderDualNumber result(FunctionValue);
+        for (std::size_t i = 0; i < TSize; ++i) {
+            result.Gradient[i] = First * Gradient[i];
+            for (std::size_t j = 0; j < TSize; ++j) result.Hessian[i][j] = First * Hessian[i][j] + Second * Gradient[i] * Gradient[j];
+        }
+        return result;
+    }
+
     /// 1 / sqrt(a)
     friend SecondOrderDualNumber InverseSquareRoot(const SecondOrderDualNumber& rA)
     {
         const double value = 1.0 / std::sqrt(rA.Value), first = -0.5 * value / rA.Value, second = -1.5 * first / rA.Value;
-        SecondOrderDualNumber result(value);
-        for (std::size_t i = 0; i < TSize; ++i) {
-            result.Gradient[i] = first * rA.Gradient[i];
-            for (std::size_t j = 0; j < TSize; ++j) result.Hessian[i][j] = first * rA.Hessian[i][j] + second * rA.Gradient[i] * rA.Gradient[j];
-        }
-        return result;
+        return rA.Compose(value, first, second);
     }
 
 private:

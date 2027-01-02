@@ -648,6 +648,7 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_CONSTITUTIVE_LAW("ReinforcedConcretePlateConstitutiveLaw", mReinforcedConcretePlateConstitutiveLaw);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("ReinforcementMembraneLaw", mReinforcementMembraneLaw);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("ReinforcedShellSectionLaw", mReinforcedShellSectionLaw);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("DiscreteLaw", mDiscreteLaw);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("ThicknessIntegratedCompositeConstitutiveLaw", mThicknessIntegratedCompositeConstitutiveLaw);
 
     // The plane strain and axisymmetric laws that use the 3D ones, which must be already registered

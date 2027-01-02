@@ -277,13 +277,13 @@ Smaller observations:
 | [EL-04](#el-04) | Eight-node solid-shell | SMA | Medium | L | 3 | [FND-10](#fnd-10) | TODO |
 | [EL-05](#el-05) | Reinforcement grids | SMA, CLA | Medium | M | 2 | [CL-04](#cl-04) | DONE |
 | [EL-06](#el-06) | Prestressing tendons | SMA | High | M | 2 | none | DONE |
-| [EL-07](#el-07) | General discrete element with nonlinear laws | SMA | Medium | M | 2 | none | TODO |
+| [EL-07](#el-07) | General discrete element with nonlinear laws | SMA | Medium | M | 2 | none | DONE |
 | [EL-08](#el-08) | Hybrid high-order elements | SMA (new app possible) | Medium | XL | 4 | [FND-08](#fnd-08), [FND-10](#fnd-10) | TODO |
 | [EL-09](#el-09) | Axisymmetric shell and Fourier harmonics | SMA | Low | M | 4 | none | TODO |
 | [EL-10](#el-10) | Pipe element with ovalisation | SMA | Low | XL | 4 | [EL-01](#el-01) | TODO |
 | [EL-11](#el-11) | 3D-beam and shell-beam junctions | SMA | Medium | S | 2 | none | DONE |
 | [EL-12](#el-12) | Beam or pile embedded in solids with an interface law | SMA, CLA | High | M | 2 | none | DONE |
-| [EL-13](#el-13) | Shallow-footing macro-element | SMA, CLA | Medium | M | 2 | [EL-07](#el-07) | TODO |
+| [EL-13](#el-13) | Shallow-footing macro-element | SMA, CLA | Medium | M | 2 | [EL-07](#el-07) | DONE |
 
 **Contact**
 
@@ -5279,7 +5279,7 @@ Learned:
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | Medium | M | 2 | none | none | [EL-13](#el-13) |
+| DONE | SMA | Medium | M | 2 | none | none | [EL-13](#el-13) |
 
 **Why.** Connections, bearings, isolators, stops, soil springs. One element with a law per direction covers them all.
 
@@ -5322,6 +5322,20 @@ displacement and rotation). The laws are ordinary Kratos laws, so the driver of 
 **Validation.** One-dimensional impact of a mass on a gap spring against the exact solution. Isolated mass on four
 pendulum bearings: base shear and residual displacement against a published test. Code_Aster tests: `sdnd105a`,
 `sdnd107a`, `ssnd114`.
+
+**Implementation.** In the SMA, `DiscreteElement3D{1N,2N}` and `LargeRotationDiscreteElement3D{1N,2N}` (`custom_elements/nodal_elements/discrete_element.{h,cpp}`) with the base of their laws, `DiscreteElementLaw`. In the CLA, `DiscreteLaw`
+(`custom_constitutive/discrete/`), a list of `"components"` in parallel: linear, uniaxial (any uniaxial law), plastic, gap_friction, friction_pendulum, bouc_wen, viscous, zener, impact, hinge and stabilizer. Tests: `test_discrete_elements.py`.
+
+- One law with components, and not one for each device: an isolator with its stop and its damper is a list, and the axes that a component does not use are free.
+- Any Kratos law with 6 strains works in the element. `DiscreteElementLaw` also receives the velocity. Without velocities it is the increment divided by the step, so the same laws are for static analyses and for the material point.
+- The element gives the force without `C v`, `C = dF/dv`, because the schemes of Kratos add it.
+- Fixed: `StructuralDynamicsScheme` of [DY-10](#dy-10) had only order 1 with nonlinear dampers and `af > 0`, because it used the new `C` with the old velocity. Now the stored residual has the force of the damper of its step. Measured again: order 2.
+- The rigid arms put the connection in one point, by default in the middle, which is the bushing element. With only one arm, the other one goes to the same point.
+- Large rotations: the relative motion is differentiated twice with dual numbers of second order. The tangent is symmetric. The exact one has an antisymmetric part in the moments, which vanishes when the node is in equilibrium. It was checked.
+- Bouc-Wen is integrated with the implicit midpoint rule in substeps. `z` can be 1e-5 over its limit in a circular path.
+- Validation: impact of a mass on a gap against the exact solution; mass on four pendulums with friction in two directions against an independent integration of the equations. Not done: the comparison with a published test of pendulums, and
+  the Code_Aster tests `sdnd105a`, `sdnd107a` and `ssnd114`.
+- [DY-02](#dy-02) still has its own laws for the modal connections: they need rates of the states, and these laws work by steps.
 
 <a id="el-08"></a>
 ### EL-08 · Hybrid high-order elements
@@ -5515,7 +5529,7 @@ Take host elements about as wide as the pile, or spread the coupling over the pi
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA, CLA | Medium | M | 2 | [EL-07](#el-07) | [DY-15](#dy-15) | none |
+| DONE | SMA, CLA | Medium | M | 2 | [EL-07](#el-07) | [DY-15](#dy-15) | none |
 
 **Why.** Under earthquake a footing slides, sinks and lifts. A single nonlinear element at its centre captures this
 with six unknowns, which makes many long transients affordable.
@@ -5556,6 +5570,20 @@ permanent settlement and slip.
 a published shaking-table or centrifuge test.
 
 ---
+
+**Implementation.** In the CLA, component `"footing"` of `DiscreteLaw` (`custom_constitutive/discrete/footing_component.{h,cpp}`), for `DiscreteElement3D1N` of [EL-07](#el-07), and `python_scripts/footing.py` with the stiffnesses of a rectangular plate on a
+half-space (Pais and Kausel), the uplift curve and the results (permanent displacements and contact ratio). Tests: `test_footing_law.py`.
+
+- Uplift: the secant rule of this item is not a potential when `N` changes, so a cycle could create energy. The law uses a complementary energy whose rotation is the same rule, and its derivative with `N` gives the rise of the centre. It is exact
+  for a strip on springs. `M` = 0.5286 `N L / 2` at twice the limit, and the work in closed paths of all the directions is zero.
+- Bearing: with the associated flow of the surface, combined loads end in only one of them (its section in `H`, `M` is a diamond, and the corners attract the loads). The flow is now the one of a smooth potential, as in Nova and Montrasio, which is
+  the associated one for a single load.
+- The kinematic shifts are of `H / N` and `M / (N L)`, and not of `H` and `M`: a footing with a shift of the forces could not lift.
+- The step has the forces, the two multipliers and the plastic displacements as unknowns, with substeps. The tangent is the exact one of all the substeps, and it was checked with differences. The absolute values are rounded: up to 0.6 % over the
+  surface.
+- If the contact ends with less than 1e-4 of the capacity and the step does not converge, the rest of the force is removed.
+- Validation: rocking oscillator with uplift against the same mass on 60 springs without tension (3 %), and free decay with a dashpot. Not done: the plane strain model of step 5 with contact and plasticity of the soil, the Code_Aster tests
+  `ssnl201d` and `sdnd127c`, and a shaking-table test. The damper of step 6 is a constant one, because [DY-15](#dy-15) does not exist yet.
 
 <a id="track-ct"></a>
 ## 7.6 Contact (CT)

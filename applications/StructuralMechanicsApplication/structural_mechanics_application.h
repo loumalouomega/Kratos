@@ -37,6 +37,7 @@
 #include "custom_elements/truss_elements/linear_truss_element.h"
 #include "custom_elements/truss_elements/unbonded_tendon_element.h"
 #include "custom_elements/interface_elements/embedded_beam_interface_element.h"
+#include "custom_elements/nodal_elements/discrete_element.h"
 #include "custom_elements/truss_elements/total_lagrangian_truss_element.h"
 
 /* Adding beam element */
@@ -305,6 +306,10 @@ private:
     const EmbeddedBeamInterfaceElement<2, 2> mEmbeddedBeamInterfaceElement2D2N;
     const EmbeddedBeamInterfaceElement<3, 1> mEmbeddedBeamInterfaceElement3D1N;
     const EmbeddedBeamInterfaceElement<3, 2> mEmbeddedBeamInterfaceElement3D2N;
+    const DiscreteElement<1, false> mDiscreteElement3D1N;
+    const DiscreteElement<2, false> mDiscreteElement3D2N;
+    const DiscreteElement<1, true> mLargeRotationDiscreteElement3D1N;
+    const DiscreteElement<2, true> mLargeRotationDiscreteElement3D2N;
     const LinearTrussElement<2, 3> mLinearTrussElement2D3N;
     const LinearTrussElement<3, 2> mLinearTrussElement3D2N;
     const LinearTrussElement<3, 3> mLinearTrussElement3D3N;

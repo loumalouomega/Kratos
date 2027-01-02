@@ -67,6 +67,7 @@ public:
  *   the local error, for an adaptive step.
  *
  * The first step of the methods with af > 0 needs R_0, and it is taken from the initial accelerations and velocities, M a_0 + C v_0.
+ * With nonlinear dampers (elements whose matrix C is the derivative of their force) the forces of the end of each step are the ones that enter in the average.
  * The formulas are also applied to ROTATION, ANGULAR_VELOCITY and ANGULAR_ACCELERATION. Velocities and accelerations can be prescribed if they have degrees of freedom.
  */
 template<class TSparseSpace, class TDenseSpace>
@@ -370,7 +371,7 @@ private:
     double mPreviousDeltaTime = 0.0, mErrorEstimate = 0.0, mLargestDisplacement = 0.0, mLargestVelocity = 0.0;
 
     std::vector<VariablesType> mVariables;      /// Displacement, velocity and acceleration, for each component
-    ResidualsType mElementResiduals, mConditionResiduals;   /// R_n, by id
+    ResidualsType mElementResiduals, mConditionResiduals;   /// R_n - C v_n, by id
     bool mHasPreviousResiduals = false;
     std::vector<Vector> mCurrent, mPrevious;    /// For each thread
 
@@ -453,16 +454,10 @@ private:
                 // New entities, like the ones of the contact, did not have any force
                 const auto it = rResiduals.find(rEntity.Id());
                 if (it != rResiduals.end() && it->second.size() == rRHSContribution.size()) noalias(rRHSContribution) += mAlphaF * it->second;
-            } else {
-                // R_0 = M a_0 + C v_0
-                if (rM.size1() != 0) {
-                    rEntity.GetSecondDerivativesVector(r_previous, 1);
-                    noalias(rRHSContribution) += mAlphaF * prod(rM, r_previous);
-                }
-                if (rD.size1() != 0) {
-                    rEntity.GetFirstDerivativesVector(r_previous, 1);
-                    noalias(rRHSContribution) += mAlphaF * prod(rD, r_previous);
-                }
+            } else if (rM.size1() != 0) {
+                // R_0 - C v_0 = M a_0
+                rEntity.GetSecondDerivativesVector(r_previous, 1);
+                noalias(rRHSContribution) += mAlphaF * prod(rM, r_previous);
             }
         }
         if (rM.size1() != 0) {
@@ -474,12 +469,9 @@ private:
             noalias(rRHSContribution) -= prod(rM, r_current);
         }
         if (rD.size1() != 0) {
+            // The old one is in the stored residual, because the matrix can change: with nonlinear dampers, C v is not their force
             rEntity.GetFirstDerivativesVector(r_current, 0);
-            if (mAlphaF > 0.0) {
-                rEntity.GetFirstDerivativesVector(r_previous, 1);
-                r_current = (1.0 - mAlphaF) * r_current + mAlphaF * r_previous;
-            }
-            noalias(rRHSContribution) -= prod(rD, r_current);
+            noalias(rRHSContribution) -= (1.0 - mAlphaF) * prod(rD, r_current);
         }
     }
 
@@ -492,8 +484,15 @@ private:
         rResiduals.clear();
         rResiduals.reserve(rEntities.size());
         for (const auto& r_entity : rEntities) if (r_entity.IsActive()) rResiduals[r_entity.Id()];
-        block_for_each(rEntities, [&](auto& rEntity) {
-            if (rEntity.IsActive()) rEntity.CalculateRightHandSide(rResiduals.find(rEntity.Id())->second, rProcessInfo);
+        struct LocalData { LocalSystemMatrixType Damping; Vector Velocity; };
+        block_for_each(rEntities, LocalData(), [&](auto& rEntity, LocalData& rData) {
+            if (!rEntity.IsActive()) return;
+            Vector& r_residual = rResiduals.find(rEntity.Id())->second;
+            rEntity.CalculateRightHandSide(r_residual, rProcessInfo);
+            rEntity.CalculateDampingMatrix(rData.Damping, rProcessInfo);
+            if (rData.Damping.size1() == 0) return;
+            rEntity.GetFirstDerivativesVector(rData.Velocity, 0);
+            noalias(r_residual) -= prod(rData.Damping, rData.Velocity);
         });
     }
 

@@ -72,6 +72,10 @@ KratosStructuralMechanicsApplication::KratosStructuralMechanicsApplication()
       mEmbeddedBeamInterfaceElement2D2N(0, Element::GeometryType::Pointer(new Line2D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
       mEmbeddedBeamInterfaceElement3D1N(0, Element::GeometryType::Pointer(new Point3D<NodeType >(Element::GeometryType::PointsArrayType(1)))),
       mEmbeddedBeamInterfaceElement3D2N(0, Element::GeometryType::Pointer(new Line3D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
+      mDiscreteElement3D1N(0, Element::GeometryType::Pointer(new Point3D<NodeType >(Element::GeometryType::PointsArrayType(1)))),
+      mDiscreteElement3D2N(0, Element::GeometryType::Pointer(new Line3D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
+      mLargeRotationDiscreteElement3D1N(0, Element::GeometryType::Pointer(new Point3D<NodeType >(Element::GeometryType::PointsArrayType(1)))),
+      mLargeRotationDiscreteElement3D2N(0, Element::GeometryType::Pointer(new Line3D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
       mLinearTrussElement2D3N(0, Element::GeometryType::Pointer(new Line2D3<NodeType >(Element::GeometryType::PointsArrayType(3)))),
       mLinearTrussElement3D2N(0, Element::GeometryType::Pointer(new Line3D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
       mLinearTrussElement3D3N(0, Element::GeometryType::Pointer(new Line3D3<NodeType >(Element::GeometryType::PointsArrayType(3)))),
@@ -697,6 +701,10 @@ void KratosStructuralMechanicsApplication::Register() {
     KRATOS_REGISTER_ELEMENT("EmbeddedBeamInterfaceElement2D2N", mEmbeddedBeamInterfaceElement2D2N)
     KRATOS_REGISTER_ELEMENT("EmbeddedBeamInterfaceElement3D1N", mEmbeddedBeamInterfaceElement3D1N)
     KRATOS_REGISTER_ELEMENT("EmbeddedBeamInterfaceElement3D2N", mEmbeddedBeamInterfaceElement3D2N)
+    KRATOS_REGISTER_ELEMENT("DiscreteElement3D1N", mDiscreteElement3D1N)
+    KRATOS_REGISTER_ELEMENT("DiscreteElement3D2N", mDiscreteElement3D2N)
+    KRATOS_REGISTER_ELEMENT("LargeRotationDiscreteElement3D1N", mLargeRotationDiscreteElement3D1N)
+    KRATOS_REGISTER_ELEMENT("LargeRotationDiscreteElement3D2N", mLargeRotationDiscreteElement3D2N)
     KRATOS_REGISTER_ELEMENT("LinearTrussElement2D2N", mLinearTrussElement2D2N)
     KRATOS_REGISTER_ELEMENT("LinearTrussElement2D3N", mLinearTrussElement2D3N)
     KRATOS_REGISTER_ELEMENT("LinearTrussElement3D2N", mLinearTrussElement3D2N)
