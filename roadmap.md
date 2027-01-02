@@ -292,7 +292,7 @@ Smaller observations:
 | [CT-01](#ct-01) | Friction-law interface in the mortar conditions | CSMA | High | M | 1 | none | DONE |
 | [CT-02](#ct-02) | Local average contact (LAC) | CSMA | Medium | L | 3 | none | TODO |
 | [CT-03](#ct-03) | Thickness offset, thermal contact, wear | CSMA | Medium | M | 3 | [CT-01](#ct-01) | DONE |
-| [CT-04](#ct-04) | Nitsche contact | CSMA | Medium | M | 3 | none | TODO |
+| [CT-04](#ct-04) | Nitsche contact | CSMA | Medium | M | 3 | none | DONE |
 
 **Thermo-hydro-mechanics**
 
@@ -5937,7 +5937,7 @@ two bars; total frictional work equals heat; wear volume `K F s`.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | CSMA | Medium | M | 3 | none | none | none |
+| DONE | CSMA | Medium | M | 3 | none | none | none |
 
 **Why.** Contact without multipliers and without the error of a pure penalty method. It keeps the number of unknowns
 and gives a matrix that iterative solvers accept.
@@ -5981,6 +5981,27 @@ use the stress and tangent of the parent's law; the published implementation is 
 
 **Risks.** Large matrix blocks, because all nodes of the parent element take part. For low-order elements the stress
 is constant, so expect poorer pressure than with multipliers.
+
+**Implementation.** Done in `ContactStructuralMechanicsApplication`. Tests: `test_nitsche_contact.py`.
+
+- `NitscheContactCondition` and `nitsche_contact_process.py`. It is used with the normal structural solver, so there is no contact
+  strategy, active set by nodes or multipliers: the state is the one of each integration point. Any law can be used, because the
+  stress and the tangent are the ones of the integration points of the element, extrapolated with least squares.
+- 2D and 3D, linear and quadratic faces, small displacements and total Lagrangian, frictionless, Tresca and Coulomb. The tangent
+  agrees with the finite differences. Only the second derivative of the stress is neglected, and it is not in the variant `t = 0`.
+- Patch test exact (1e-9) in seven elements, in the three variants and with the two bodies as slave. Order of convergence of the
+  energy: 2 with linear elements, 4 or more with quadratic ones.
+- Table of iterations over six decades of `y_0` in the README. `t = 1` fails over 1, `t = -1` converges up to 100, and all of them
+  fail under 1e-3, like a penalty. By default `t = 0` and `y_0 = 0.3`.
+- With friction Newton alternated forever between the two senses of the slip in some points. A point that changes its sense sticks
+  in that iteration, and then it converges in 5 to 10 iterations.
+- The softer body has to be the slave. With a stiff slave surface (100 times) the large displacement cases failed.
+- Partial slip of CT-01 (traction of the slip zone within 5 %), Hertz within 1 %, hyperelastic punch and plastic punch with 6
+  iterations for a tolerance of 1e-10, as the elements without contact.
+- The pairs are fixed in the step: a slip of 0.1 elements in one step gives oscillations of 2 % of the pressure with quadratic
+  elements, which disappear in the next one.
+- Not included: axisymmetric and updated Lagrangian elements. A law that writes its state in `CalculateMaterialResponse` is not safe
+  with several threads.
 
 <a id="track-th"></a>
 ## 7.7 Thermo-hydro-mechanics (TH)

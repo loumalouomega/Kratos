@@ -17,6 +17,7 @@ This folder contains every `Condition` of the application. All of them couple a 
 | `…Axisym…` variants of the four ALM/penalty families (2D only) | `*_axisym_condition.h/.cpp` | the corresponding family with `TDim = 2` | as the family | as the family | inherit the generated code, add the coefficient $2\pi r / t$ |
 | `MeshTyingMortarCondition<TDim, TNumNodes, TNumNodesMaster>` | `mesh_tying_mortar_condition.h/.cpp` | `PairedCondition` | `SCALAR_LAGRANGE_MULTIPLIER` or `VECTOR_LAGRANGE_MULTIPLIER` (per `TYING_VARIABLE`) | $c(n_s + n_m) + c\,n_s$ ($c$ tied components) | no (hand-written, operators cached) |
 | `MPCMortarContactCondition<TDim, TNumNodes, TNumNodesMaster>` | `mpc_mortar_contact_condition.h/.cpp` | `PairedCondition` | none (writes a `ContactMasterSlaveConstraint`) | $d(n_s + n_m)$ (zero LHS/RHS) | no |
+| `NitscheContactCondition` | `nitsche_contact_condition.h/.cpp` | `Condition` | none | $d(n_e + n_m)$, $n_e$ nodes of the slave element | no (created by `ContactInterfaceUtility`) |
 
 $d$ = dimension, $n_s$ / $n_m$ = slave / master nodes. `TFrictional` is the enum `FrictionalCase {FRICTIONLESS, FRICTIONLESS_COMPONENTS, FRICTIONAL, FRICTIONLESS_PENALTY, FRICTIONAL_PENALTY}` and `TNormalVariation` selects whether the derivatives of the slave normals enter the tangent (`NV` in the registered names).
 

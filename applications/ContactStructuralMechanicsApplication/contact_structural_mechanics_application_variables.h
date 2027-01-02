@@ -133,6 +133,7 @@ KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, do
 KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, double, CONTACT_RADIATION_COEFFICIENT ) // Constant of Stefan-Boltzmann multiplied by the emissivity of both surfaces
 KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, double, CONTACT_TEMPERATURE_OFFSET ) // Value added to the temperatures to get the absolute ones
 KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, double, FRICTION_HEAT_FRACTION ) // Part of the heat of the friction that enters in the slave side
+KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, double, NITSCHE_SYMMETRY_FACTOR ) // Variant of the contact of Nitsche: 1 symmetric, 0 simplest, -1 stable
 
 // Geometric tolerances
 KRATOS_DEFINE_APPLICATION_VARIABLE( CONTACT_STRUCTURAL_MECHANICS_APPLICATION, double, INTEGRATION_OVER_TOTAL_AREA_TOLERANCE )           // The factor multiplying the problem length in mortar contact conditions to consider the integration over total area

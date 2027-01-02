@@ -15,12 +15,17 @@
 // External includes
 
 // Project includes
+#include "geometries/line_2d_2.h"
+#include "geometries/quadrilateral_3d_4.h"
+#include "geometries/triangle_3d_3.h"
 #include "spatial_containers/spatial_containers.h"
 #include "utilities/atomic_utilities.h"
 #include "utilities/math_utils.h"
 #include "utilities/variable_utils.h"
 
 // Application includes
+#include "contact_structural_mechanics_application_variables.h"
+#include "custom_conditions/nitsche_contact_condition.h"
 #include "custom_conditions/paired_condition.h"
 #include "custom_utilities/contact_interface_utility.h"
 #include "custom_utilities/contact_segment_integration.h"
@@ -53,6 +58,32 @@ double CalculateRadius(const Geometry<Node>& rGeometry)
     double result = 0.0;
     for (const auto& r_node : rGeometry) result = std::max(result, norm_2(r_node.Coordinates() - center.Coordinates()));
     return result;
+}
+
+/// The face with straight sides of the corners of other one
+Geometry<Node>::Pointer CreateCornerGeometry(const Geometry<Node>::Pointer pGeometry)
+{
+    const std::size_t size = pGeometry->size();
+    const bool is_line = pGeometry->LocalSpaceDimension() == 1;
+    const std::size_t number_of_corners = is_line ? 2 : (size == 3 || size == 6 ? 3 : 4);
+    if (size == number_of_corners) return pGeometry;
+    Geometry<Node>::PointsArrayType nodes;
+    for (std::size_t i = 0; i < number_of_corners; ++i) nodes.push_back(pGeometry->pGetPoint(i));
+    if (is_line) return Kratos::make_shared<Line2D2<Node>>(nodes);
+    if (number_of_corners == 3) return Kratos::make_shared<Triangle3D3<Node>>(nodes);
+    return Kratos::make_shared<Quadrilateral3D4<Node>>(nodes);
+}
+
+template<class TFunction>
+void IntegrateFaces(const Geometry<Node>& rSlave, const Geometry<Node>& rMaster, TFunction&& rFunction)
+{
+    const std::size_t slave_size = rSlave.size(), master_size = rMaster.size();
+    if (rSlave.LocalSpaceDimension() == 1 && slave_size == 2 && master_size == 2) ContactSegmentIntegration<2, 2>::ForEachPoint(rSlave, rMaster, rFunction);
+    else if (slave_size == 3 && master_size == 3) ContactSegmentIntegration<3, 3>::ForEachPoint(rSlave, rMaster, rFunction);
+    else if (slave_size == 4 && master_size == 4) ContactSegmentIntegration<3, 4>::ForEachPoint(rSlave, rMaster, rFunction);
+    else if (slave_size == 3 && master_size == 4) ContactSegmentIntegration<3, 3, 4>::ForEachPoint(rSlave, rMaster, rFunction);
+    else if (slave_size == 4 && master_size == 3) ContactSegmentIntegration<3, 4, 3>::ForEachPoint(rSlave, rMaster, rFunction);
+    else KRATOS_ERROR << "The contact of faces with " << slave_size << " and " << master_size << " nodes is not available." << std::endl;
 }
 
 } // namespace
@@ -132,14 +163,7 @@ void ContactInterfaceUtility::CallIntegration(const std::pair<IndexType, IndexTy
 {
     const auto& r_slave = mSlaveConditions[rPair.first]->GetGeometry();
     const auto& r_master = mMasterConditions[rPair.second]->GetGeometry();
-    const IndexType slave_size = r_slave.size(), master_size = r_master.size();
-    const auto function = [&](const auto& rPoint) { rFunction(r_slave, r_master, rPoint); };
-    if (r_slave.LocalSpaceDimension() == 1 && slave_size == 2 && master_size == 2) ContactSegmentIntegration<2, 2>::ForEachPoint(r_slave, r_master, function);
-    else if (slave_size == 3 && master_size == 3) ContactSegmentIntegration<3, 3>::ForEachPoint(r_slave, r_master, function);
-    else if (slave_size == 4 && master_size == 4) ContactSegmentIntegration<3, 4>::ForEachPoint(r_slave, r_master, function);
-    else if (slave_size == 3 && master_size == 4) ContactSegmentIntegration<3, 3, 4>::ForEachPoint(r_slave, r_master, function);
-    else if (slave_size == 4 && master_size == 3) ContactSegmentIntegration<3, 4, 3>::ForEachPoint(r_slave, r_master, function);
-    else KRATOS_ERROR << "The contact of faces with " << slave_size << " and " << master_size << " nodes is not available." << std::endl;
+    IntegrateFaces(r_slave, r_master, [&](const auto& rPoint) { rFunction(r_slave, r_master, rPoint); });
 }
 
 template<class TFunction>
@@ -183,6 +207,7 @@ void ContactInterfaceUtility::UpdatePressure() const
     KRATOS_TRY
 
     const auto& r_process_info = mrSlaveModelPart.GetProcessInfo();
+    if (r_process_info.Has(NITSCHE_SYMMETRY_FACTOR)) return; // Calculated by UpdateNitscheResults
     const auto& r_first_node = mSlaveConditions.front()->GetGeometry()[0];
     std::unordered_map<IndexType, std::array<double, 2>> values; // Area, and force, of each node
     for (const auto& rp_condition : mSlaveConditions) for (const auto& r_node : rp_condition->GetGeometry()) values[r_node.Id()] = {0.0, 0.0};
@@ -264,6 +289,126 @@ void ContactInterfaceUtility::CreateThermalConditions(ModelPart& rModelPart, Pro
         p_condition->Initialize(r_root_model_part.GetProcessInfo());
         rModelPart.AddCondition(p_condition);
     }
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+void ContactInterfaceUtility::CreateNitscheConditions(ModelPart& rModelPart, Properties::Pointer pProperties)
+{
+    KRATOS_TRY
+
+    auto& r_root_model_part = rModelPart.GetRootModelPart();
+    VariableUtils().SetFlag(TO_ERASE, true, rModelPart.Conditions());
+    rModelPart.RemoveConditionsFromAllLevels(TO_ERASE);
+    IndexType id = 0;
+    for (const auto& r_condition : r_root_model_part.Conditions()) id = std::max(id, r_condition.Id());
+
+    // Element of each slave face, the one with all its nodes
+    if (mParents.size() != mSlaveConditions.size()) {
+        std::unordered_map<IndexType, std::vector<Element::Pointer>> elements;
+        for (const auto& rp_condition : mSlaveConditions) for (const auto& r_node : rp_condition->GetGeometry()) elements[r_node.Id()];
+        for (auto it = r_root_model_part.Elements().ptr_begin(); it != r_root_model_part.Elements().ptr_end(); ++it) {
+            const auto& r_geometry = (*it)->GetGeometry();
+            if (r_geometry.LocalSpaceDimension() != mSlaveConditions.front()->GetGeometry().LocalSpaceDimension() + 1) continue;
+            for (const auto& r_node : r_geometry) {
+                const auto it_node = elements.find(r_node.Id());
+                if (it_node != elements.end()) it_node->second.push_back(*it);
+            }
+        }
+        mParents.clear();
+        for (const auto& rp_condition : mSlaveConditions) {
+            const auto& r_face = rp_condition->GetGeometry();
+            Element::Pointer p_parent = nullptr;
+            for (const auto& rp_element : elements[r_face[0].Id()]) {
+                const auto& r_geometry = rp_element->GetGeometry();
+                const bool has_all = std::all_of(r_face.begin(), r_face.end(), [&](const Node& rNode) {
+                    return std::any_of(r_geometry.begin(), r_geometry.end(), [&](const Node& rOther) { return rOther.Id() == rNode.Id(); });
+                });
+                if (has_all) p_parent = rp_element;
+            }
+            KRATOS_ERROR_IF(p_parent == nullptr) << "The condition " << rp_condition->Id() << " of the slave surface is not the face of a solid element, and the contact of Nitsche needs its stress." << std::endl;
+            mParents.push_back(p_parent);
+        }
+    }
+
+    // The points, in the polygons of the corners
+    std::vector<std::vector<NitscheContactCondition::IntegrationPointData>> points(mPairs.size());
+    IndexPartition<IndexType>(mPairs.size()).for_each([&](const IndexType i) {
+        const auto p_slave = CreateCornerGeometry(mSlaveConditions[mPairs[i].first]->pGetGeometry());
+        const auto p_master = CreateCornerGeometry(mMasterConditions[mPairs[i].second]->pGetGeometry());
+        IntegrateFaces(*p_slave, *p_master, [&](const auto& rPoint) {
+            Matrix gradients;
+            p_slave->ShapeFunctionsLocalGradients(gradients, rPoint.SlaveLocal);
+            array_1d<double, 3> first = ZeroVector(3), second = ZeroVector(3);
+            second[2] = gradients.size2() == 1 ? 1.0 : 0.0;
+            for (IndexType j = 0; j < p_slave->size(); ++j) {
+                noalias(first) += gradients(j, 0) * (*p_slave)[j].Coordinates();
+                if (gradients.size2() > 1) noalias(second) += gradients(j, 1) * (*p_slave)[j].Coordinates();
+            }
+            const array_1d<double, 3> area_vector = MathUtils<double>::CrossProduct(first, second);
+            NitscheContactCondition::IntegrationPointData data;
+            noalias(data.SlaveLocal) = rPoint.SlaveLocal;
+            noalias(data.MasterLocal) = rPoint.MasterLocal;
+            data.Weight = rPoint.Weight / norm_2(area_vector);
+            points[i].push_back(data);
+        });
+    });
+
+    for (IndexType i = 0; i < mPairs.size(); ++i) {
+        if (points[i].empty()) continue;
+        auto p_condition = Kratos::make_intrusive<NitscheContactCondition>(++id, mSlaveConditions[mPairs[i].first]->pGetGeometry(), pProperties, mParents[mPairs[i].first], mMasterConditions[mPairs[i].second]->pGetGeometry(), points[i]);
+        p_condition->Initialize(r_root_model_part.GetProcessInfo());
+        rModelPart.AddCondition(p_condition);
+    }
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+array_1d<double, 3> ContactInterfaceUtility::UpdateNitscheResults(const ModelPart& rModelPart) const
+{
+    KRATOS_TRY
+
+    struct NodeValues { double Area = 0.0, Pressure = 0.0; array_1d<double, 3> Traction = ZeroVector(3); };
+    std::unordered_map<IndexType, NodeValues> values;
+    for (const auto& rp_condition : mSlaveConditions) for (const auto& r_node : rp_condition->GetGeometry()) values[r_node.Id()];
+
+    std::vector<std::vector<NitscheContactCondition::PointResults>> results(rModelPart.NumberOfConditions());
+    IndexPartition<IndexType>(results.size()).for_each([&](const IndexType i) {
+        const auto& r_condition = dynamic_cast<const NitscheContactCondition&>(*(rModelPart.ConditionsBegin() + i));
+        results[i] = r_condition.CalculateResults(rModelPart.GetProcessInfo());
+    });
+    array_1d<double, 3> force = ZeroVector(3);
+    for (IndexType i = 0; i < results.size(); ++i) {
+        const auto& r_geometry = (rModelPart.ConditionsBegin() + i)->GetGeometry();
+        for (const auto& r_point : results[i]) {
+            noalias(force) += r_point.Area * r_point.Traction;
+            const double pressure = -inner_prod(r_point.Traction, r_point.Normal);
+            for (IndexType j = 0; j < r_geometry.size(); ++j) {
+                // The integrals of the functions of the corners of the quadratic faces can be zero
+                const double area = r_point.Area * std::pow(r_point.Functions[j], 2);
+                auto& r_values = values[r_geometry[j].Id()];
+                r_values.Area += area;
+                r_values.Pressure += area * pressure;
+                noalias(r_values.Traction) += area * (r_point.Traction + pressure * r_point.Normal);
+            }
+        }
+    }
+    for (const auto& rp_condition : mSlaveConditions) {
+        for (auto& r_node : rp_condition->GetGeometry()) {
+            const auto& r_values = values[r_node.Id()];
+            const double area = r_values.Area > 0.0 ? r_values.Area : 1.0;
+            r_node.SetValue(CONTACT_PRESSURE, r_values.Pressure / area);
+            r_node.SetValue(AUGMENTED_TANGENT_CONTACT_PRESSURE, r_values.Traction / area);
+            r_node.Set(ACTIVE, r_values.Pressure > 0.0);
+        }
+    }
+    return force;
 
     KRATOS_CATCH("")
 }

@@ -122,6 +122,7 @@ KratosContactStructuralMechanicsApplication::KratosContactStructuralMechanicsApp
     mThermalContactCondition3D4N( 0, GeometryPointerType(new QuadrilateralType(PointsArrayType(4))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
     mThermalContactCondition3D3N4N( 0, GeometryPointerType(new TriangleType(PointsArrayType(3))), nullptr, GeometryPointerType(new QuadrilateralType(PointsArrayType(4)))),
     mThermalContactCondition3D4N3N( 0, GeometryPointerType(new QuadrilateralType(PointsArrayType(4))), nullptr, GeometryPointerType(new TriangleType(PointsArrayType(3)))),
+    mNitscheContactCondition( 0, GeometryPointerType(new LineType(PointsArrayType(2)))),
     // Master-Slave Constraint
     mContactMasterSlaveConstraint()
     {}
@@ -203,6 +204,7 @@ void KratosContactStructuralMechanicsApplication::Register()
     KRATOS_REGISTER_VARIABLE( CONTACT_RADIATION_COEFFICIENT ) // Constant of Stefan-Boltzmann multiplied by the emissivity of both surfaces
     KRATOS_REGISTER_VARIABLE( CONTACT_TEMPERATURE_OFFSET ) // Value added to the temperatures to get the absolute ones
     KRATOS_REGISTER_VARIABLE( FRICTION_HEAT_FRACTION ) // Part of the heat of the friction that enters in the slave side
+    KRATOS_REGISTER_VARIABLE( NITSCHE_SYMMETRY_FACTOR ) // Variant of the contact of Nitsche: 1 symmetric, 0 simplest, -1 stable
 
     // The frictional laws are stored in the nodes and the properties, so they are needed in the restart
     Serializer::Register("GeneralFrictionalLaw", GeneralFrictionalLaw());
@@ -296,6 +298,7 @@ void KratosContactStructuralMechanicsApplication::Register()
     KRATOS_REGISTER_CONDITION( "ThermalContactCondition3D4N", mThermalContactCondition3D4N );
     KRATOS_REGISTER_CONDITION( "ThermalContactCondition3D3N4N", mThermalContactCondition3D3N4N );
     KRATOS_REGISTER_CONDITION( "ThermalContactCondition3D4N3N", mThermalContactCondition3D4N3N );
+    KRATOS_REGISTER_CONDITION( "NitscheContactCondition", mNitscheContactCondition );
 
     // Register constraints
     KRATOS_REGISTER_CONSTRAINT("ContactMasterSlaveConstraint",mContactMasterSlaveConstraint);

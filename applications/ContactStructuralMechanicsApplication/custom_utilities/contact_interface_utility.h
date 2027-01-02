@@ -51,7 +51,7 @@ public:
     /**
      * @brief Pressure of the last mechanical solution, in CONTACT_PRESSURE of the slave nodes, positive in compression
      * @details With Lagrange multipliers it is AUGMENTED_NORMAL_CONTACT_PRESSURE. In the penalty formulation that value has the sum of several faces, and the pressure is the average of the one of each pair, so the force is the
-     * one of the conditions. Not available for the contact with constraints (MPC)
+     * one of the conditions. With the method of Nitsche it is the one of UpdateNitscheResults. Not available for the contact with constraints (MPC)
      */
     void UpdatePressure() const;
 
@@ -61,6 +61,20 @@ public:
      * @param pProperties The thermal properties of the contact
      */
     void CreateThermalConditions(ModelPart& rModelPart, Properties::Pointer pProperties) const;
+
+    /**
+     * @brief Replace the conditions of a model part with one NitscheContactCondition for each pair with common area
+     * @details The slave faces can be quadratic. The integration is in the common area of the polygons of their corners, in the current configuration
+     * @param rModelPart The part for them, in the model part of the slave surface and without other conditions
+     * @param pProperties Parameters of the contact
+     */
+    void CreateNitscheConditions(ModelPart& rModelPart, Properties::Pointer pProperties);
+
+    /**
+     * @brief CONTACT_PRESSURE and AUGMENTED_TANGENT_CONTACT_PRESSURE of the slave nodes, and their flag ACTIVE, from the conditions of Nitsche
+     * @return The total force of the contact in the slave surface
+     */
+    array_1d<double, 3> UpdateNitscheResults(const ModelPart& rModelPart) const;
 
     /**
      * @brief Wear of the last step by the law of Archard, in CONTACT_WEAR of the nodes of both surfaces
@@ -92,6 +106,7 @@ private:
     ModelPart& mrMasterModelPart;
     double mSearchDistance;
     std::vector<Condition::Pointer> mSlaveConditions, mMasterConditions;
+    std::vector<Element::Pointer> mParents; /// Elements of the slave conditions, only for the method of Nitsche
     std::vector<std::pair<IndexType, IndexType>> mPairs; /// Positions of the slave and of the master conditions
 
     /// Call a function with both faces of a pair, in the class that integrates in them

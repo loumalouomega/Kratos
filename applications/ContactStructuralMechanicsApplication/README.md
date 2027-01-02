@@ -35,6 +35,7 @@ The application implements **mortar (segment-to-segment) contact and mesh tying 
 - **Adaptive remeshing** strategies for contact (Hessian and SPR-error metrics with MMG, requires the `MeshingApplication`)
 - **Frictional laws** by contact pair: Coulomb, Tresca, Coulomb with a limit traction, and coefficients that depend on velocity, temperature and wear (see [`custom_frictional_laws`](custom_frictional_laws/README.md))
 - **Offset of the surfaces, thermal contact and wear**, see [below](#-offset-thermal-contact-and-wear)
+- **Contact of Nitsche**, without multipliers and for the solver of the `StructuralMechanicsApplication`, see [below](#-contact-of-nitsche)
 - **+120 Python tests** (small / nightly / validation, including validation benchmarks) **and 91 C++ tests**
 
 ## 🧭 Formulations at a glance
@@ -102,6 +103,38 @@ These processes go in the list of processes of the contact, with the Lagrange mu
 - **`thermal_contact_process`**: heat between two surfaces with meshes that do not match, for the `ConvectionDiffusionApplication`. The conductance is `h0 (p / H)^n` in contact, plus the one of the gas in the gap, `k / (gap + d)`, plus the radiation, `c (T1^4 - T2^4)`. With `"mechanical_model_part_name"` the pressure is the one of the contact (coupled solver `ThermoMechanicallyCoupled`, one step later), and `"friction_heat"` adds the work of the friction, with a given part for the slave side or `"effusivity"`. The thermal solver needs `"reform_dofs_at_each_step" : true`. If there is wear too, its process goes after this one.
 
 Nodal results: `CONTACT_PRESSURE`, `CONTACT_OFFSET`, `CONTACT_WEAR` and `FRICTION_HEAT_FLUX` (non-historical). Limits: the heat is not for axisymmetric models, the MPC formulation does not give the pressure for the wear and the heat, and the moment of the friction on the outer face of a shell is not included.
+
+## 🧩 Contact of Nitsche
+
+`nitsche_contact_process` adds the contact to a usual structural analysis (without `contact_settings` in the solver), in 2D and 3D, with linear and quadratic faces that do not match. The traction of the contact is the one of the solid elements of the slave side, so there are no more unknowns, and the exact solution fulfils the equations for any value of the parameter, unlike with a penalty.
+
+```json
+{
+    "python_module" : "nitsche_contact_process",
+    "kratos_module" : "KratosMultiphysics.ContactStructuralMechanicsApplication",
+    "Parameters"    : {
+        "slave_model_part_name"  : "Structure.soft_body_surface",
+        "master_model_part_name" : "Structure.stiff_body_surface",
+        "symmetry_factor"        : 0.0,
+        "stabilization_factor"   : 0.3,
+        "friction_coefficient"   : 0.2
+    }
+}
+```
+
+- The solver needs `"reform_dofs_at_each_step" : true`, and a linear solver for non-symmetric matrices (with `"symmetry_factor" : 1.0` and without friction the matrix is almost symmetric).
+- **The slave side has to be the softer body**, with solid elements of small displacements or total Lagrangian. With a stiff slave body the convergence is much worse.
+- Iterations of the worst step of a cylinder over a block (10 elements in the half width of the contact), without friction / with friction, for the values of `stabilization_factor`:
+
+| `symmetry_factor` | 1e-3 | 1e-2 | 0.1 | 0.3 | 1 | 10 | 100 |
+|---|---|---|---|---|---|---|---|
+| 1 | - / - | 17 / - | 10 / 19 | 11 / 11 | - / - | - / - | - / - |
+| 0 (default) | - / - | 17 / - | 12 / 12 | 10 / 10 | 10 / 8 | 7 / 7 | - / 6 |
+| -1 | - / - | 17 / - | - / 13 | 9 / 12 | 10 / 9 | 8 / 9 | 8 / 8 |
+
+- The pairs of faces are fixed in each step. If the surfaces slide more than a small part of an element in a step, the pressure has oscillations, which disappear in the next step.
+- Results in the slave nodes: `CONTACT_PRESSURE`, `AUGMENTED_TANGENT_CONTACT_PRESSURE` and the flag `ACTIVE`. Offset and wear can be used too.
+- Not for axisymmetric or updated Lagrangian elements. The law of the slave elements is called from several threads, so it can not write its state in `CalculateMaterialResponse`.
 
 ## 📚 Documentation
 

@@ -88,6 +88,17 @@ def CreateParameters(file_name, blocks, pairs, mortar_type, laws, end_time, time
         settings["convergence_criterion"] = "residual_criterion"
         settings["clear_storage"] = settings["reform_dofs_at_each_step"] = True
 
+    # The contact of Nitsche is for the solver without contact
+    if mortar_type == "Nitsche":
+        settings.pop("contact_settings")
+        settings["convergence_criterion"] = "residual_criterion"
+        settings["reform_dofs_at_each_step"] = True
+        processes = [{"python_module" : "nitsche_contact_process", "kratos_module" : "KratosMultiphysics.ContactStructuralMechanicsApplication", "Parameters" : {"slave_model_part_name" : "Structure." + pair[0],
+            "master_model_part_name" : "Structure." + pair[1], "friction_coefficient" : law, **(contact_settings or {})}} for pair, law in zip(pairs, laws)]
+        return KM.Parameters(json.dumps({
+            "problem_data" : {"problem_name" : "frictional_blocks", "parallel_type" : "OpenMP", "start_time" : 0.0, "end_time" : end_time, "echo_level" : 0},
+            "solver_settings" : settings, "processes" : {"contact_process_list" : processes}, "output_processes" : {}}))
+
     process_settings = {
         "model_part_name" : "Structure",
         "assume_master_slave" : {str(i) : [pair[0]] for i, pair in enumerate(pairs)},

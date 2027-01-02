@@ -49,6 +49,8 @@ public:
         array_1d<double, 3> Normal;  /// The one of the slave face
         double Gap = 0.0;            /// Distance between both surfaces, with the offsets
         double Weight = 0.0;         /// Area of the point
+        array_1d<double, 3> SlaveLocal = ZeroVector(3);   /// Local coordinates in the slave face
+        array_1d<double, 3> MasterLocal = ZeroVector(3);  /// Local coordinates in the master face
     };
 
     /**
@@ -118,6 +120,8 @@ public:
                 KRATOS_DEBUG_ERROR_IF(std::isnan(distance)) << "The projection to the master face is not possible." << std::endl;
                 for (std::size_t i = 0; i < TNumNodes; ++i) data.Gap -= data.SlaveFunctions[i] * slave_offsets[i];
                 for (std::size_t i = 0; i < TNumNodesMaster; ++i) data.Gap -= data.MasterFunctions[i] * master_offsets[i];
+                noalias(data.SlaveLocal) = slave_local;
+                noalias(data.MasterLocal) = master_local;
                 data.Weight = r_point.Weight() * cell.DeterminantOfJacobian(r_point);
                 rFunction(data);
             }

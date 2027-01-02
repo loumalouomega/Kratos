@@ -40,6 +40,7 @@
 #include "custom_conditions/penalty_frictional_mortar_contact_axisym_condition.h"
 #include "custom_conditions/mpc_mortar_contact_condition.h"
 #include "custom_conditions/thermal_contact_condition.h"
+#include "custom_conditions/nitsche_contact_condition.h"
 
 /* CONSTRAINTS */
 #include "custom_master_slave_constraints/contact_master_slave_constraint.h"
@@ -292,6 +293,7 @@ private:
     const ThermalContactCondition<3, 4, 4> mThermalContactCondition3D4N;
     const ThermalContactCondition<3, 3, 4> mThermalContactCondition3D3N4N;
     const ThermalContactCondition<3, 4, 3> mThermalContactCondition3D4N3N;
+    const NitscheContactCondition mNitscheContactCondition;
 
     /// Constraints
     const ContactMasterSlaveConstraint mContactMasterSlaveConstraint;

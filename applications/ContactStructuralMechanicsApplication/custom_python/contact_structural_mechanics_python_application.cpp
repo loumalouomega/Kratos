@@ -112,6 +112,7 @@ PYBIND11_MODULE(KratosContactStructuralMechanicsApplication, m)
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, CONTACT_RADIATION_COEFFICIENT ) // Constant of Stefan-Boltzmann multiplied by the emissivity of both surfaces
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, CONTACT_TEMPERATURE_OFFSET ) // Value added to the temperatures to get the absolute ones
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, FRICTION_HEAT_FRACTION ) // Part of the heat of the friction that enters in the slave side
+    KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, NITSCHE_SYMMETRY_FACTOR ) // Variant of the contact of Nitsche: 1 symmetric, 0 simplest, -1 stable
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, INTEGRATION_OVER_TOTAL_AREA_TOLERANCE )                 // The factor multiplying the problem length in mortar contact conditions to consider the integration over total area
     KRATOS_REGISTER_IN_PYTHON_VARIABLE(m, PROBLEM_REFERENCE_LENGTH )                              // The reference size of the computational geometry
 }
