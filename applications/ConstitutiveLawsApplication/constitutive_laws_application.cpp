@@ -646,6 +646,8 @@ void KratosConstitutiveLawsApplication::Register()
 
     KRATOS_REGISTER_CONSTITUTIVE_LAW("ThicknessIntegratedIsotropicConstitutiveLaw", mThicknessIntegratedIsotropicConstitutiveLaw);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("ReinforcedConcretePlateConstitutiveLaw", mReinforcedConcretePlateConstitutiveLaw);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("ReinforcementMembraneLaw", mReinforcementMembraneLaw);
+    KRATOS_REGISTER_CONSTITUTIVE_LAW("ReinforcedShellSectionLaw", mReinforcedShellSectionLaw);
     KRATOS_REGISTER_CONSTITUTIVE_LAW("ThicknessIntegratedCompositeConstitutiveLaw", mThicknessIntegratedCompositeConstitutiveLaw);
 
     // The plane strain and axisymmetric laws that use the 3D ones, which must be already registered
@@ -735,6 +737,9 @@ void KratosConstitutiveLawsApplication::Register()
     KRATOS_REGISTER_VARIABLE(LOCAL_INTEGRATION_FAILED)
     KRATOS_REGISTER_VARIABLE(OUT_OF_PLANE_STRESS)
     KRATOS_REGISTER_VARIABLE(OUT_OF_PLANE_STRAIN)
+    KRATOS_REGISTER_VARIABLE(REINFORCEMENT_STRAINS)
+    KRATOS_REGISTER_VARIABLE(REINFORCEMENT_STRESSES)
+    KRATOS_REGISTER_VARIABLE(REINFORCEMENT_CORROSION)
     KRATOS_REGISTER_VARIABLE(DAMAGE_INCREMENT)
     KRATOS_REGISTER_VARIABLE(HAYHURST_COARSENING)
     KRATOS_REGISTER_VARIABLE(HAYHURST_HARDENING_STATE)

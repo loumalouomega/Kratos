@@ -170,6 +170,7 @@
 // structural elements CL
 #include "custom_constitutive/structural_elements_constitutive_laws/thickness_integrated_isotropic_constitutive_law.h"
 #include "custom_constitutive/structural_elements_constitutive_laws/reinforced_concrete_plate_constitutive_law.h"
+#include "custom_constitutive/structural_elements_constitutive_laws/reinforcement_grid_law.h"
 #include "custom_constitutive/structural_elements_constitutive_laws/thickness_integrated_composite_constitutive_law.h"
 
 namespace Kratos {
@@ -862,6 +863,8 @@ private:
     // Structural elements CLs
     const ThicknessIntegratedIsotropicConstitutiveLaw mThicknessIntegratedIsotropicConstitutiveLaw;
     const ReinforcedConcretePlateConstitutiveLaw mReinforcedConcretePlateConstitutiveLaw;
+    const ReinforcementGridLaw<3> mReinforcementMembraneLaw;
+    const ReinforcementGridLaw<8> mReinforcedShellSectionLaw;
     const ThicknessIntegratedCompositeConstitutiveLaw mThicknessIntegratedCompositeConstitutiveLaw;
 
     ///@}

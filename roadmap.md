@@ -275,7 +275,7 @@ Smaller observations:
 | [EL-02](#el-02) | Beam with warping and general section properties | SMA | Medium | M | 3 | [EL-01](#el-01) | TODO |
 | [EL-03](#el-03) | Three-field u-p-theta solid with log strain | SMA | High | L | 3 | [FND-10](#fnd-10) | TODO |
 | [EL-04](#el-04) | Eight-node solid-shell | SMA | Medium | L | 3 | [FND-10](#fnd-10) | TODO |
-| [EL-05](#el-05) | Reinforcement grids | SMA, CLA | Medium | M | 2 | [CL-04](#cl-04) | TODO |
+| [EL-05](#el-05) | Reinforcement grids | SMA, CLA | Medium | M | 2 | [CL-04](#cl-04) | DONE |
 | [EL-06](#el-06) | Prestressing tendons | SMA | High | M | 2 | none | DONE |
 | [EL-07](#el-07) | General discrete element with nonlinear laws | SMA | Medium | M | 2 | none | TODO |
 | [EL-08](#el-08) | Hybrid high-order elements | SMA (new app possible) | Medium | XL | 4 | [FND-08](#fnd-08), [FND-10](#fnd-10) | TODO |
@@ -5159,7 +5159,7 @@ controlled in a corotational frame. It is cheaper but gives poor pinching. Decid
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA, CLA | Medium | M | 2 | [CL-04](#cl-04) | [CL-16](#cl-16) | none |
+| DONE | SMA, CLA | Medium | M | 2 | [CL-04](#cl-04) | [CL-16](#cl-16) | none |
 
 **Why.** Reinforcement mats in shells and walls: one direction of steel per layer, at some offset.
 
@@ -5184,6 +5184,17 @@ a loss of area, of ductility and of bond, given by the user. *Checks:* two ortho
 value of shear stiffness; bending of a doubly reinforced strip; embedded and shared-node versions agree.
 
 **Validation.** Cracked reinforced panel in tension: stiffness between bare steel and the uncracked section.
+
+**Implementation.** In the ConstitutiveLawsApplication: `ReinforcementGridLaw` (`custom_constitutive/structural_elements_constitutive_laws/`), registered as `ReinforcementMembraneLaw`, for `MembraneElement`, and `ReinforcedShellSectionLaw`, for the thick
+shells with 8 generalised strains, where the mats are added to another law of the section. The settings have a list of mats (area, angle, offset, uniaxial law, sub properties). Tests: `test_reinforcement_grids.py`.
+
+- The embedded option does not need new code: a membrane with its own nodes and `EmbeddedEntityUtility.TieNodes`. With the same mesh the results are the ones of shared nodes, and with other mesh the difference is under 1 %.
+- Bond: the membrane is joined to the solid with the cohesive elements of [FR-03](#fr-03). With an elastic bond the slip is the one of the formula of the pulled bar. The loss of bond by corrosion is in the parameters of that interface.
+- Corrosion: loss of area, and linear losses of strength and ductility with coefficients of the user. It can come from the material, `REINFORCEMENT_CORROSION`, so an accessor can change it in time. The strain of the law is scaled with the
+  strength, so the elastic modulus of the steel does not change.
+- The angle is from the first local axis of the element. `MembraneElement` can have `LOCAL_MATERIAL_AXIS_1` and `_2`, and the `CSDSG3` triangle `LOCAL_AXIS_1`. Without them the axis follows the first edge, and in a mesh of triangles
+  the bars would change of direction. `MITCThickShellElement3D4N` cannot have other axes.
+- The old shells with `ShellCrossSection` do not use the laws of 8 strains. There, the mats can be membranes tied to the shell with an eccentricity.
 
 <a id="el-06"></a>
 ### EL-06 · Prestressing tendons

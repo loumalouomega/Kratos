@@ -19,6 +19,7 @@ from test_critical_state_laws import TestCriticalStateLaws
 from test_principal_stress_laws import TestPrincipalStressLaws
 from test_small_strain_soil_laws import TestSmallStrainSoilLaws
 from test_reinforced_concrete_plate import TestReinforcedConcretePlate
+from test_reinforcement_grids import TestReinforcementGrids
 from test_distributed_cracking import TestDistributedCracking
 from test_phase_field_laws import TestPhaseFieldLaws
 from test_cohesive_laws import TestCohesiveLaws, TestPileInterfaceLaws
@@ -119,7 +120,7 @@ def AssembleTestSuites():
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLawRobustnessSuite]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestImplicitLaws]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLemaitreCreep, TestCreepDamage]))
-    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestConcreteDamage, TestLeeFenvesPlasticDamage, TestConcreteCreep, TestCriticalStateLaws, TestPrincipalStressLaws, TestSmallStrainSoilLaws, TestReinforcedConcretePlate, TestDistributedCracking, TestPhaseFieldLaws, TestCohesiveLaws, TestPileInterfaceLaws, TestCohesiveInterfaces, TestPathFollowingLaws]))
+    nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestConcreteDamage, TestLeeFenvesPlasticDamage, TestConcreteCreep, TestCriticalStateLaws, TestPrincipalStressLaws, TestSmallStrainSoilLaws, TestReinforcedConcretePlate, TestReinforcementGrids, TestDistributedCracking, TestPhaseFieldLaws, TestCohesiveLaws, TestPileInterfaceLaws, TestCohesiveInterfaces, TestPathFollowingLaws]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestViscoHyperelasticLaw, TestLinearViscousLaws, TestViscousStabilisation, TestAutomaticSteps, TestChabocheLaws]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestLocalApproachFracture]))
     nightSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([TestRainflowFatigueLaw]))

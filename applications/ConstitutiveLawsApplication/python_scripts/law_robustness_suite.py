@@ -9,6 +9,7 @@ from KratosMultiphysics.ConstitutiveLawsApplication.material_point_analysis impo
 
 # Exponent of the stress in the units of the material parameters. The lengths and the times keep their units
 STRESS_EXPONENTS = {
+    "REINFORCEMENT_CORROSION" : 0,
     "PRESTRESSING_STEEL_STRENGTH" : 1, "RELAXATION_LOSS_1000H" : 0, "RELAXATION_CLASS" : 0, "RELAXATION_REFERENCE_TIME" : 0,
     "YOUNG_MODULUS" : 1, "SHEAR_MODULUS" : 1, "BULK_MODULUS" : 1, "YIELD_STRESS" : 1, "YIELD_STRESS_TENSION" : 1,
     "YIELD_STRESS_COMPRESSION" : 1, "MAXIMUM_STRESS" : 1, "FRACTURE_ENERGY" : 1, "FRACTURE_ENERGY_COMPRESSION" : 1,
