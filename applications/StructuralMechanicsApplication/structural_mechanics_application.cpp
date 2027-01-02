@@ -75,6 +75,7 @@ KratosStructuralMechanicsApplication::KratosStructuralMechanicsApplication()
       mDiscreteElement3D1N(0, Element::GeometryType::Pointer(new Point3D<NodeType >(Element::GeometryType::PointsArrayType(1)))),
       mDiscreteElement3D2N(0, Element::GeometryType::Pointer(new Line3D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
       mLargeRotationDiscreteElement3D1N(0, Element::GeometryType::Pointer(new Point3D<NodeType >(Element::GeometryType::PointsArrayType(1)))),
+      mSuperelement(0, Element::GeometryType::Pointer(new Point3D<NodeType >(Element::GeometryType::PointsArrayType(1)))),
       mLargeRotationDiscreteElement3D2N(0, Element::GeometryType::Pointer(new Line3D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
       mLinearTrussElement2D3N(0, Element::GeometryType::Pointer(new Line2D3<NodeType >(Element::GeometryType::PointsArrayType(3)))),
       mLinearTrussElement3D2N(0, Element::GeometryType::Pointer(new Line3D2<NodeType >(Element::GeometryType::PointsArrayType(2)))),
@@ -410,6 +411,28 @@ void KratosStructuralMechanicsApplication::Register() {
     KRATOS_REGISTER_VARIABLE(DISCRETE_STIFFNESS_MATRIX)
     KRATOS_REGISTER_VARIABLE(DISCRETE_DAMPING_MATRIX)
     KRATOS_REGISTER_VARIABLE(DISCRETE_MASS_MATRIX)
+    KRATOS_REGISTER_VARIABLE(SUPERELEMENT_DOFS)
+    KRATOS_REGISTER_VARIABLE(SUPERELEMENT_LOAD)
+    KRATOS_REGISTER_VARIABLE(SUPERELEMENT_COORDINATES)
+    KRATOS_REGISTER_VARIABLE(SUPERELEMENT_NUMBER_OF_MODES)
+    KRATOS_REGISTER_VARIABLE(WARPING)
+    KRATOS_REGISTER_VARIABLE(WARPING_MOMENT)
+    KRATOS_REGISTER_VARIABLE(WARPING_CONSTANT)
+    KRATOS_REGISTER_VARIABLE(SHEAR_CENTER_Y)
+    KRATOS_REGISTER_VARIABLE(SHEAR_CENTER_Z)
+    KRATOS_REGISTER_VARIABLE(WAGNER_COEFFICIENT_Y)
+    KRATOS_REGISTER_VARIABLE(WAGNER_COEFFICIENT_Z)
+    KRATOS_REGISTER_VARIABLE(DISPLACEMENT_POTENTIAL)
+    KRATOS_REGISTER_VARIABLE(REACTION_DISPLACEMENT_POTENTIAL)
+    KRATOS_REGISTER_VARIABLE(ACOUSTIC_IMPEDANCE)
+    KRATOS_REGISTER_VARIABLE(NONLOCAL_VARIABLE)
+    KRATOS_REGISTER_VARIABLE(REACTION_NONLOCAL_VARIABLE)
+    KRATOS_REGISTER_VARIABLE(NONLOCAL_MULTIPLIER)
+    KRATOS_REGISTER_VARIABLE(REACTION_NONLOCAL_MULTIPLIER)
+    KRATOS_REGISTER_VARIABLE(GRADIENT_COEFFICIENT)
+    KRATOS_REGISTER_VARIABLE(NONLOCAL_PENALTY)
+    KRATOS_REGISTER_VARIABLE(THICKNESS_STRETCH)
+    KRATOS_REGISTER_VARIABLE(REACTION_THICKNESS_STRETCH)
     KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS(RELATIVE_DISPLACEMENT)
     KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS(RELATIVE_ROTATION)
     KRATOS_REGISTER_3D_VARIABLE_WITH_COMPONENTS(RIGID_OFFSET_FIRST_NODE)
@@ -704,6 +727,7 @@ void KratosStructuralMechanicsApplication::Register() {
     KRATOS_REGISTER_ELEMENT("DiscreteElement3D1N", mDiscreteElement3D1N)
     KRATOS_REGISTER_ELEMENT("DiscreteElement3D2N", mDiscreteElement3D2N)
     KRATOS_REGISTER_ELEMENT("LargeRotationDiscreteElement3D1N", mLargeRotationDiscreteElement3D1N)
+    KRATOS_REGISTER_ELEMENT("Superelement", mSuperelement)
     KRATOS_REGISTER_ELEMENT("LargeRotationDiscreteElement3D2N", mLargeRotationDiscreteElement3D2N)
     KRATOS_REGISTER_ELEMENT("LinearTrussElement2D2N", mLinearTrussElement2D2N)
     KRATOS_REGISTER_ELEMENT("LinearTrussElement2D3N", mLinearTrussElement2D3N)

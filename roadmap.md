@@ -251,7 +251,7 @@ Smaller observations:
 | [DY-03](#dy-03) | Accelerograms and signal tools | SMA | High | S | 1 | none | DONE |
 | [DY-04](#dy-04) | Absorbing boundaries, incident waves, domain reduction | SMA, Geo | High | L | 2 | [FND-14](#fnd-14) | DONE |
 | [DY-05](#dy-05) | Quadratic eigenproblem and complex modes | SMA, LinSolvers | Medium | M | 2 | [FND-13](#fnd-13) | DONE |
-| [DY-06](#dy-06) | Craig-Bampton, superelements, cyclic symmetry | SMA | High | L | 3 | [FND-13](#fnd-13) | TODO |
+| [DY-06](#dy-06) | Craig-Bampton, superelements, cyclic symmetry | SMA | High | L | 3 | [FND-13](#fnd-13) | DONE |
 | [DY-07](#dy-07) | Hysteretic and viscoelastic damping in frequency | SMA | Medium | M | 2 | [FND-06](#fnd-06) | DONE |
 | [DY-08](#dy-08) | Random vibration | SMA | Medium | M | 2 | [FND-13](#fnd-13) | DONE |
 | [DY-09](#dy-09) | Vibro-acoustics with the symmetric u-p-phi form | SMA | Medium | L | 3 | [FND-06](#fnd-06) | TODO |
@@ -4309,7 +4309,7 @@ eigenvalues.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | High | L | 3 | [FND-13](#fnd-13) | none | [DY-15](#dy-15) |
+| DONE | SMA | High | L | 3 | [FND-13](#fnd-13) | none | [DY-15](#dy-15) |
 
 **Why.** Large assemblies: compute each part once, reduce it, join the parts. It also gives reusable superelements and
 cyclic symmetry for wheels and turbines.
@@ -4345,6 +4345,19 @@ from a model part and saves it to HDF5. `CyclicSymmetryProcess` for eigenvalues.
 8. Use in a nonlinear analysis: linear parts reduced, plastic part detailed.
 
 **Validation.** Code_Aster tests: `sdls01c` (8.7266, 21.3042 and 53.5542 Hz), `sdls04a`, `sdls106a`, `sdlv301a`.
+
+**Implementation.** `custom_elements/nodal_elements/superelement.h` (any number of nodes, matrices in the properties, local axes, loads, gravity), `superelement.py`
+(`SubstructureReduction`, `ReducedPart`, `CyclicSymmetry`, `ReduceInterface`, `TieInterfaces`, `CalculateModes`) and `superelement_process.py`.
+The generalised coordinates are the DISPLACEMENT of auxiliary nodes, so all the solvers work without changes. Tests in `test_superelement.py`.
+Learned:
+
+- The iterative eigensolver misses one of two equal frequencies in cyclic structures. `CalculateModes` counts the eigenvalues with the inertia of
+  `K - s M` and repeats with more, and uses dense matrices under 500 unknowns.
+- The mapping of a vector in 2D has only two components, so the mortar operator is filled with as many master nodes at a time as the dimension.
+- The stresses inside of a part with loads inside need the static solution of these loads: the recovery with few modes gives the exact interface
+  values, not the local field near the load.
+- The modes of the interface are calculated once for the assembled model. The validation frequencies of `sdls01c` have not been reproduced: the
+  comparisons are with the complete meshes.
 
 <a id="dy-07"></a>
 ### DY-07 · Hysteretic and viscoelastic damping in frequency

@@ -101,6 +101,17 @@ The application includes tests to check the proper functioning of the applicatio
         ```
 
     * *Rotating bodies*: `rotating_body_load_process` applies the centrifugal force, and the one of the angular acceleration, in the initial position for any element, or in the current position with its tangent matrix for solids (`RotatingBodyLoadCondition`), for large displacements and critical speeds
+    * *Superelements*: the module `superelement` reduces a linear part of a structure to its interface and some modes (Craig and Bampton, or static condensation with zero modes). The `Superelement` element uses the matrices in static, dynamic, modal and nonlinear analyses, and `superelement_process` adds rotated copies from a file. Also cyclic symmetry (`CyclicSymmetry`: modes of a wheel from one sector), interfaces with different meshes (`TieInterfaces`) and modes of the interface (`ReduceInterface`)
+
+        ```python
+        from KratosMultiphysics.StructuralMechanicsApplication.superelement import SubstructureReduction
+        reduction = SubstructureReduction(part_model_part, interface_node_ids, number_of_modes=20)
+        superelement = reduction.part.AddToModelPart(structure_model_part)
+        superelement.SetLoad(reduction.CalculateLoad())             # Loads inside of the part
+        # ... after the analysis
+        reduction.SetSolution(superelement.GetDisplacements())      # To see the displacements and stresses in the mesh of the part
+        ```
+
     * *Energy balance*: `energy_balance_process` writes the kinetic, internal, strain, dissipated, damping, external and contact energies of each step, and the residual, for any element
     * *Constants of beam sections*: `section_properties_solver` gives the area, inertias, torsion constant, shear centre, shear areas and warping constant of any section with one or several materials from a mesh of it, and its fibres
     * *Temperature of fibre sections*: `fiber_section_temperature_process` takes the temperature of the fibres from a thermal model of the section, or from a function
