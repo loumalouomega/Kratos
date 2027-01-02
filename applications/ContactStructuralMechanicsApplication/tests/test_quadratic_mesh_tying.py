@@ -196,6 +196,67 @@ class TestQuadraticMeshTying(KratosUnittest.TestCase):
             self.assertGreater(norm, 1.0e-4)
             self.assertLess(max(abs(a - b) for a, b in zip(values, reference)), 1.0e-10*norm)
 
+    def _mapped_points_test(self, element, slave_divisions, master_divisions):
+        """ The slave interface is flat and the plane of the master is inclined, with a gap. The points are mapped along the slave normal,
+        so the difference between the mortar operators applied to the coordinates of the slave and of the master has no tangential part """
+        dimension = len(slave_divisions)
+        def mapping(xi, is_slave):
+            if is_slave:
+                return xi[:]
+            x = [1.6*v - 0.3 for v in xi]
+            x[-1] = xi[-1] - 1.05 - 0.2*(x[0] - 0.5)
+            return x
+
+        analysis = self._create_analysis(dimension)
+        self._create_blocks(element, element, slave_divisions, master_divisions, lambda xi: mapping(xi, True), lambda xi: mapping(xi, False))
+        analysis.Initialize()
+        solver = analysis._GetSolver()
+        analysis.time = solver.AdvanceInTime(analysis.time)
+        analysis.InitializeSolutionStep()
+
+        weights = {}
+        residuals = {}
+        for condition in self.main_model_part.Conditions:
+            if "Mortar" not in condition.Info():
+                continue
+            lhs = KM.Matrix()
+            rhs = KM.Vector()
+            condition.CalculateLocalSystem(lhs, rhs, self.main_model_part.ProcessInfo)
+            slave_nodes = list(condition.GetGeometry().GetGeometryPart(0))
+            master_nodes = list(condition.GetGeometry().GetGeometryPart(1))
+            # The DoFs are the ones of the master, the slave and the LM. In the quadratic geometries only the corner nodes have LM
+            number_of_nodes = len(master_nodes) + len(slave_nodes)
+            for i, slave_node in enumerate(slave_nodes[:lhs.Size1()//dimension - number_of_nodes]):
+                row = dimension*(number_of_nodes + i)
+                residual = residuals.setdefault(slave_node.Id, [0.0]*dimension)
+                for j, node in enumerate(master_nodes + slave_nodes):
+                    value = lhs[row, dimension*j]
+                    if j < len(master_nodes):
+                        weights[slave_node.Id] = weights.get(slave_node.Id, 0.0) + value
+                    for d, coordinate in enumerate([node.X, node.Y, node.Z][:dimension]):
+                        residual[d] += value*coordinate
+        self.assertGreater(len(weights), 0)
+        weight = max(abs(v) for v in weights.values())
+        for residual in residuals.values():
+            self.assertGreater(abs(residual[-1]), 0.0)
+            for d in range(dimension - 1):
+                self.assertLess(abs(residual[d]), 1.0e-12*weight)
+
+    def test_mapped_points_line2(self):
+        self._mapped_points_test("2D4N", (3, 1), (4, 1))
+
+    def test_mapped_points_tri3(self):
+        self._mapped_points_test("3D4N", (2, 2, 1), (3, 3, 1))
+
+    def test_mapped_points_quad4(self):
+        self._mapped_points_test("3D8N", (2, 2, 1), (3, 3, 1))
+
+    def test_mapped_points_line3(self):
+        self._mapped_points_test("2D8N", (3, 1), (4, 1))
+
+    def test_mapped_points_quad8(self):
+        self._mapped_points_test("3D20N", (2, 2, 1), (3, 3, 1))
+
     def test_condensation_line2(self):
         self._condensation_test("2D4N", "2D4N", (5, 2), (4, 2))
 

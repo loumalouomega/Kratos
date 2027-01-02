@@ -672,7 +672,7 @@ void MeshTyingMortarCondition<TDim,TNumNodes, TNumNodesMaster>::MasterShapeFunct
 
     GeometryType::CoordinatesArrayType slave_gp_global;
     this->GetParentGeometry().GlobalCoordinates( slave_gp_global, rLocalPoint );
-    GeometricalProjectionUtilities::FastProjectDirection( r_master_geometry, PointType{slave_gp_global}, projected_gp_global, rNormalMaster, -gp_normal ); // The opposite direction
+    GeometricalProjectionUtilities::FastProjectDirection( r_master_geometry, PointType{slave_gp_global}, projected_gp_global, gp_normal, rNormalMaster ); // Along the slave normal, on the plane of the master
 
     GeometryType::CoordinatesArrayType projected_gp_local;
 
