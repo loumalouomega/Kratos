@@ -1,0 +1,245 @@
+name: SandboxApplication CI & Nightly Benchmarks
+
+on:
+  push:
+    paths:
+      - 'applications/SandboxApplication/**'
+      - '.github/workflows/sandbox_application.yml'
+  pull_request:
+    paths:
+      - 'applications/SandboxApplication/**'
+      - '.github/workflows/sandbox_application.yml'
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: sandbox-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  KRATOS_BUILD_TYPE: Release
+  OMPI_MCA_rmaps_base_oversubscribe: 1
+  OMPI_MCA_btl_vader_single_copy_mechanism: none
+
+jobs:
+  linux-pure-bsd:
+    name: Linux Pure-BSD (${{ matrix.compiler }}, zero FEniCSx)
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system build dependencies (no FEniCSx)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build python3-dev python3-numpy python3-sympy \
+            libboost-dev libeigen3-dev zlib1g-dev clang g++
+
+      - name: Verify strict FEniCSx-free environment
+        run: |
+          python3 -c "import importlib.util, sys; found = [m for m in ('ufl','ffcx','basix') if importlib.util.find_spec(m) is not None]; assert not found, f'Unexpected FEniCSx packages: {found}'; print('Pure-BSD environment verified (zero FEniCSx).')"
+
+      - name: Configure and build KratosCore + SandboxApplication
+        env:
+          KRATOS_APPLICATIONS: "applications/LinearSolversApplication;applications/ConvectionDiffusionApplication;applications/StructuralMechanicsApplication;applications/FluidDynamicsApplication;applications/SandboxApplication"
+        run: |
+          if [ "${{ matrix.compiler }}" = "gcc" ]; then
+            export CC=gcc CXX=g++ KRATOS_SANDBOX_CC=gcc
+          else
+            export CC=clang CXX=clang++ KRATOS_SANDBOX_CC=clang
+          fi
+          cmake -S . -B build/Release -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=$PWD/bin/Release \
+            -DKRATOS_BUILD_TESTING=ON \
+            -DUSE_MPI=OFF
+          cmake --build build/Release --target install KratosSandboxCoreTest -j$(nproc)
+          cmake -P build/Release/applications/SandboxApplication/cmake_install.cmake
+
+      - name: Run C++ GTest suite (KratosSandboxCoreTest)
+        run: |
+          LD_LIBRARY_PATH=$PWD/bin/Release/libs ./bin/Release/test/KratosSandboxCoreTest
+
+      - name: Run pure-BSD Python tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}/bin/Release
+          LD_LIBRARY_PATH: ${{ github.workspace }}/bin/Release/libs
+        run: |
+          if [ "${{ matrix.compiler }}" = "clang" ]; then
+            export KRATOS_SANDBOX_CC=clang
+          fi
+          for t in \
+            test_native_dsl.py \
+            test_stabilization.py \
+            test_dynamics_future.py \
+            test_postprocessing.py \
+            test_constitutive_law_bridge.py \
+            test_sensitivities.py \
+            test_batched_builder.py \
+            test_ale_fsi.py \
+            test_cutfem_mortar.py \
+            test_field_split.py \
+            test_aot_cache.py \
+            test_benchmark_and_ci.py \
+            test_sympy_backend.py \
+            test_compare_laplacian.py; do
+            echo "=== Running $t ==="
+            python3 applications/SandboxApplication/tests/$t
+          done
+
+  linux-full-and-mpi:
+    name: Linux Full Suite + MPI (GCC + optional FEniCSx)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies and OpenMPI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build python3-dev python3-pip python3-numpy python3-sympy \
+            libboost-dev libeigen3-dev zlib1g-dev openmpi-bin libopenmpi-dev g++
+
+      - name: Install optional FEniCSx fallback packages
+        run: |
+          python3 -m pip install --break-system-packages fenics-ufl fenics-ffcx fenics-basix
+
+      - name: Configure and build with SandboxApplication
+        env:
+          KRATOS_APPLICATIONS: "applications/LinearSolversApplication;applications/ConvectionDiffusionApplication;applications/StructuralMechanicsApplication;applications/FluidDynamicsApplication;applications/SandboxApplication"
+        run: |
+          cmake -S . -B build/Release -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=$PWD/bin/Release \
+            -DKRATOS_BUILD_TESTING=ON
+          cmake --build build/Release --target install KratosSandboxCoreTest -j$(nproc)
+          cmake -P build/Release/applications/SandboxApplication/cmake_install.cmake
+
+      - name: Run full SandboxApplication C++ and Python suites
+        env:
+          PYTHONPATH: ${{ github.workspace }}/bin/Release
+          LD_LIBRARY_PATH: ${{ github.workspace }}/bin/Release/libs
+        run: |
+          ./bin/Release/test/KratosSandboxCoreTest
+          python3 applications/SandboxApplication/tests/test_SandboxApplication.py
+
+      - name: Run MPI distributed compile-cache verification
+        env:
+          PYTHONPATH: ${{ github.workspace }}/bin/Release
+          LD_LIBRARY_PATH: ${{ github.workspace }}/bin/Release/libs
+        run: |
+          mpirun --oversubscribe -np 2 python3 applications/SandboxApplication/tests/test_mpi_distributed.py
+
+  macos-apple-clang:
+    name: macOS Apple Clang (.dylib pure-BSD)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Homebrew dependencies
+        run: |
+          brew install cmake ninja boost eigen libomp
+          python3 -m pip install --break-system-packages numpy sympy
+
+      - name: Configure and build KratosCore + SandboxApplication
+        env:
+          KRATOS_APPLICATIONS: "applications/SandboxApplication"
+        run: |
+          cmake -S . -B build/Release -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=$PWD/bin/Release \
+            -DKRATOS_BUILD_TESTING=ON \
+            -DKRATOS_SHARED_MEMORY_PARALLELIZATION=None
+          cmake --build build/Release --target install KratosSandboxCoreTest -j$(sysctl -n hw.ncpu)
+          cmake -P build/Release/applications/SandboxApplication/cmake_install.cmake
+
+      - name: Run C++ GTest and pure-BSD macOS tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}/bin/Release
+          DYLD_LIBRARY_PATH: ${{ github.workspace }}/bin/Release/libs
+        run: |
+          ./bin/Release/test/KratosSandboxCoreTest
+          python3 applications/SandboxApplication/tests/test_native_dsl.py
+          python3 applications/SandboxApplication/tests/test_aot_cache.py
+
+  windows-msvc:
+    name: Windows MSVC (.dll pure-BSD)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Python dependencies
+        shell: pwsh
+        run: |
+          python -m pip install numpy sympy
+
+      - name: Configure and build KratosCore + SandboxApplication (MSVC)
+        shell: pwsh
+        env:
+          KRATOS_APPLICATIONS: "applications/SandboxApplication"
+        run: |
+          cmake -S . -B build/Release -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_INSTALL_PREFIX="$PWD/bin/Release" `
+            -DKRATOS_BUILD_TESTING=ON
+          cmake --build build/Release --config Release --target install KratosSandboxCoreTest -j 4
+
+      - name: Run C++ GTest and pure-BSD Windows tests
+        shell: pwsh
+        env:
+          PYTHONPATH: ${{ github.workspace }}\bin\Release
+          KRATOS_SANDBOX_CC: cl.exe
+        run: |
+          $env:PATH = "${{ github.workspace }}\bin\Release\libs;$env:PATH"
+          .\bin\Release\test\KratosSandboxCoreTest.exe
+          python applications\SandboxApplication\tests\test_native_dsl.py
+          python applications\SandboxApplication\tests\test_aot_cache.py
+
+  nightly-benchmarks:
+    name: Nightly Pure-BSD Performance Tracking
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build python3-dev python3-numpy python3-sympy \
+            libboost-dev libeigen3-dev zlib1g-dev g++
+
+      - name: Build KratosCore + SandboxApplication
+        env:
+          KRATOS_APPLICATIONS: "applications/SandboxApplication"
+        run: |
+          cmake -S . -B build/Release -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=$PWD/bin/Release
+          cmake --build build/Release --target install -j$(nproc)
+
+      - name: Run pure-BSD benchmark suite
+        env:
+          PYTHONPATH: ${{ github.workspace }}/bin/Release
+          LD_LIBRARY_PATH: ${{ github.workspace }}/bin/Release/libs
+        run: |
+          python3 -m KratosMultiphysics.SandboxApplication.benchmark_runner \
+            --nx 20 --ny 20 --repeats 5 \
+            --output-json sandbox_benchmarks.json \
+            --output-md sandbox_benchmarks.md
+          cat sandbox_benchmarks.md >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload benchmark artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sandbox-nightly-benchmarks
+          path: |
+            sandbox_benchmarks.json
+            sandbox_benchmarks.md
