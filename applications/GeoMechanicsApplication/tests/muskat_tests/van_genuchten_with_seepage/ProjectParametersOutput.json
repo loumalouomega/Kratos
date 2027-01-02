@@ -1,0 +1,260 @@
+{
+    "output_processes": {
+        "gid_output": [
+            {
+                "Parameters": {
+                    "model_part_name": "PorousDomain.porous_computational_model_part",
+                    "output_name": "Muskat_Seepage",
+                    "postprocess_parameters": {
+                        "point_data_configuration": [],
+                        "result_file_configuration": {
+                            "additional_list_files": [],
+                            "body_output": true,
+                            "elemental_conditional_flags_results": [],
+                            "file_label": "step",
+                            "flush_after_output": false,
+                            "gauss_point_results": [],
+                            "gidpost_flags": {
+                                "GiDPostMode": "GiD_PostAscii",
+                                "MultiFileFlag": "SingleFile",
+                                "WriteConditionsFlag": "WriteElementsOnly",
+                                "WriteDeformedMeshFlag": "WriteUndeformed"
+                            },
+                            "nodal_flags_results": [],
+                            "nodal_nonhistorical_results": [],
+                            "nodal_results": [
+                                "WATER_PRESSURE",
+                                "EFFECTIVE_SATURATION",
+                                "NODAL_WATER_FLOW_RATE",
+                                "FLUID_FLUX_VECTOR"
+                            ],
+                            "node_output": false,
+                            "output_control_type": "step",
+                            "output_interval": 1,
+                            "plane_output": [],
+                            "skin_output": false,
+                            "time_label_format": "{:.12f}"
+                        }
+                    }
+                },
+                "kratos_module": "KratosMultiphysics",
+                "process_name": "GiDOutputProcess",
+                "python_module": "gid_output_process"
+            }
+        ]
+    },
+    "problem_data": {
+        "echo_level": 2,
+        "end_time": 1.0,
+        "number_of_threads": 1,
+        "parallel_type": "OpenMP",
+        "problem_name": "Muskat_Seepage",
+        "start_time": 0.0
+    },
+    "processes": {
+        "auxiliary_process_list": [
+            {
+                "Parameters": {
+                    "echo_level": 0,
+                    "list_of_variables": [
+                        "EFFECTIVE_SATURATION",
+                        "FLUID_FLUX_VECTOR"
+                    ],
+                    "model_part_name": "PorousDomain.Soil",
+                    "model_part_name_list": []
+                },
+                "kratos_module": "KratosMultiphysics.GeoMechanicsApplication",
+                "process_name": "GeoExtrapolateIntegrationPointValuesToNodesProcess",
+                "python_module": "geo_extrapolate_integration_point_values_to_nodes_process"
+            },
+            {
+                "Parameters": {
+                    "model_part_name": "PorousDomain.SeepageBoundary"
+                },
+                "kratos_module": "KratosMultiphysics.GeoMechanicsApplication",
+                "process_name": "ApplySeepageBoundaryProcess",
+                "python_module": "apply_seepage_boundary_process"
+            }
+        ],
+        "constraints_process_list": [
+            {
+                "Parameters": {
+                    "fluid_pressure_type": "Phreatic_Multi_Line",
+                    "gravity_direction": 1,
+                    "is_fixed": false,
+                    "model_part_name": "PorousDomain.Soil",
+                    "out_of_plane_direction": 2,
+                    "specific_weight": 10000.0,
+                    "table": [
+                        0,
+                        0,
+                        0,
+                        0
+                    ],
+                    "variable_name": "WATER_PRESSURE",
+                    "x_coordinates": [
+                        -0.25,
+                        0.05,
+                        1.6,
+                        1.7
+                    ],
+                    "y_coordinates": [
+                        3.22,
+                        3.22,
+                        0.48,
+                        0.48
+                    ],
+                    "z_coordinates": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "kratos_module": "KratosMultiphysics.GeoMechanicsApplication",
+                "process_name": "ApplyScalarConstraintTableProcess",
+                "python_module": "apply_scalar_constraint_table_process"
+            },
+            {
+                "Parameters": {
+                    "fluid_pressure_type": "Hydrostatic",
+                    "gravity_direction": 1,
+                    "is_fixed": true,
+                    "model_part_name": "PorousDomain.HydrostaticLeftBoundary",
+                    "pressure_tension_cut_off": 100000.0,
+                    "reference_coordinate": 3.22,
+                    "specific_weight": 10000.0,
+                    "table": 0,
+                    "variable_name": "WATER_PRESSURE"
+                },
+                "kratos_module": "KratosMultiphysics.GeoMechanicsApplication",
+                "process_name": "ApplyScalarConstraintTableProcess",
+                "python_module": "apply_scalar_constraint_table_process"
+            },
+            {
+                "Parameters": {
+                    "fluid_pressure_type": "Hydrostatic",
+                    "gravity_direction": 1,
+                    "is_fixed": true,
+                    "model_part_name": "PorousDomain.HydrostaticBelowSeepageRightBoundary",
+                    "pressure_tension_cut_off": 100000.0,
+                    "reference_coordinate": 0.48,
+                    "specific_weight": 10000.0,
+                    "table": 0,
+                    "variable_name": "WATER_PRESSURE"
+                },
+                "kratos_module": "KratosMultiphysics.GeoMechanicsApplication",
+                "process_name": "ApplyScalarConstraintTableProcess",
+                "python_module": "apply_scalar_constraint_table_process"
+            }
+        ],
+        "loads_process_list": [
+            {
+                "Parameters": {
+                    "active": [
+                        false,
+                        true,
+                        false
+                    ],
+                    "model_part_name": "PorousDomain.Soil",
+                    "table": [
+                        0,
+                        0,
+                        0
+                    ],
+                    "value": [
+                        0.0,
+                        -9.81,
+                        0.0
+                    ],
+                    "variable_name": "VOLUME_ACCELERATION"
+                },
+                "kratos_module": "KratosMultiphysics.GeoMechanicsApplication",
+                "process_name": "ApplyVectorConstraintTableProcess",
+                "python_module": "apply_vector_constraint_table_process"
+            }
+        ]
+    },
+    "solver_settings": {
+        "auxiliary_variables_list": [],
+        "block_builder": true,
+        "body_domain_sub_model_part_list": [
+            "Soil"
+        ],
+        "buffer_size": 2,
+        "clear_storage": false,
+        "compute_reactions": true,
+        "convergence_criterion": "residual_criterion",
+        "desired_iterations": 4,
+        "displacement_absolute_tolerance": 1e-09,
+        "displacement_relative_tolerance": 0.0001,
+        "domain_size": 2,
+        "echo_level": 2,
+        "first_alpha_value": 0.5,
+        "increase_factor": 1.0,
+        "line_search_tolerance": 0.5,
+        "linear_solver_settings": {
+            "scaling": true,
+            "solver_type": "LinearSolversApplication.sparse_lu"
+        },
+        "material_import_settings": {
+            "materials_filename": "MaterialParametersNonLinear.json"
+        },
+        "max_alpha": 2.0,
+        "max_iterations": 1500,
+        "max_line_search_iterations": 5,
+        "max_piping_iterations": 50,
+        "max_radius_factor": 20.0,
+        "min_alpha": 0.1,
+        "min_iterations": 6,
+        "min_radius_factor": 0.5,
+        "model_import_settings": {
+            "ignore_variables_not_in_solution_step_data": false,
+            "input_filename": "muskat_seepage",
+            "input_type": "mdpa",
+            "reorder": false,
+            "reorder_consecutive": false,
+            "skip_timer": true
+        },
+        "model_part_name": "PorousDomain",
+        "move_mesh_flag": false,
+        "newmark_beta": 0.25,
+        "newmark_gamma": 0.5,
+        "newmark_theta": 0.5,
+        "number_cycles": 1,
+        "prebuild_dynamics": false,
+        "problem_domain_sub_model_part_list": [
+            "Soil"
+        ],
+        "processes_sub_model_part_list": [
+            "HydrostaticBelowSeepageRightBoundary",
+            "HydrostaticLeftBoundary",
+            "SeepageBoundary",
+            "Soil"
+        ],
+        "quasi_newton_max_rank": 10,
+        "quasi_newton_restart_interval": 100,
+        "quasi_newton_type": "lbfgs",
+        "rayleigh_k": 0.0,
+        "rayleigh_m": 0.0,
+        "rebuild_level": 2,
+        "reduction_factor": 1.0,
+        "reform_dofs_at_each_step": true,
+        "reset_totals": false,
+        "residual_absolute_tolerance": 1e-15,
+        "residual_relative_tolerance": 0.001,
+        "rotation_dofs": false,
+        "scheme_type": "Newmark",
+        "search_neighbours_step": false,
+        "second_alpha_value": 1.0,
+        "solution_type": "Steady_State_Groundwater_Flow",
+        "solver_type": "Pw",
+        "strategy_type": "newton_raphson_with_seepage",
+        "time_stepping": {
+            "max_delta_time_factor": 1000.0,
+            "time_step": 1.0
+        },
+        "water_pressure_absolute_tolerance": 1e-09,
+        "water_pressure_relative_tolerance": 0.0001
+    }
+}

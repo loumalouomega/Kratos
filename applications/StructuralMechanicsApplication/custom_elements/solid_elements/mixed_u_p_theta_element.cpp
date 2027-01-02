@@ -20,6 +20,7 @@
 
 // Application includes
 #include "custom_elements/solid_elements/mixed_u_p_theta_element.h"
+#include "custom_utilities/corner_interpolation_utilities.h"
 #include "custom_utilities/structural_mechanics_element_utilities.h"
 #include "custom_utilities/structural_mechanics_math_utilities.hpp"
 #include "structural_mechanics_application_variables.h"
@@ -83,8 +84,7 @@ void MixedUPThetaElement<TIsFinite>::Initialize(const ProcessInfo& rCurrentProce
 template<bool TIsFinite>
 typename MixedUPThetaElement<TIsFinite>::SizeType MixedUPThetaElement<TIsFinite>::GetNumberOfCorners() const
 {
-    const auto& r_geometry = GetGeometry();
-    return r_geometry.WorkingSpaceDimension() == 2 ? r_geometry.EdgesNumber() : r_geometry.EdgesNumber() == 6 ? 4 : r_geometry.EdgesNumber() == 9 ? 6 : 8;
+    return CornerInterpolationUtilities::GetNumberOfCorners(GetGeometry());
 }
 
 /***********************************************************************************/
@@ -95,37 +95,7 @@ void MixedUPThetaElement<TIsFinite>::CalculateLinearFunctions(
     array_1d<double, 8>& rFunctions,
     const array_1d<double, 3>& rLocalCoordinates) const
 {
-    const double x = rLocalCoordinates[0], y = rLocalCoordinates[1], z = rLocalCoordinates[2];
-    noalias(rFunctions) = ZeroVector(8);
-    constexpr std::array<double, 8> signs_x{-1.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0}, signs_y{-1.0, -1.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0};
-    const bool is_plane = GetGeometry().WorkingSpaceDimension() == 2;
-    switch (GetNumberOfCorners()) {
-        case 3:
-            rFunctions[0] = 1.0 - x - y;
-            rFunctions[1] = x;
-            rFunctions[2] = y;
-            break;
-        case 4:
-            if (is_plane) {
-                for (IndexType i = 0; i < 4; ++i) rFunctions[i] = 0.25 * (1.0 + signs_x[i] * x) * (1.0 + signs_y[i] * y);
-            } else {
-                rFunctions[0] = 1.0 - x - y - z;
-                rFunctions[1] = x;
-                rFunctions[2] = y;
-                rFunctions[3] = z;
-            }
-            break;
-        case 6: // The third coordinate of the prisms goes from 0 to 1
-            for (IndexType i = 0; i < 2; ++i) {
-                const double factor = i == 0 ? 1.0 - z : z;
-                rFunctions[3 * i] = factor * (1.0 - x - y);
-                rFunctions[3 * i + 1] = factor * x;
-                rFunctions[3 * i + 2] = factor * y;
-            }
-            break;
-        default:
-            for (IndexType i = 0; i < 8; ++i) rFunctions[i] = 0.125 * (1.0 + signs_x[i] * x) * (1.0 + signs_y[i] * y) * (1.0 + (i < 4 ? -z : z));
-    }
+    CornerInterpolationUtilities::CalculateFunctions(GetGeometry(), rLocalCoordinates, rFunctions);
 }
 
 /***********************************************************************************/

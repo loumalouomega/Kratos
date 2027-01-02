@@ -112,6 +112,7 @@ class GeoMechanicalSolver(PythonSolver):
             "max_alpha"                  : 2.0,
             "line_search_tolerance"      : 0.5,
             "rotation_dofs"              : false,
+            "auxiliary_variables_list"   : [],
             "block_builder"              : true,
             "prebuild_dynamics"          : false,
             "search_neighbours_step"     : false,

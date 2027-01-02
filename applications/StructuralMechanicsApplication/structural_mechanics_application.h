@@ -96,6 +96,7 @@
 #include "custom_elements/solid_elements/total_lagrangian_mixed_volumetric_strain_element.h"
 #include "custom_elements/solid_elements/total_lagrangian_q1p0_mixed_element.h"
 #include "custom_elements/solid_elements/mixed_u_p_theta_element.h"
+#include "custom_elements/solid_elements/micro_dilation_element.h"
 #include "custom_elements/solid_elements/small_displacement_mixed_strain_element.h"
 #include "custom_elements/beam_elements/timoshenko_beam_element_2D2N.h"
 #include "custom_elements/beam_elements/timoshenko_beam_element_3D2N.h"
@@ -414,6 +415,12 @@ private:
     const SmallDisplacementBbar mSmallDisplacementBbar3D8N;
 
     // Phase field of fracture
+    const MicroDilationElement mMicroDilationElement2D6N;
+    const MicroDilationElement mMicroDilationElement2D8N;
+    const MicroDilationElement mMicroDilationElement2D9N;
+    const MicroDilationElement mMicroDilationElement3D10N;
+    const MicroDilationElement mMicroDilationElement3D20N;
+    const MicroDilationElement mMicroDilationElement3D27N;
     const MixedUPThetaElement<false> mSmallDisplacementMixedUPThetaElement2D3N;
     const MixedUPThetaElement<false> mSmallDisplacementMixedUPThetaElement2D4N;
     const MixedUPThetaElement<false> mSmallDisplacementMixedUPThetaElement2D6N;

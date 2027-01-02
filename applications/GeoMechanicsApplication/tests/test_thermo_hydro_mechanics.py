@@ -31,16 +31,16 @@ class _Solver(UPwTSolver):
 class _Problem:
     """Grid of quadrilaterals or hexahedra, and its solver"""
 
-    def __init__(self, divisions, mapping=lambda *x: x, element="UPwSmallStrainElement", solver=None, **values):
+    def __init__(self, divisions, mapping=lambda *x: x, element="UPwSmallStrainElement", solver=None, solver_class=_Solver, **values):
         self.model = KM.Model()
         self.model_part = self.model.CreateModelPart("soil", 2)
         dimension = len(divisions)
         self.model_part.ProcessInfo[KM.DOMAIN_SIZE] = dimension
         settings = KM.Parameters('{"solver_type" : "U_Pw_T", "model_part_name" : "soil", "problem_domain_sub_model_part_list" : ["domain"], "processes_sub_model_part_list" : ["loads"], "body_domain_sub_model_part_list" : ["domain"], "max_iterations" : 30}')
         settings.AddInt("domain_size", dimension)
-        for name in ("displacement", "water_pressure", "temperature"): settings.AddDouble(name + "_relative_tolerance", 1.0e-9)
+        for name in ("displacement", "water_pressure") + (("temperature",) if solver_class is _Solver else ()): settings.AddDouble(name + "_relative_tolerance", 1.0e-9)
         settings.AddMissingParameters(KM.Parameters(json.dumps(solver or {})))
-        self.solver = _Solver(self.model, settings)
+        self.solver = solver_class(self.model, settings)
         self.solver.AddVariables()
 
         quadratic = "DiffOrder" in element

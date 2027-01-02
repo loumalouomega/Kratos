@@ -86,6 +86,7 @@ from test_solid_law_adapter import TestSolidLawAdapter
 from test_embedded_piles import TestEmbeddedPiles
 from test_slope_limit_equilibrium import TestSlopeLimitEquilibrium
 from test_thermo_hydro_mechanics import TestThermoHydroMechanics
+from test_micro_dilation_geo import TestMicroDilationWithWater
 from test_progressive_excavation import TestProgressiveExcavation
 from test_newmark_sliding import TestSlidingBlock, TestSlipSurface, TestLiquefactionRatio
 
@@ -177,6 +178,7 @@ def AssembleTestSuites():
                         TestEmbeddedPiles,
                         TestSlopeLimitEquilibrium,
                         TestThermoHydroMechanics,
+                        TestMicroDilationWithWater,
                         TestProgressiveExcavation,
                         TestSlidingBlock,
                         TestSlipSurface,

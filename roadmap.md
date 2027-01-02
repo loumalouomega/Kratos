@@ -240,7 +240,7 @@ Smaller observations:
 | [FR-12](#fr-12) | Dam joints with hydro-mechanical coupling | Dam, Poro | Medium | M | 3 | [FR-03](#fr-03) | DONE |
 | [FR-13](#fr-13) | J-integral with residual stress or prior plasticity | SMA | Medium | M | 3 | [FR-01](#fr-01) | DONE |
 | [FR-14](#fr-14) | Crack path and opening from a damage field | SMA | Medium | S | 2 | none | DONE |
-| [FR-15](#fr-15) | Micro-dilation regularisation for soils | Geo | Medium | M | 3 | none | TODO |
+| [FR-15](#fr-15) | Micro-dilation regularisation for soils | Geo | Medium | M | 3 | none | DONE |
 
 **Dynamics and seismic**
 
@@ -3964,7 +3964,7 @@ prescribed field, `b` with a notched bar).
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | Geo | Medium | M | 3 | none | [FR-06](#fr-06) | none |
+| DONE | Geo | Medium | M | 3 | none | [FR-06](#fr-06) | none |
 
 **Why.** Strain-softening soil laws give shear bands as thin as one element, so failure loads depend on the mesh. This
 method leaves the soil law untouched and adds a stiffness on the gradient of the volume strain. It suits dilatant
@@ -4008,6 +4008,28 @@ Use at least six elements across `l_c`.
 
 **Risks.** No effect when plastic flow keeps the volume constant. [FR-06](#fr-06) on the hardening variable is the
 alternative; the two share the element structure, so write them together if both are wanted.
+
+**Implementation.** Done. `MicroDilationElement{2D6N,2D8N,2D9N,3D10N,3D20N,3D27N}` in Structural Mechanics
+(`custom_elements/solid_elements/micro_dilation_element.{h,cpp}`), `micro_dilation_process.py`, `micro_dilation.py`.
+Tests: `tests/test_micro_dilation.py`, and `tests/test_micro_dilation_geo.py` in Geo.
+
+- The element has only the terms with `chi` and `lam`, which are linear, and goes in the same nodes as the solid
+  (superposition). So any law and any solid of second order can be used, also the U-Pw elements of Geo, without a new
+  element there (step 4). `GRADIENT_COEFFICIENT` is `c = 3 a1` (`4 a1` in 3D), `NONLOCAL_PENALTY` is `r`.
+- The stress added to the one of the law is `-(lam + r (chi - eps_v)) I`.
+- Layer with the gradient fixed by its edges: error 0.13 % with 40 elements, second order.
+- Biaxial test with Mohr-Coulomb, softening of the cohesion and dilatancy of 20 degrees: load after the peak within 1 % between
+  two meshes (0.1 % between 12 and 16 elements), and 7-14 % different without the method.
+- Width: `c = A (L / 2 pi)^2` with `A = (H_1211 H_1112 - H_1111 H_1212) / H_1212`, derived again, is the full wave length. The
+  measured width (twice the width at half height of the increment of volumetric strain) is within a factor of 1.5, with the
+  tangent of the center of the band. The band becomes wider with the strain, because this law stops softening.
+- The process needs the tangent before the end of the step: after it the laws give the one of an unloading.
+- Without dilatancy there is a warning. In undrained ground the force of a footing changes 0.015 %, against 7 % drained.
+- Stages of Geo that reset the displacements: `"reset_displacements"` keeps the stresses of the former stage.
+- There is no axisymmetric version. Not compared with the numbers of `ssll117`, `ssnv208a` and `ssnp125a`.
+- Defect corrected: the Geo solvers read `"auxiliary_variables_list"`, but their validation did not accept it.
+- `corner_interpolation_utilities` has the linear functions of the corners, shared with [EL-03](#el-03) and for
+  [FR-06](#fr-06).
 
 <a id="track-dy"></a>
 ## 7.4 Dynamics and seismic (DY)

@@ -149,6 +149,12 @@ KratosStructuralMechanicsApplication::KratosStructuralMechanicsApplication()
 
       mSmallDisplacementBbar2D4N(0, Element::GeometryType::Pointer(new Quadrilateral2D4<NodeType>(Element::GeometryType::PointsArrayType(4)))),
       mSmallDisplacementBbar3D8N(0, Element::GeometryType::Pointer(new Hexahedra3D8<NodeType>(Element::GeometryType::PointsArrayType(8)))),
+      mMicroDilationElement2D6N(0, Element::GeometryType::Pointer(new Triangle2D6<NodeType>(Element::GeometryType::PointsArrayType(6)))),
+      mMicroDilationElement2D8N(0, Element::GeometryType::Pointer(new Quadrilateral2D8<NodeType>(Element::GeometryType::PointsArrayType(8)))),
+      mMicroDilationElement2D9N(0, Element::GeometryType::Pointer(new Quadrilateral2D9<NodeType>(Element::GeometryType::PointsArrayType(9)))),
+      mMicroDilationElement3D10N(0, Element::GeometryType::Pointer(new Tetrahedra3D10<NodeType>(Element::GeometryType::PointsArrayType(10)))),
+      mMicroDilationElement3D20N(0, Element::GeometryType::Pointer(new Hexahedra3D20<NodeType>(Element::GeometryType::PointsArrayType(20)))),
+      mMicroDilationElement3D27N(0, Element::GeometryType::Pointer(new Hexahedra3D27<NodeType>(Element::GeometryType::PointsArrayType(27)))),
       mSmallDisplacementMixedUPThetaElement2D3N(0, Element::GeometryType::Pointer(new Triangle2D3<NodeType>(Element::GeometryType::PointsArrayType(3)))),
       mSmallDisplacementMixedUPThetaElement2D4N(0, Element::GeometryType::Pointer(new Quadrilateral2D4<NodeType>(Element::GeometryType::PointsArrayType(4)))),
       mSmallDisplacementMixedUPThetaElement2D6N(0, Element::GeometryType::Pointer(new Triangle2D6<NodeType>(Element::GeometryType::PointsArrayType(6)))),
@@ -871,6 +877,12 @@ void KratosStructuralMechanicsApplication::Register() {
     KRATOS_REGISTER_ELEMENT("SmallDisplacementBbarElement3D8N", mSmallDisplacementBbar3D8N)
 
     // Phase field of fracture
+    KRATOS_REGISTER_ELEMENT("MicroDilationElement2D6N", mMicroDilationElement2D6N)
+    KRATOS_REGISTER_ELEMENT("MicroDilationElement2D8N", mMicroDilationElement2D8N)
+    KRATOS_REGISTER_ELEMENT("MicroDilationElement2D9N", mMicroDilationElement2D9N)
+    KRATOS_REGISTER_ELEMENT("MicroDilationElement3D10N", mMicroDilationElement3D10N)
+    KRATOS_REGISTER_ELEMENT("MicroDilationElement3D20N", mMicroDilationElement3D20N)
+    KRATOS_REGISTER_ELEMENT("MicroDilationElement3D27N", mMicroDilationElement3D27N)
     KRATOS_REGISTER_ELEMENT("SmallDisplacementMixedUPThetaElement2D3N", mSmallDisplacementMixedUPThetaElement2D3N)
     KRATOS_REGISTER_ELEMENT("SmallDisplacementMixedUPThetaElement2D4N", mSmallDisplacementMixedUPThetaElement2D4N)
     KRATOS_REGISTER_ELEMENT("SmallDisplacementMixedUPThetaElement2D6N", mSmallDisplacementMixedUPThetaElement2D6N)
