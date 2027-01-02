@@ -359,7 +359,8 @@ static inline double FastProjectDirection(
             N_origin[1] = 0.5 * ( 1.0 + rResultingPoint[0]);
 
             array_1d<double,3> normal_xi = N_origin[0] * normals[0] + N_origin[1] * normals[1];
-            normal_xi = normal_xi/norm_2(normal_xi);
+            const double norm_normal_xi = norm_2(normal_xi);
+            normal_xi = normal_xi/norm_normal_xi;
 
             current_global_coords = ZeroVector(3);
             for( IndexType i_node = 0; i_node < 2; ++i_node )
@@ -375,13 +376,22 @@ static inline double FastProjectDirection(
 
             noalias(DN) = prod(X,ShapeFunctionsGradients);
 
-            noalias(J) = prod(trans(DN),DN); // TODO: Add the non linearity concerning the normal
+            noalias(J) = prod(trans(DN),DN);
 
             const array_1d<double, 3> global_coords_difference = current_destiny_global_coords - current_global_coords;
             const Vector RHS = prod(trans(DN),subrange(global_coords_difference,0,2));
 
             old_delta_xi = DeltaXi;
             DeltaXi = RHS[0]/J(0, 0);
+
+            // The variation of the normal. With it the iteration is the Newton-Raphson of (x - p) x n = 0, see eq. (3.28) of Popp (2012), "Mortar Methods for
+            // Computational Contact Mechanics and General Interface Problems". Without it, it does not converge if the normals of the nodes are very different
+            const array_1d<double, 3> delta_normal_xi = 0.5 * (normals[1] - normals[0])/norm_normal_xi;
+            const array_1d<double, 3> distance_vector = current_global_coords - rPointDestiny;
+            const double normal_factor = 1.0 + (distance_vector[0] * delta_normal_xi[1] - distance_vector[1] * delta_normal_xi[0])/(DN(0, 0) * normal_xi[1] - DN(1, 0) * normal_xi[0]);
+            if (normal_factor > 1.0e-3) { // Lower or negative close to (or beyond) the point where the normals cross
+                DeltaXi /= normal_factor;
+            }
 
             rResultingPoint[0] += DeltaXi;
 

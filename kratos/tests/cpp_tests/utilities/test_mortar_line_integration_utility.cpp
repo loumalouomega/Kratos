@@ -468,6 +468,50 @@ KRATOS_TEST_CASE_IN_SUITE(MortarLineIntegrationQuadraticFieldTransfer, KratosCor
     }
 }
 
+/// The slave line has a corner at its second node, with the normal averaged between both sides. The normals of its nodes are very different
+KRATOS_TEST_CASE_IN_SUITE(ExactMortarIntegrationUtilityLineCorner, KratosCoreFastSuite)
+{
+    const auto master = CreateLine<2>(1.0, 0.0, 0.0, 0.0);
+    for (const double gap : {0.0, 0.05, -0.04}) {
+        for (const double degrees : {10.0, 30.0, 40.0, 45.0, 60.0, 80.0}) {
+            const double angle = degrees * Globals::Pi / 180.0;
+            const auto slave = CreateLine<2>(0.5 - std::cos(angle), gap + std::sin(angle), 0.5, gap);
+
+            Model current_model;
+            auto& r_model_part = current_model.CreateModelPart("Main");
+            r_model_part.AddNodalSolutionStepVariable(NORMAL);
+            auto p_slave = Kratos::make_shared<Line2D2<Node>>(
+                r_model_part.CreateNewNode(1, slave(0, 0), slave(0, 1), 0.0), r_model_part.CreateNewNode(2, slave(1, 0), slave(1, 1), 0.0));
+            auto p_master = Kratos::make_shared<Line2D2<Node>>(
+                r_model_part.CreateNewNode(3, master(0, 0), master(0, 1), 0.0), r_model_part.CreateNewNode(4, master(1, 0), master(1, 1), 0.0));
+            array_1d<double, 3> normal_slave = ZeroVector(3), normal_corner = ZeroVector(3), normal_master = ZeroVector(3);
+            normal_slave[0] = -std::sin(angle);
+            normal_slave[1] = -std::cos(angle);
+            normal_corner[1] = -1.0;
+            normal_master[1] = 1.0;
+            (*p_slave)[0].FastGetSolutionStepValue(NORMAL) = normal_slave;
+            (*p_slave)[1].FastGetSolutionStepValue(NORMAL) = normal_corner;
+
+            ExactMortarIntegrationUtility<2, 2> exact_utility;
+            ExactMortarIntegrationUtility<2, 2>::ConditionArrayListType segments;
+            KRATOS_EXPECT_TRUE(exact_utility.GetExactIntegration(*p_slave, normal_slave, *p_master, normal_master, segments));
+            KRATOS_EXPECT_EQ(segments.size(), 1);
+
+            // The first point is on the line which goes through the master node in the direction of the normal of the slave
+            const double xi = segments[0][0].X();
+            const double normal_x = 0.5 * (1.0 - xi) * normal_slave[0];
+            const double normal_y = 0.5 * (1.0 - xi) * normal_slave[1] + 0.5 * (1.0 + xi) * normal_corner[1];
+            const double x = 0.5 * (1.0 - xi) * slave(0, 0) + 0.5 * (1.0 + xi) * slave(1, 0);
+            const double y = 0.5 * (1.0 - xi) * slave(0, 1) + 0.5 * (1.0 + xi) * slave(1, 1);
+            KRATOS_EXPECT_NEAR(x * normal_y - y * normal_x, 0.0, 1.0e-12);
+            KRATOS_EXPECT_NEAR(segments[0][1].X(), 1.0, 1.0e-12);
+            if (gap == 0.0) {
+                KRATOS_EXPECT_NEAR(xi, 0.0, 1.0e-12);
+            }
+        }
+    }
+}
+
 /// On linear lines the result is the one of ExactMortarIntegrationUtility and MortarOperator
 KRATOS_TEST_CASE_IN_SUITE(MortarLineIntegrationLinearConsistency, KratosCoreFastSuite)
 {
