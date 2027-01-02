@@ -228,6 +228,10 @@ struct SandboxKernelBundle {
     SandboxKernelInputSpec cell_mass_inputs;
     SandboxKernelInputSpec cell_damping_inputs;
 
+    /// Optional SIMD-vectorized batched cell kernels (SandboxBatchTabulateTensorFloat64).
+    SandboxBatchTabulateTensorFloat64 cell_batch_residual_fn = nullptr;
+    SandboxBatchTabulateTensorFloat64 cell_batch_jacobian_fn = nullptr;
+
     /// Exterior facet integral (ds) kernels keyed by subdomain_id (-1 = default ds).
     std::unordered_map<int, SandboxFacetKernelPair> facet_kernels;
 

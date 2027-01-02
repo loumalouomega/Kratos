@@ -173,7 +173,10 @@ std::size_t SandboxBatchEvaluator::EvaluateCellBatch(
     std::size_t ChunkSize)
 {
     return EvaluateChunksImpl(
-        rModelPart, rBundle, nullptr, nullptr, rLhsBatch, rRhsBatch, ChunkSize);
+        rModelPart, rBundle,
+        rBundle.cell_batch_residual_fn,
+        rBundle.cell_batch_jacobian_fn,
+        rLhsBatch, rRhsBatch, ChunkSize);
 }
 
 std::size_t SandboxBatchEvaluator::EvaluateWithBatchKernel(

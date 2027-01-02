@@ -15,11 +15,18 @@ def create_newton_raphson_strategy(
     reform_step_dofs: bool = True,
     move_mesh_flag: bool = False,
     echo_level: int = 0,
+    use_batched_builder: bool = False,
+    chunk_size: int = 64,
 ):
-    """Create a standard Kratos ResidualBasedNewtonRaphsonStrategy."""
+    """Create a standard Kratos ResidualBasedNewtonRaphsonStrategy (optionally SIMD-batched)."""
     if linear_solver is None:
         linear_solver = KM.SkylineLUFactorizationSolver()
-    builder_and_solver = KM.ResidualBasedBlockBuilderAndSolver(linear_solver)
+    if use_batched_builder:
+        import KratosMultiphysics.SandboxApplication as Sandbox
+
+        builder_and_solver = Sandbox.SandboxBlockBuilderAndSolver(linear_solver, int(chunk_size))
+    else:
+        builder_and_solver = KM.ResidualBasedBlockBuilderAndSolver(linear_solver)
     scheme = KM.ResidualBasedIncrementalUpdateStaticScheme()
     convergence_criteria = KM.ResidualCriteria(rel_tol, abs_tol)
     convergence_criteria.SetEchoLevel(echo_level)

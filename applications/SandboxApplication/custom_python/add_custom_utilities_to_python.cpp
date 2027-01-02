@@ -26,11 +26,14 @@
 #include "includes/define.h"
 #include "includes/element.h"
 #include "includes/variables.h"
+#include "linear_solvers/linear_solver.h"
+#include "spaces/ublas_space.h"
 #include "custom_python/add_custom_utilities_to_python.h"
 
 // Application includes
 #include "custom_conditions/sandbox_condition.h"
 #include "custom_elements/sandbox_element.h"
+#include "custom_strategies/sandbox_block_builder_and_solver.h"
 #include "custom_utilities/batch_evaluator.h"
 #include "custom_utilities/kernel_abi.h"
 #include "custom_utilities/kernel_bundle.h"
@@ -641,6 +644,18 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
              },
              py::arg("address"),
              "Set the cell Jacobian complex128 kernel function pointer.")
+        .def("set_cell_batch_residual_ptr",
+             [](SandboxKernelBundle& rSelf, std::uintptr_t Addr) {
+                 rSelf.cell_batch_residual_fn = reinterpret_cast<SandboxBatchTabulateTensorFloat64>(Addr);
+             },
+             py::arg("address"),
+             "Set the SIMD-batched cell residual float64 kernel function pointer.")
+        .def("set_cell_batch_jacobian_ptr",
+             [](SandboxKernelBundle& rSelf, std::uintptr_t Addr) {
+                 rSelf.cell_batch_jacobian_fn = reinterpret_cast<SandboxBatchTabulateTensorFloat64>(Addr);
+             },
+             py::arg("address"),
+             "Set the SIMD-batched cell Jacobian float64 kernel function pointer.")
         .def("add_facet_kernel",
              [](SandboxKernelBundle& rSelf, const SandboxFacetKernelPair& rPair) {
                  rSelf.facet_kernels[rPair.subdomain_id] = rPair;
@@ -845,6 +860,25 @@ void AddCustomUtilitiesToPython(pybind11::module& m)
           },
           py::arg("element"), py::arg("design_variable"), py::arg("process_info"),
           "Invoke Element::CalculateSensitivityMatrix for a vector Variable<array_1d<double, 3>> (e.g. SHAPE_SENSITIVITY).");
+
+    {
+        using SparseSpaceType = UblasSpace<double, CompressedMatrix, Vector>;
+        using LocalSpaceType = UblasSpace<double, Matrix, Vector>;
+        using LinearSolverType = LinearSolver<SparseSpaceType, LocalSpaceType>;
+        using BaseBlockBuilderType = ResidualBasedBlockBuilderAndSolver<SparseSpaceType, LocalSpaceType, LinearSolverType>;
+        using SandboxBlockBuilderType = SandboxBlockBuilderAndSolver<SparseSpaceType, LocalSpaceType, LinearSolverType>;
+
+        py::class_<SandboxBlockBuilderType, SandboxBlockBuilderType::Pointer, BaseBlockBuilderType>(
+            m, "SandboxBlockBuilderAndSolver",
+            "SIMD-batched block builder-and-solver for homogeneous SandboxElement meshes.")
+            .def(py::init<LinearSolverType::Pointer, std::size_t>(),
+                 py::arg("linear_solver"), py::arg("chunk_size") = 64)
+            .def(py::init<LinearSolverType::Pointer, Parameters>(),
+                 py::arg("linear_solver"), py::arg("parameters"))
+            .def("GetChunkSize", &SandboxBlockBuilderType::GetChunkSize)
+            .def("SetChunkSize", &SandboxBlockBuilderType::SetChunkSize, py::arg("chunk_size"))
+            .def("GetLastBatchedElementsCount", &SandboxBlockBuilderType::GetLastBatchedElementsCount);
+    }
 
     // Built-in FEniCS-free C P1 Poisson 2D3N kernel pointers for unit testing.
     m.def("_builtin_poisson_2d3n_residual_ptr",

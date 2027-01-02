@@ -3440,7 +3440,7 @@ def compile_native_form_to_bundle(
     sig_payload = json.dumps(
         {
             "abi_version": int(Sandbox.SANDBOX_KERNEL_ABI_VERSION),
-            "backend": "native_bsd_v8",
+            "backend": "native_bsd_v9",
             "scalar_type": scalar_type,
             "F_sig": F.signature(),
             "M_sig": mass_form.signature() if mass_form is not None else "",
@@ -3523,6 +3523,8 @@ def compile_native_form_to_bundle(
         export_syms: List[str] = []
         cell_res_sym = None
         cell_jac_sym = None
+        cell_batch_res_sym = None
+        cell_batch_jac_sym = None
         cell_mass_sym = None
         cell_damp_sym = None
         facet_res_syms: Dict[str, str] = {}
@@ -3556,6 +3558,44 @@ def compile_native_form_to_bundle(
                 if has_j:
                     cell_jac_sym = jname
                     export_syms.append(jname)
+                # Emit vectorized SandboxBatchTabulateTensorFloat64 wrappers for stateless float64 cells
+                can_batch = (not is_complex) and (effective_state_stride == 0) and (not effective_use_cl)
+                if can_batch and has_r:
+                    brname = "sandbox_native_cell_residual_batch"
+                    c_parts.append(
+                        f"void {brname}(size_t num_cells, double* restrict A_batch,\n"
+                        "    const double* restrict w_batch, const double* restrict c_batch,\n"
+                        "    const double* restrict coords_batch, void* custom_data) {\n"
+                        "  for (size_t e = 0; e < num_cells; ++e) {\n"
+                        f"    {rname}(\n"
+                        f"      A_batch + e * {num_scalar_dofs},\n"
+                        f"      w_batch ? w_batch + e * {w_off} : NULL,\n"
+                        f"      c_batch ? c_batch + e * {c_off} : NULL,\n"
+                        f"      coords_batch + e * {3 * spec.num_nodes},\n"
+                        "      NULL, NULL, custom_data);\n"
+                        "  }\n"
+                        "}"
+                    )
+                    cell_batch_res_sym = brname
+                    export_syms.append(brname)
+                if can_batch and has_j:
+                    bjname = "sandbox_native_cell_jacobian_batch"
+                    c_parts.append(
+                        f"void {bjname}(size_t num_cells, double* restrict A_batch,\n"
+                        "    const double* restrict w_batch, const double* restrict c_batch,\n"
+                        "    const double* restrict coords_batch, void* custom_data) {\n"
+                        "  for (size_t e = 0; e < num_cells; ++e) {\n"
+                        f"    {jname}(\n"
+                        f"      A_batch + e * {num_scalar_dofs * num_scalar_dofs},\n"
+                        f"      w_batch ? w_batch + e * {w_off} : NULL,\n"
+                        f"      c_batch ? c_batch + e * {c_off} : NULL,\n"
+                        f"      coords_batch + e * {3 * spec.num_nodes},\n"
+                        "      NULL, NULL, custom_data);\n"
+                        "  }\n"
+                        "}"
+                    )
+                    cell_batch_jac_sym = bjname
+                    export_syms.append(bjname)
             elif itype == "exterior_facet":
                 tsuf = "default" if sid == -1 else f"tag_{sid}"
                 rname = f"sandbox_native_facet_residual_{tsuf}"
@@ -3766,6 +3806,8 @@ def compile_native_form_to_bundle(
         kernel_syms = {
             "cell_residual": cell_res_sym,
             "cell_jacobian": cell_jac_sym,
+            "cell_batch_residual": cell_batch_res_sym,
+            "cell_batch_jacobian": cell_batch_jac_sym,
             "cell_mass": cell_mass_sym,
             "cell_damping": cell_damp_sym,
             "facet_residual": facet_res_syms,
@@ -3850,6 +3892,10 @@ def compile_native_form_to_bundle(
         else:
             bundle.set_cell_jacobian_ptr(ptr)
         bundle.cell_jacobian_inputs = in_spec
+    if kernel_syms.get("cell_batch_residual") is not None:
+        bundle.set_cell_batch_residual_ptr(dyn_lib.get_kernel_ptr(kernel_syms["cell_batch_residual"]))
+    if kernel_syms.get("cell_batch_jacobian") is not None:
+        bundle.set_cell_batch_jacobian_ptr(dyn_lib.get_kernel_ptr(kernel_syms["cell_batch_jacobian"]))
     if kernel_syms.get("cell_mass") is not None:
         bundle.set_cell_mass_ptr(dyn_lib.get_kernel_ptr(kernel_syms["cell_mass"]))
         bundle.cell_mass_inputs = in_spec

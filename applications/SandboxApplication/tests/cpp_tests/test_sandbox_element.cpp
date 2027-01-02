@@ -20,11 +20,15 @@
 #include "containers/model.h"
 #include "includes/stream_serializer.h"
 #include "includes/variables.h"
+#include "linear_solvers/skyline_lu_factorization_solver.h"
+#include "solving_strategies/schemes/residualbased_incrementalupdate_static_scheme.h"
+#include "spaces/ublas_space.h"
 #include "utilities/parallel_utilities.h"
 
 // Application includes
 #include "custom_conditions/sandbox_condition.h"
 #include "custom_elements/sandbox_element.h"
+#include "custom_strategies/sandbox_block_builder_and_solver.h"
 #include "custom_utilities/batch_evaluator.h"
 #include "custom_utilities/kernel_abi.h"
 #include "custom_utilities/kernel_bundle.h"
@@ -1329,6 +1333,123 @@ KRATOS_TEST_CASE_IN_SUITE(SandboxElement_AdjointTransposeAndSensitivityMatrix, K
     p_elem->CalculateSensitivityMatrix(YOUNG_MODULUS, S_missing, r_mp.GetProcessInfo());
     KRATOS_EXPECT_EQ(S_missing.size1(), 0u);
     KRATOS_EXPECT_EQ(S_missing.size2(), 0u);
+}
+
+namespace {
+
+extern "C" void TestPoisson2D3NBatchResidual(
+    std::size_t num_cells, double* A_batch, const double* w_batch,
+    const double* c_batch, const double* coords_batch, void* custom_data)
+{
+    for (std::size_t e = 0; e < num_cells; ++e) {
+        TestPoisson2D3NResidual(
+            A_batch + e * 3,
+            w_batch + e * 3,
+            c_batch + e * 2,
+            coords_batch + e * 9,
+            nullptr, nullptr, custom_data);
+    }
+}
+
+extern "C" void TestPoisson2D3NBatchJacobian(
+    std::size_t num_cells, double* A_batch, const double* /*w_batch*/,
+    const double* c_batch, const double* coords_batch, void* custom_data)
+{
+    for (std::size_t e = 0; e < num_cells; ++e) {
+        TestPoisson2D3NJacobian(
+            A_batch + e * 9,
+            nullptr,
+            c_batch + e * 1,
+            coords_batch + e * 9,
+            nullptr, nullptr, custom_data);
+    }
+}
+
+} // anonymous namespace
+
+KRATOS_TEST_CASE_IN_SUITE(SandboxBlockBuilderAndSolver_MatchesStandardBuilder, KratosSandboxFastSuite)
+{
+    using SparseSpaceType = UblasSpace<double, CompressedMatrix, Vector>;
+    using LocalSpaceType = UblasSpace<double, Matrix, Vector>;
+    using LinearSolverType = LinearSolver<SparseSpaceType, LocalSpaceType>;
+    using SolverType = SkylineLUFactorizationSolver<SparseSpaceType, LocalSpaceType>;
+    using SchemeType = ResidualBasedIncrementalUpdateStaticScheme<SparseSpaceType, LocalSpaceType>;
+    using StdBuilderType = ResidualBasedBlockBuilderAndSolver<SparseSpaceType, LocalSpaceType, LinearSolverType>;
+    using BatchBuilderType = SandboxBlockBuilderAndSolver<SparseSpaceType, LocalSpaceType, LinearSolverType>;
+
+    auto p_bundle = MakePoisson2D3NBundle("cpp_test_batched_builder_2d3n");
+    p_bundle->cell_batch_residual_fn = &TestPoisson2D3NBatchResidual;
+    p_bundle->cell_batch_jacobian_fn = &TestPoisson2D3NBatchJacobian;
+    const int kid = KernelRegistry::Instance().Register(p_bundle);
+
+    auto build_grid = [&](Model& rModel, const std::string& rName) -> ModelPart& {
+        auto& r_mp = rModel.CreateModelPart(rName, 2);
+        r_mp.AddNodalSolutionStepVariable(TEMPERATURE);
+        auto p_props = r_mp.CreateNewProperties(1);
+        p_props->SetValue(SANDBOX_KERNEL_ID, kid);
+        p_props->SetValue(SANDBOX_KERNEL_KEY, p_bundle->key);
+        p_props->SetValue(CONDUCTIVITY, 1.5);
+        p_props->SetValue(HEAT_FLUX, 4.0);
+
+        const int nx = 4, ny = 4;
+        std::vector<std::size_t> nids((nx + 1) * (ny + 1));
+        std::size_t nid = 1;
+        for (int iy = 0; iy <= ny; ++iy) {
+            for (int ix = 0; ix <= nx; ++ix) {
+                auto p_n = r_mp.CreateNewNode(nid, static_cast<double>(ix) / nx, static_cast<double>(iy) / ny, 0.0);
+                p_n->AddDof(TEMPERATURE);
+                p_n->FastGetSolutionStepValue(TEMPERATURE) = 0.0;
+                if (ix == 0 || ix == nx || iy == 0 || iy == ny) {
+                    p_n->Fix(TEMPERATURE);
+                }
+                nids[iy * (nx + 1) + ix] = nid++;
+            }
+        }
+        std::size_t eid = 1;
+        for (int iy = 0; iy < ny; ++iy) {
+            for (int ix = 0; ix < nx; ++ix) {
+                const auto n00 = nids[iy * (nx + 1) + ix];
+                const auto n10 = nids[iy * (nx + 1) + (ix + 1)];
+                const auto n11 = nids[(iy + 1) * (nx + 1) + (ix + 1)];
+                const auto n01 = nids[(iy + 1) * (nx + 1) + ix];
+                r_mp.CreateNewElement("SandboxElement2D3N", eid++, {n00, n10, n11}, p_props);
+                r_mp.CreateNewElement("SandboxElement2D3N", eid++, {n00, n11, n01}, p_props);
+            }
+        }
+        return r_mp;
+    };
+
+    Model m_std, m_batch;
+    auto& r_mp_std = build_grid(m_std, "StdDomain");
+    auto& r_mp_batch = build_grid(m_batch, "BatchDomain");
+
+    auto p_scheme = Kratos::make_shared<SchemeType>();
+    auto p_solver1 = Kratos::make_shared<SolverType>();
+    auto p_solver2 = Kratos::make_shared<SolverType>();
+    StdBuilderType std_builder(p_solver1);
+    BatchBuilderType batch_builder(p_solver2, /*ChunkSize=*/8);
+
+    std_builder.SetUpDofSet(p_scheme, r_mp_std);
+    std_builder.SetUpSystem(r_mp_std);
+    auto pA1 = Kratos::make_shared<CompressedMatrix>();
+    auto pDx1 = Kratos::make_shared<Vector>();
+    auto pb1 = Kratos::make_shared<Vector>();
+    std_builder.ResizeAndInitializeVectors(p_scheme, pA1, pDx1, pb1, r_mp_std);
+    std_builder.BuildAndSolve(p_scheme, r_mp_std, *pA1, *pDx1, *pb1);
+
+    batch_builder.SetUpDofSet(p_scheme, r_mp_batch);
+    batch_builder.SetUpSystem(r_mp_batch);
+    auto pA2 = Kratos::make_shared<CompressedMatrix>();
+    auto pDx2 = Kratos::make_shared<Vector>();
+    auto pb2 = Kratos::make_shared<Vector>();
+    batch_builder.ResizeAndInitializeVectors(p_scheme, pA2, pDx2, pb2, r_mp_batch);
+    batch_builder.BuildAndSolve(p_scheme, r_mp_batch, *pA2, *pDx2, *pb2);
+
+    KRATOS_EXPECT_EQ(batch_builder.GetLastBatchedElementsCount(), r_mp_batch.NumberOfElements());
+    KRATOS_EXPECT_EQ(pDx1->size(), pDx2->size());
+    for (std::size_t i = 0; i < pDx1->size(); ++i) {
+        KRATOS_EXPECT_NEAR((*pDx1)[i], (*pDx2)[i], 1e-12);
+    }
 }
 
 } // namespace Kratos::Testing
