@@ -244,7 +244,7 @@ jobs:
     - uses: actions/checkout@v6
     - uses: actions/setup-python@v6
       with:
-        python-version: '3.8'
+        python-version: '3.10' # Python 3.8 may crash at exit (bpo-44184)
 
     - name: Download boost
       run: |
