@@ -233,6 +233,8 @@ def AssembleTestSuites():
         smallSuite.addTest(TTestDisplacementContactCriteria('test_frictionless_mixed_criteria'))
         smallSuite.addTest(TTestDisplacementContactCriteria('test_frictional_criteria'))
         smallSuite.addTest(TTestDisplacementContactCriteria('test_frictional_mixed_criteria'))
+        smallSuite.addTest(TTestDisplacementContactCriteria('test_frictional_tangent_tolerances'))
+        smallSuite.addTest(TTestDisplacementContactCriteria('test_frictional_mixed_parameters'))
         smallSuite.addTest(TTestALMPureSlip('test_pure_slip_matching'))
         smallSuite.addTest(TTestALMPureSlip('test_pure_slip_not_matching'))
 
