@@ -18,6 +18,7 @@ sys.path.insert(0, GetFilePath('../../../kratos/tests/'))
 ## SMALL TESTS
 # Exact integration tests
 from test_process_factory import TestProcessFactory                          as TTestProcessFactory
+from test_replace_properties_process import TestReplacePropertiesProcess     as TTestReplacePropertiesProcess
 from test_check_normals_process import TestCheckNormals                      as TTestCheckNormals
 from test_contact_convergence_criteria_factory import TestContactConvergenceCriteriaFactory as TTestContactConvergenceCriteriaFactory
 from test_mpc_contact_criteria import TestMPCContactCriteria as TTestMPCContactCriteria
@@ -211,6 +212,7 @@ def AssembleTestSuites():
         # Test ProcessFactoryUtility
         smallSuite.addTest(TTestProcessFactory('test_process_factory'))
         smallSuite.addTest(TTestProcessFactory('test_processes_list_factory'))
+        smallSuite.addTest(TTestReplacePropertiesProcess('test_replace_properties'))
 
         # Test normal check
         smallSuite.addTest(TTestCheckNormals('test_check_normals'))
@@ -458,6 +460,7 @@ def AssembleTestSuites():
           KratosUnittest.TestLoader().loadTestsFromTestCases([
               ### STANDALONE
               TTestProcessFactory,
+              TTestReplacePropertiesProcess,
               TTestSymbolicGeneration,
               TTestDoubleCurvatureIntegration,
               TTestDynamicSearch,

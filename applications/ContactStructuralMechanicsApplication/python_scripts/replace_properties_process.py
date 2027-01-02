@@ -32,7 +32,7 @@ class ReplacePropertiesProcess(KratosMultiphysics.Process):
             "help"                        : "This process replaces the properties in a given instant",
             "model_part_name"             : "",
             "materials_filename"          : "",
-            "reinitialize_entities"       : false.
+            "reinitialize_entities"       : false,
             "interval"                    : [0.0, 1e30]
         }
         """)

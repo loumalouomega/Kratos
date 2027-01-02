@@ -3,13 +3,13 @@
 .h{font-size:19px;font-weight:bold}.b{font-size:15px}.s{font-size:13px;fill:#6b7280}.n{font-size:26px;font-weight:bold}.foot{font-size:13px;fill:#6b7280}</style>
 <rect width="1600" height="1150" fill="#ffffff"/>
 <text x="30" y="44" class="title">Test suite map</text>
-<text x="30" y="72" class="sub">tests/test_ContactStructuralMechanicsApplication.py (Python, 122 active tests + 5 commented out) and tests/cpp_tests (91 gtest cases in KratosContactStructuralMechanicsFastSuite)</text>
+<text x="30" y="72" class="sub">tests/test_ContactStructuralMechanicsApplication.py (Python, 268 active tests + 5 commented out) and tests/cpp_tests (117 gtest cases in KratosContactStructuralMechanicsFastSuite)</text>
 <rect x="30" y="100" width="900" height="660" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="2"/>
-<text x="46" y="128" class="h" fill="#7c3aed" text-anchor="start">validation  (-l validation)  ⊃ nightly  —  +37 tests (validation-only) · long runs</text>
+<text x="46" y="128" class="h" fill="#7c3aed" text-anchor="start">validation  (-l validation)  ⊃ nightly  —  +36 tests (validation-only) · long runs</text>
 <rect x="46" y="140" width="868" height="470" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="2"/>
-<text x="62" y="168" class="h" fill="#0d9488" text-anchor="start">nightly  (-l nightly)  ⊃ small  —  +46 tests (nightly-only)</text>
-<rect x="62" y="180" width="836" height="250" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
-<text x="78" y="208" class="h" fill="#2563eb" text-anchor="start">small  (-l small, default)  —  39 tests, seconds each</text>
+<text x="62" y="168" class="h" fill="#0d9488" text-anchor="start">nightly  (-l nightly)  ⊃ small  —  +39 tests (nightly-only)</text>
+<rect x="62" y="180" width="836" height="256" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+<text x="78" y="208" class="h" fill="#2563eb" text-anchor="start">small  (-l small, default)  —  193 tests, seconds each</text>
 <text x="78" y="236" class="b" text-anchor="start">• TestProcessFactory (2) · TestCheckNormals (2) · mesh tying patch tests 2D/3D (3)</text>
 <text x="78" y="262" class="b" text-anchor="start">• ALM frictionless hyper-simple patch tests: block / elimination / with constraints / slope / triangles</text>
 <text x="78" y="284" class="b" text-anchor="start">/ 3D (6) + Components (5)</text>
@@ -18,6 +18,7 @@
 <text x="78" y="358" class="b" text-anchor="start">• penalty frictionless (2) · penalty frictional stick / slip / threshold / no-friction / perfect-stick</text>
 <text x="78" y="380" class="b" text-anchor="start">(5)</text>
 <text x="78" y="406" class="b" text-anchor="start">• MPC contact patch tests 2D/3D, with friction, slope, matching / not matching (7)</text>
+<text x="78" y="425" class="b" text-anchor="start">• quadratic faces: mesh tying and contact · convergence criteria · other tests generated in Python (154)</text>
 <text x="62" y="458" class="b" text-anchor="start">• ALM patch tests: complex geometry, slope, not matching A/B, 3D tri↔quad mixed (8) + Components (8)</text>
 <text x="62" y="482" class="b" text-anchor="start">• TestCheckNormals s-shape · moving-mesh integration · mortar mapper less-basic / curvature (4) · Taylor</text>
 <text x="62" y="504" class="b" text-anchor="start">patch · Hertz simple sphere · beams (3) + Components (3)</text>
@@ -38,13 +39,13 @@
 <text x="46" y="930" class="b" text-anchor="start">each test = a class with file_name → &lt;file_name&gt;_parameters.json + _materials.json + .mdpa in the data folders;</text>
 <text x="46" y="952" class="b" text-anchor="start">results checked by from_json_check_result_process against &lt;file_name&gt;_results.json</text>
 <text x="46" y="976" class="b" text-anchor="start">frictionless_by_components = True → mortar_type ALMContactFrictionlessComponents + VECTOR_LAGRANGE_MULTIPLIER</text>
-<text x="46" y="998" class="b" text-anchor="start">(Components* classes) · SmallTests.py 32 classes · NightlyTests.py 55 · ValidationTests.py 25</text>
+<text x="46" y="998" class="b" text-anchor="start">(Components* classes) · SmallTests.py 31 classes · NightlyTests.py 55 · ValidationTests.py 25</text>
 <text x="46" y="1022" class="s" text-anchor="start">data folders: ALM_frictionless_contact_test_2D / _3D, ALM_frictional_contact_test_2D / _3D,</text>
 <text x="46" y="1040" class="s" text-anchor="start">penalty_frictionless_contact_test_2D / _3D, penalty_frictional_contact_test_2D, mpc_contact_tests, mesh_tying_test</text>
 <rect x="960" y="100" width="610" height="955" rx="10" fill="#fef2f2" stroke="#dc2626" stroke-width="2"/>
-<text x="976" y="128" class="h" fill="#dc2626" text-anchor="start">C++ gtests — tests/cpp_tests (91 cases)</text>
+<text x="976" y="128" class="h" fill="#dc2626" text-anchor="start">C++ gtests — tests/cpp_tests (117 cases)</text>
 <rect x="976" y="147" width="46" height="26" rx="6" fill="#dc2626"/>
-<text x="999" y="166" class="b" fill="#ffffff" text-anchor="middle">49</text>
+<text x="999" y="166" class="b" fill="#ffffff" text-anchor="middle">53</text>
 <text x="1034" y="163" class="b" text-anchor="start">utilities/test_derivatives_utilities.cpp</text>
 <text x="1034" y="181" class="s" text-anchor="start">shape-function / dual / Jacobian / normal derivatives (thesis §4.6)</text>
 <rect x="976" y="197" width="46" height="26" rx="6" fill="#dc2626"/>
@@ -52,7 +53,7 @@
 <text x="1034" y="213" class="b" text-anchor="start">processes/test_weighted_gap.cpp</text>
 <text x="1034" y="231" class="s" text-anchor="start">weighted gap g̃ on tri/quad pairs</text>
 <rect x="976" y="247" width="46" height="26" rx="6" fill="#dc2626"/>
-<text x="999" y="266" class="b" fill="#ffffff" text-anchor="middle">8</text>
+<text x="999" y="266" class="b" fill="#ffffff" text-anchor="middle">16</text>
 <text x="1034" y="263" class="b" text-anchor="start">linear_solvers/test_mixedulm_linear_solver.cpp</text>
 <text x="1034" y="281" class="s" text-anchor="start">MixedULMLinearSolver block condensation</text>
 <rect x="976" y="297" width="46" height="26" rx="6" fill="#dc2626"/>
@@ -72,7 +73,7 @@
 <text x="1034" y="463" class="b" text-anchor="start">utilities/test_selfcontact_utilities.cpp</text>
 <text x="1034" y="481" class="s" text-anchor="start">self-contact pairing (thesis Algorithm 4)</text>
 <rect x="976" y="497" width="46" height="26" rx="6" fill="#dc2626"/>
-<text x="999" y="516" class="b" fill="#ffffff" text-anchor="middle">2</text>
+<text x="999" y="516" class="b" fill="#ffffff" text-anchor="middle">3</text>
 <text x="1034" y="513" class="b" text-anchor="start">conditions/test_mesh_tying_condition.cpp</text>
 <text x="1034" y="531" class="s" text-anchor="start">MeshTyingMortarCondition LHS/RHS</text>
 <rect x="976" y="547" width="46" height="26" rx="6" fill="#dc2626"/>
@@ -95,10 +96,14 @@
 <text x="999" y="766" class="b" fill="#ffffff" text-anchor="middle">1</text>
 <text x="1034" y="763" class="b" text-anchor="start">utilities/test_contact_utilities.cpp</text>
 <text x="1034" y="781" class="s" text-anchor="start">CheckModelPartHasRotationDoF</text>
-<text x="976" y="840" class="s" text-anchor="start">registered with kratos_add_gtests (CMake, needs -DKRATOS_BUILD_TESTING=ON)</text>
-<text x="976" y="862" class="s" text-anchor="start">run: python3 kratos/python_scripts/testing/run_cpp_tests.py</text>
-<text x="976" y="884" class="s" text-anchor="start">Python: cd tests &amp;&amp; python3 test_ContactStructuralMechanicsApplication.py</text>
-<text x="976" y="906" class="s" text-anchor="start">        -l small | nightly | validation | all</text>
+<rect x="976" y="797" width="46" height="26" rx="6" fill="#dc2626"/>
+<text x="999" y="816" class="b" fill="#ffffff" text-anchor="middle">13</text>
+<text x="1034" y="813" class="b" text-anchor="start">conditions/test_quadratic_mortar_contact_condition.cpp</text>
+<text x="1034" y="831" class="s" text-anchor="start">quadratic contact: tangent vs finite differences</text>
+<text x="976" y="858" class="s" text-anchor="start">registered with kratos_add_gtests (CMake, needs -DKRATOS_BUILD_TESTING=ON)</text>
+<text x="976" y="878" class="s" text-anchor="start">run: python3 kratos/python_scripts/testing/run_cpp_tests.py</text>
+<text x="976" y="898" class="s" text-anchor="start">Python: cd tests &amp;&amp; python3 test_ContactStructuralMechanicsApplication.py</text>
+<text x="976" y="918" class="s" text-anchor="start">        -l small | nightly | validation | all</text>
 <text x="30" y="1085" class="s" text-anchor="start">Gates: ~15 tests need ConstitutiveLawsApplication (has_CL_application); adaptive remeshing tests need MeshingApplication; one Components elimination test is skipped on Windows.</text>
 <text x="30" y="1107" class="s" text-anchor="start">Counts from the source at the time of writing (grep addTest / KRATOS_TEST_CASE_IN_SUITE).</text>
 <text x="30" y="1132" class="foot" text-anchor="start">ContactStructuralMechanicsApplication · Kratos Multiphysics</text>

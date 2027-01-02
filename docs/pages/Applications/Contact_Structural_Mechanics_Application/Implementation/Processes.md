@@ -410,8 +410,6 @@ A thin `KM.Process` around the core `SimpleMortarMapperProcess`: the settings ar
 
 Reloads the materials of `model_part_name` from `materials_filename` with `ReadMaterialsUtility` at every step whose `TIME` lies inside `interval` and, when `reinitialize_entities` is `true`, calls `Initialize` on every element and condition of the model part. The `"End"` string is accepted as the second interval value.
 
-Note: the default-settings string of `replace_properties_process.py` contains `"reinitialize_entities" : false.` — a period instead of a comma before `"interval"` — so `KM.Parameters(...)` raises a JSON parse error and the process cannot be constructed in its present form. It is not used by any test or example of the application.
-
 ## Call sequence
 
 The following text diagrams show who calls whom. `SBP` stands for the Python process (`SearchBaseProcess` and its derived class), `CSP` for the C++ search (`ContactSearchWrapperProcess` → `Simple`/`AdvancedContactSearchProcess`, or the MPC variant).
@@ -508,6 +506,6 @@ MortarAndConvergenceCriteria
 - `NormalGapProcess` and `AALMAdaptPenaltyValueProcess` are building blocks of the search and of the criteria respectively; running them from `ProjectParameters.json` is not supported (the former needs `AUXILIAR_COORDINATES`, `DISTANCE_THRESHOLD` and the master/slave sub-model-parts prepared by the search; the latter is not exposed to Python).
 - `BaseContactSearchProcess` requires a `Contact` sub-model-part and, with `id_name`, the `ContactSub<id_name>` sub-model-part; the constructor raises otherwise. `SearchBaseProcess` always creates them, but direct use from Python (as in `tests/test_dynamic_search.py`) must reproduce that structure.
 - The key `manual_max_gap_theshold` of `advance_explicit_parameters` is spelled that way in the source (missing `r`); the same spelling must be used in the input file.
-- `MPCContactProcess` has a duplicated `ExecuteFinalizeSolutionStep` (see above) and `ReplacePropertiesProcess` has a malformed default JSON; both are documented as notes and left untouched here.
+- `MPCContactProcess` has a duplicated `ExecuteFinalizeSolutionStep` (see above); it is documented as a note and left untouched here.
 - `SearchTreeType::Kdop` is declared but not implemented; `ContactSearchWrapperProcess` accepts the `"KDOP"` string and the base constructor raises `KDOP contact search: Not yet implemented`.
 - Increasing `database_step_update` above `1` disables contact (all nodes and conditions `ACTIVE = false`) in the steps where the search is skipped; it is intended for mesh tying, where the pairing does not change.

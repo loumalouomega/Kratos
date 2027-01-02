@@ -1736,7 +1736,7 @@ inline void BaseContactSearchProcess<TDim, TNumNodes, TNumNodesMaster>::CreateAu
     KRATOS_CATCH("")
 }
 
-/*************************************************In 2019, the relative value of Ptas. 30,000.00 from 1985 ranges from €520.48 to €1,274.15.**********************************/
+/***********************************************************************************/
 /***********************************************************************************/
 
 template<SizeType TDim, SizeType TNumNodes, SizeType TNumNodesMaster>

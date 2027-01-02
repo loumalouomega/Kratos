@@ -93,13 +93,10 @@ Details in [Contact process settings](Contact_Process_Settings_Reference.html).
 | Where | Issue | Effect |
 |---|---|---|
 | `custom_strategies/custom_convergencecriterias/displacement_lagrangemultiplier_residual_frictional_contact_criteria.h` | Registered name `displacement_lagrangemultiplier_ressidual_frictional_contact_criteria` (double *s*). | Only relevant when creating the criterion by name through the registry. |
-| `python_scripts/replace_properties_process.py` | The default-settings JSON string contains `"reinitialize_entities" : false.` (period instead of comma). | The process fails to parse its defaults; it is not used by the contact processes. |
 | `custom_conditions/ALM_frictional_mortar_contact_axisym_condition.h`, `penalty_frictionless_mortar_contact_axisym_condition.h` | `MatrixSize` is re-declared with a value different from the base family. | Harmless: the resize helpers use the base constant. |
-| `custom_python/contact_structural_mechanics_python_application.cpp` | `ACTIVE_CHECK_FACTOR` registered twice; `TANGENT_FACTOR` (a core variable) re-registered; `CONSTRAINT_POINTER`, `PARENT_ELEMENT`, `FRICTIONAL_LAW` not exposed. | Cosmetic; the pointer variables are not usable from Python. |
-| `automatic_differentiation/penalty_frictionless_mortar_condition/README.md` | Names the frictionless-ALM script and output instead of the penalty ones. | Documentation only; the correct files are listed in [Automatic differentiation](../Theory/Automatic_Differentiation.html). |
+| `custom_python/contact_structural_mechanics_python_application.cpp` | `CONSTRAINT_POINTER`, `PARENT_ELEMENT`, `FRICTIONAL_LAW` not exposed. | The pointer variables are not usable from Python. |
 | `automatic_differentiation/ALM_frictional_mortar_condition/alm_frictional_mortar_contact_condition.tex` | Unfilled template stub; the components `.tex` is byte-identical to the frictionless one. | Documentation only. |
 | `tests/test_ContactStructuralMechanicsApplication.py` | `TALMHertzSphereTestContact` / `TComponentsALMHertzSphereTestContact` (axisymmetric, memory), `TALMIroningTestContact`, `TALMIroningDieTestContact`, `TMultiLayerContactTest` are commented out; one Components elimination test is skipped on Windows. | Reduced coverage of the validation suite. |
 | `automatic_differentiation/*` | The generators need sympy 1.2 (symbol-to-function conversion removed in 1.3). | Regeneration requires a dedicated environment. |
-| `README.md` of the application | Advertised test counts are outdated (the runner registers 122 active tests, 91 gtests). | Documentation only. |
 
 Please report new issues on the [Kratos issue tracker](https://github.com/KratosMultiphysics/Kratos/issues) with the label of the application.

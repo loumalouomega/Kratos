@@ -37,16 +37,18 @@ Requirements: the compiled `StructuralMechanicsApplication` and `ContactStructur
 
 | Level | Added tests | Content | Typical duration |
 |---|---|---|---|
-| `small` | 39 | patch tests of every formulation, normals check, process factory | seconds |
-| `nightly` | +46 (85 total) | complex geometries, non-matching and mixed meshes, Taylor and Hertz sphere, beams, integration, mapping, remeshing | minutes |
-| `validation` | +37 (122 total) | large problems: Hertz complete, large displacements, mesh moving, self-contact, multi-layer, frictional block, explicit dynamics, dynamic search | tens of minutes |
+| `small` | 193 | patch tests of every formulation, quadratic faces (mesh tying and contact), convergence criteria, normals check, process factory | seconds |
+| `nightly` | +39 (232 total) | complex geometries, non-matching and mixed meshes, Taylor and Hertz sphere, beams, integration, mapping, remeshing | minutes |
+| `validation` | +36 (268 total) | large problems: Hertz complete, large displacements, mesh moving, self-contact, multi-layer, frictional block, explicit dynamics, dynamic search | tens of minutes |
 | `all` | = nightly | alias used by the runner (`validation` also adds `all`) | |
+
+The numbers are without the `MeshingApplication`.
 
 Five validation tests are registered but commented out: `TALMHertzSphereTestContact` and `TComponentsALMHertzSphereTestContact` (`# FIXME: requires axisymmetric to work (memory error)`), `TALMIroningTestContact`, `TALMIroningDieTestContact` and `TMultiLayerContactTest`. `TComponentsALMHyperSimplePatchTestWithEliminationContact` is skipped on Windows (random failure noted in the source).
 
 ### The test factory
 
-Every simulation test is a class of `SmallTests.py` (32 classes), `NightlyTests.py` (55) or `ValidationTests.py` (25) deriving from `ContactStructuralMechanicsTestFactory` and declaring only a `file_name`, for example
+Every simulation test is a class of `SmallTests.py` (31 classes), `NightlyTests.py` (55) or `ValidationTests.py` (25) deriving from `ContactStructuralMechanicsTestFactory` and declaring only a `file_name`, for example
 
 ```python
 class ALMHertzSimpleTestContact(TestFactory):
@@ -96,18 +98,19 @@ The mapping between the thesis benchmarks and these classes is given in [Benchma
 
 ## C++ tests (gtest)
 
-91 cases in `KratosContactStructuralMechanicsFastSuite`, registered by `kratos_add_gtests` in the `CMakeLists.txt` and run with `run_cpp_tests.py`.
+117 cases in `KratosContactStructuralMechanicsFastSuite`, registered by `kratos_add_gtests` in the `CMakeLists.txt` and run with `run_cpp_tests.py`.
 
 | File | Cases | Names |
 |---|---|---|
-| `utilities/test_derivatives_utilities.cpp` | 49 | `JacobianDerivatives{Line1-3,Triangle1-6,Quadrilateral1-3}`, `ShapeFunctionDerivatives{Line1-4,Triangle1-6,Quadrilateral1-3}`, `DualShapeFunctionDerivatives{Line1-3,Triangle1-6,Quadrilateral1-3}`, `NormalDerivatives{Line1-3,Triangle1-6,Quadrilateral1-3}` — the numerical counterpart of the convergence studies of thesis §4.6 |
+| `utilities/test_derivatives_utilities.cpp` | 53 | `JacobianDerivatives{Line1-3,Triangle1-6,Quadrilateral1-3}`, `ShapeFunctionDerivatives{Line1-4,Triangle1-6,Quadrilateral1-3}`, `DualShapeFunctionDerivatives{Line1-3,Triangle1-6,Quadrilateral1-3}`, `NormalDerivatives{Line1-3,Triangle1-6,Quadrilateral1-3}`, `DeltaCellVertex{Triangle,Quadrilateral}{Triangle,Quadrilateral}` — the numerical counterpart of the convergence studies of thesis §4.6 |
 | `processes/test_weighted_gap.cpp` | 11 | `WeightedGap1` … `WeightedGap9` (+ `3b`, `4b`): weighted gap of pairs of lines, triangles and quadrilaterals |
-| `linear_solvers/test_mixedulm_linear_solver.cpp` | 8 | `MixedULMLinearSolver{SimplestSystem, SimplestWithInactiveSystem, SimplestUnorderedSystem, TwoDoFSystem, TwoDoFUnorderedSystem, ThreeDoFSystem, ThreeDoFUnorderedSystem, RealSystem}` |
+| `linear_solvers/test_mixedulm_linear_solver.cpp` | 16 | `MixedULMLinearSolver{SimplestSystem, SimplestWithInactiveSystem, SimplestUnorderedSystem, TwoDoFSystem, TwoDoFUnorderedSystem, ThreeDoFSystem, ThreeDoFUnorderedSystem, RealSystem}`; the other ones are about the nodes without multiplier and about dual matrices which are not diagonal |
+| `conditions/test_quadratic_mortar_contact_condition.cpp` | 13 | `QuadraticMortarContactConditionTangent*`, `MortarContactKernels*`: the tangent of the quadratic conditions against finite differences, and their kernels |
 | `utilities/test_active_set_utilities.cpp` | 5 | `ComputePenaltyFrictionlessActiveSet`, `ComputePenaltyFrictionalActiveSet`, `ComputeALMFrictionlessActiveSet`, `ComputeALMFrictionlessComponentsActiveSet`, `ComputeALMFrictionalActiveSet` |
 | `utilities/test_integration_utilities.cpp` | 4 | `MassMatrixIntegrationTriangle`, `MassMatrixIntegrationQuadrilateral`, `MassMatrixIntegrationQuadrilateralDeformed`, `TestCheckRotation` |
 | `processes/test_search_process.cpp` | 3 | `SearchProcessKDTree`, `SearchProcessKDTreeWithOBB`, `SearchProcessOctree` |
 | `utilities/test_selfcontact_utilities.cpp` | 3 | `SelfContactUtilities1-3` (planes and tubular cases of thesis Figs. 4.37–4.39) |
-| `conditions/test_mesh_tying_condition.cpp` | 2 | `MeshTyingCondition1`, `MeshTyingCondition2` |
+| `conditions/test_mesh_tying_condition.cpp` | 3 | `MeshTyingCondition1`, `MeshTyingCondition2`, `MeshTyingConditionQuadraticOperators` |
 | `utilities/test_interface_preprocess_utilities.cpp` | 2 | `InterfacePreprocessCondition2D`, `InterfacePreprocessCondition3D` |
 | `processes/test_aalm_processes.cpp` | 1 | `AALMProcess1` (adapted penalty, thesis Algorithm 7) |
 | `processes/test_alm_variables_calculation_process.cpp` | 1 | `ALMVariablesProcess` (automatic $$\varepsilon$$, $$k$$) |

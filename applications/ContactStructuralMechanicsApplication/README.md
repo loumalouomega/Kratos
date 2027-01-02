@@ -34,7 +34,7 @@ The application implements **mortar (segment-to-segment) contact and mesh tying 
 - **Strategies, processes, builder-and-solvers, convergence criteria and a mixed U–LM linear solver** (static condensation of the dual multipliers) used by the contact formulation
 - **Adaptive remeshing** strategies for contact (Hessian and SPR-error metrics with MMG, requires the `MeshingApplication`)
 - **Frictional laws** (**WIP**: Coulomb wired, Tresca available as a class)
-- **+120 Python tests** (small / nightly / validation, including validation benchmarks) **and 91 C++ tests**
+- **+260 Python tests** (small / nightly / validation, including validation benchmarks) **and +110 C++ tests**
 
 ## 🧭 Formulations at a glance
 
