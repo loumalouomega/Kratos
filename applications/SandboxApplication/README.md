@@ -58,7 +58,18 @@ Traditionally, new formulations in Kratos are generated offline via SymPy script
   - Optional `postprocess={VAR: expr_or_integral}` and `postprocess_integration_method` (`"GI_GAUSS_1"`..`"GI_GAUSS_5"`) on `SandboxForm` (plus `dsl.voigt_stress`, `dsl.voigt_strain`, `dsl.von_mises`) compile lightweight C99 kernels evaluated at Kratos's exact `GetIntegrationMethod()` Gauss points (or integrated over each cell via `elem.Calculate(...)`), directly powering `VtkOutput` (`gauss_point_variables_in_elements` & `gauss_point_variables_extrapolated_to_nodes`), GiD, a posteriori error estimators, and standalone `export_cpp(mode="kernel")` elements.
 - **High-level `dsl.constitutive_law` Kratos `ConstitutiveLaw` bridge (pure BSD-3-Clause)**
   - `sigma = dsl.constitutive_law(eps, deformation_gradient=F_def, stress_measure="Cauchy"|"PK2"|"PK1"|"Kirchhoff")` invokes any Kratos `ConstitutiveLaw` attached to `Properties[CONSTITUTIVE_LAW]` (isotropic, anisotropic, MFront/MGIS, plasticity, or stateful damage) directly from pure C99 JIT kernels via `SandboxConstitutiveLawEvalFn` — zero Python/GIL, automatic exact consistent tangent (material, geometric, algorithmic, and coupled multi-field blocks via SymPy `fdiff`), automatic stateful `InitializeSolutionStep` / `FinalizeSolutionStep` commit forwarding, and standalone `export_cpp(mode="kernel")` support.
-- **Verified test suite**: **11 C++ Google Tests** (`KratosSandboxCoreTest`, FEniCS-free) and **67 Python `KratosUnittest` tests** across 20 test modules (including blocked-`sys.modules` zero-FEniCSx tests across all 20 geometries, `dsl.constitutive_law` 2D/3D/anisotropic/thermo-elastic/PK2/stateful-damage & C++20 export, 2D/3D elasticity stress/strain/von Mises vs `SmallDisplacementElement` + real `VtkOutput` + P2 a posteriori error estimator + 3D Neo-Hookean `GI_GAUSS_3` + post-processing C++20 export, elastodynamics Bossak vs `SmallDisplacementElement2D3N` / BDF2 / Rayleigh + Lysmer `ds(1)` damper / modal frequencies / `Kratos::Future::BDFScheme` contract / dynamic C++20 export, high-Péclet SUPG/GLS/DC/CIP, Cook's membrane FIC/Q1–P0 vs `SmallDisplacementMixedVolumetricStrainElement2D4N`, undrained Biot, cavity ASGS/OSS/DSS vs `QSVMS2D3N`, MMS orders, FD tangent checks, mixed-order Taylor–Hood, pure-BSD & FFCx DG2 SIPG, `RT1`/`N1curl`, `complex128` Helmholtz, Gauss-point state/CL hooks, standalone C++ compile-and-run export tests, `SandboxAnalysis`, batch evaluator, MPI cache, and live comparisons against `LaplacianElement2D3N`, `SmallDisplacementElement2D3N`, and `SymbolicStokes2D3N`).
+- **Automatic discrete adjoint & parameter/shape sensitivities (pure BSD-3-Clause)**
+  - `SandboxForm(..., parameter_sensitivities=[...], shape_sensitivity=True)` emits analytical parameter and 4-term shape-sensitivity C99 kernels wired to `SandboxElement::CalculateFirstDerivativesLHS` ($-\mathbf{K}^T$) and both `CalculateSensitivityMatrix` overloads (`double` parameters & nodal `SHAPE_SENSITIVITY`), driven by `SandboxAdjointSensitivity` (`python_scripts/sensitivities.py`).
+- **SIMD batched assembly, Updated Lagrangian / ALE / FSI, Cut-FEM / Mortar, & Field-Split Schur solvers (pure BSD-3-Clause)**
+  - `SandboxBlockBuilderAndSolver` (`custom_strategies/sandbox_block_builder_and_solver.h`, `use_batched_builder=True`) dispatches OpenMP-parallel vectorized C99 `restrict` batch wrappers directly inside Kratos's `Build`/`BuildLHS`/`BuildRHS` loop with automatic fallback.
+  - `ale_fsi.py` provides Updated Lagrangian Neo-Hookean, GCL-preserving ALE advection–diffusion & Navier–Stokes, strongly coupled Aitken `PartitionedFSICoupler`, and Kratos `CoSimulationApplication` JSON generation.
+  - `immersed_mortar.py` + `allow_custom_quadrature=True` support tilted level-set Cut-FEM (`apply_level_set_cut_quadrature`) and non-matching 1D Mortar/Nitsche interfaces (`link_non_matching_interface`).
+  - `field_split.py` + `SandboxForm.get_field_split_indices(...)` export disjoint per-subspace `EquationId` ranges, `LinearSolversApplication` / `TrilinosApplication` (`block_schur`) JSON parameters, and right-preconditioned Schur-complement GMRES.
+- **HPC AOT pre-compilation, portable GPU codegen, & cross-platform CI**
+  - `compile_cache.py` + `aot_cli.py` provide `inspect_cache()`, `clear_cache()`, LRU quotas (`KRATOS_SANDBOX_CACHE_MAX_MB`), relocatable read-only compiler-free compute-node loading (`KRATOS_SANDBOX_AOT_ONLY=1`), and JSON AOT manifests.
+  - `form.export_gpu_cpp(..., backend="kokkos"|"sycl"|"openmp_target")` emits device-callable header-only C++20 GPU batched kernels with clean OpenMP/CPU host fallback.
+  - `.github/workflows/sandbox_application.yml` + `benchmark_runner.py` cover Linux GCC/Clang (strict FEniCSx-free pure-BSD), MPI (`mpirun -np 2`), macOS Apple Clang, Windows MSVC, and nightly performance regression tracking.
+- **Verified test suite**: **13 C++ Google Tests** (`KratosSandboxCoreTest`, FEniCS-free) and **85 Python `KratosUnittest` tests** across **28 test modules** (100% of `ROADMAP.md` Sections 1–9 complete and verified).
 
 ---
 
@@ -255,6 +266,8 @@ create_newton_raphson_strategy(mp).Solve()
 | :--- | :--- | :--- |
 | `KRATOS_SANDBOX_CACHE_DIR` | `$XDG_CACHE_HOME/kratos_sandbox` or `~/.cache/kratos_sandbox` | Cache directory for `.c`, `.so`/`.dylib`/`.dll`, `.sha256`, `native_meta_*.json`, and `ffcx_meta_*.json` files (`0700` on POSIX). |
 | `KRATOS_SANDBOX_CC` | `$CC`, then `gcc` / `clang` / `cc` / `cl.exe` | C99 compiler used to compile generated kernels. |
+| `KRATOS_SANDBOX_AOT_ONLY` | unset (`0`) | Set to `1` on compiler-free HPC compute nodes to load pre-compiled relocatable caches strictly read-only (zero writes/locks; raises `SandboxCompileError` on miss). |
+| `KRATOS_SANDBOX_CACHE_MAX_MB` | unset (unlimited) | Optional LRU cache disk quota in MiB enforced automatically after compilation. |
 
 ---
 
@@ -271,9 +284,9 @@ Full documentation lives in the Kratos documentation site (sources in [`docs/pag
 | Validation | [Benchmarks and Test Suite Reference](../../docs/pages/Applications/Sandbox_Application/Validation/Benchmarks_And_Tests.md) |
 
 Each source folder also has a dedicated `README.md`:
-[`custom_elements`](custom_elements/README.md), [`custom_conditions`](custom_conditions/README.md), [`custom_utilities`](custom_utilities/README.md), [`custom_python`](custom_python/README.md), [`python_scripts`](python_scripts/README.md), [`tests`](tests/README.md).
+[`custom_elements`](custom_elements/README.md), [`custom_conditions`](custom_conditions/README.md), [`custom_strategies`](custom_strategies/README.md), [`custom_utilities`](custom_utilities/README.md), [`custom_python`](custom_python/README.md), [`python_scripts`](python_scripts/README.md), [`tests`](tests/README.md).
 
-Doxygen C++ API documentation is configured in [`documents/doxyfile`](documents/doxyfile). All four original roadmap milestones are complete and tracked in [`ROADMAP.md`](ROADMAP.md).
+Doxygen C++ API documentation is configured in [`documents/doxyfile`](documents/doxyfile). All nine roadmap sections are complete and tracked in [`ROADMAP.md`](ROADMAP.md).
 
 ---
 
@@ -283,14 +296,15 @@ Doxygen C++ API documentation is configured in [`documents/doxyfile`](documents/
 | :--- | :--- |
 | `sandbox_application.h/.cpp` | `KratosSandboxApplication` registering all 20 `SandboxElement*` and 10 `SandboxCondition*` prototypes in `RegisterComponents()`. |
 | `sandbox_application_variables.h/.cpp` | Application variables: `SANDBOX_KERNEL_ID` (`int`) and `SANDBOX_KERNEL_KEY` (`std::string`). |
-| [`custom_elements/`](custom_elements/README.md) | Non-templated `SandboxElement` (all 20 geometries, mixed-order/edge/complex DOFs, `SetDofTransform`, `CalculateMassMatrix`/`CalculateDampingMatrix`/`CalculateLumpedMassVector`/derivative vectors, `GetIntegrationMethod`/`CalculateOnIntegrationPoints`/`Calculate` post-processing, `SandboxElementState` & `ConstitutiveLaw` hooks, `Check()`, `GetSpecifications()`, `save`/`load`). |
-| [`custom_conditions/`](custom_conditions/README.md) | Non-templated `SandboxCondition` for exterior (`ds`/`ds(tag)`) and paired interior (`dS`) facets, boundary mass/damping & derivative delegation, `complex128` support, `save`/`load`. |
+| [`custom_elements/`](custom_elements/README.md) | Non-templated `SandboxElement` (all 20 geometries, mixed-order/edge/complex DOFs, `SetDofTransform`, `CalculateMassMatrix`/`CalculateDampingMatrix`/`CalculateLumpedMassVector`/derivative vectors, `GetIntegrationMethod`/`CalculateOnIntegrationPoints`/`Calculate` post-processing, `CalculateFirstDerivativesLHS`/`CalculateSensitivityMatrix`, `SetCustomQuadrature`, `SandboxElementState` & `ConstitutiveLaw` hooks, `Check()`, `GetSpecifications()`, `save`/`load`). |
+| [`custom_conditions/`](custom_conditions/README.md) | Non-templated `SandboxCondition` for exterior (`ds`/`ds(tag)`), immersed Cut-FEM (`SetImmersedBoundaryQuadrature`), paired interior (`dS`), and non-matching Mortar (`SetNonMatchingInterfaceParents`) facets, boundary mass/damping & derivative delegation, `complex128` support, `save`/`load`. |
+| [`custom_strategies/`](custom_strategies/README.md) | `SandboxBlockBuilderAndSolver` integrating OpenMP-parallel SIMD batched C99 kernels into Kratos `Build`/`BuildLHS`/`BuildRHS` with automatic fallback. |
 | [`custom_utilities/`](custom_utilities/README.md) | `kernel_abi.h` (`float64`/`complex128`/batch ABI & `SandboxElementState`), `kernel_bundle.h`, `batch_evaluator.h/.cpp`, thread-safe `KernelRegistry`. |
-| [`custom_python/`](custom_python/README.md) | pybind11 bindings (`KratosSandboxApplication`) for bundles, registry, dynamic libraries, `ds`/`dS` linking, DOF transforms, GP state accessors, batch evaluation, and C test kernels. |
-| [`python_scripts/`](python_scripts/README.md) | `dsl.py`, `native_backend.py`, `reference_elements.py`, `stabilization.py`, `forms.py` (`SandboxForm`), `ffcx_backend.py`, `sympy_backend.py`, `cpp_exporter.py`, `geometry_maps.py`, `compile_cache.py`, `problem.py`, `sandbox_solver.py`, `sandbox_analysis.py`, `reference_backend.py`. |
-| [`tests/`](tests/README.md) | 11 C++ Google Tests (`cpp_tests/test_sandbox_element.cpp`) and 67 Python `KratosUnittest` tests across 20 test modules (plus MPI `mpirun` helper). |
+| [`custom_python/`](custom_python/README.md) | pybind11 bindings (`KratosSandboxApplication`) for bundles, registry, dynamic libraries, `SandboxBlockBuilderAndSolver`, `ds`/`dS`/Cut-FEM/Mortar linking, DOF transforms, sensitivities, GP state accessors, batch evaluation, and C test kernels. |
+| [`python_scripts/`](python_scripts/README.md) | `dsl.py`, `native_backend.py`, `reference_elements.py`, `stabilization.py`, `sensitivities.py`, `ale_fsi.py`, `immersed_mortar.py`, `field_split.py`, `forms.py` (`SandboxForm`), `ffcx_backend.py`, `sympy_backend.py`, `cpp_exporter.py` (CPU & GPU Kokkos/SYCL/OpenMP-target), `geometry_maps.py`, `compile_cache.py`, `aot_cli.py`, `benchmark_runner.py`, `problem.py`, `sandbox_solver.py`, `sandbox_analysis.py`, `reference_backend.py`. |
+| [`tests/`](tests/README.md) | 13 C++ Google Tests (`cpp_tests/test_sandbox_element.cpp`) and 85 Python `KratosUnittest` tests across 28 test modules (plus MPI `mpirun` helper). |
 | `documents/` | Doxygen configuration (`doxyfile`). |
-| [`ROADMAP.md`](ROADMAP.md) | Completed and planned milestones (pure BSD DSL, standalone C++ export, extended spaces, performance/platform support). |
+| [`ROADMAP.md`](ROADMAP.md) | Full milestone tracker (Sections 1–9, 100% complete). |
 | `license.txt` | BSD-3-Clause license. |
 
 ---

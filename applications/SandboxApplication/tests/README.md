@@ -17,14 +17,14 @@ PYTHONPATH=bin/Release LD_LIBRARY_PATH=bin/Release/libs python3 kratos/python_sc
 
 ## Test Inventory
 
-### C++ Google Tests (`KratosSandboxCoreTest` — 11 tests, zero Python/FEniCSx)
+### C++ Google Tests (`KratosSandboxCoreTest` — 13 tests, zero Python/FEniCSx)
 
 | File | Scope | Count |
 | :--- | :--- | :---: |
 | `cpp_tests/test_sandbox_application.cpp` | `SANDBOX_KERNEL_ID` & `SANDBOX_KERNEL_KEY` registration. | 1 |
-| `cpp_tests/test_sandbox_element.cpp` | Analytic P1 2D3N & 3D4N stiffness/residual + Neumann `SandboxCondition`, OpenMP parallel assembly (200 elements), `StreamSerializer` round-trip, `SandboxBatchEvaluator` vs single-element assembly, `SandboxElementState` GP-history lifecycle & serialization, `SetDofTransform` sign/permutation scattering, separate mass/damping/lumped-mass/derivative-vector overrides, `CalculateOnIntegrationPoints`/`Calculate`/`GetIntegrationMethod` post-processing, and `SandboxConstitutiveLawEvalFn` callback + stateful `InitializeSolutionStep`/`FinalizeSolutionStep` commit lifecycle. | 10 |
+| `cpp_tests/test_sandbox_element.cpp` | Analytic P1 2D3N & 3D4N stiffness/residual + Neumann `SandboxCondition`, OpenMP parallel assembly (200 elements), `StreamSerializer` round-trip, `SandboxBatchEvaluator` vs single-element assembly, `SandboxElementState` GP-history lifecycle & serialization, `SetDofTransform` sign/permutation scattering, separate mass/damping/lumped-mass/derivative-vector overrides, `CalculateOnIntegrationPoints`/`Calculate`/`GetIntegrationMethod` post-processing, `SandboxConstitutiveLawEvalFn` callback + stateful `InitializeSolutionStep`/`FinalizeSolutionStep` commit lifecycle, adjoint transpose (`CalculateFirstDerivativesLHS`) & `CalculateSensitivityMatrix`, and `SandboxBlockBuilderAndSolver` batched assembly vs standard `ResidualBasedBlockBuilderAndSolver`. | 12 |
 
-### Python `KratosUnittest` Suite (`test_SandboxApplication.py` — 67 tests across 20 modules)
+### Python `KratosUnittest` Suite (`test_SandboxApplication.py` — 85 tests across 28 modules)
 
 | File | Scope | Count |
 | :--- | :--- | :---: |
@@ -48,6 +48,14 @@ PYTHONPATH=bin/Release LD_LIBRARY_PATH=bin/Release/libs python3 kratos/python_sc
 | `test_dynamics_future.py` | Pure BSD-3-Clause dynamics & `Kratos::Future` suite (blocking `ufl`/`ffcx`/`basix`): 2D elastodynamics with Bossak (`< 1e-10` vs `SmallDisplacementElement2D3N`) & BDF2, undamped energy conservation (`< 1e-10`) vs Rayleigh + boundary Lysmer–Kuhlemeyer `ds(1)` damper dissipation, 1D quadratic `Line2D3` rod modal frequencies (`< 5e-4`) + lumped mass row-sum, `Kratos::Future::BDFScheme` assembly contract (`< 1e-12`), and standalone C++20 dynamic `export_cpp(mode="kernel")` verification (`< 1e-12`). | 5 |
 | `test_postprocessing.py` | Pure BSD-3-Clause post-processing & VTK suite (blocking `ufl`/`ffcx`/`basix`): 2D `Quadrilateral2D4` & 3D `Tetrahedra3D4` stress/strain/von Mises vs `SmallDisplacementElement` (`< 1e-10`), `VtkOutput` GP & extrapolated fields (`< 1e-5`), elemental Dirichlet energy (`< 1e-11`) & P2 `Triangle2D6` residual a posteriori error estimator ($O(h^2)$), 3D Neo-Hookean `Hexahedra3D8` with `GI_GAUSS_3` (27 GPs) & `GaussPointState`, and standalone C++20 post-processing `export_cpp(mode="kernel")` verification (`< 1e-12`). | 5 |
 | `test_constitutive_law_bridge.py` | Pure BSD-3-Clause `dsl.constitutive_law` bridge suite (blocking `ufl`/`ffcx`/`basix`): 2D plane-strain/plane-stress, 3D isotropic & 2D anisotropic (`UserProvidedLinearElastic2DLaw`) elasticity vs `SmallDisplacementElement` (`< 1e-10`), coupled 2D thermo-elasticity & finite-strain Total Lagrangian PK2 (`< 1e-6` central-FD tangent), stateful 2D isotropic damage cyclic loading/unloading with quadratic Newton & irreversible `FinalizeSolutionStep` commit, and standalone C++20 `export_cpp(mode="kernel")` against `KratosCore` + `KratosStructuralMechanicsCore` (`< 1e-10`). | 4 |
+| `test_sensitivities.py` | Pure BSD-3-Clause automatic adjoint & parameter/shape sensitivities (blocking `ufl`/`ffcx`/`basix`): non-symmetric advection–diffusion, converged nonlinear Newton diffusion, and 2D Q4 elasticity compliance (`dC/dE = -C/E < 1e-10`, nodal `SHAPE_SENSITIVITY` vs full-solve central FD `< 1e-6`). | 3 |
+| `test_batched_builder.py` | Pure BSD-3-Clause `SandboxBlockBuilderAndSolver` SIMD batched assembly (blocking `ufl`/`ffcx`/`basix`): Q4 Poisson + Neumann, nonlinear Newton diffusion, and 2D elasticity matching standard `ResidualBasedBlockBuilderAndSolver` (`< 1e-12`) + dynamic fallback safety. | 3 |
+| `test_ale_fsi.py` | Pure BSD-3-Clause Updated Lagrangian / ALE & FSI workflows (blocking `ufl`/`ffcx`/`basix`): UL vs TL Neo-Hookean (`< 1e-10`), ALE moving-mesh GCL (`< 1e-12`), and partitioned FSI with Aitken relaxation (`< 1e-9`) + `CoSimulationApplication` JSON schema. | 3 |
+| `test_cutfem_mortar.py` | Pure BSD-3-Clause Cut-FEM & non-matching Mortar interfaces (blocking `ufl`/`ffcx`/`basix`): tilted level-set Cut-FEM Nitsche (`< 1e-11` + $O(h^2)$) and non-matching `3×3` vs `5×5` Tri3/Quad4 Mortar (`< 1e-11`). | 2 |
+| `test_field_split.py` | Pure BSD-3-Clause field-split DOF index sets & Schur GMRES (blocking `ufl`/`ffcx`/`basix`): Taylor–Hood P2–P1 & stabilized P1–P1 Stokes disjoint `EquationId` splits, Schur GMRES vs monolithic (`< 1e-10`), and `LinearSolversApplication`/`TrilinosApplication` JSON validation. | 2 |
+| `test_aot_cache.py` | Pure BSD-3-Clause HPC AOT & cache management (blocking `ufl`/`ffcx`/`basix`): `inspect_cache`, LRU `enforce_cache_quota`, `clear_cache`, `aot_cli precompile/verify/inspect`, and relocatable read-only (`0500`) compiler-free `KRATOS_SANDBOX_AOT_ONLY=1` execution (`< 1e-12`). | 2 |
+| `test_benchmark_and_ci.py` | Pure BSD-3-Clause benchmark runner (`run_benchmarks`, Markdown/JSON reports, baseline regression gating) & `.github/workflows/sandbox_application.yml` CI matrix validation. | 2 |
+| `test_gpu_codegen.py` | Pure BSD-3-Clause GPU codegen (blocking `ufl`/`ffcx`/`basix`): exports Kokkos, SYCL, and OpenMP-target batched Q4 elasticity kernels, compiles all three with `g++ -std=c++20 -O2 -Wall -Wextra`, and verifies batched LHS/RHS vs CPU `SandboxElement` (`< 1e-10`). | 1 |
 
 ## Full Documentation
 

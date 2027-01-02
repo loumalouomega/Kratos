@@ -40,33 +40,42 @@ Single non-templated `Condition` class supporting both exterior (`ds` / `ds(tag)
 - For exterior facets, delegates `EquationIdVector`, `GetDofList`, `GetValuesVector`, `GetFirstDerivativesVector`, and `GetSecondDerivativesVector` to `mpParentElement`, and evaluates optional boundary `CalculateMassMatrix` / `CalculateDampingMatrix` kernels (e.g. Lysmer–Kuhlemeyer dampers).
 - For interior facets (`SetInteriorFacetParents`), combines `(+)` and `(-)` adjacent elements' DOF lists, coordinates, and coefficients and calls the interior facet kernel with `entity_local_index = {facet_plus, facet_minus}` (used by DG SIPG and continuous-mesh CIP).
 
-### `SandboxBatchEvaluator` (`custom_utilities/batch_evaluator.h/.cpp`)
-OpenMP-parallel contiguous chunk evaluator over homogeneous `SandboxElement` ranges using preallocated per-thread scratch workspaces (supports optional `SandboxTabulateBatchFloat64` SIMD kernels).
+### `SandboxBatchEvaluator` & `SandboxBlockBuilderAndSolver` (`custom_utilities/batch_evaluator.h/.cpp`, `custom_strategies/sandbox_block_builder_and_solver.h`)
+OpenMP-parallel contiguous chunk evaluator over homogeneous `SandboxElement` ranges using preallocated per-thread scratch workspaces and vectorized C99 `restrict` batch wrappers (`SandboxBatchTabulateTensorFloat64`). `SandboxBlockBuilderAndSolver` integrates batched evaluation directly into Kratos's `Build`/`BuildLHS`/`BuildRHS` pipeline with transparent fallback for heterogeneous, dynamic, complex, stateful, or custom-quadrature meshes.
 
-## 2. Hardened Cross-Platform Compile Cache & MPI Protocol
+### Adjoint Sensitivities & Custom Quadrature (`SandboxElement` / `SandboxCondition`)
+- `SandboxElement::CalculateFirstDerivativesLHS` (returning $-\mathbf{K}^T$) and both `CalculateSensitivityMatrix` overloads (`Variable<double>` and `Variable<array_1d<double, 3>>` with Basix↔Kratos row mapping) power `python_scripts/sensitivities.py` (`SandboxAdjointSensitivity`).
+- `SandboxElementState` carries optional runtime custom quadrature fields (`custom_num_qpts`, `custom_qpts_plus`, `custom_qpts_minus`, `custom_qwts`, `custom_normals`) populated by `SandboxElement::SetCustomQuadrature`, `SandboxCondition::SetImmersedBoundaryQuadrature`, and `SandboxCondition::SetNonMatchingInterfaceParents` for Cut-FEM and non-matching Mortar/Nitsche interfaces (`allow_custom_quadrature=True`).
 
-`python_scripts/compile_cache.py`, `native_backend.py`, and `ffcx_backend.py` implement a two-level content-addressed cache:
+## 2. Hardened Cross-Platform Compile Cache, HPC AOT & MPI Protocol
+
+`python_scripts/compile_cache.py`, `aot_cli.py`, `native_backend.py`, and `ffcx_backend.py` implement a two-level content-addressed cache:
 
 1. **Pre-compilation form-signature cache**:
-   - Native backend hashes `(ABI version, F.signature(), J.signature(), M.signature(), D.signature(), gp_state_updates, postprocess, integration_method, metadata, sympy/numpy versions)` into `native_meta_<hash>.json`.
+   - Native backend hashes `(ABI version, F.signature(), J.signature(), M.signature(), D.signature(), gp_state_updates, postprocess, sensitivities, allow_custom_quadrature, metadata, sympy/numpy versions)` into relocatable `native_meta_<hash>.json` files (resolving `so_filename` relative to the active cache directory).
    - FFCx fallback hashes `(ABI version, F.signature(), J.signature(), metadata, ufl/ffcx/basix versions)` into `ffcx_meta_<hash>.json`.
    - On a warm hit, symbolic differentiation / FFCx codegen AND C compilation are skipped completely (~1–3 ms).
 2. **Cross-platform C source compile cache**: hashes `(ABI version, backend, compiler, flags, platform, package versions, C source SHA-256)` into `<key>.so` (Linux GCC/Clang), `<key>.dylib` (macOS Apple Clang), or `<key>.dll` (Windows MSVC `cl.exe` with `/EXPORT`) plus `<key>.sha256`.
-3. **Security & concurrency**:
+3. **HPC AOT & quota management**:
+   - `KRATOS_SANDBOX_AOT_ONLY=1` enables strict compiler-free, read-only compute-node loading (zero writes or lock files; cache misses raise `SandboxCompileError`).
+   - `inspect_cache()`, `clear_cache()`, `enforce_cache_quota()` (`KRATOS_SANDBOX_CACHE_MAX_MB` LRU eviction), `export_aot_manifest()`, `verify_aot_manifest()`, and CLI `python3 -m KratosMultiphysics.SandboxApplication.aot_cli`.
+4. **Security & concurrency**:
    - Cache directory permissions enforced to `0700` on POSIX.
    - Cross-process file lock (`fcntl.flock` on POSIX, `msvcrt.locking` on Windows) prevents concurrent write races.
    - SHA-256 verification before every dynamic library load; mismatches raise `SandboxCompileError`.
    - In distributed MPI runs (`data_communicator.IsDistributed()`), only **rank 0** compiles and atomically publishes the shared library; other ranks wait at `data_communicator.Barrier()` (verified with `mpirun -np 2` on both shared and node-local caches).
 
-## 3. Standalone C++20 Export ("Baking")
+## 3. Standalone C++20 & Portable GPU Export ("Baking")
 
-`python_scripts/cpp_exporter.py` converts any prototyped `SandboxForm` into self-contained Kratos C++20 source files with **zero runtime dependency on `SandboxApplication`, `ufcx.h`, `KernelRegistry`, or Python**:
-- `form.export_cpp(out_dir, "MyElement", mode="kernel")`: embeds sanitized C99 kernels in an anonymous namespace inside a clean `MyElement.h/.cpp` (including dynamic mass/damping/derivative methods when `mass_form`/`damping_form` are present, `GetIntegrationMethod`/`CalculateOnIntegrationPoints`/`Calculate` when `postprocess` is present, standalone Kratos `ConstitutiveLaw` callback & stateful lifecycle when `dsl.constitutive_law` is used, and `MyElementCondition.h/.cpp` when `ds` integrals are present), `registration_snippet.inc`, `CMakeLists.txt`, and a standalone GTest.
+`python_scripts/cpp_exporter.py` converts any prototyped `SandboxForm` into self-contained C++20 source files with **zero runtime dependency on `SandboxApplication`, `ufcx.h`, `KernelRegistry`, or Python**:
+- `form.export_cpp(out_dir, "MyElement", mode="kernel")`: embeds sanitized C99 kernels in an anonymous namespace inside a clean `MyElement.h/.cpp` (including dynamic mass/damping/derivative methods, `GetIntegrationMethod`/`CalculateOnIntegrationPoints`/`Calculate` post-processing, standalone Kratos `ConstitutiveLaw` callback & stateful lifecycle, and `MyElementCondition.h/.cpp` for `ds` integrals), `registration_snippet.inc`, `CMakeLists.txt`, and a standalone GTest.
 - `form.export_cpp(out_dir, "MyElement", mode="sympy_gauss")`: emits pure BSD Kratos-classic symbolic Gauss-point loops (`ComputeGaussPointLHSContribution` / `ComputeGaussPointRHSContribution`) from both `dsl.Form` and `SymPyFormSpec`.
 - `SandboxForm.export_templated_cpp(forms, out_dir, "MyElement", ...)`: emits a single templated `MyElement<TDim, TNumNodes>` class with explicit instantiations across geometries.
+- `form.export_gpu_cpp(out_dir, "MyKernel", backend="kokkos"|"sycl"|"openmp_target")`: emits device-callable header-only batched GPU kernels (`KOKKOS_INLINE_FUNCTION`, `SYCL_EXTERNAL`, `#pragma omp declare target`) with automatic OpenMP/CPU host fallback and CMake interface targets.
 
-## 4. `SandboxSolver` / `SandboxAnalysis`, OSS / DSS & Restart
+## 4. `SandboxSolver` / `SandboxAnalysis`, OSS / DSS, Field-Split & Restart
 
-- `python_scripts/sandbox_solver.py` (`SandboxSolver`) and `sandbox_analysis.py` (`SandboxAnalysis`, subclassing `AnalysisStage`) enable standard Kratos `ProjectParameters.json` workflows.
-- `python_scripts/stabilization.py` provides `L2ProjectionProcess` (compiling two lightweight C99 lumped-mass projection kernels via `SandboxForm` to populate non-historical nodal OSS projections) and `navier_stokes_dss` (wiring dynamic subscales onto `SandboxElement`'s `SandboxElementState` buffers).
+- `python_scripts/sandbox_solver.py` (`SandboxSolver`) and `sandbox_analysis.py` (`SandboxAnalysis`, subclassing `AnalysisStage`) enable standard Kratos `ProjectParameters.json` and `CoSimulationApplication` workflows.
+- `python_scripts/field_split.py` (`SandboxForm.get_field_split_indices`, `generate_block_solver_parameters`, `solve_schur_preconditioned_gmres`) exports disjoint per-subspace `EquationId` ranges for AMG and Schur-complement preconditioning.
+- `python_scripts/stabilization.py` provides `L2ProjectionProcess` (OSS) and `navier_stokes_dss` (DSS on `SandboxElementState`).
 - `SandboxElement::save/load` and `SandboxCondition::save/load` persist `Properties` (`SANDBOX_KERNEL_ID`, `SANDBOX_KERNEL_KEY`), DOF transforms, Gauss-point state (including DSS subscales), and parent element(s)/facet indices. On restart in a new process, calling `form.compile()` (millisecond cache hit) before `FileSerializer.Load(...)` allows `ResolveBundle()` to reconnect via `SANDBOX_KERNEL_KEY` even if integer IDs change.
