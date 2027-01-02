@@ -26,6 +26,7 @@ from test_sensitivities import TestAdjointAndSensitivities
 from test_batched_builder import TestBatchedBuilderAndSolver
 from test_ale_fsi import TestUpdatedLagrangianALEAndFSI
 from test_cutfem_mortar import TestCutFEMAndMortar
+from test_field_split import TestFieldSplitAndSchur
 
 
 def AssembleTestSuites():
@@ -59,6 +60,7 @@ def AssembleTestSuites():
             TestBatchedBuilderAndSolver,
             TestUpdatedLagrangianALEAndFSI,
             TestCutFEMAndMortar,
+            TestFieldSplitAndSchur,
         ])
     )
 

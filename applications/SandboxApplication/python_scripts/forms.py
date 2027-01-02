@@ -248,6 +248,19 @@ class SandboxForm:
 
         return self.kernel_id
 
+    def get_field_split_indices(
+        self,
+        model_part,
+        block_names=None,
+        use_equation_ids: bool = True,
+    ) -> Dict[str, Any]:
+        """Export per-subspace DOF / EquationId index sets for block & Schur preconditioners."""
+        from .field_split import extract_field_split_indices
+
+        return extract_field_split_indices(
+            self, model_part, block_names=block_names, use_equation_ids=use_equation_ids
+        )
+
     def export_cpp(
         self,
         output_dir,

@@ -128,7 +128,10 @@ First-class pure-BSD variational stabilization primitives, reusable Kratos-consi
   - Added `allow_custom_quadrature=True` on `SandboxForm` (`forms.py`) and `native_backend.py` (`native_bsd_v10`), emitting `static inline` C99 runtime Lagrange basis evaluators (`sandbox_eval_shape_*`) across cell (`dx`), immersed exterior (`ds(tag)`), and non-matching interior (`dS`) kernels.
   - Created pure-BSD `python_scripts/immersed_mortar.py` with Sutherland–Hodgman reference clipping & sub-cell triangulation (`apply_level_set_cut_quadrature`) and exact 1D Mortar clip-intersection pairing with Newton inverse isoparametric mapping (`link_non_matching_interface`).
   - Verified in 2 pure-BSD tests in `tests/test_cutfem_mortar.py` (blocking `ufl`/`ffcx`/`basix`): tilted level-set Cut-FEM Poisson with Nitsche `ds(1)` (linear patch `< 1e-11` and optimal $O(h^2)$ convergence) and non-matching `3×3` vs `5×5` Mortar/Nitsche Poisson across both `Triangle2D3` and `Quadrilateral2D4` (`< 1e-11`).
-- [ ] **Field-split DOF index sets for block / Schur preconditioners**: export per-subspace equation ID ranges from `SandboxForm` to automate AMG and Schur-complement preconditioning (`TrilinosApplication` / `LinearSolversApplication`) on large mixed systems.
+- [x] **Field-split DOF index sets for block / Schur preconditioners**:
+  - Added pure-BSD `python_scripts/field_split.py` (`extract_field_split_indices`, `generate_block_solver_parameters`, `assemble_block_system`, `solve_schur_preconditioned_gmres` with pure-NumPy right-preconditioned restarted GMRES and optional `scipy.sparse` acceleration) and wired `SandboxForm.get_field_split_indices(...)` in `forms.py`.
+  - Exports disjoint per-subspace `EquationId` index sets (`all_ids`, `free_ids`, `fixed_ids`, `node_ids`) across both equal-order and mixed-order spaces (e.g. Taylor–Hood P2–P1), plus ready-to-use `LinearSolversApplication` (AMGCL block) and `TrilinosApplication` (`block_schur`) `KratosMultiphysics.Parameters` payloads.
+  - Verified in 2 pure-BSD tests in `tests/test_field_split.py` (blocking `ufl`/`ffcx`/`basix`): Taylor–Hood P2–P1 `Triangle2D6` and PSPG-stabilized P1–P1 `Triangle2D3` lid-driven cavity Stokes (`< 1e-10` vs monolithic Kratos solve, exact disjoint `EquationId` partitioning, and valid Kratos solver JSON).
 
 ---
 
