@@ -47,7 +47,7 @@ class LineOutputProcess(MultiplePointsOutputProcess):
 
         # check the entity type
         entity_type = params["entity_type"].GetString()
-        if not entity_type == "element" or entity_type == "condition":
+        if entity_type not in ("element", "condition"):
             raise Exception('"entity_type" can be either "element" or "condition"!')
 
         if number_of_sampling_points <= 0:

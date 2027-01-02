@@ -335,7 +335,7 @@ Smaller observations:
 | [EN-04](#en-04) | Sliding displacement and liquefaction ratio | Geo | Medium | S | 2 | [EN-01](#en-01), [EN-03](#en-03) | DONE |
 | [EN-05](#en-05) | Seismic fragility curves | SMA | Medium | S | 2 | [DY-03](#dy-03) | DONE |
 | [EN-06](#en-06) | Seismic pressure on liquid tanks | SMA | Medium | S | 2 | none | DONE |
-| [EN-07](#en-07) | Stress linearisation, stress range and fatigue usage | SMA | Medium | M | 2 | none | TODO |
+| [EN-07](#en-07) | Stress linearisation, stress range and fatigue usage | SMA | Medium | M | 2 | none | DONE |
 | [EN-08](#en-08) | Piping checks with stress indices and moment relaxation | SMA | Medium | M | 3 | [EN-07](#en-07) | TODO |
 
 ---
@@ -6866,7 +6866,7 @@ ratios: 0.660, 0.432, 0.227.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SMA | Medium | M | 2 | none | [FR-09](#fr-09) | [EN-08](#en-08) |
+| DONE | SMA | Medium | M | 2 | none | [FR-09](#fr-09) | [EN-08](#en-08) |
 
 **Why.** Pressure vessel codes do not use the peak stress directly. They split it into membrane, bending and peak
 parts along a line through the wall, and count fatigue on stress ranges.
@@ -6911,6 +6911,16 @@ Interpolate element stresses to the line inside one material only, never across 
 (b - a)` = 1.0, linear part at the bore 1.4548.
 
 **Risks.** The place and direction of the line change the result near corners. Report the lines with the result.
+
+**Implementation.** In the SMA, Python: `stress_linearization.py` (`StressLinearization`, and `StressLine` for the stresses of a model in a line), `fatigue_usage.py` (`FatigueUsageCalculator`, ranges, `K_e` and the limit of Bree) and
+`stress_categorization_process.py`. Tests: `test_stress_categorization.py`. The check of `"condition"` in `kratos/python_scripts/line_output_process.py` is fixed.
+
+- The stresses are fitted with second order polynomials and moving least squares, only with the elements of the material of the line. In linear elements the means of the elements are used: with the integration points the radial stress in the bore
+  had only order 1 (7 % with 32 elements), and with the means the error is 0.04 %.
+- A line in two materials is an error, with the numbers of the properties in the message.
+- Pairs of events with the same amplitude: first the events that have it by themselves. The comparison is without the round-off, which otherwise could choose the pairs.
+- The curve is the one of `FatigueDamageModel` of [FR-09](#fr-09). The limits of the codes and the curves are input. In fatigue only the events of the process are paired: a state without stress is an event (or a time of one) too.
+- Validation: cylinder by hand, 1.6667, 1.0 and 1.4548, and with an axisymmetric model. The Code_Aster test `rccm01a` was not run.
 
 <a id="en-08"></a>
 ### EN-08 · Piping checks with stress indices and moment relaxation
