@@ -263,7 +263,7 @@ Smaller observations:
 | [DY-15](#dy-15) | Soil impedance and soil-structure interaction | SMA | Low | XL | 4 | [DY-04](#dy-04), [DY-06](#dy-06) | TODO |
 | [DY-16](#dy-16) | Reduced frequency sweeps with a greedy basis | ROM, SMA | Medium | M | 3 | [FND-06](#fnd-06) | DONE |
 | [DY-17](#dy-17) | Time-domain soil impedance by convolution quadrature | SMA | Medium | M | 3 | none | DONE |
-| [DY-18](#dy-18) | Model updating by constitutive relation error | SysId | Medium | M | 3 | [DY-13](#dy-13) | TODO |
+| [DY-18](#dy-18) | Model updating by constitutive relation error | SysId | Medium | M | 3 | [DY-13](#dy-13) | DONE |
 | [DY-19](#dy-19) | Floor spectra with equipment interaction | SMA | Medium | S | 2 | [DY-03](#dy-03) | DONE |
 | [DY-20](#dy-20) | Random matrices for model uncertainty | SMA | Low | S | 3 | [FND-13](#fnd-13) | TODO |
 
@@ -4969,7 +4969,7 @@ make it about 1.5 times longer than the analysis.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | SysId | Medium | M | 3 | [DY-13](#dy-13) | none | none |
+| DONE | SysId | Medium | M | 3 | [DY-13](#dy-13) | none | none |
 
 **Why.** Updating a model from measured modes with a least-squares misfit needs many sensors and says nothing about
 where the model is wrong. This method expands the measurement with the model itself and gives an error map by element.
@@ -5007,6 +5007,26 @@ parameters need no adjoint solve, because the system is a minimisation. Use the 
 **Validation.** Three unit masses between four unit springs, sensors on masses 1 and 2, `a = g = 0.5`, `G = [3, -1;
 -1, 2.75]`. Exact first mode: value 0. Second mode `(-1, 0)` with its frequency raised by 25 %: total 0.0896433, model
 part 0.0834547, `u = (-0.95742, 0.03811, 0.49458)`. This is code_aster test `sdld107`.
+
+**Implementation.** Done in `SystemIdentificationApplication`: `utilities/constitutive_relation_error.py` and `ConstitutiveRelationErrorResponse`
+(`responses/constitutive_relation_error_response.py`) for the optimization process. Tests: `test_constitutive_relation_error.py`.
+
+- `ConstitutiveRelationError` solves the system for given matrices, sparse, with the two unknowns of each dof together and a
+  factorization with pivots. `ModalConstitutiveRelationError` takes them from a model part, the sensors of any type and some
+  modes. The functional is divided by the energy of the initial model, so the scale of the measured shapes has no effect.
+- `G` is by default `K + w^2 M` of the initial model condensed to the sensors. It does not change with the properties.
+- Map: `ModalBasisUtility.CalculateElementProducts`, new, gives `u^T (K - s M) v` of each element.
+- Gradient: `g/2 (u^T dK u - v^T dK v) + (1 - g)/2 w^2 (u^T dM u - z^T dM z)`. Within 1e-3 of the differences for Young's
+  modulus, density and thickness.
+- Validation: 0.0896433, 0.0834547 and `u` as above. In a chain of ten springs with all the masses measured, the soft spring has
+  always the largest error, five times the next one. With sensors in only four masses the largest one can be another spring.
+- `ConstitutiveRelationErrorUpdating` corrects the region with the largest error, and adds others while the error decreases. In a
+  plate with eight strips, six sensors and three modes with 2 % of noise (0.2 % in the frequencies), it finds the strip in the
+  five samples with an error below 0.02 in the factor. Least squares with the same data and the eight factors has errors of more
+  than 0.2.
+- The weight of the measurement decides: with `a` = 0.5 or 0.9 the noise hides the error of the model, and with 0.999 it does not,
+  because near sensors give a very stiff `G`.
+- The processes of the supports free the dofs at the end of each step, so the response applies them again before the matrices.
 
 <a id="dy-19"></a>
 ### DY-19 · Floor spectra with equipment interaction

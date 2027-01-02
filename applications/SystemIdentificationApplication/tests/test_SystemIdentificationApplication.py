@@ -14,6 +14,7 @@ import test_sensor_utils
 import test_sensor_generator_analysis
 import test_convergence_criterion
 import test_modal_identification
+import test_constitutive_relation_error
 
 def AssembleTestSuites():
     suites = KratosUnittest.KratosSuites
@@ -43,6 +44,7 @@ def AssembleTestSuites():
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([test_convergence_criterion.TestSensorErrorConvCriterion]))
 
     smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([test_modal_identification.TestModalIdentification]))
+    smallSuite.addTests(KratosUnittest.TestLoader().loadTestsFromTestCases([test_constitutive_relation_error.TestConstitutiveRelationError]))
 
     nightSuite = suites['nightly']
     nightSuite.addTests(smallSuite)

@@ -8,6 +8,48 @@ from KratosMultiphysics.StructuralMechanicsApplication.modal_correlation import 
 from KratosMultiphysics.SystemIdentificationApplication.utilities.modal_utils import CalculateFrequencySensitivities, FindModes
 
 
+class PropertyFactors:
+    """Factors that multiply properties of a linear structure, each one in all the elements of a model part. The elements are initialised again with each value."""
+    def __init__(self, parameters: 'list[tuple[Kratos.ModelPart, Kratos.DoubleVariable]]') -> None:
+        self.parameters = parameters
+        # Each group of elements with the same parameters has its own properties
+        element_parameters: 'dict[int, list[int]]' = {}
+        for i, (model_part, _) in enumerate(parameters):
+            for element in model_part.Elements:
+                element_parameters.setdefault(element.Id, []).append(i)
+        root = parameters[0][0].GetRootModelPart()
+        next_id = max(properties.Id for properties in root.Properties) + 1
+        groups: 'dict[tuple, Kratos.Properties]' = {}
+        self.initial_values: 'list[dict[int, tuple[Kratos.Properties, float]]]' = [{} for _ in parameters]
+        for element_id, indices in element_parameters.items():
+            variables = [parameters[i][1].Name() for i in indices]
+            if len(set(variables)) != len(variables):
+                raise RuntimeError(f"The element {element_id} is in two parameters with the same variable.")
+            element = root.Elements[element_id]
+            key = (element.Properties.Id, tuple(indices))
+            if key not in groups:
+                properties = Kratos.Properties(element.Properties)
+                properties.Id = next_id
+                next_id += 1
+                root.AddProperties(properties)
+                groups[key] = properties
+                for i in indices:
+                    variable = parameters[i][1]
+                    if not properties.Has(variable):
+                        raise RuntimeError(f"The element {element_id} does not have the property {variable.Name()}.")
+                    self.initial_values[i][properties.Id] = (properties, properties[variable])
+            element.Properties = groups[key]
+        self.elements = [root.Elements[element_id] for element_id in element_parameters]
+
+    def Apply(self, factors: numpy.ndarray) -> None:
+        for (_, variable), values, factor in zip(self.parameters, self.initial_values, factors):
+            for properties, value in values.values():
+                properties[variable] = value * factor
+        process_info = self.parameters[0][0].ProcessInfo
+        for element in self.elements:
+            element.Initialize(process_info)
+
+
 class FrequencyUpdating:
     """Finds a few properties of a structure from its measured frequencies, with the method of Gauss and Newton.
 
@@ -38,52 +80,14 @@ class FrequencyUpdating:
         self.history: 'list[dict[str, numpy.ndarray]]' = []
         if not numpy.isfinite(prior_deviation) and len(parameters) > len(self.measured_frequencies):
             raise RuntimeError(f"There are {len(parameters)} parameters and only {len(self.measured_frequencies)} frequencies. Use a prior deviation.")
-        self.__SeparateProperties()
+        self.property_factors = PropertyFactors(parameters)
 
     @property
     def factors(self) -> numpy.ndarray:
         return numpy.exp(self.logarithms)
 
-    def __SeparateProperties(self) -> None:
-        """Each group of elements with the same parameters has its own properties."""
-        element_parameters: 'dict[int, list[int]]' = {}
-        for i, (model_part, _) in enumerate(self.parameters):
-            for element in model_part.Elements:
-                element_parameters.setdefault(element.Id, []).append(i)
-        root = self.parameters[0][0].GetRootModelPart()
-        next_id = max(properties.Id for properties in root.Properties) + 1
-        groups: 'dict[tuple, Kratos.Properties]' = {}
-        self.initial_values: 'list[dict[int, tuple[Kratos.Properties, float]]]' = [{} for _ in self.parameters]
-        for element_id, indices in element_parameters.items():
-            variables = [self.parameters[i][1].Name() for i in indices]
-            if len(set(variables)) != len(variables):
-                raise RuntimeError(f"The element {element_id} is in two parameters with the same variable.")
-            element = root.Elements[element_id]
-            key = (element.Properties.Id, tuple(indices))
-            if key not in groups:
-                properties = Kratos.Properties(element.Properties)
-                properties.Id = next_id
-                next_id += 1
-                root.AddProperties(properties)
-                groups[key] = properties
-                for i in indices:
-                    variable = self.parameters[i][1]
-                    if not properties.Has(variable):
-                        raise RuntimeError(f"The element {element_id} does not have the property {variable.Name()}.")
-                    self.initial_values[i][properties.Id] = (properties, properties[variable])
-            element.Properties = groups[key]
-        self.elements = [root.Elements[element_id] for element_id in element_parameters]
-
-    def __SetProperties(self) -> None:
-        for (model_part, variable), values, factor in zip(self.parameters, self.initial_values, self.factors):
-            for properties, value in values.values():
-                properties[variable] = value * factor
-        process_info = self.parameters[0][0].ProcessInfo
-        for element in self.elements:
-            element.Initialize(process_info)
-
     def __CalculateResiduals(self) -> numpy.ndarray:
-        self.__SetProperties()
+        self.property_factors.Apply(self.factors)
         self.modal_basis = self.calculate_modes()
         self.mode_indices = FindModes(self.modal_basis, len(self.measured_frequencies), **self.find_modes_settings)
         self.frequencies = self.modal_basis.frequencies[self.mode_indices]

@@ -10,6 +10,7 @@
 #pragma once
 
 // System includes
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -129,6 +130,21 @@ public:
         const double RelativePerturbation = 1.0e-4) const;
 
     /**
+     * @brief Products u^T (K - lambda M) v of each element
+     * @details With u = v and lambda = 0 they are twice the strain energy of the element
+     * @param rElements The elements. Their nodes must be in the model part
+     * @param rLeft The vectors u, one in each row
+     * @param rRight The vectors v
+     * @param rEigenvalues The value lambda of each row
+     * @return One row for each product, and one column for each element, in the order of the container
+     */
+    Matrix CalculateElementProducts(
+        ModelPart::ElementsContainerType& rElements,
+        const Matrix& rLeft,
+        const Matrix& rRight,
+        const Vector& rEigenvalues) const;
+
+    /**
      * @brief Matrix of some of the elements and conditions, with all the dofs of this class
      * @param rModelPart This model part or one of its parts. Its constraints are not used here, see Condense
      * @param rMatrixName "stiffness", "mass" or "damping". The damping has the one of the elements and conditions, and the Rayleigh damping
@@ -223,6 +239,14 @@ private:
     Vector Reduce(const Vector& rVector) const;
 
     void CheckSize(const Vector& rVector) const;
+
+    /// Products u^T (K - lambda M) v of each element, with the matrices of a function
+    Matrix CalculateProducts(
+        ModelPart::ElementsContainerType& rElements,
+        const Matrix& rLeft,
+        const Matrix& rRight,
+        const Vector& rEigenvalues,
+        const std::function<void(Element&, Matrix&, Matrix&)>& rCalculateMatrices) const;
 
     /// Matrix from the values of each row, which can be repeated and in any order
     static SparseMatrixType CreateMatrix(std::vector<std::vector<std::pair<IndexType, double>>>& rRows);

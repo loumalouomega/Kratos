@@ -584,6 +584,88 @@ ModalBasisUtility::IndexType ModalBasisUtility::CountEigenvaluesBelow(const doub
 /***********************************************************************************/
 /***********************************************************************************/
 
+Matrix ModalBasisUtility::CalculateProducts(
+    ModelPart::ElementsContainerType& rElements,
+    const Matrix& rLeft,
+    const Matrix& rRight,
+    const Vector& rEigenvalues,
+    const std::function<void(Element&, Matrix&, Matrix&)>& rCalculateMatrices) const
+{
+    const IndexType number_of_products = rEigenvalues.size();
+    KRATOS_ERROR_IF(rLeft.size1() != number_of_products || rRight.size1() != number_of_products) << "The number of vectors and of eigenvalues is not the same." << std::endl;
+    KRATOS_ERROR_IF(rLeft.size2() != mDofs.size() || rRight.size2() != mDofs.size()) << "The vectors must have " << mDofs.size() << " components." << std::endl;
+
+    std::unordered_map<const Dof<double>*, IndexType> indices;
+    indices.reserve(mDofs.size());
+    for (IndexType i = 0; i < mDofs.size(); ++i) {
+        indices[&*mDofs[i]] = i;
+    }
+
+    struct LocalData
+    {
+        Matrix Stiffness, Mass;
+        Element::DofsVectorType Dofs;
+        std::vector<IndexType> Indices;
+    };
+
+    Matrix products = ZeroMatrix(number_of_products, rElements.size());
+    const auto& r_process_info = mrModelPart.GetProcessInfo();
+    IndexPartition<IndexType>(rElements.size()).for_each(LocalData(), [&](const IndexType Index, LocalData& rData) {
+        auto& r_element = *(rElements.begin() + Index);
+        if (!r_element.IsActive()) return;
+
+        r_element.GetDofList(rData.Dofs, r_process_info);
+        const IndexType size = rData.Dofs.size();
+        rData.Indices.resize(size);
+        for (IndexType i = 0; i < size; ++i) {
+            const auto it_index = indices.find(&*rData.Dofs[i]);
+            KRATOS_ERROR_IF(it_index == indices.end()) << "The element " << r_element.Id() << " does not belong to " << mrModelPart.FullName() << "." << std::endl;
+            rData.Indices[i] = it_index->second;
+        }
+
+        rCalculateMatrices(r_element, rData.Stiffness, rData.Mass);
+        // Without one of the matrices it can be empty
+        if (rData.Stiffness.size1() != size) rData.Stiffness = ZeroMatrix(size, size);
+        if (rData.Mass.size1() != size) rData.Mass = ZeroMatrix(size, size);
+
+        for (IndexType n = 0; n < number_of_products; ++n) {
+            double product = 0.0;
+            for (IndexType i = 0; i < size; ++i) {
+                double row = 0.0;
+                for (IndexType j = 0; j < size; ++j) {
+                    row += (rData.Stiffness(i, j) - rEigenvalues[n] * rData.Mass(i, j)) * rRight(n, rData.Indices[j]);
+                }
+                product += rLeft(n, rData.Indices[i]) * row;
+            }
+            products(n, Index) = product;
+        }
+    });
+    return products;
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
+Matrix ModalBasisUtility::CalculateElementProducts(
+    ModelPart::ElementsContainerType& rElements,
+    const Matrix& rLeft,
+    const Matrix& rRight,
+    const Vector& rEigenvalues) const
+{
+    KRATOS_TRY
+
+    const auto& r_process_info = mrModelPart.GetProcessInfo();
+    return CalculateProducts(rElements, rLeft, rRight, rEigenvalues, [&r_process_info](Element& rElement, Matrix& rStiffness, Matrix& rMass) {
+        rElement.CalculateLeftHandSide(rStiffness, r_process_info);
+        rElement.CalculateMassMatrix(rMass, r_process_info);
+    });
+
+    KRATOS_CATCH("")
+}
+
+/***********************************************************************************/
+/***********************************************************************************/
+
 Matrix ModalBasisUtility::CalculatePropertySensitivities(
     ModelPart::ElementsContainerType& rElements,
     const Variable<double>& rVariable,
@@ -594,72 +676,36 @@ Matrix ModalBasisUtility::CalculatePropertySensitivities(
 {
     KRATOS_TRY
 
-    const IndexType number_of_products = rEigenvalues.size();
-    KRATOS_ERROR_IF(rLeft.size1() != number_of_products || rRight.size1() != number_of_products) << "The number of vectors and of eigenvalues is not the same." << std::endl;
-    KRATOS_ERROR_IF(rLeft.size2() != mDofs.size() || rRight.size2() != mDofs.size()) << "The vectors must have " << mDofs.size() << " components." << std::endl;
     KRATOS_ERROR_IF(RelativePerturbation <= 0.0) << "The perturbation must be positive." << std::endl;
 
-    std::unordered_map<const Dof<double>*, IndexType> indices;
-    indices.reserve(mDofs.size());
-    for (IndexType i = 0; i < mDofs.size(); ++i) {
-        indices[&*mDofs[i]] = i;
-    }
-
-    struct LocalData
-    {
-        Matrix Stiffness, Mass, StiffnessDerivative, MassDerivative;
-        Element::DofsVectorType Dofs;
-        std::vector<IndexType> Indices;
-    };
-
-    Matrix sensitivities = ZeroMatrix(number_of_products, rElements.size());
     const auto& r_process_info = mrModelPart.GetProcessInfo();
-    IndexPartition<IndexType>(rElements.size()).for_each(LocalData(), [&](const IndexType Index, LocalData& rData) {
-        auto& r_element = *(rElements.begin() + Index);
-        if (!r_element.IsActive()) return;
-        KRATOS_ERROR_IF_NOT(r_element.GetProperties().Has(rVariable)) << "The properties of the element " << r_element.Id() << " do not have " << rVariable.Name() << "." << std::endl;
-        const double value = r_element.GetProperties()[rVariable];
+    return CalculateProducts(rElements, rLeft, rRight, rEigenvalues, [&](Element& rElement, Matrix& rStiffnessDerivative, Matrix& rMassDerivative) {
+        KRATOS_ERROR_IF_NOT(rElement.GetProperties().Has(rVariable)) << "The properties of the element " << rElement.Id() << " do not have " << rVariable.Name() << "." << std::endl;
+        const double value = rElement.GetProperties()[rVariable];
         const double increment = RelativePerturbation * (value != 0.0 ? std::abs(value) : 1.0);
 
-        r_element.GetDofList(rData.Dofs, r_process_info);
-        const IndexType size = rData.Dofs.size();
-        rData.Indices.resize(size);
-        for (IndexType i = 0; i < size; ++i) {
-            const auto it_index = indices.find(&*rData.Dofs[i]);
-            KRATOS_ERROR_IF(it_index == indices.end()) << "The element " << r_element.Id() << " does not belong to " << mrModelPart.FullName() << "." << std::endl;
-            rData.Indices[i] = it_index->second;
-        }
-        rData.StiffnessDerivative = ZeroMatrix(size, size);
-        rData.MassDerivative = ZeroMatrix(size, size);
+        Element::DofsVectorType dofs;
+        rElement.GetDofList(dofs, r_process_info);
+        const IndexType size = dofs.size();
+        rStiffnessDerivative = ZeroMatrix(size, size);
+        rMassDerivative = ZeroMatrix(size, size);
 
+        Matrix stiffness, mass;
         for (const double sign : {-1.0, 1.0}) {
-            auto p_properties = Kratos::make_shared<Properties>(r_element.GetProperties());
+            auto p_properties = Kratos::make_shared<Properties>(rElement.GetProperties());
             p_properties->SetValue(rVariable, value + sign * increment);
-            auto p_copy = r_element.Create(r_element.Id(), r_element.pGetGeometry(), p_properties);
-            p_copy->SetData(r_element.GetData());
-            p_copy->Set(Flags(r_element));
+            auto p_copy = rElement.Create(rElement.Id(), rElement.pGetGeometry(), p_properties);
+            p_copy->SetData(rElement.GetData());
+            p_copy->Set(Flags(rElement));
             p_copy->Initialize(r_process_info);
-            p_copy->CalculateLeftHandSide(rData.Stiffness, r_process_info);
-            p_copy->CalculateMassMatrix(rData.Mass, r_process_info);
-            KRATOS_ERROR_IF(rData.Stiffness.size1() != size) << "The element " << r_element.Id() << " cannot be copied." << std::endl;
-            noalias(rData.StiffnessDerivative) += 0.5 * sign / increment * rData.Stiffness;
+            p_copy->CalculateLeftHandSide(stiffness, r_process_info);
+            p_copy->CalculateMassMatrix(mass, r_process_info);
+            KRATOS_ERROR_IF(stiffness.size1() != size) << "The element " << rElement.Id() << " cannot be copied." << std::endl;
+            noalias(rStiffnessDerivative) += 0.5 * sign / increment * stiffness;
             // Without mass the matrix can be empty
-            if (rData.Mass.size1() == size) noalias(rData.MassDerivative) += 0.5 * sign / increment * rData.Mass;
-        }
-
-        for (IndexType n = 0; n < number_of_products; ++n) {
-            double product = 0.0;
-            for (IndexType i = 0; i < size; ++i) {
-                double row = 0.0;
-                for (IndexType j = 0; j < size; ++j) {
-                    row += (rData.StiffnessDerivative(i, j) - rEigenvalues[n] * rData.MassDerivative(i, j)) * rRight(n, rData.Indices[j]);
-                }
-                product += rLeft(n, rData.Indices[i]) * row;
-            }
-            sensitivities(n, Index) = product;
+            if (mass.size1() == size) noalias(rMassDerivative) += 0.5 * sign / increment * mass;
         }
     });
-    return sensitivities;
 
     KRATOS_CATCH("")
 }
