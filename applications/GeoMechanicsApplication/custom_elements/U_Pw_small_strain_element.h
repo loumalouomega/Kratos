@@ -175,6 +175,10 @@ protected:
         Matrix UVoigtMatrix;
     };
 
+    std::vector<Matrix> CalculateConstitutiveMatrices(const ProcessInfo& rCurrentProcessInfo) override;
+
+    bool SupportsThermalCoupling() const override { return true; }
+
     void CalculateMaterialStiffnessMatrix(MatrixType&        rStiffnessMatrix,
                                           const ProcessInfo& CurrentProcessInfo) override;
 

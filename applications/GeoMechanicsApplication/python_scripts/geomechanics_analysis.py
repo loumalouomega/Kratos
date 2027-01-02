@@ -105,6 +105,7 @@ class GeoMechanicsAnalysis(AnalysisStage):
         copy_nodal_solution_step_values(self._GetSolver().GetComputingModelPart(), KratosMultiphysics.DISPLACEMENT, 1, 0)
         copy_nodal_solution_step_values(self._GetSolver().GetComputingModelPart(), KratosMultiphysics.ROTATION, 1, 0)
         copy_nodal_solution_step_values(self._GetSolver().GetComputingModelPart(), KratosMultiphysics.WATER_PRESSURE, 1, 0)
+        copy_nodal_solution_step_values(self._GetSolver().GetComputingModelPart(), KratosMultiphysics.TEMPERATURE, 1, 0)
 
     def RunSolutionLoop(self):
         """This function executes the solution loop of the AnalysisStage
@@ -183,7 +184,7 @@ class GeoMechanicsAnalysis(AnalysisStage):
             if not converged:
                 raise RuntimeError('The maximum number of cycles is reached without convergence!')
 
-            if self._GetSolver().settings["solver_type"].GetString() == "U_Pw":
+            if self._GetSolver().settings["solver_type"].GetString() in ("U_Pw", "U_Pw_T"):
                 KratosGeo.CalculateIncrementalMotionProcess(
                     self._GetSolver().GetComputingModelPart(),
                     Kratos.Parameters("""{"variable_name": "DISPLACEMENT"}""")).Execute()

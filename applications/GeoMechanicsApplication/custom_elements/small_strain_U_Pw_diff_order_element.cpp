@@ -172,6 +172,7 @@ void SmallStrainUPwDiffOrderElement::FinalizeSolutionStep(const ProcessInfo& rCu
         Variables.B            = b_matrices[GPoint];
         Variables.F            = deformation_gradients[GPoint];
         Variables.StrainVector = strain_vectors[GPoint];
+        this->SubtractThermalStrain(Variables.StrainVector, GPoint);
 
         GeoMechanicsConstitutiveLawUtilities::SetConstitutiveParameters(
             ConstitutiveParameters, Variables.StrainVector, Variables.ConstitutiveMatrix, Variables.Nu,
@@ -186,14 +187,15 @@ void SmallStrainUPwDiffOrderElement::FinalizeSolutionStep(const ProcessInfo& rCu
     }
 
     // Assign pressure values to the intermediate nodes for post-processing
-    if (!Variables.IsConstantWaterPressure) AssignPressureToIntermediateNodes();
+    if (!Variables.IsConstantWaterPressure) AssignCornerValuesToIntermediateNodes(WATER_PRESSURE);
+    if (HasThermalCoupling()) AssignCornerValuesToIntermediateNodes(TEMPERATURE);
 
     KRATOS_CATCH("")
 }
 
-void SmallStrainUPwDiffOrderElement::AssignPressureToIntermediateNodes()
+void SmallStrainUPwDiffOrderElement::AssignCornerValuesToIntermediateNodes(const Variable<double>& rVariable)
 {
-    // Assign pressure values to the intermediate nodes for post-processing
+    // Assign values to the intermediate nodes for post-processing
     KRATOS_TRY
 
     auto&      r_displacement_geometry = GetGeometry();
@@ -202,7 +204,7 @@ void SmallStrainUPwDiffOrderElement::AssignPressureToIntermediateNodes()
 
     auto local_coordinates = Matrix{};
     r_displacement_geometry.PointsLocalCoordinates(local_coordinates);
-    const auto corner_pressures = VariablesUtilities::GetNodalValues(*mpPressureGeometry, WATER_PRESSURE);
+    const auto corner_values = VariablesUtilities::GetNodalValues(*mpPressureGeometry, rVariable);
 
     for (auto node = num_p_nodes; node < num_u_nodes; ++node) {
         auto shape_functions_values = Vector(num_p_nodes);
@@ -211,9 +213,9 @@ void SmallStrainUPwDiffOrderElement::AssignPressureToIntermediateNodes()
         std::ranges::copy(row(local_coordinates, node), local_node_coordinate.begin());
         mpPressureGeometry->ShapeFunctionsValues(shape_functions_values, local_node_coordinate);
 
-        const auto mid_node_pressure = std::inner_product(
-            shape_functions_values.begin(), shape_functions_values.end(), corner_pressures.begin(), 0.0);
-        NodeUtilities::ThreadSafeNodeWrite(r_displacement_geometry[node], WATER_PRESSURE, mid_node_pressure);
+        const auto mid_node_value = std::inner_product(
+            shape_functions_values.begin(), shape_functions_values.end(), corner_values.begin(), 0.0);
+        NodeUtilities::ThreadSafeNodeWrite(r_displacement_geometry[node], rVariable, mid_node_value);
     }
 
     KRATOS_CATCH("")
@@ -442,6 +444,7 @@ void SmallStrainUPwDiffOrderElement::CalculateOnIntegrationPoints(const Variable
         auto relative_permeability_values = RetentionLaw::CalculateRelativePermeabilityValues(
             mRetentionLawVector, this->GetProperties(),
             GeoTransportEquationUtilities::CalculateFluidPressures(Variables.NpContainer, Variables.PressureVector));
+        this->MultiplyByFluidityFactors(relative_permeability_values);
         const auto permeability_update_factors =
             GeoTransportEquationUtilities::CalculatePermeabilityUpdateFactors(strain_vectors, GetProperties());
         std::transform(relative_permeability_values.cbegin(), relative_permeability_values.cend(),
@@ -527,7 +530,7 @@ void SmallStrainUPwDiffOrderElement::CalculateOnIntegrationPoints(const Variable
             rOutput[GPoint] =
                 mStressVector[GPoint] + PORE_PRESSURE_SIGN_FACTOR * biot_coefficients[GPoint] *
                                             bishop_coefficients[GPoint] * fluid_pressures[GPoint] *
-                                            GetStressStatePolicy().GetVoigtVector();
+                                            this->GetCouplingVector();
         }
     } else if (rVariable == ENGINEERING_STRAIN_VECTOR) {
         ElementVariables Variables;
@@ -661,6 +664,7 @@ void SmallStrainUPwDiffOrderElement::Calculate(const Variable<Vector>& rVariable
 
     auto relative_permeability_values = RetentionLaw::CalculateRelativePermeabilityValues(
         mRetentionLawVector, this->GetProperties(), fluid_pressures);
+    this->MultiplyByFluidityFactors(relative_permeability_values);
     const auto permeability_update_factors = GetOptionalPermeabilityUpdateFactors(strain_vectors);
     std::ranges::transform(permeability_update_factors, relative_permeability_values,
                            relative_permeability_values.begin(), std::multiplies<>{});
@@ -815,6 +819,7 @@ void SmallStrainUPwDiffOrderElement::CalculateAll(MatrixType&        rLeftHandSi
         biot_coefficients, degrees_of_saturation, derivatives_of_saturation, r_prop);
     auto relative_permeability_values = RetentionLaw::CalculateRelativePermeabilityValues(
         mRetentionLawVector, this->GetProperties(), fluid_pressures);
+    this->MultiplyByFluidityFactors(relative_permeability_values);
     const auto permeability_update_factors = GetOptionalPermeabilityUpdateFactors(strain_vectors);
     std::ranges::transform(permeability_update_factors, relative_permeability_values,
                            relative_permeability_values.begin(), std::multiplies<>{});
@@ -893,6 +898,25 @@ std::vector<double> SmallStrainUPwDiffOrderElement::CalculateDegreesOfSaturation
         return pRetentionLaw->CalculateSaturation(retention_law_params);
     });
 
+    return result;
+}
+
+std::vector<Matrix> SmallStrainUPwDiffOrderElement::CalculateConstitutiveMatrices(const ProcessInfo& rCurrentProcessInfo)
+{
+    ConstitutiveLaw::Parameters constitutive_parameters(this->GetGeometry(), this->GetProperties(), rCurrentProcessInfo);
+    constitutive_parameters.Set(ConstitutiveLaw::COMPUTE_CONSTITUTIVE_TENSOR);
+    constitutive_parameters.Set(ConstitutiveLaw::USE_ELEMENT_PROVIDED_STRAIN);
+
+    ElementVariables variables;
+    this->InitializeElementVariables(variables, rCurrentProcessInfo);
+    const auto b_matrices            = CalculateBMatrices(variables.DNu_DXContainer, variables.NuContainer);
+    const auto deformation_gradients = CalculateDeformationGradients();
+    auto       strain_vectors        = StressStrainUtilities::CalculateStrains(
+        deformation_gradients, b_matrices, variables.DisplacementVector, variables.UseHenckyStrain,
+        this->GetStressStatePolicy().GetVoigtSize());
+    std::vector<Matrix> result;
+    this->CalculateAnyOfMaterialResponse(deformation_gradients, constitutive_parameters, variables.NuContainer,
+                                         variables.DNu_DXContainer, strain_vectors, mStressVector, result);
     return result;
 }
 
@@ -1179,13 +1203,13 @@ void SmallStrainUPwDiffOrderElement::CalculateAndAddCouplingMatrix(MatrixType& r
         ZeroMatrix(this->GetGeometry().WorkingSpaceDimension() * this->GetGeometry().PointsNumber(),
                    mpPressureGeometry->PointsNumber());
     GeoTransportEquationUtilities::CalculateCouplingMatrix(
-        coupling_matrix, rVariables.B, GetStressStatePolicy().GetVoigtVector(), rVariables.Np,
+        coupling_matrix, rVariables.B, this->GetCouplingVector(), rVariables.Np,
         rVariables.BiotCoefficient, rVariables.BishopCoefficient, rVariables.IntegrationCoefficient);
     GeoElementUtilities::AssembleUPBlockMatrix(rLeftHandSideMatrix, coupling_matrix);
 
     if (!rVariables.IsConstantWaterPressure) {
         GeoTransportEquationUtilities::CalculateCouplingMatrix(
-            coupling_matrix, rVariables.B, GetStressStatePolicy().GetVoigtVector(), rVariables.Np,
+            coupling_matrix, rVariables.B, this->GetCouplingVector(), rVariables.Np,
             rVariables.BiotCoefficient, rVariables.DegreeOfSaturation, rVariables.IntegrationCoefficient);
         GeoElementUtilities::AssemblePUBlockMatrix(
             rLeftHandSideMatrix,
@@ -1262,14 +1286,14 @@ void SmallStrainUPwDiffOrderElement::CalculateAndAddCouplingTerms(VectorType& rR
         ZeroMatrix(this->GetGeometry().WorkingSpaceDimension() * this->GetGeometry().PointsNumber(),
                    mpPressureGeometry->PointsNumber());
     GeoTransportEquationUtilities::CalculateCouplingMatrix(
-        coupling_matrix, rVariables.B, GetStressStatePolicy().GetVoigtVector(), rVariables.Np,
+        coupling_matrix, rVariables.B, this->GetCouplingVector(), rVariables.Np,
         rVariables.BiotCoefficient, rVariables.BishopCoefficient, rVariables.IntegrationCoefficient);
     const Vector coupling_force = prod(coupling_matrix, rVariables.PressureVector);
     GeoElementUtilities::AssembleUBlockVector(rRightHandSideVector, coupling_force);
 
     if (!rVariables.IsConstantWaterPressure) {
         GeoTransportEquationUtilities::CalculateCouplingMatrix(
-            coupling_matrix, rVariables.B, GetStressStatePolicy().GetVoigtVector(), rVariables.Np,
+            coupling_matrix, rVariables.B, this->GetCouplingVector(), rVariables.Np,
             rVariables.BiotCoefficient, rVariables.DegreeOfSaturation, rVariables.IntegrationCoefficient);
         const Vector coupling_flow =
             PORE_PRESSURE_SIGN_FACTOR * prod(trans(coupling_matrix), rVariables.VelocityVector);
@@ -1502,8 +1526,10 @@ void SmallStrainUPwDiffOrderElement::CalculateAnyOfMaterialResponse(
         // Explicitly convert from `row`'s return type to `Vector` to avoid ending up with a pointer
         // to an implicitly converted object
         const auto shape_function_values = Vector{row(rNuContainer, GPoint)};
+        Vector strain_vector = rStrainVectors[GPoint];
+        this->SubtractThermalStrain(strain_vector, GPoint);
         GeoMechanicsConstitutiveLawUtilities::SetConstitutiveParameters(
-            rConstitutiveParameters, rStrainVectors[GPoint], rConstitutiveMatrices[GPoint],
+            rConstitutiveParameters, strain_vector, rConstitutiveMatrices[GPoint],
             shape_function_values, rDNu_DXContainer[GPoint], rDeformationGradients[GPoint],
             determinants_of_deformation_gradients[GPoint]);
         rConstitutiveParameters.SetStressVector(rStressVectors[GPoint]);

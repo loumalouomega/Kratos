@@ -34,6 +34,8 @@ public:
 
     [[nodiscard]] Matrix CalculateThermalDispersionMatrix(const Properties& rProp) const override;
 
+    [[nodiscard]] Matrix CalculateThermalDispersionMatrix(const Properties& rProp, double Saturation) const override;
+
 private:
     std::size_t mNumberOfDimensions = 2;
 

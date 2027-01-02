@@ -20,6 +20,7 @@
 #include "custom_utilities/liquefaction_utility.h"
 #include "custom_utilities/node_utilities.h"
 #include "custom_utilities/process_utilities.h"
+#include "custom_utilities/thermal_coupling_utilities.h"
 #include "custom_workflows/custom_workflow_factory.h"
 #include "custom_workflows/dgeoflow.h"
 #include "custom_workflows/dgeosettlement.hpp"
@@ -66,6 +67,12 @@ void AddCustomUtilitiesToPython(const pybind11::module& rModule)
             const auto result = ExcavationUtilities::CalculateWallForces(rExcavatedModelPart);
             return pybind11::make_tuple(result.NodeIds, result.Forces, result.Normals, result.Area);
         }, pybind11::arg("excavated_model_part"));
+
+    pybind11::class_<ThermalCouplingUtilities>(rModule, "ThermalCouplingUtilities")
+        .def_static("CreateThermalModelPart", &ThermalCouplingUtilities::CreateThermalModelPart)
+        .def_static("CreateMechanicalModelPart", &ThermalCouplingUtilities::CreateMechanicalModelPart)
+        .def_static("CreateCoupledModelPart", &ThermalCouplingUtilities::CreateCoupledModelPart)
+        .def_static("SynchroniseActivity", &ThermalCouplingUtilities::SynchroniseActivity);
 }
 
 } // Namespace Kratos::Python.

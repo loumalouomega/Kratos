@@ -27,6 +27,8 @@ public:
 
     [[nodiscard]] Matrix CalculateThermalDispersionMatrix(const Properties& rProp) const override;
 
+    using GeoThermalLaw::CalculateThermalDispersionMatrix;
+
 private:
     friend Serializer;
 

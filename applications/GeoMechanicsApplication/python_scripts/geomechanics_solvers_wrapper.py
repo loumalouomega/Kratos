@@ -22,9 +22,12 @@ def CreateSolverByParameters(model, custom_settings, parallelism):
 
         elif solver_type in ("t", "geomechanics_t_solver"):
             solver_module_name = "geomechanics_T_solver"
+
+        elif solver_type in ("u_pw_t", "geomechanics_u_pw_t_solver"):
+            solver_module_name = "geomechanics_U_Pw_T_solver"
         else:
             err_msg =  "The requested solver type \"" + solver_type + "\" is not in the python solvers wrapper\n"
-            err_msg += "Available options are: \"geomechanics_U_Pw_solver\", \"geomechanics_Pw_solver\", \"geomechanics_T_solver\""
+            err_msg += "Available options are: \"geomechanics_U_Pw_solver\", \"geomechanics_Pw_solver\", \"geomechanics_T_solver\", \"geomechanics_U_Pw_T_solver\""
             raise ValueError(err_msg)
     else:
         err_msg =  "The requested parallel type \"" + parallelism + "\" is not available!\n"

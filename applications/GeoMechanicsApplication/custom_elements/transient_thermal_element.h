@@ -80,6 +80,18 @@ private:
 
     std::unique_ptr<GeoThermalLaw> CreateThermalLaw() const;
 
+    /// Of each integration point, with the water pressure of the nodes if they have it
+    Vector CalculateSaturations() const;
+
+    bool HasHeatAdvection() const;
+
+    /// Transport of heat by the flow of water, rho_w c_w q . grad T, with Darcy's flow. The test functions are the ones of SUPG, and also change the capacity matrix:
+    /// A.N. Brooks, T.J.R. Hughes, Streamline upwind/Petrov-Galerkin formulations for convection dominated flows, CMAME 32, 1982
+    void AddAdvection(BoundedMatrix<double, TNumNodes, TNumNodes>&     rConductivityMatrix,
+                      BoundedMatrix<double, TNumNodes, TNumNodes>&     rCapacityMatrix,
+                      const GeometryType::ShapeFunctionsGradientsType& rShapeFunctionGradients,
+                      const Vector&                                    rIntegrationCoefficients) const;
+
     [[nodiscard]] DofsVectorType GetDofs() const;
 
     friend Serializer;

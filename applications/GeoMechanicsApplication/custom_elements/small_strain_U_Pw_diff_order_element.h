@@ -158,6 +158,12 @@ protected:
         double DtPressureCoefficient;
     };
 
+    std::vector<Matrix> CalculateConstitutiveMatrices(const ProcessInfo& rCurrentProcessInfo) override;
+
+    bool SupportsThermalCoupling() const override { return true; }
+
+    const GeometryType& GetScalarGeometry() const override { return *mpPressureGeometry; }
+
     void CalculateMaterialStiffnessMatrix(MatrixType&        rStiffnessMatrix,
                                           const ProcessInfo& CurrentProcessInfo) override;
 
@@ -205,7 +211,7 @@ protected:
     std::vector<Matrix> CalculateBMatrices(const GeometryType::ShapeFunctionsGradientsType& rDN_DXContainer,
                                            const Matrix& rNContainer) const;
 
-    void AssignPressureToIntermediateNodes();
+    void AssignCornerValuesToIntermediateNodes(const Variable<double>& rVariable);
 
     virtual Vector CalculateGreenLagrangeStrain(const Matrix& rDeformationGradient) const;
 

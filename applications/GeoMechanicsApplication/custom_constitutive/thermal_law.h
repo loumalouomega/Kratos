@@ -33,6 +33,12 @@ public:
 
     [[nodiscard]] virtual Matrix CalculateThermalDispersionMatrix(const Properties& rProp) const = 0;
 
+    /// With the degree of saturation of a point. By default it has no influence
+    [[nodiscard]] virtual Matrix CalculateThermalDispersionMatrix(const Properties& rProp, double Saturation) const
+    {
+        return CalculateThermalDispersionMatrix(rProp);
+    }
+
 private:
     friend Serializer;
 

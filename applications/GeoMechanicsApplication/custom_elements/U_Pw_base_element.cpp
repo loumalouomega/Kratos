@@ -19,6 +19,9 @@
 #include "custom_utilities/dof_utilities.hpp"
 #include "custom_utilities/element_utilities.hpp"
 #include "custom_utilities/equation_of_motion_utilities.hpp"
+#include "custom_elements/transient_thermal_element.h"
+#include "custom_utilities/transport_equation_utilities.hpp"
+#include "includes/cfd_variables.h"
 #include "includes/serializer.h"
 #include "utilities/geometry_utilities.h"
 #include "utilities/math_utils.h"
@@ -136,7 +139,176 @@ void UPwBaseElement::Initialize(const ProcessInfo& rCurrentProcessInfo)
         mConstitutiveLawVector[i]->InitializeMaterialResponseCauchy(cl_values);
     }
 
+    mReferenceTemperatures.clear();
+
     KRATOS_CATCH("")
+}
+
+void UPwBaseElement::InitializeSolutionStep(const ProcessInfo& rCurrentProcessInfo)
+{
+    // The previous step, because the boundary conditions of this one may have changed the present values
+    if (mReferenceTemperatures.empty() && HasThermalCoupling()) mReferenceTemperatures = CalculateScalarValues(TEMPERATURE, 1);
+}
+
+bool UPwBaseElement::HasThermalCoupling() const
+{
+    if (!SupportsThermalCoupling()) return false;
+    const auto& r_properties = GetProperties();
+    return (r_properties.Has(THERMAL_EXPANSION_COEFFICIENT_SOLID) || r_properties.Has(THERMAL_EXPANSION_COEFFICIENT_WATER) ||
+            r_properties.HasTable(TEMPERATURE, DYNAMIC_VISCOSITY)) &&
+           GetGeometry()[0].SolutionStepsDataHas(TEMPERATURE) && GetGeometry()[0].SolutionStepsDataHas(DT_TEMPERATURE);
+}
+
+std::vector<double> UPwBaseElement::CalculateScalarValues(const Variable<double>& rVariable, IndexType Step) const
+{
+    const auto& r_geometry = GetScalarGeometry();
+    const auto& r_N        = r_geometry.ShapeFunctionsValues(mThisIntegrationMethod);
+    auto        result     = std::vector<double>(r_N.size1(), 0.0);
+    for (IndexType point = 0; point < result.size(); ++point) {
+        for (IndexType i = 0; i < r_geometry.size(); ++i) {
+            result[point] += r_N(point, i) * r_geometry[i].FastGetSolutionStepValue(rVariable, Step);
+        }
+    }
+    return result;
+}
+
+void UPwBaseElement::SubtractThermalStrain(Vector& rStrainVector, IndexType IntegrationPoint) const
+{
+    if (!HasThermalCoupling() || mReferenceTemperatures.empty() || !GetProperties().Has(THERMAL_EXPANSION_COEFFICIENT_SOLID)) return;
+    const auto&  r_geometry  = GetScalarGeometry();
+    const auto&  r_N         = r_geometry.ShapeFunctionsValues(mThisIntegrationMethod);
+    double       temperature = 0.0;
+    for (IndexType i = 0; i < r_geometry.size(); ++i) temperature += r_N(IntegrationPoint, i) * r_geometry[i].FastGetSolutionStepValue(TEMPERATURE);
+    noalias(rStrainVector) -= GetProperties()[THERMAL_EXPANSION_COEFFICIENT_SOLID] *
+                              (temperature - mReferenceTemperatures[IntegrationPoint]) * GetStressStatePolicy().GetVoigtVector();
+}
+
+void UPwBaseElement::MultiplyByFluidityFactors(std::vector<double>& rRelativePermeabilities) const
+{
+    if (!HasThermalCoupling() || !GetProperties().HasTable(TEMPERATURE, DYNAMIC_VISCOSITY)) return;
+    const auto& r_table      = GetProperties().GetTable(TEMPERATURE, DYNAMIC_VISCOSITY);
+    const auto  temperatures = CalculateScalarValues(TEMPERATURE);
+    for (IndexType i = 0; i < temperatures.size(); ++i) rRelativePermeabilities[i] *= GetProperties()[DYNAMIC_VISCOSITY] / r_table.GetValue(temperatures[i]);
+}
+
+Vector UPwBaseElement::GetCouplingVector() const
+{
+    if (!GetProperties().Has(BIOT_COEFFICIENT_VECTOR)) return GetStressStatePolicy().GetVoigtVector();
+    const auto& r_biot = GetProperties()[BIOT_COEFFICIENT_VECTOR];
+    KRATOS_ERROR_IF(r_biot.size() != GetStressStatePolicy().GetVoigtSize())
+        << "BIOT_COEFFICIENT_VECTOR of the element " << Id() << " needs " << GetStressStatePolicy().GetVoigtSize() << " components" << std::endl;
+    return 3.0 * r_biot / (r_biot[0] + r_biot[1] + r_biot[2]);
+}
+
+std::vector<double> UPwBaseElement::CalculateThermalMassCoefficients(const ProcessInfo& rCurrentProcessInfo)
+{
+    const auto& r_properties = GetProperties();
+    const auto& r_geometry   = GetGeometry();
+    Vector      det_J;
+    r_geometry.DeterminantOfJacobian(det_J, mThisIntegrationMethod);
+    auto       result    = CalculateIntegrationCoefficients(r_geometry.IntegrationPoints(mThisIntegrationMethod), det_J);
+    const auto pressures = CalculateScalarValues(WATER_PRESSURE);
+    const auto biot_coefficients =
+        GeoTransportEquationUtilities::CalculateBiotCoefficients(r_properties.Has(BIOT_COEFFICIENT) || r_properties.Has(BIOT_COEFFICIENT_VECTOR)
+                                                                     ? std::vector<Matrix>(result.size()) // Not used
+                                                                     : CalculateConstitutiveMatrices(rCurrentProcessInfo),
+                                                                 r_properties);
+    const double solid    = r_properties.Has(THERMAL_EXPANSION_COEFFICIENT_SOLID) ? r_properties[THERMAL_EXPANSION_COEFFICIENT_SOLID] : 0.0;
+    const double water    = r_properties.Has(THERMAL_EXPANSION_COEFFICIENT_WATER) ? r_properties[THERMAL_EXPANSION_COEFFICIENT_WATER] : 0.0;
+    const double porosity = r_properties[POROSITY];
+    auto         retention_parameters = RetentionLaw::Parameters{r_properties};
+    for (IndexType i = 0; i < result.size(); ++i) {
+        retention_parameters.SetFluidPressure(pressures[i]);
+        result[i] *= mRetentionLawVector[i]->CalculateSaturation(retention_parameters) *
+                     (3.0 * (biot_coefficients[i] - porosity) * solid + 3.0 * porosity * water);
+    }
+    return result;
+}
+
+void UPwBaseElement::AddThermalFlow(VectorType& rRightHandSideVector, const ProcessInfo& rCurrentProcessInfo)
+{
+    if (!HasThermalCoupling() || GeoMechanicsConstitutiveLawUtilities::IsConstantWaterPressure(GetProperties())) return;
+    const auto& r_N          = GetScalarGeometry().ShapeFunctionsValues(mThisIntegrationMethod);
+    const auto  rates        = CalculateScalarValues(DT_TEMPERATURE);
+    const auto  coefficients = CalculateThermalMassCoefficients(rCurrentProcessInfo);
+    const auto  offset       = rRightHandSideVector.size() - r_N.size2();
+    for (IndexType point = 0; point < rates.size(); ++point) {
+        for (IndexType i = 0; i < r_N.size2(); ++i) rRightHandSideVector[offset + i] += coefficients[point] * rates[point] * r_N(point, i);
+    }
+}
+
+void UPwBaseElement::CalculateThermalCouplingMatrix(Matrix& rMatrix, const ProcessInfo& rCurrentProcessInfo)
+{
+    KRATOS_TRY
+
+    const auto& r_N          = GetScalarGeometry().ShapeFunctionsValues(mThisIntegrationMethod);
+    const auto  size         = GetNumberOfDOF();
+    const auto  offset       = size - r_N.size2();
+    const auto& r_properties = GetProperties();
+    rMatrix                  = ZeroMatrix(size, r_N.size2());
+    if (!HasThermalCoupling()) return;
+
+    if (!GeoMechanicsConstitutiveLawUtilities::IsConstantWaterPressure(r_properties)) {
+        const auto coefficients = CalculateThermalMassCoefficients(rCurrentProcessInfo);
+        for (IndexType point = 0; point < coefficients.size(); ++point) {
+            for (IndexType i = 0; i < r_N.size2(); ++i) {
+                for (IndexType j = 0; j < r_N.size2(); ++j) rMatrix(offset + i, j) -= rCurrentProcessInfo[DT_TEMPERATURE_COEFFICIENT] * coefficients[point] * r_N(point, i) * r_N(point, j);
+            }
+        }
+    }
+    if (r_properties.Has(THERMAL_EXPANSION_COEFFICIENT_SOLID)) {
+        const auto& r_geometry = GetGeometry();
+        const auto& r_Nu       = r_geometry.ShapeFunctionsValues(mThisIntegrationMethod);
+        GeometryType::ShapeFunctionsGradientsType gradients;
+        Vector                                    det_J;
+        r_geometry.ShapeFunctionsIntegrationPointsGradients(gradients, det_J, mThisIntegrationMethod);
+        const auto   coefficients          = CalculateIntegrationCoefficients(r_geometry.IntegrationPoints(mThisIntegrationMethod), det_J);
+        const auto   constitutive_matrices = CalculateConstitutiveMatrices(rCurrentProcessInfo);
+        const double expansion             = r_properties[THERMAL_EXPANSION_COEFFICIENT_SOLID];
+        for (IndexType point = 0; point < coefficients.size(); ++point) {
+            const Matrix B      = GetStressStatePolicy().CalculateBMatrix(gradients[point], row(r_Nu, point), r_geometry);
+            const Vector stress = prod(constitutive_matrices[point], GetStressStatePolicy().GetVoigtVector());
+            const Vector force  = prod(trans(B), stress);
+            for (IndexType i = 0; i < force.size(); ++i) {
+                for (IndexType j = 0; j < r_N.size2(); ++j) rMatrix(i, j) -= expansion * coefficients[point] * force[i] * r_N(point, j);
+            }
+        }
+    }
+
+    KRATOS_CATCH("")
+}
+
+Element::Pointer UPwBaseElement::CreateThermalElement(IndexType NewId) const
+{
+    if (!SupportsThermalCoupling()) return nullptr;
+    const auto& r_geometry = GetScalarGeometry();
+    const auto  p_geometry = r_geometry.Create(r_geometry.Points());
+    const auto  dimension  = r_geometry.WorkingSpaceDimension();
+    const auto  create     = [&]<unsigned int TDim, unsigned int TNumNodes>() -> Element::Pointer {
+        return make_intrusive<TransientThermalElement<TDim, TNumNodes>>(NewId, p_geometry, std::const_pointer_cast<Properties>(pGetProperties()), CloneIntegrationCoefficientModifier());
+    };
+    switch (r_geometry.size()) {
+    case 3:
+        return create.template operator()<2, 3>();
+    case 4:
+        return dimension == 2 ? create.template operator()<2, 4>() : create.template operator()<3, 4>();
+    case 6:
+        return create.template operator()<2, 6>();
+    case 8:
+        return dimension == 2 ? create.template operator()<2, 8>() : create.template operator()<3, 8>();
+    case 9:
+        return create.template operator()<2, 9>();
+    case 10:
+        return dimension == 2 ? create.template operator()<2, 10>() : create.template operator()<3, 10>();
+    case 15:
+        return create.template operator()<2, 15>();
+    case 20:
+        return create.template operator()<3, 20>();
+    case 27:
+        return create.template operator()<3, 27>();
+    default:
+        KRATOS_ERROR << "There is no thermal element for the geometry of the element " << Id() << std::endl;
+    }
 }
 
 void UPwBaseElement::ResetConstitutiveLaw()
@@ -194,6 +366,7 @@ void UPwBaseElement::CalculateLocalSystem(MatrixType&        rLeftHandSideMatrix
     const auto CalculateResidualVectorFlag  = true;
     CalculateAll(rLeftHandSideMatrix, rRightHandSideVector, rCurrentProcessInfo,
                  CalculateStiffnessMatrixFlag, CalculateResidualVectorFlag);
+    AddThermalFlow(rRightHandSideVector, rCurrentProcessInfo);
 
     KRATOS_CATCH("")
 }
@@ -222,6 +395,7 @@ void UPwBaseElement::CalculateRightHandSide(VectorType& rRightHandSideVector, co
     const auto CalculateResidualVectorFlag  = true;
     CalculateAll(dummy_left_hand_side_matrix, rRightHandSideVector, rCurrentProcessInfo,
                  CalculateStiffnessMatrixFlag, CalculateResidualVectorFlag);
+    AddThermalFlow(rRightHandSideVector, rCurrentProcessInfo);
 
     KRATOS_CATCH("")
 }
@@ -461,6 +635,7 @@ void UPwBaseElement::save(Serializer& rSerializer) const
     rSerializer.save("StressVector", mStressVector);
     rSerializer.save("ThisIntegrationMethod", static_cast<int>(mThisIntegrationMethod));
     rSerializer.save("IntegrationCoefficientsCalculator", mIntegrationCoefficientsCalculator);
+    rSerializer.save("ReferenceTemperatures", mReferenceTemperatures);
 }
 
 void UPwBaseElement::load(Serializer& rSerializer)
@@ -475,6 +650,7 @@ void UPwBaseElement::load(Serializer& rSerializer)
     rSerializer.load("ThisIntegrationMethod", integration_method);
     mThisIntegrationMethod = static_cast<IntegrationMethod>(integration_method);
     rSerializer.load("IntegrationCoefficientsCalculator", mIntegrationCoefficientsCalculator);
+    rSerializer.load("ReferenceTemperatures", mReferenceTemperatures);
 }
 
 StressStatePolicy& UPwBaseElement::GetStressStatePolicy() const { return *mpStressStatePolicy; }

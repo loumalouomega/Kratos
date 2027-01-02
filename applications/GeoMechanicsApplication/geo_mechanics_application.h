@@ -30,6 +30,7 @@
 // conditions
 #include "custom_conditions/Pw_normal_flux_condition.h"
 #include "custom_conditions/Pw_point_flux_condition.h"
+#include "custom_conditions/Pw_vapour_flux_condition.h"
 #include "custom_conditions/T_microclimate_flux_condition.h"
 #include "custom_conditions/T_normal_flux_condition.h"
 #include "custom_conditions/U_Pw_face_load_condition.h"
@@ -95,6 +96,7 @@
 #include "custom_elements/small_strain_U_Pw_diff_order_element.h"
 #include "custom_elements/steady_state_Pw_element.h"
 #include "custom_elements/transient_Pw_element.h"
+#include "custom_elements/thermal_coupling_element.h"
 #include "custom_elements/transient_thermal_element.h"
 #include "custom_elements/updated_lagrangian_U_Pw_diff_order_element.h"
 
@@ -717,6 +719,8 @@ private:
         std::make_unique<IntegrationCoefficientModifierForAxisymmetricElement>()};
 
     // transient one-phase temperature elements:
+    const ThermalCouplingElement mThermalCouplingElement;
+
     const TransientThermalElement<2, 3> mTransientThermalElement2D3N{
         0, Kratos::make_shared<Triangle2D3<NodeType>>(Element::GeometryType::PointsArrayType(3))};
     const TransientThermalElement<2, 6> mTransientThermalElement2D6N{
@@ -825,6 +829,15 @@ private:
     const PwNormalFluxCondition<3, 3> mPwNormalFluxCondition3D3N{
         0, Kratos::make_shared<Triangle3D3<NodeType>>(Condition::GeometryType::PointsArrayType(3))};
     const PwNormalFluxCondition<3, 4> mPwNormalFluxCondition3D4N{
+        0, Kratos::make_shared<Quadrilateral3D4<NodeType>>(Condition::GeometryType::PointsArrayType(4))};
+
+    const PwVapourFluxCondition<2, 2> mPwVapourFluxCondition2D2N{
+        0, Kratos::make_shared<Line2D2<NodeType>>(Condition::GeometryType::PointsArrayType(2))};
+    const PwVapourFluxCondition<2, 3> mPwVapourFluxCondition2D3N{
+        0, Kratos::make_shared<Line2D3<NodeType>>(Condition::GeometryType::PointsArrayType(3))};
+    const PwVapourFluxCondition<3, 3> mPwVapourFluxCondition3D3N{
+        0, Kratos::make_shared<Triangle3D3<NodeType>>(Condition::GeometryType::PointsArrayType(3))};
+    const PwVapourFluxCondition<3, 4> mPwVapourFluxCondition3D4N{
         0, Kratos::make_shared<Quadrilateral3D4<NodeType>>(Condition::GeometryType::PointsArrayType(4))};
 
     const PwPointFluxCondition<2, 1> mPwPointFluxCondition2D1N{

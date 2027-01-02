@@ -41,6 +41,7 @@
 #include "custom_strategies/schemes/newmark_dynamic_U_Pw_scheme.hpp"
 #include "custom_strategies/schemes/newmark_quasistatic_Pw_scheme.hpp"
 #include "custom_strategies/schemes/newmark_quasistatic_U_Pw_scheme.hpp"
+#include "custom_strategies/schemes/quasistatic_U_Pw_T_schemes.hpp"
 #include "custom_strategies/schemes/newmark_quasistatic_damped_U_Pw_scheme.hpp"
 
 // linear solvers
@@ -141,6 +142,16 @@ void AddCustomStrategiesToPython(pybind11::module& m)
 
     py::class_<BackwardEulerQuasistaticTSchemeType, typename BackwardEulerQuasistaticTSchemeType::Pointer, BaseSchemeType>(
         m, "BackwardEulerTScheme")
+        .def(py::init<>());
+
+    using NewmarkQuasistaticUPwTSchemeType = NewmarkQuasistaticUPwTScheme<SparseSpaceType, LocalSpaceType>;
+    py::class_<NewmarkQuasistaticUPwTSchemeType, typename NewmarkQuasistaticUPwTSchemeType::Pointer, BaseSchemeType>(
+        m, "NewmarkQuasistaticUPwTScheme")
+        .def(py::init<double, double, double>());
+
+    using BackwardEulerQuasistaticUPwTSchemeType = BackwardEulerQuasistaticUPwTScheme<SparseSpaceType, LocalSpaceType>;
+    py::class_<BackwardEulerQuasistaticUPwTSchemeType, typename BackwardEulerQuasistaticUPwTSchemeType::Pointer, BaseSchemeType>(
+        m, "BackwardEulerQuasistaticUPwTScheme")
         .def(py::init<>());
 
     py::class_<GeoStaticSchemeType, typename GeoStaticSchemeType::Pointer, BaseSchemeType>(

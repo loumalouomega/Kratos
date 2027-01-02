@@ -299,7 +299,7 @@ Smaller observations:
 | ID | Title | Target | Value | Size | Phase | Depends on | Status |
 |---|---|---|---|---|---|---|---|
 | [TH-01](#th-01) | Nonlinear heat with enthalpy, and concrete drying | ConvDiff | High | M | 2 | none | DONE |
-| [TH-02](#th-02) | Thermo-hydro-mechanical coupling | Geo | High | XL | 3 | none | TODO |
+| [TH-02](#th-02) | Thermo-hydro-mechanical coupling | Geo | High | XL | 3 | none | DONE |
 | [TH-03](#th-03) | Two-phase flow in deformable porous media | Geo | Medium | XL | 4 | [TH-02](#th-02), [CL-12](#cl-12) | TODO |
 
 **Numerical methods**
@@ -5887,7 +5887,7 @@ x) / (2 a) )`, `x` positive ahead of the source, `a = k/(rho c)`.
 
 | Status | Target | Value | Size | Phase | Depends on | Benefits from | Needed by |
 |---|---|---|---|---|---|---|---|
-| TODO | Geo | High | XL | 3 | none | [CL-12](#cl-12), [TH-01](#th-01) | [TH-03](#th-03) |
+| DONE | Geo | High | XL | 3 | none | [CL-12](#cl-12), [TH-01](#th-01) | [TH-03](#th-03) |
 
 **Why.** Nuclear waste storage, geothermal energy, energy piles. Geo has U-Pw and thermal elements, but not all three
 fields together.
@@ -5926,6 +5926,25 @@ with displacement quadratic and `p`, `T` linear.
 
 **Validation.** Terzaghi column: consolidation 50 % at time factor 0.197 and 90 % at 0.848. Point heat source in a
 porous medium (Booker and Savvidou closed form [Booker & Savvidou 1985](#ref-bookersavvidou1985)).
+
+**Implementation.** In Geo. Solver `"U_Pw_T"` (`geomechanics_U_Pw_T_solver.py`), `"coupling_type"` `"monolithic"` or `"staggered"`. The U-Pw elements
+(equal order and quadratic-linear, plane, axisymmetric and 3D) have the thermal strain, the thermal source of water and the
+viscosity of each temperature, all optional; `ThermalCouplingElement` adds the energy balance and the coupling terms of the
+monolithic system, and holds the existing `TransientThermalElement`, which now has advection (SUPG, with the Darcy flow of the nodal
+pressures) and the saturation of the nodal pressures. `ThermalCouplingUtilities` creates the auxiliary model parts.
+`PwVapourFluxCondition` is the gallery wall, and `BIOT_COEFFICIENT_VECTOR` the Biot tensor (diagonal or not) of the coupling terms.
+Checks (`test_thermo_hydro_mechanics.py`): undrained heating with the formula of step 1 to 1e-6, for two Biot coefficients; monolithic and
+staggered equal to 1e-6; time order 1 (backward Euler) and 2 (theta = 0.5); stationary advection exact in the nodes for Péclet 1, 30 and
+1000, and a front at Péclet 2000 with less than 3 % of overshoot; flow from 20 to 55 °C multiplied by 2.00; unsaturated equal to saturated
+without suction; suction of the wall equal to Kelvin's; Terzaghi 50 % at 0.197 and 90 % at 0.848, within 0.5 %; Booker and Savvidou
+within 2 % of the peak at 0.15 m, for temperature and pressure.
+Learned: (1) the water pressure of Geo is negative in compression but `PORE_PRESSURE_SIGN_FACTOR` is +1. (2) The reference temperature is the
+one of the beginning of each stage, as the displacements restart there. (3) The containers that a model part shares with
+`SetNodes` or `SetElements` become empty when one of them is deleted: the auxiliary parts have copies.
+Limits: the matrix of the monolithic system does not have the derivatives of the viscosity nor the ones of the advection
+with respect to the pressure, so Newton converges linearly with them; the density of the water does not change with the
+temperature (no natural convection); the Biot tensor is not used in the storage term beyond its mean; the FIC, interface and dynamic
+variants have not been tested with temperature.
 
 <a id="th-03"></a>
 ### TH-03 · Two-phase flow in deformable porous media

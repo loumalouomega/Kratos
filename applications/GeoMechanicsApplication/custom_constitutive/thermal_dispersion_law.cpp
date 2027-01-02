@@ -30,13 +30,17 @@ GeoThermalDispersionLaw::GeoThermalDispersionLaw(std::size_t NumberOfDimensions)
 
 Matrix GeoThermalDispersionLaw::CalculateThermalDispersionMatrix(const Properties& rProp) const
 {
+    RetentionLaw::Parameters parameters(rProp);
+    const auto               retention_law = RetentionLawFactory::Clone(rProp);
+    return CalculateThermalDispersionMatrix(rProp, retention_law->CalculateSaturation(parameters));
+}
+
+Matrix GeoThermalDispersionLaw::CalculateThermalDispersionMatrix(const Properties& rProp, double Saturation) const
+{
     Matrix result = ZeroMatrix(mNumberOfDimensions, mNumberOfDimensions);
 
-    RetentionLaw::Parameters parameters(rProp);
-    auto                     retention_law  = RetentionLawFactory::Clone(rProp);
-    const double             saturation     = retention_law->CalculateSaturation(parameters);
-    const double             water_fraction = rProp[POROSITY] * saturation;
-    const double             solid_fraction = 1.0 - rProp[POROSITY];
+    const double water_fraction = rProp[POROSITY] * Saturation;
+    const double solid_fraction = 1.0 - rProp[POROSITY];
 
     constexpr auto x = std::size_t{0};
     result(x, x)     = solid_fraction * rProp[THERMAL_CONDUCTIVITY_SOLID_XX] +

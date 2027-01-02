@@ -14,6 +14,7 @@ CustomWorkflowFactory = KratosGeo.CustomWorkflowFactory
 NodeUtilities = KratosGeo.NodeUtilities
 ExcavationUtilities = KratosGeo.ExcavationUtilities
 LiquefactionUtility = KratosGeo.LiquefactionUtility
+ThermalCouplingUtilities = KratosGeo.ThermalCouplingUtilities
 DeactivateConditionsOnInactiveElements = (
     KratosGeo.DeactivateConditionsOnInactiveElements
 )
@@ -29,6 +30,7 @@ GeoMechanicsResidualCriteria = KratosGeo.GeoMechanicsResidualCriteria
 # Schemes
 BackwardEulerQuasistaticPwScheme = KratosGeo.BackwardEulerQuasistaticPwScheme
 BackwardEulerQuasistaticUPwScheme = KratosGeo.BackwardEulerQuasistaticUPwScheme
+BackwardEulerQuasistaticUPwTScheme = KratosGeo.BackwardEulerQuasistaticUPwTScheme
 BackwardEulerTScheme = KratosGeo.BackwardEulerTScheme
 GeneralizedNewmarkTScheme = KratosGeo.GeneralizedNewmarkTScheme
 GeoLoadSteppingScheme = KratosGeo.GeoLoadSteppingScheme
@@ -37,6 +39,7 @@ NewmarkDynamicUPwScheme = KratosGeo.NewmarkDynamicUPwScheme
 NewmarkQuasistaticDampedUPwScheme = KratosGeo.NewmarkQuasistaticDampedUPwScheme
 NewmarkQuasistaticPwScheme = KratosGeo.NewmarkQuasistaticPwScheme
 NewmarkQuasistaticUPwScheme = KratosGeo.NewmarkQuasistaticUPwScheme
+NewmarkQuasistaticUPwTScheme = KratosGeo.NewmarkQuasistaticUPwTScheme
 
 # Strategies
 GeoMechanicsNewtonRaphsonStrategy = KratosGeo.GeoMechanicsNewtonRaphsonStrategy

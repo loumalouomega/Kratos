@@ -18,6 +18,9 @@
 #include "custom_retention/retention_law_factory.h"
 #include "custom_utilities/check_utilities.hpp"
 #include "custom_utilities/dof_utilities.hpp"
+#include "custom_utilities/element_utilities.hpp"
+#include "geo_mechanics_application_constants.h"
+#include "includes/cfd_variables.h"
 #include "custom_utilities/variables_utilities.hpp"
 #include "geo_mechanics_application_variables.h"
 #include "includes/serializer.h"
@@ -108,8 +111,9 @@ void TransientThermalElement<TDim, TNumNodes>::CalculateLocalSystem(MatrixType& 
 
     const auto integration_coefficients = mIntegrationCoefficientsCalculator.Run<Vector>(
         GetGeometry().IntegrationPoints(GetIntegrationMethod()), det_J_container, this);
-    const auto conductivity_matrix = CalculateConductivityMatrix(dN_dX_container, integration_coefficients);
-    const auto capacity_matrix = CalculateCapacityMatrix(integration_coefficients);
+    auto conductivity_matrix = CalculateConductivityMatrix(dN_dX_container, integration_coefficients);
+    auto capacity_matrix     = CalculateCapacityMatrix(integration_coefficients);
+    if (HasHeatAdvection()) AddAdvection(conductivity_matrix, capacity_matrix, dN_dX_container, integration_coefficients);
     AddContributionsToLhsMatrix(rLeftHandSideMatrix, conductivity_matrix, capacity_matrix,
                                 rCurrentProcessInfo[DT_TEMPERATURE_COEFFICIENT]);
     AddContributionsToRhsVector(rRightHandSideVector, conductivity_matrix, capacity_matrix);
@@ -169,7 +173,15 @@ int TransientThermalElement<TDim, TNumNodes>::Check(const ProcessInfo& rCurrentP
 
     if constexpr (TDim == 2) CheckUtilities::CheckForNonZeroZCoordinateIn2D(GetGeometry());
 
-    check_properties.CheckAvailabilityAndEquality(RETENTION_LAW, "SaturatedLaw");
+    if (HasHeatAdvection()) {
+        KRATOS_ERROR_IF(GetGeometry().LocalSpaceDimension() != TDim) << "The heat advection is not available in line elements. Element " << element_Id << std::endl;
+        CheckUtilities::CheckHasNodalSolutionStepData(GetGeometry(), {std::cref(WATER_PRESSURE), std::cref(VOLUME_ACCELERATION)});
+        check_properties.SingleUseBounds(CheckProperties::Bounds::AllExclusive).Check(DYNAMIC_VISCOSITY);
+        check_properties.CheckPermeabilityProperties(TDim);
+    }
+
+    // Other laws need the water pressure
+    if (!GetGeometry()[0].SolutionStepsDataHas(WATER_PRESSURE)) check_properties.CheckAvailabilityAndEquality(RETENTION_LAW, "SaturatedLaw");
 
     return RetentionLawFactory::Clone(r_properties)->Check(r_properties, rCurrentProcessInfo);
     KRATOS_CATCH("")
@@ -211,12 +223,14 @@ BoundedMatrix<double, TNumNodes, TNumNodes> TransientThermalElement<TDim, TNumNo
     const GeometryType::ShapeFunctionsGradientsType& rShapeFunctionGradients, const Vector& rIntegrationCoefficients) const
 {
     const auto law                 = CreateThermalLaw();
-    const auto constitutive_matrix = law->CalculateThermalDispersionMatrix(GetProperties());
+    const auto saturations         = CalculateSaturations();
 
     auto result = BoundedMatrix<double, TNumNodes, TNumNodes>{ZeroMatrix{TNumNodes, TNumNodes}};
     for (unsigned int integration_point_index = 0;
          integration_point_index < GetGeometry().IntegrationPointsNumber(GetIntegrationMethod());
          ++integration_point_index) {
+        const Matrix constitutive_matrix =
+            law->CalculateThermalDispersionMatrix(GetProperties(), saturations[integration_point_index]);
         // LocalSpaceDimension x TNumNodes, which is smaller than TDim x TNumNodes for the line elements
         const Matrix Temp =
             prod(constitutive_matrix, trans(rShapeFunctionGradients[integration_point_index]));
@@ -231,12 +245,9 @@ template <unsigned int TDim, unsigned int TNumNodes>
 BoundedMatrix<double, TNumNodes, TNumNodes> TransientThermalElement<TDim, TNumNodes>::CalculateCapacityMatrix(
     const Vector& rIntegrationCoefficients) const
 {
-    const auto&              r_properties = GetProperties();
-    RetentionLaw::Parameters parameters(r_properties);
-    auto                     retention_law = RetentionLawFactory::Clone(r_properties);
-    const double             saturation    = retention_law->CalculateSaturation(parameters);
-    const auto c_water = r_properties[POROSITY] * saturation * r_properties[DENSITY_WATER] *
-                         r_properties[SPECIFIC_HEAT_CAPACITY_WATER];
+    const auto& r_properties = GetProperties();
+    const auto  saturations  = CalculateSaturations();
+    const auto  c_water = r_properties[POROSITY] * r_properties[DENSITY_WATER] * r_properties[SPECIFIC_HEAT_CAPACITY_WATER];
     const auto c_solid = (1.0 - r_properties[POROSITY]) * r_properties[DENSITY_SOLID] *
                          r_properties[SPECIFIC_HEAT_CAPACITY_SOLID];
 
@@ -246,10 +257,91 @@ BoundedMatrix<double, TNumNodes, TNumNodes> TransientThermalElement<TDim, TNumNo
          integration_point_index < GetGeometry().IntegrationPointsNumber(GetIntegrationMethod());
          ++integration_point_index) {
         const auto N = Vector{row(r_N_container, integration_point_index)};
-        result += (c_water + c_solid) * outer_prod(N, N) * rIntegrationCoefficients[integration_point_index];
+        result += (saturations[integration_point_index] * c_water + c_solid) * outer_prod(N, N) * rIntegrationCoefficients[integration_point_index];
     }
 
     return result;
+}
+
+template <unsigned int TDim, unsigned int TNumNodes>
+Vector TransientThermalElement<TDim, TNumNodes>::CalculateSaturations() const
+{
+    const auto&              r_geometry   = GetGeometry();
+    const auto&              r_N          = r_geometry.ShapeFunctionsValues(GetIntegrationMethod());
+    const bool               has_pressure = r_geometry[0].SolutionStepsDataHas(WATER_PRESSURE);
+    RetentionLaw::Parameters parameters(GetProperties());
+    const auto               retention_law = RetentionLawFactory::Clone(GetProperties());
+    Vector                   result(r_N.size1());
+    for (unsigned int point = 0; point < result.size(); ++point) {
+        if (has_pressure) {
+            double pressure = 0.0;
+            for (unsigned int i = 0; i < TNumNodes; ++i) pressure += r_N(point, i) * r_geometry[i].FastGetSolutionStepValue(WATER_PRESSURE);
+            parameters.SetFluidPressure(pressure);
+        }
+        result[point] = retention_law->CalculateSaturation(parameters);
+    }
+    return result;
+}
+
+template <unsigned int TDim, unsigned int TNumNodes>
+bool TransientThermalElement<TDim, TNumNodes>::HasHeatAdvection() const
+{
+    return GetProperties().Has(CONSIDER_HEAT_ADVECTION) && GetProperties()[CONSIDER_HEAT_ADVECTION];
+}
+
+template <unsigned int TDim, unsigned int TNumNodes>
+void TransientThermalElement<TDim, TNumNodes>::AddAdvection(BoundedMatrix<double, TNumNodes, TNumNodes>& rConductivityMatrix,
+                                                            BoundedMatrix<double, TNumNodes, TNumNodes>& rCapacityMatrix,
+                                                            const GeometryType::ShapeFunctionsGradientsType& rShapeFunctionGradients,
+                                                            const Vector& rIntegrationCoefficients) const
+{
+    const auto& r_geometry    = GetGeometry();
+    const auto& r_properties  = GetProperties();
+    const auto& r_N_container = r_geometry.ShapeFunctionsValues(GetIntegrationMethod());
+    const Matrix permeability = GeoElementUtilities::FillPermeabilityMatrix(r_properties, TDim);
+    const auto   law          = CreateThermalLaw();
+    const auto   retention_law = RetentionLawFactory::Clone(r_properties);
+    const auto   saturations  = CalculateSaturations();
+    const double heat_of_water = r_properties[DENSITY_WATER] * r_properties[SPECIFIC_HEAT_CAPACITY_WATER];
+    const bool   has_viscosity_table = r_properties.HasTable(TEMPERATURE, DYNAMIC_VISCOSITY);
+    RetentionLaw::Parameters parameters(r_properties);
+
+    for (unsigned int point = 0; point < r_N_container.size1(); ++point) {
+        const auto& r_gradients = rShapeFunctionGradients[point];
+        double      pressure = 0.0, temperature = 0.0;
+        Vector      driving_force = ZeroVector(TDim);
+        for (unsigned int i = 0; i < TNumNodes; ++i) {
+            const double nodal_pressure = r_geometry[i].FastGetSolutionStepValue(WATER_PRESSURE);
+            const auto&  r_acceleration = r_geometry[i].FastGetSolutionStepValue(VOLUME_ACCELERATION);
+            pressure += r_N_container(point, i) * nodal_pressure;
+            temperature += r_N_container(point, i) * r_geometry[i].FastGetSolutionStepValue(TEMPERATURE);
+            for (unsigned int d = 0; d < TDim; ++d) {
+                driving_force[d] += r_gradients(i, d) * nodal_pressure + PORE_PRESSURE_SIGN_FACTOR * r_properties[DENSITY_WATER] * r_N_container(point, i) * r_acceleration[d];
+            }
+        }
+        parameters.SetFluidPressure(pressure);
+        const double viscosity = has_viscosity_table ? r_properties.GetTable(TEMPERATURE, DYNAMIC_VISCOSITY).GetValue(temperature) : r_properties[DYNAMIC_VISCOSITY];
+        // Heat that the water carries by unit of area, time and temperature
+        const Vector velocity = PORE_PRESSURE_SIGN_FACTOR * heat_of_water * retention_law->CalculateRelativePermeability(parameters) / viscosity * prod(permeability, driving_force);
+        const double norm     = norm_2(velocity);
+        if (norm <= std::numeric_limits<double>::min()) continue;
+
+        const Vector projected_gradients = prod(r_gradients, velocity);
+        const Matrix conductivity        = law->CalculateThermalDispersionMatrix(r_properties, saturations[point]);
+        const double streamline_conductivity = inner_prod(velocity, prod(conductivity, velocity)) / (norm * norm);
+        const double size   = 2.0 * norm / norm_1(projected_gradients);
+        const double peclet = 0.5 * norm * size / streamline_conductivity;
+        // coth(x) - 1 / x, that loses its digits with small numbers
+        const double upwind = peclet < 1.0e-3 ? peclet / 3.0 : 1.0 / std::tanh(peclet) - 1.0 / peclet;
+        const double tau    = 0.5 * size / norm * upwind;
+        const double capacity = r_properties[POROSITY] * saturations[point] * heat_of_water + (1.0 - r_properties[POROSITY]) * r_properties[DENSITY_SOLID] * r_properties[SPECIFIC_HEAT_CAPACITY_SOLID];
+        for (unsigned int i = 0; i < TNumNodes; ++i) {
+            for (unsigned int j = 0; j < TNumNodes; ++j) {
+                rConductivityMatrix(i, j) += rIntegrationCoefficients[point] * (r_N_container(point, i) + tau * projected_gradients[i]) * projected_gradients[j];
+                rCapacityMatrix(i, j) += rIntegrationCoefficients[point] * tau * projected_gradients[i] * capacity * r_N_container(point, j);
+            }
+        }
+    }
 }
 
 template <unsigned int TDim, unsigned int TNumNodes>

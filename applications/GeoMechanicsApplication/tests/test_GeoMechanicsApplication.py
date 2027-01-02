@@ -85,6 +85,7 @@ from prestress_tests.test_prestress import KratosGeoMechanicsPrestressTests
 from test_solid_law_adapter import TestSolidLawAdapter
 from test_embedded_piles import TestEmbeddedPiles
 from test_slope_limit_equilibrium import TestSlopeLimitEquilibrium
+from test_thermo_hydro_mechanics import TestThermoHydroMechanics
 from test_progressive_excavation import TestProgressiveExcavation
 from test_newmark_sliding import TestSlidingBlock, TestSlipSurface, TestLiquefactionRatio
 
@@ -175,6 +176,7 @@ def AssembleTestSuites():
                         TestSolidLawAdapter,
                         TestEmbeddedPiles,
                         TestSlopeLimitEquilibrium,
+                        TestThermoHydroMechanics,
                         TestProgressiveExcavation,
                         TestSlidingBlock,
                         TestSlipSurface,

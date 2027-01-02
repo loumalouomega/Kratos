@@ -109,6 +109,10 @@ std::vector<double> GeoTransportEquationUtilities::CalculatePermeabilityUpdateFa
 double GeoTransportEquationUtilities::CalculateBiotCoefficient(const Matrix& rConstitutiveMatrix,
                                                                const Properties& rProperties)
 {
+    if (rProperties.Has(BIOT_COEFFICIENT_VECTOR)) {
+        const auto& r_biot = rProperties[BIOT_COEFFICIENT_VECTOR];
+        return (r_biot[0] + r_biot[1] + r_biot[2]) / 3.0;
+    }
     return rProperties.Has(BIOT_COEFFICIENT)
                ? rProperties[BIOT_COEFFICIENT]
                : 1.0 - CalculateBulkModulus(rConstitutiveMatrix) / rProperties[BULK_MODULUS_SOLID];
